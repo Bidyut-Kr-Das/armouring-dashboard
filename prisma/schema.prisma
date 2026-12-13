@@ -29,6 +29,31 @@ model User {
   @@map("users")
 }
 
+// Production Cards folder access (MD 12-Dec-26): the parts (lib/cards/parts/defaults.ts PART keys, "*" = all) each
+// person sees after signing in with his / her own email ID. Changed by the MD from the app; changes in card_access_log.
+model CardAccess {
+  email     String   @id // lowercased
+  name      String
+  parts     String[] @default([])
+  note      String   @default("")
+  updatedBy String   @map("updated_by")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("card_access")
+}
+
+model CardAccessLog {
+  id       Int      @id @default(autoincrement())
+  email    String
+  oldParts String[] @default([]) @map("old_parts")
+  newParts String[] @default([]) @map("new_parts")
+  by       String
+  at       DateTime @default(now()) @db.Timestamptz
+
+  @@index([email, at])
+  @@map("card_access_log")
+}
+
 // ── Operational (md §4, §7.5, §8) ───────────────────────────────────────
 model Setting {
   key         String   @id

@@ -34,6 +34,7 @@ export type SubTab = { label: string; path: string; icon?: IconName; /** Only th
 export type Stage = { key: string; label: string; subs: SubTab[] };
 
 const CARDS_SIDE: SideItem[] = [
+  { label: "Production Cards", path: "/cards/folder", icon: "layers" },
   { label: "Production", path: "/cards/production", icon: "factory" },
   { label: "Labour", path: "/cards/labour", icon: "users" },
   { label: "Drum requirement", path: "/cards/drum-requirement", icon: "cylinder" },

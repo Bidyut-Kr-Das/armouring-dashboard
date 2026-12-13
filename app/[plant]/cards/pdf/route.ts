@@ -12,10 +12,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const card = q.get("card") ?? "";
   const issue = q.get("issue") ?? "";
   const v5 = /^v5-([1-8])$/.exec(card)?.[1]; // one of the 8 cards (guides v1, 26-Nov-26)
-  if ((!CARDS.has(card) && !v5) || !/^\d*$/.test(issue)) return new Response("Unknown card", { status: 400 });
+  const part = /^p-(1[0-5])$/.exec(card)?.[1]; // Parts 10–15 (MD 12-Dec-26)
+  if ((!CARDS.has(card) && !v5 && !part) || !/^\d*$/.test(issue)) return new Response("Unknown card", { status: 400 });
   const name = (q.get("name") ?? `KGP_${card}`).replace(/[^\w.-]/g, "_");
   // Card 1 prints its template HTML itself (guide v4, 5.4); the other cards print their page.
-  const url = v5
+  const url = part
+    ? new URL(`/${plant}/cards/production/part?${new URLSearchParams({ part, ...(issue ? { issue } : {}) })}`, req.url)
+    : v5
     ? new URL(`/${plant}/cards/production/v5?${new URLSearchParams({ card: v5, ...(issue ? { issue } : {}), ...Object.fromEntries([...q].filter(([k]) => k === "view" || k === "machine")) })}`, req.url)
     : new URL(`/${plant}/cards/${card === "production" ? "production/card" : card}${issue ? `?issue=${issue}` : ""}`, req.url);
 

@@ -1,0 +1,181 @@
+import Link from "next/link";
+import { connection } from "next/server";
+import { auth } from "@/auth";
+import { MainNav } from "@/components/dash/main-nav";
+import { PageHeader } from "@/components/ui/page-header";
+import { Panel } from "@/components/ui/panel";
+import { ServerTable } from "@/components/table/server-table";
+import { cachedCards5, cachedIssues, cachedSupply } from "@/lib/cached";
+import { cardTitle } from "@/lib/cards/data";
+import { ddMonYy } from "@/lib/cards/calendar";
+import { accessRow, canEditAccess, partsFor } from "@/lib/cards/parts/access";
+import { PART3_TITLE, PARTS, partFile, type PartDef } from "@/lib/cards/parts/defaults";
+import { buildModel } from "@/lib/cards/v5/model";
+import { machineCards, no2File } from "@/lib/cards/v5/no2";
+import { card5File, PART3 } from "@/lib/cards/v5/render";
+import { rmjList } from "@/lib/cards/v5/supply3";
+import { db } from "@/lib/db";
+import { plantOf } from "@/lib/plant-request";
+import { AccessForm } from "./_access";
+
+// Production Cards (MD 12-Dec-26, "COMPLETE folder structure"): one common tab in place of the Drive folders. One entry
+// per issue ("KHG – Production Card No. n" · issue date · Rev · Club & Run data time), newest on top, withdrawn ones marked
+// with the reason; inside it Parts 1 to 15 with the MD's names, each a link that opens the card (view + PDF download).
+// Each person signs in with his / her own email ID and sees only the parts given to that email (lib/cards/parts/access.ts).
+export const metadata = { title: "Production Cards" };
+export const instant = false;
+
+type Link = { label: string; view: string; pdf: string };
+
+export default async function ProductionCardsFolder({ params, searchParams }: { params: Promise<{ plant: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await connection();
+  const plant = await plantOf(params);
+  const user = (await auth())?.user;
+  const shell = (body: React.ReactNode, subtitle = "Every issue of the Production Card with its parts. View only; earlier issues stay in the version list.") => (
+    <>
+      <header className="sticky top-(--bar,0px) z-20 border-b border-line-2 bg-surface print:static">
+        <MainNav plant={plant} />
+      </header>
+      <main className="w-full flex-1 space-y-6 px-4 pb-16 pt-6 sm:px-6">
+        <PageHeader title="Production Cards" subtitle={subtitle} />
+        {body}
+      </main>
+    </>
+  );
+  if (!user?.email)
+    return shell(
+      <p className="text-md">
+        Sign in with your own email ID to see your cards.{" "}
+        <Link className="text-accent underline" href={`/login?callbackUrl=${encodeURIComponent(`/${plant}/cards/folder`)}`}>
+          Sign in
+        </Link>
+      </p>,
+    );
+  const allowed = partsFor(user, await accessRow(db, user.email));
+  const editor = canEditAccess(user);
+  if (!allowed.size && !editor) return shell(<p className="text-md">No cards are given to {user.email}. The MD gives access to the Production Cards.</p>);
+
+  const issues = await cachedIssues(plant);
+  const sp = await searchParams;
+  const issue = issues.find((i) => String(i.id) === sp.issue) ?? issues[0];
+  const data = issue ? await cachedCards5(plant, issue.id) : null;
+  const q = (o: Record<string, string>) => new URLSearchParams(o).toString();
+  const id = String(issue?.id ?? "");
+  const v5 = (no: number, extra: Record<string, string> = {}) => `/${plant}/cards/production?${q({ issue: id, card: String(no), ...extra })}`;
+  const pdf = (card: string, name: string, extra: Record<string, string> = {}) => `/${plant}/cards/pdf?${q({ card, issue: id, name, ...extra })}`;
+
+  // Parts 3–8 need the card model for their machine and justification cards; built only when one of them is open to this person.
+  const needModel = data && PARTS.some((p) => allowed.has(p.key) && p.no >= 3 && p.no <= 8);
+  const m = needModel ? buildModel(data) : null;
+  const rmj = m && allowed.has("3.rmj") ? rmjList(m, await cachedSupply(plant, issue!.id)) : [];
+  const links = (p: PartDef): { head?: Link; groups?: { title: string; links: Link[] }[] } => {
+    if (!data || !issue) return {};
+    const cn = issue.cardNo;
+    if (p.no <= 2) return { head: { label: p.name, view: v5(p.no), pdf: pdf(`v5-${p.no}`, card5File(p.no, data)) } };
+    if (p.key === "3.issue") return { head: { label: p.name, view: v5(3), pdf: pdf("v5-3", card5File(3, data)) } };
+    if (p.key === "3.supply" || p.key === "3.drum") {
+      const x = PART3.find((y) => y.view === (p.key === "3.drum" ? "drum" : "supply"))!;
+      return { head: { label: p.name, view: v5(3, { view: x.view }), pdf: pdf("v5-3", x.file(cn), { view: x.view }) } };
+    }
+    if (p.key === "3.rmj") return { groups: [{ title: p.name, links: rmj.map((r) => ({ label: r.key, view: v5(3, { view: "rmj", machine: r.key }), pdf: pdf("v5-3", r.key, { view: "rmj", machine: r.key }) })) }] };
+    if (p.no <= 8 && m)
+      return {
+        groups: [
+          { title: "1 For process head", links: [{ label: card5File(p.no, data), view: v5(p.no), pdf: pdf(`v5-${p.no}`, card5File(p.no, data)) }] },
+          { title: "2 For machine", links: machineCards(m, p.no).map((x) => ({ label: no2File(m, p.no, "machine", x.name), view: v5(p.no, { view: "machine", machine: x.name }), pdf: pdf(`v5-${p.no}`, no2File(m, p.no, "machine", x.name), { view: "machine", machine: x.name }) })) },
+          { title: "3 For inspection", links: [{ label: no2File(m, p.no, "insp", ""), view: v5(p.no, { view: "insp" }), pdf: pdf(`v5-${p.no}`, no2File(m, p.no, "insp", ""), { view: "insp" }) }] },
+        ],
+      };
+    if (p.no === 9) return { head: { label: `9_KGP_Labour_Card_No${cn ?? "–"}`, view: `/${plant}/cards/labour?${q({ issue: id })}`, pdf: pdf("labour", `9_KGP_Labour_Card_No${cn ?? "–"}`) } };
+    return { head: { label: partFile(p.no, cn), view: `/${plant}/cards/production/part?${q({ part: String(p.no), issue: id })}`, pdf: pdf(`p-${p.no}`, partFile(p.no, cn)) } };
+  };
+  const LinkRow = ({ l }: { l: Link }) => (
+    <li className="flex flex-wrap items-baseline gap-x-3">
+      <a className="text-accent underline" href={l.view} target="_blank" rel="noreferrer">
+        {l.label}
+      </a>
+      <a className="text-label text-ink-2 underline" href={l.pdf} download>
+        PDF
+      </a>
+    </li>
+  );
+  const shown = PARTS.filter((p) => allowed.has(p.key));
+  const withdrawn = (i: (typeof issues)[number]) => i.checks?.withdrawn ?? null;
+  const entry = (i: (typeof issues)[number]) => `KHG – ${cardTitle(i)} · ${ddMonYy(i.issueDate)} · Rev ${i.rev}`;
+
+  return shell(
+    <>
+      {issue && data ? (
+        <Panel
+          id="issue"
+          title={entry(issue)}
+          subtitle={`Club & Run data ${data.readAt.club ?? "–"} · SFG data ${data.readAt.sfg ?? "–"}${withdrawn(issue) ? ` · Withdrawn – ${withdrawn(issue)!.why}` : ""}${issue.review ? " · for review (not confirmed yet)" : ""}`}
+        >
+          {!shown.length && <p className="text-md">No parts are given to {user.email}.</p>}
+          <ol className="space-y-3">
+            {shown.map((p, k) => {
+              const l = links(p);
+              const first3 = p.no === 3 && shown.findIndex((x) => x.no === 3) === k;
+              return (
+                <li key={p.key}>
+                  {first3 && <div className="font-semibold">{PART3_TITLE}</div>}
+                  <div className={p.no === 3 ? "ml-4" : ""}>
+                    {!p.built ? (
+                      <span>
+                        {p.name} <span className="text-ink-2">– to be built</span>
+                      </span>
+                    ) : l.head ? (
+                      <div>
+                        <span className="font-semibold">{p.name}</span> <span className="text-label text-ink-2">· For: {p.forWho}</span>
+                        <ul className="ml-4 mt-1">
+                          <LinkRow l={l.head} />
+                        </ul>
+                      </div>
+                    ) : (
+                      <div>
+                        <span className="font-semibold">{p.name}</span> <span className="text-label text-ink-2">· For: {p.forWho}</span>
+                        {l.groups?.map((g) => (
+                          <div key={g.title} className="ml-4 mt-1">
+                            <div className="text-label font-semibold text-ink-2">{g.title}</div>
+                            <ul className="ml-4">{g.links.length ? g.links.map((x) => <LinkRow key={x.view} l={x} />) : <li className="text-ink-2">–</li>}</ul>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </Panel>
+      ) : (
+        <p className="text-md">No Production Card has been issued yet.</p>
+      )}
+      {issues.length > 0 && (
+        <Panel id="versions" title="Version list" subtitle="Newest on top. Only the latest issue opens by default.">
+          <ul className="space-y-1">
+            {issues.map((i) => (
+              <li key={i.id} className="flex flex-wrap gap-x-3">
+                <Link className={i.id === issue?.id ? "font-semibold" : "text-accent underline"} href={`/${plant}/cards/folder${i.id === issues[0].id ? "" : `?issue=${i.id}`}`}>
+                  {entry(i)}
+                </Link>
+                {withdrawn(i) && <span className="text-critical">Withdrawn – {withdrawn(i)!.why}</span>}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+      {editor && (
+        <>
+          <Panel id="access" title="Who sees which parts" subtitle="Each person signs in with the email ID below and sees only these parts. A person not in the list sees nothing; the admin and directors see all.">
+            <ServerTable name="card-access" machineCode="ALL" />
+            <AccessForm parts={PARTS.map((p) => ({ key: p.key, name: p.no === 3 ? `Part 3 – ${p.name}` : p.name }))} />
+          </Panel>
+          <Panel id="access-log" title="Access changes" subtitle="Every change, with its date and who made it.">
+            <ServerTable name="card-access-log" machineCode="ALL" />
+          </Panel>
+        </>
+      )}
+    </>,
+  );
+}
