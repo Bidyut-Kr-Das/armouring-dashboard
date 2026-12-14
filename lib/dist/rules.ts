@@ -82,7 +82,8 @@ export type FlagRun = { rules: number; failing: number; raised: number; closed: 
  * Checks every running rule and brings dist_flag in line, in one statement: a failing thing gets one open flag (its
  * message and owner kept current), an open flag whose thing no longer fails – or whose rule no longer runs – is closed
  * as done. A flag the MD waived stays waived only while the thing goes on failing: once it is put right the waiver is
- * closed too, so the same thing failing again is a new open flag (a waiver of DP-B-01 is the MD's yes to pay: it must not last for ever).
+ * closed too, so the same thing failing again is a new open flag (a waiver of DP-B-01 is the MD's yes to pay: it must not last for ever);
+ * that lapse is logged in dist_change. Raising and closing an open flag is kept on the flag's own row (raised_at, closed_by, closed_at), not in dist_change.
  * shortcut: a waiver also covers a gap that grows while it stays open (the message is kept current); reopen such a flag by hand, or key the waiver to the gap, if the MD wants it to lapse.
  */
 export async function runFlags(db: DistDb): Promise<FlagRun> {
@@ -96,7 +97,9 @@ export async function runFlags(db: DistDb): Promise<FlagRun> {
                  DO UPDATE SET message = EXCLUDED.message, owner_user_id = EXCLUDED.owner_user_id, project_id = EXCLUDED.project_id
                  RETURNING (xmax = 0) AS raised),
          cl AS (UPDATE dist_flag d SET status = 'done', closed_by = CASE WHEN d.status = 'waived' THEN 'rule check (was waived by ' || coalesce(d.closed_by, '?') || ')' ELSE 'rule check' END, closed_at = now()
-                WHERE d.status <> 'done' AND NOT EXISTS (SELECT 1 FROM f WHERE f.rule_code = d.rule_code AND f.ref_key = d.ref_key) RETURNING 1)
+                WHERE d.status <> 'done' AND NOT EXISTS (SELECT 1 FROM f WHERE f.rule_code = d.rule_code AND f.ref_key = d.ref_key) RETURNING d.id, d.closed_by),
+         lg AS (INSERT INTO dist_change ("by", tbl, key, field, old_value, new_value)
+                SELECT 'rule check', 'dist_flag', id::text, 'status', 'waived', 'done' FROM cl WHERE closed_by LIKE 'rule check (was waived%')
     SELECT (SELECT count(*) FROM f)::int AS failing, (SELECT count(*) FROM ins WHERE raised)::int AS raised, (SELECT count(*) FROM cl)::int AS closed`);
   return { rules: running.length, ...res };
 }

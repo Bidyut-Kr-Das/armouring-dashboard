@@ -78,6 +78,7 @@ describe("contractor payment control (phase P3)", () => {
     expect(await runFlags(db)).toMatchObject({ failing: 0, closed: 1 });
     expect((await c1()).payCheck).toBe("No gap");
     expect(await rows("dist-flags", "closed")).toMatchObject([{ status: "Done", closedBy: "rule check (was waived by md@example.com)" }]);
+    expect((await rows("dist-changes", "dist_flag")).map((c) => [c.by, c.oldValue, c.newValue])).toEqual([["rule check", "waived", "done"], ["md@example.com", "open", "waived: Measured at site"]]);
     await db.pg.exec(`UPDATE dist_contractor_bill SET qty = 4000 WHERE id = 'CB1'`);
     expect(await runFlags(db)).toMatchObject({ raised: 1 });
     expect(await c1()).toMatchObject({ payCheck: "Ask the MD before paying (DP-B-01)", approvedBy: null });
@@ -132,6 +133,16 @@ describe("flags", () => {
     await db.pg.exec(`INSERT INTO dist_followup_log (bill_no, by_user_id, mode, note, stage_from, stage_to) VALUES ('B-1', 'u1', 'call', 'x', 'Followup Yet To Do', 'Submitted to client')`);
     await runFlags(db);
     expect(await flags()).toEqual(["DP-A-02 B-3", "DP-A-04 B-1", "DP-D-05 P1"]);
+  });
+  it("DP-D-05 with 3 days: nothing consumed for 3 whole days is not yet a flag, for 4 it is", async () => {
+    await change("DP-D-05", { status: "approved", days: "3" });
+    const last = (ago: number) => db.pg.exec(`UPDATE dist_consumption SET date = (now() AT TIME ZONE 'Asia/Kolkata')::date - ${ago}`);
+    await last(3);
+    await runFlags(db);
+    expect(await flags()).toEqual([]);
+    await last(4);
+    await runFlags(db);
+    expect(await flags()).toEqual(["DP-D-05 P1"]);
   });
   it("the MD waives a flag with a reason and can take it back; a waived flag is not raised again; audit remarks; all logged", async () => {
     await approve("DP-B-01");

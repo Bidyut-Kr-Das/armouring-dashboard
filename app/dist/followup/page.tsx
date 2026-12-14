@@ -10,7 +10,7 @@ import { distPage } from "@/lib/dist/pages";
 import { dueBills, reminderOn, reminders, REMINDER_SETTING } from "@/lib/dist/reminder";
 import { int } from "@/lib/format";
 import { AssignProject, HodEntry, ReminderSwitch } from "../_forms";
-import { DistFrame, distFresh, DistNotConnected, money, requireDistUser } from "../_shell";
+import { DistFrame, distFresh, DistNotConnected, Gaps, money, requireDistUser } from "../_shell";
 
 export const metadata = { title: "Bill follow-up – Distribution projects" };
 export const instant = false;
@@ -99,6 +99,7 @@ export default async function DistFollowupPage() {
           <ServerTable name="dist-changes" machineCode="DIST" plant="kgp" scopeKey="reminder,setting" />
         </div>
       </Panel>
+      <Gaps items={["Kanban cards by stage: the stage strip above and the table's Follow-up stage filter stand in for them."]} />
     </DistFrame>
   );
 }

@@ -67,7 +67,7 @@ export function DistFrame({ title, subtitle, updated, back, actions, children }:
   );
 }
 
-/** Rupees for a tile; a total below zero is not shown (DP-E-01). */
+/** Rupees for a tile; a total below zero is not shown (DP-E-01). shortcut: the failed check is not logged (the rule says "and log"); log it from the rule check if audit wants the list. */
 export const money = (v: number) => (checkedTotal(v) === null ? DATA_CHECK : rupees(v));
 
 /** What the page does not show yet and why: a table the guide's data model lacks, or a rule that is to confirm. */

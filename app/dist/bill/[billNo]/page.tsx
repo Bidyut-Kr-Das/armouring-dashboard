@@ -9,7 +9,7 @@ import { isStage, mayFollow, STAGES } from "@/lib/dist/followup";
 import { billBalance } from "@/lib/dist/formulas";
 import { int } from "@/lib/format";
 import { ContactEntry, OwnerEntry } from "../../_forms";
-import { DistFrame, distFresh, money, requireDistUser } from "../../_shell";
+import { DistFrame, distFresh, Gaps, money, requireDistUser } from "../../_shell";
 
 export const metadata = { title: "Bill – Distribution projects" };
 export const instant = false;
@@ -76,6 +76,8 @@ export default async function DistBillPage({ params }: { params: Promise<{ billN
       <Panel id="changes" title="Changes" subtitle="Every change made on the website: who, when, old and new value">
         {table("dist-bill-changes")}
       </Panel>
+      {/* shortcut: no mail is sent from the bill page (guide section 7, Gmail); build it with the Email ID Master once the MD allows sending from here. */}
+      <Gaps items={["A follow-up mail is not sent from this page: send it from your mailbox and log it above with mode “mail”."]} />
     </DistFrame>
   );
 }

@@ -5,7 +5,7 @@ import { NotConnected } from "@/components/ui/not-connected";
 import { Panel } from "@/components/ui/panel";
 import { db } from "@/lib/db";
 import type { TableName } from "@/lib/tables/defs";
-import { DistFrame, distFresh, requireDistUser } from "../../_shell";
+import { DistFrame, distFresh, Gaps, requireDistUser } from "../../_shell";
 
 export const metadata = { title: "Project – Distribution projects" };
 export const instant = false;
@@ -60,6 +60,7 @@ export default async function DistProjectPage({ params }: { params: Promise<{ id
       <NotConnected message="Not connected: the assistant (Ask) for Distribution Projects">
         The in-app assistant answers about the plant&apos;s plan, cards and rules only. It does not yet answer about projects, bills, flags or the DP rules; that is added once the extract is live and the headline figures are confirmed.
       </NotConnected>
+      <Gaps items={["The steps are opened on the project's name: two projects with the same name would show together."]} />
     </DistFrame>
   );
 }

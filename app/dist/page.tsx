@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { distTotals, retentionReceivable, unallocated } from "@/lib/dist/data";
 import { balanceToBill, sharePct, TO_CONFIRM } from "@/lib/dist/formulas";
 import { int } from "@/lib/format";
-import { DistFrame, distFresh, DistNotConnected, money, requireDistUser } from "./_shell";
+import { DistFrame, distFresh, DistNotConnected, Gaps, money, requireDistUser } from "./_shell";
 
 export const metadata = { title: "Distribution projects" };
 export const instant = false;
@@ -66,6 +66,12 @@ export default async function DistOverviewPage() {
           </Panel>
         </>
       )}
+      <Gaps
+        items={[
+          "Who sees which projects and states is to confirm (open point 7): until then everyone who may view Distribution Projects sees every project. Follow-up is written only by a bill's owner, its project's HOD or the MD.",
+          "A total that fails the data check (DP-E-01: below zero, or a share above 100%) reads “Data check” and is not shown; it is not yet written to a log.",
+        ]}
+      />
     </DistFrame>
   );
 }
