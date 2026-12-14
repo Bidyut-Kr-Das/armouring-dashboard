@@ -16,6 +16,7 @@ const ROUTES: Record<string, string[]> = {
   generate: ["generateDoc("], // write
   real: ["realGtpBlock("], // signed in
   preview: ["realGtpFile("], // signed in: one Real GTP file, shown in the page
+  compare: ["compareInfo(", "runCompare("], // GET the stored comparison: signed in; POST run one: write
   review: ["reviewStep("], // write
   upload: ["uploadBlock("], // write
   docket: ["authorized(request)"], // the old app's machine endpoint: Bearer JOB_SECRET

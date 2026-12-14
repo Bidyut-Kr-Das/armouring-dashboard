@@ -28,6 +28,7 @@ export const GTP_TABLES = {
       word("excelFiles", "Excel Files"),
       word("autoGtp", "AUTO GTP", { tones: { "Draft ready": "good", Running: "warning", Failed: "critical" } }),
       word("realGtps", "Real GTP"),
+      word("compare", "Compare"),
       word("orientation", "Orientation"),
       word("titleBlock", "Title Block"),
       word("generate", "Generate GTP"),
@@ -46,6 +47,7 @@ export const GTP_TABLES = {
         r.step AS "autoStep", r.message AS "autoMessage", r.counts::text AS "autoCounts",
         EXISTS (SELECT 1 FROM gtp_auto_run x WHERE x."recordId" = d."id" AND x.status = 'done') AS "hasDraft",
         CASE WHEN g.files IS NULL THEN 'No GTP' ELSE 'Has GTP' END AS "realGtps", g.files::text AS "realFiles",
+        CASE WHEN g.files IS NULL THEN 'No Real GTP' WHEN EXISTS (SELECT 1 FROM gtp_auto_run x WHERE x."recordId" = d."id" AND x.status = 'done') THEN 'Can compare' ELSE 'No draft' END AS "compare",
         'Portrait' AS "orientation",
         CASE d."titleBlockMode" WHEN 'custom' THEN 'Custom' WHEN 'none' THEN 'None' ELSE 'Standard' END AS "titleBlock", d."titleBlockCustomRows"::text AS "titleRows",
         CASE WHEN coalesce(d."generationVersion", 0) > 0 THEN 'Generated' ELSE 'Not generated' END AS "generate", coalesce(d."generationVersion", 0) AS "version",
@@ -93,6 +95,36 @@ export const GTP_TABLES = {
       FROM (SELECT x."result" FROM gtp_auto_run x WHERE x."recordId" = ${key ?? ""} AND x.status = 'done' ORDER BY x."createdAt" DESC LIMIT 1) r
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r."result"->'items') = 'array' THEN r."result"->'items' ELSE '[]'::jsonb END) WITH ORDINALITY AS i(item, ord)
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(i.item->'values') = 'array' THEN i.item->'values' ELSE '[]'::jsonb END) WITH ORDINALITY AS v(val, ord)
+    ) t`,
+    defaultOrder: Prisma.sql`"n" ASC`,
+    tiebreak: Prisma.sql`"n" ASC`,
+    defaultSort: null,
+    defaultSize: 100,
+    roles: [],
+  } satisfies SqlTableDef,
+  // The Compare window (app/gtp/_compare.tsx): the rows of the docket's newest stored comparison of its Real GTP file with
+  // its AUTO GTP draft (lib/gtp/compare.ts, written by lib/gtp/desk.ts runCompare), in the Real GTP's order. `scope.key`
+  // is the docket's id. Nothing else reads gtp_compare (migration 20261214210000_gtp_compare).
+  "gtp-compare-rows": {
+    name: "gtp-compare-rows",
+    title: "Real GTP against AUTO GTP",
+    columns: [
+      text("product", "Product"),
+      text("particulars", "Particulars"),
+      word("unit", "Unit"),
+      text("required", "Real required"),
+      text("offered", "Real offered"),
+      text("auto", "AUTO value"),
+      word("result", "Result", { tones: { Match: "good", Different: "critical", "Blank in AUTO": "warning", "Blank in Real": "neutral", "Only in Real": "warning", "Only in AUTO": "accent" } }),
+      text("reason", "Reason"),
+      { key: "n", label: "n", kind: "number", format: "int", hidden: true },
+    ],
+    source: ({ key }) => Prisma.sql`(
+      SELECT v.ord::int AS "n", coalesce(v.val->>'product', '') AS "product", coalesce(v.val->>'particulars', '') AS "particulars", coalesce(v.val->>'unit', '') AS "unit",
+        coalesce(v.val->>'required', '') AS "required", coalesce(v.val->>'offered', '') AS "offered", coalesce(v.val->>'auto', '') AS "auto",
+        coalesce(v.val->>'result', '') AS "result", coalesce(v.val->>'reason', '') AS "reason"
+      FROM (SELECT c."rows" FROM gtp_compare c WHERE c."recordId" = ${key ?? ""} ORDER BY c."createdAt" DESC, c."id" DESC LIMIT 1) r
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r."rows") = 'array' THEN r."rows" ELSE '[]'::jsonb END) WITH ORDINALITY AS v(val, ord)
     ) t`,
     defaultOrder: Prisma.sql`"n" ASC`,
     tiebreak: Prisma.sql`"n" ASC`,

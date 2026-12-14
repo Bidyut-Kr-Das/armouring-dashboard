@@ -98,8 +98,10 @@ export default async function GtpPage() {
     console.error("[GTP] list not read:", e);
   }
   // The AUTO GTP table of the preview window: its first page is asked for when a preview is opened (./_preview.tsx).
-  const autoDef = GTP_TABLES["gtp-auto-values"];
-  const auto: AutoTable = { table: autoDef.name, machine: "FLOW", title: autoDef.title, columns: clientColumns(autoDef), defaultSort: autoDef.defaultSort, defaultSize: autoDef.defaultSize };
+  // The same for the rows of the Compare window (./_compare.tsx).
+  const side = (def: (typeof GTP_TABLES)["gtp-auto-values" | "gtp-compare-rows"]): AutoTable => ({ table: def.name, machine: "FLOW", title: def.title, columns: clientColumns(def), defaultSort: def.defaultSort, defaultSize: def.defaultSize });
+  const auto = side(GTP_TABLES["gtp-auto-values"]);
+  const compare = side(GTP_TABLES["gtp-compare-rows"]);
   return (
     <FlowFrame>
       <FlowPage
@@ -109,7 +111,7 @@ export default async function GtpPage() {
         <Sources />
         {!mayWrite && <p className="text-label text-ink-2">{NO_GTP_WRITE}</p>}
         {table ? (
-          <GtpTable props={table} auto={auto} mayWrite={mayWrite} sender={user.name ?? ""} />
+          <GtpTable props={table} auto={auto} compare={compare} mayWrite={mayWrite} sender={user.name ?? ""} />
         ) : (
           <NotConnected message="The GTP list could not be read. If the GTP tables are not in this database yet, the GTP migration (20261214180000_gtp) has to be applied first.">
             Nothing else in the dashboard reads these tables, so the other pages are not affected.

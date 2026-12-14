@@ -9,6 +9,7 @@ import { ServerDataTable, ToneBadge, type ServerDataTableProps } from "@/compone
 import { Button, cn, Dash, FIELD, IconButton, Spinner } from "@/components/table/ui";
 import type { Row } from "@/lib/tables/shared";
 import { addGtpFiles, dropGtpFile, saveGtpField, saveGtpTitleBlock } from "./actions";
+import { CompareSheet } from "./_compare";
 import { PreviewSheet, type AutoTable } from "./_preview";
 
 // The cells of the gtp-dockets table that are buttons (laser-gtp-generation components/data-table/data-table-row.tsx,
@@ -439,7 +440,7 @@ function ReviewCell({ row, d, mayWrite, sender, refresh }: { row: Row; d: Docket
 }
 
 // ---------------------------------------------------------------- the table
-export function GtpTable({ props, auto, mayWrite, sender }: { props: ServerDataTableProps; auto: AutoTable; mayWrite: boolean; sender: string }) {
+export function GtpTable({ props, auto, compare, mayWrite, sender }: { props: ServerDataTableProps; auto: AutoTable; compare: AutoTable; mayWrite: boolean; sender: string }) {
   const router = useRouter();
   const [refresh] = useState(() => () => router.refresh());
   const [picks, setPicks] = useState<Record<string, Pick>>({});
@@ -485,6 +486,12 @@ export function GtpTable({ props, auto, mayWrite, sender }: { props: ServerDataT
               <PreviewSheet recordId={d.id} docket={d.docket} files={files} hasDraft={d.hasDraft} auto={auto} />
             </div>
           );
+        }),
+        // Compare is for every reader too: it opens the docket's last stored comparison; running one needs the edit.gtp right (checked on the server).
+        compare: cell((r, d) => {
+          const files = list<FileRef>(r.realFiles);
+          if (!files.length || !d.hasDraft) return <span className={muted}>{files.length ? "No AUTO GTP draft yet" : "No Real GTP file"}</span>;
+          return <CompareSheet recordId={d.id} docket={d.docket} files={files} mayWrite={mayWrite} table={compare} />;
         }),
         orientation: cell((r, d) =>
           mayWrite ? (

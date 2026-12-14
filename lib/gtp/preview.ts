@@ -59,8 +59,11 @@ const unxml = (s: string) =>
     return code <= 0x10ffff ? String.fromCodePoint(code) : all;
   });
 
-type Cell = { html: string; span: number; merge: "" | "restart" | "cont" };
+type Cell = { html: string; text: string; span: number; merge: "" | "restart" | "cont" };
 type Table = { rows: Cell[][]; row: Cell[]; cell: Cell | null };
+/** The document's top-level pieces in order, as plain text: a paragraph, or a table (cells with their span and vertical merge). */
+export type DocxCell = Pick<Cell, "text" | "span" | "merge">;
+export type DocxBlock = { text: string } | { rows: DocxCell[][] };
 
 const PAGE_STYLE =
   "body{font:13px/1.45 system-ui,sans-serif;color:#111;background:#fff;margin:16px}h2,h3,h4,h5,h6{margin:14px 0 6px}h2{font-size:17px}h3{font-size:15px}h4,h5,h6{font-size:13px}" +
@@ -73,6 +76,14 @@ const PAGE_STYLE =
  * download is the real document. Move to a full converter only if people need to read those here.
  */
 export async function docxToHtml(docx: Uint8Array): Promise<string> {
+  const { body } = await readDocx(docx);
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>${PAGE_STYLE}</style></head><body>${body}</body></html>`;
+}
+
+/** The same reading as plain text, for the comparison with the AUTO GTP (lib/gtp/compare.ts). A table inside a cell is left out. */
+export const docxBlocks = async (docx: Uint8Array): Promise<DocxBlock[]> => (await readDocx(docx)).blocks;
+
+async function readDocx(docx: Uint8Array): Promise<{ body: string; blocks: DocxBlock[] }> {
   const entry = (await JSZip.loadAsync(docx)).file("word/document.xml");
   if (!entry) throw new Error("Not a Word document");
   // The unpacked size as the zip states it (not in jszip's types): a small file must not unpack into gigabytes.
@@ -80,8 +91,9 @@ export async function docxToHtml(docx: Uint8Array): Promise<string> {
   const xml = await entry.async("string");
 
   let root = "";
+  const blocks: DocxBlock[] = [];
   const tables: Table[] = []; // the open tables, innermost last
-  let para: { html: string; style: string } | null = null;
+  let para: { html: string; text: string; style: string } | null = null;
   let inRun = false; // w:tab is also a tab stop in the paragraph's settings: only one inside a run is text
   let bold = false;
   let inText = false;
@@ -97,6 +109,9 @@ export async function docxToHtml(docx: Uint8Array): Promise<string> {
     const heading = Number(/^heading\s*(\d)$/i.exec(para.style)?.[1] ?? 0); // the style ids Word gives its own headings
     const tag = /^title$/i.test(para.style) ? "h2" : heading ? `h${Math.min(heading + 2, 6)}` : "p";
     if (para.html) write(`<${tag}>${para.html}</${tag}>`);
+    const cell = tables.at(-1)?.cell;
+    if (cell) cell.text += (cell.text && "\n") + para.text;
+    else if (!tables.length && para.text.trim()) blocks.push({ text: para.text });
     para = null;
   };
   const endTable = (t: Table) => {
@@ -125,6 +140,7 @@ export async function docxToHtml(docx: Uint8Array): Promise<string> {
       html += "</tr>";
     });
     write(html + "</table>");
+    if (!tables.length) blocks.push({ rows: t.rows.map((row) => row.map(({ text, span, merge }) => ({ text, span, merge }))) });
   };
 
   const token = /<(\/?)([\w:.-]+)([^>]*?)(\/?)>|([^<]+)/g; // every tag, or the text between two tags
@@ -133,7 +149,10 @@ export async function docxToHtml(docx: Uint8Array): Promise<string> {
     if (tag === "mc:Fallback") skip += close ? -1 : selfClosed ? 0 : 1;
     if (skip > 0 || tag === "mc:Fallback") continue;
     if (text !== undefined) {
-      if (inText && para) para.html += bold ? `<b>${esc(unxml(text))}</b>` : esc(unxml(text));
+      if (inText && para) {
+        para.html += bold ? `<b>${esc(unxml(text))}</b>` : esc(unxml(text));
+        para.text += unxml(text);
+      }
       continue;
     }
     const val = /\bw:val="([^"]*)"/.exec(attrs ?? "")?.[1] ?? "";
@@ -141,7 +160,7 @@ export async function docxToHtml(docx: Uint8Array): Promise<string> {
     switch (tag) {
       case "w:p":
         endPara(); // also a paragraph inside a paragraph (a text box)
-        if (!close && !selfClosed) para = { html: "", style: "" };
+        if (!close && !selfClosed) para = { html: "", text: "", style: "" };
         break;
       case "w:pStyle":
         if (para) para.style = unxml(val);
@@ -157,11 +176,17 @@ export async function docxToHtml(docx: Uint8Array): Promise<string> {
         inText = !close && !selfClosed;
         break;
       case "w:tab":
-        if (para && inRun) para.html += " ";
+        if (para && inRun) {
+          para.html += " ";
+          para.text += " ";
+        }
         break;
       case "w:br":
       case "w:cr":
-        if (para && inRun) para.html += "<br>";
+        if (para && inRun) {
+          para.html += "<br>";
+          para.text += "\n";
+        }
         break;
       case "w:tbl":
         endPara();
@@ -177,7 +202,7 @@ export async function docxToHtml(docx: Uint8Array): Promise<string> {
         break;
       case "w:tc":
         endPara();
-        if (t && !close) t.cell = { html: "", span: 1, merge: "" };
+        if (t && !close) t.cell = { html: "", text: "", span: 1, merge: "" };
         else if (t?.cell) {
           t.row.push(t.cell);
           t.cell = null;
@@ -192,5 +217,5 @@ export async function docxToHtml(docx: Uint8Array): Promise<string> {
     }
   }
   endPara();
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>${PAGE_STYLE}</style></head><body>${root}</body></html>`;
+  return { body: root, blocks };
 }

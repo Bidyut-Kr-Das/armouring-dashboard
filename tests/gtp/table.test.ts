@@ -41,11 +41,11 @@ beforeAll(async () => {
 const rows = async (q = "") => (await fetchRows(def, { ...defaultParams(def, "FLOW", ""), q, size: 100 }, db.env)).rows;
 
 describe("gtp-dockets table", () => {
-  it("is registered, for signed-in readers only, with the old app's 14 columns in its order", async () => {
+  it("is registered, for signed-in readers only, with the old app's 14 columns in its order, and Compare beside Real GTP", async () => {
     expect(TABLES["gtp-dockets"]).toBe(def);
     expect(def.columns.filter((c) => !c.hidden).map((c) => c.label)).toEqual([
       "Docket Number", "Utility", "Party Name", "Project Ref No", "Enquiry/Tender No", "Reference No/LOI No/PO No", "Project",
-      "Excel Files", "AUTO GTP", "Real GTP", "Orientation", "Title Block", "Generate GTP", "Review",
+      "Excel Files", "AUTO GTP", "Real GTP", "Compare", "Orientation", "Title Block", "Generate GTP", "Review",
     ]);
     expect(new Set(def.columns.map((c) => c.key)).size).toBe(def.columns.length);
     for (const [role, may] of [[null, false], ["viewer", true], ["technical", true], ["asset", false]] as const) expect(await mayRead(def, async () => role), String(role)).toBe(may);
@@ -55,14 +55,14 @@ describe("gtp-dockets table", () => {
     const [d1, d2, d3] = await rows();
     expect(d1).toMatchObject({
       id: "d1", docketNumber: "ENQ-00001-25-26", project: "Line 1", excelFiles: "Has files", autoGtp: "Running", autoStep: "Reading items", hasDraft: true,
-      realGtps: "Has GTP", titleBlock: "Custom", generate: "Generated", version: 2, review: "Approved", reviewStage: "approved", reviewVersion: 2, reviewAt: "2026-12-10T10:00:00Z",
+      realGtps: "Has GTP", compare: "Can compare", titleBlock: "Custom", generate: "Generated", version: 2, review: "Approved", reviewStage: "approved", reviewVersion: 2, reviewAt: "2026-12-10T10:00:00Z",
     });
     expect(JSON.parse(String(d1.files))).toEqual([{ id: "a1", name: "first.xlsx" }, { id: "a2", name: "second.xlsx" }]); // upload order; no link leaves the server
     expect(JSON.parse(String(d1.realFiles))).toEqual([{ id: "9001", name: "GTP filled.pdf" }]);
     expect(JSON.parse(String(d1.titleRows))).toEqual([{ label: "PACKAGE", value: "PKG-1" }]);
     // A run "running" for longer than 10 minutes stopped with its server.
     expect(d2).toMatchObject({ autoGtp: "Failed", autoMessage: "The run stopped before it finished. Start it again.", hasDraft: false, excelFiles: "No files", generate: "Not generated", review: "Not sent", titleBlock: "Standard" });
-    expect(d3).toMatchObject({ autoGtp: "Not run", realGtps: "No GTP", titleBlock: "Standard", version: 0, files: null });
+    expect(d3).toMatchObject({ autoGtp: "Not run", realGtps: "No GTP", compare: "No Real GTP", titleBlock: "Standard", version: 0, files: null });
   });
 
   it("searches the text fields and gives the old app's filter words", async () => {
