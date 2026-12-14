@@ -9,7 +9,8 @@ describe("Cable mfg unit new (Puja 14-Dec-26)", () => {
     for (const s of KHG_SECTIONS) expect(sectionOf(s.no)?.lines.length).toBeGreaterThan(0);
   });
   it("sits in Production right below Factory home, other tabs unchanged", () => {
-    const labels = stages().find((s) => s.key === "production")!.subs.map((t) => t.label);
-    expect(labels).toEqual(["Cards", "Club & Run", "Drum purchase", "PPC", "Material in", "Steel to bobbin", "Factory home", "Cable mfg unit new"]);
+    const labels = (p: "kgp" | "dhulagori") => stages(p).find((s) => s.key === "production")!.subs.map((t) => t.label);
+    expect(labels("kgp")).toEqual(["Cards", "Club & Run", "Drum purchase", "PPC", "Material in", "Steel to bobbin", "Factory home", "Cable mfg unit new"]);
+    expect(labels("dhulagori")).not.toContain("Cable mfg unit new"); // Kharagpur only (user, 14-Dec-26)
   });
 });

@@ -24,7 +24,7 @@ describe("navigation", () => {
   });
 
   it("lists a page once: no sub-process repeats a label within its stage", () => {
-    for (const s of stages()) {
+    for (const s of stages("kgp")) {
       const labels = s.subs.flatMap((t) => [t.label, ...(t.side ?? []).map((i) => i.label)]);
       expect(new Set(labels).size, s.key).toBe(labels.length);
     }

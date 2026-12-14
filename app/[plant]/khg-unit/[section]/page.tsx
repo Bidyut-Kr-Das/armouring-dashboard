@@ -21,7 +21,7 @@ export default async function KhgUnitSection({ params }: { params: Promise<{ pla
   const { section } = await params;
   const x = KHG_SECTIONS.find((s) => s.slug === section);
   const s = x && sectionOf(x.no);
-  if (!x || !s) notFound();
+  if (!x || !s || plant !== "kgp") notFound(); // Kharagpur only (user, 14-Dec-26)
   return (
     <KhgShell plant={plant} title={x.label}>
       <SubjectPanel s={s} />

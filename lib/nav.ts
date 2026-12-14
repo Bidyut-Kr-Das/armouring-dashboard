@@ -77,8 +77,8 @@ const ADMIN_SIDE: SideItem[] = [
 
 const flow = (label: string, path: string): SubTab => ({ label, path, abs: true, icon: "trophy" });
 
-/** The stages for one plant: the same for every plant (user, 12-Dec-26); a plant's extra pages (lib/plants.ts) are hidden, reachable by URL. */
-export const stages = (): Stage[] => [
+/** The stages for one plant: the same for every plant (user, 12-Dec-26) except Cable mfg unit new, Kharagpur only (user, 14-Dec-26); a plant's extra pages (lib/plants.ts) are hidden, reachable by URL. */
+export const stages = (plant: PlantId): Stage[] => [
   { key: "enquiry", label: "1 Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" }] },
   { key: "quotation", label: "2 Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" }] },
   {
@@ -111,7 +111,8 @@ export const stages = (): Stage[] => [
       { label: "Material in", path: "/factory/material", icon: "inbox" },
       { label: "Steel to bobbin", path: "/factory/steel", icon: "cylinder" },
       { label: "Factory home", path: "/factory", icon: "home", exact: true },
-      { label: "Cable mfg unit new", path: "/khg-unit", icon: "factory", side: KHG_UNIT_SIDE },
+      // Kharagpur's expansion brief: Kharagpur only (user, 14-Dec-26).
+      ...(plant === "kgp" ? [{ label: "Cable mfg unit new", path: "/khg-unit", icon: "factory", side: KHG_UNIT_SIDE } satisfies SubTab] : []),
     ],
   },
   // After production: inspection call, nomination, inspection report (user, 14-Dec-26).
@@ -138,7 +139,7 @@ const matches = (plant: PlantId, pathname: string, t: Place) =>
 /** The stage and sub-tab a path belongs to; the longest matching sub-tab wins. */
 export function locate(plant: PlantId, pathname: string): { stage: Stage | null; sub: SubTab | null } {
   let best: { stage: Stage; sub: SubTab } | null = null;
-  for (const stage of stages())
+  for (const stage of stages(plant))
     for (const sub of stage.subs) if (matches(plant, pathname, sub) && (!best || sub.path.length > best.sub.path.length)) best = { stage, sub };
   return best ?? { stage: null, sub: null };
 }
