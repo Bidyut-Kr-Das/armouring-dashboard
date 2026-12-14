@@ -1,5 +1,6 @@
 import { unstable_rethrow } from "next/navigation";
 import { connection } from "next/server";
+import { CircleSlash, Database, Equal, FileSpreadsheet, FileText, Flag, Inbox, Link2, ListChecks, MailCheck, ScanLine } from "lucide-react";
 import { FlowPage } from "@/components/flow/page";
 import { tableProps } from "@/components/table/server-table";
 import type { ServerDataTableProps } from "@/components/table/server-data-table";
@@ -18,54 +19,66 @@ export const metadata = { title: "GTP" };
 export const instant = false;
 
 const sheetLink = (id: string) => `https://docs.google.com/spreadsheets/d/${id}`;
-const a = "font-medium text-accent-ink hover:underline";
 
-/** Where an AUTO GTP draft gets each value and the rules it follows (lib/gtp/auto/sources.ts, draft.ts, run.ts), said on the page (user, 14-Dec-26). */
+/**
+ * Where a GTP gets its data and the rules an AUTO GTP draft follows (lib/gtp/auto/sources.ts, draft.ts, run.ts), as short cards above
+ * the table (user, 14-Dec-26). Keep each card to one line of title and one of text.
+ */
 function Sources() {
-  const sheet = (s: { id: string; tab: string; keyCol: string }, label: string, by: string) => (
-    <li>
-      <a className={a} href={sheetLink(s.id)} target="_blank" rel="noopener noreferrer">
-        {label}
-      </a>{" "}
-      (Google Sheet, tab &ldquo;{s.tab}&rdquo;): the rows whose column {s.keyCol} is {by}.
-    </li>
-  );
+  const sources: { icon: typeof Database; title: string; text: string; href?: string }[] = [
+    { icon: Inbox, title: "Dockets", text: "From Enquiries (Smartsheet Sales Enquiry 3)." },
+    { icon: ListChecks, title: "Items", text: "Smartsheet item lists ERP 2 to 11, found by docket." },
+    { icon: FileSpreadsheet, title: "Specification Master", text: "Matched by the item's ERP name.", href: sheetLink(SHEETS.specMaster.id) },
+    { icon: FileSpreadsheet, title: "Master BOM", text: "Matched by the item's ERP code.", href: sheetLink(SHEETS.bom.id) },
+    { icon: FileSpreadsheet, title: "Type tests", text: "Matched by the item's ERP code.", href: sheetLink(SHEETS.typeTest.id) },
+    { icon: Database, title: "Factory BOM", text: "Drum and packing length actually used (SFG)." },
+    { icon: FileText, title: "Tender papers", text: "Docket attachments, enquiry mails, Tenders app." },
+  ];
+  const rules: { icon: typeof Database; title: string; text: string }[] = [
+    { icon: Link2, title: "Every value has a source", text: "Tender, ERP, Spec Master, BOM, SFG or Type test." },
+    { icon: CircleSlash, title: "No source, no value", text: "It is left blank. Nothing is made up." },
+    { icon: Flag, title: "Unsure is flagged", text: "A value that needs a check says why." },
+    { icon: FileText, title: "Tender comes first", text: "Standard, core identification, marking, drum length." },
+    { icon: ListChecks, title: "Client format is followed", text: "Its rows, in its order." },
+    { icon: Equal, title: "Values are not changed", text: "Units and decimals stay as in the source." },
+    { icon: ScanLine, title: "Scanned PDFs are not read", text: "They are listed and flagged." },
+    { icon: MailCheck, title: "Nothing is mailed by itself", text: "Review, approval and client mail need a click." },
+  ];
+  const card = "flex items-start gap-3 rounded-control border border-line bg-surface px-3 py-2.5";
+  const Card = ({ icon: Icon, title, text, href }: (typeof sources)[number]) => {
+    const inner = (
+      <>
+        <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-accent-ink" />
+        <span className="min-w-0">
+          <span className="block text-label font-medium text-ink">
+            {title}
+            {href && <span aria-hidden> ↗</span>}
+          </span>
+          <span className="block text-caption text-ink-2">{text}</span>
+        </span>
+      </>
+    );
+    return href ? (
+      <a href={href} target="_blank" rel="noopener noreferrer" className={`${card} hover:border-ink-3`}>
+        {inner}
+        <span className="sr-only"> (opens the sheet in a new tab)</span>
+      </a>
+    ) : (
+      <div className={card}>{inner}</div>
+    );
+  };
+  const grid = "mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4";
   return (
-    <details open className="rounded-control border border-line bg-surface px-4 py-3 text-label text-ink-2">
-      <summary className="cursor-pointer font-medium text-ink">Data sources and rules of the GTP</summary>
-      <div className="mt-3 grid gap-4 lg:grid-cols-2">
-        <div>
-          <p className="font-medium text-ink">Where the data comes from (all read only)</p>
-          <ol className="mt-1 list-decimal space-y-1 pl-5">
-            <li>Dockets (docket, utility, party, project ref, tender no.): the Enquiries of this dashboard, which come from the Smartsheet &ldquo;Sales Enquiry 3&rdquo;.</li>
-            <li>Items of the docket: the Smartsheets named &ldquo;SALES ENQUIRY ITEM LIST ERP n&rdquo; (ERP 2 to ERP 11), searched by docket number, newest list first.</li>
-            {sheet(SHEETS.specMaster, "Specification Master", "the item's ERP name")}
-            {sheet(SHEETS.bom, "MASTER BOM", "the item's ERP code")}
-            {sheet(SHEETS.typeTest, "Type tests available", "the item's ERP code")}
-            <li>Factory BOM (drum and packing length actually used): the SFG data API, &ldquo;load_bom_data&rdquo;. If it cannot be reached the draft goes on without it.</li>
-            <li>Tender papers: the files attached to the docket&apos;s row in Sales Enquiry 3, the files of its enquiry mails, and what the Tenders and Match Emails apps hold for the docket. An app that does not answer is noted and skipped.</li>
-            <li>Real GTP column: the files attached in Sales Enquiry 3, opened from Smartsheet when clicked.</li>
-            <li>Excel Files column: the workbooks uploaded on this page; &ldquo;Generate&rdquo; builds the GTP from them, or from the AUTO draft.</li>
-          </ol>
-        </div>
-        <div>
-          <p className="font-medium text-ink">Rules an AUTO GTP draft follows</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            <li>Every value carries its source: Tender, ERP, Specification Master, BOM, SFG, Type test or a fixed constant.</li>
-            <li>A value with no source is left blank and counted as Missing. Nothing is invented.</li>
-            <li>A value that has a source but needs a person&apos;s check is Flagged, with the reason.</li>
-            <li>Standard, core identification, marking and drum length are taken from the tender when the tender states them.</li>
-            <li>A requirement read from a tender by the AI is kept with its file, page, clause and the words quoted, so it can be opened and checked.</li>
-            <li>A Specification Master row of another utility may be used, and is flagged as such.</li>
-            <li>When the tender gives the client&apos;s own blank GTP format, its rows and their order are followed.</li>
-            <li>Values stay as text exactly as the source has them: units, decimals and symbols are not changed.</li>
-            <li>A scanned PDF cannot be read (no OCR): it is listed and flagged, not guessed.</li>
-            <li>A docket item gets no GTP and is listed as skipped, with the reason, when it is marked DUPLICATE ITEM, has no ERP item proposed, or is noted as NO ERP CODE / NOT OUR PRODUCT.</li>
-            <li>Nothing is mailed by itself: review, approval and the client mail each need a person&apos;s click.</li>
-          </ul>
-        </div>
+    <section aria-label="Data sources and rules of the GTP" className="space-y-4">
+      <div>
+        <h2 className="text-label font-semibold text-ink">Where the data comes from</h2>
+        <div className={grid}>{sources.map((c) => <Card key={c.title} {...c} />)}</div>
       </div>
-    </details>
+      <div>
+        <h2 className="text-label font-semibold text-ink">Rules of an AUTO GTP</h2>
+        <div className={grid}>{rules.map((c) => <Card key={c.title} {...c} />)}</div>
+      </div>
+    </section>
   );
 }
 
