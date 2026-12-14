@@ -9,6 +9,7 @@ import { ServerDataTable, ToneBadge, type ServerDataTableProps } from "@/compone
 import { Button, cn, Dash, FIELD, IconButton, Spinner } from "@/components/table/ui";
 import type { Row } from "@/lib/tables/shared";
 import { addGtpFiles, dropGtpFile, saveGtpField, saveGtpTitleBlock } from "./actions";
+import { PreviewSheet, type AutoTable } from "./_preview";
 
 // The cells of the gtp-dockets table that are buttons (laser-gtp-generation components/data-table/data-table-row.tsx,
 // auto-gtp-cell.tsx, review-cell.tsx and its two dialogs), on the shared table. A reader without the edit.gtp right
@@ -438,7 +439,7 @@ function ReviewCell({ row, d, mayWrite, sender, refresh }: { row: Row; d: Docket
 }
 
 // ---------------------------------------------------------------- the table
-export function GtpTable({ props, mayWrite, sender }: { props: ServerDataTableProps; mayWrite: boolean; sender: string }) {
+export function GtpTable({ props, auto, mayWrite, sender }: { props: ServerDataTableProps; auto: AutoTable; mayWrite: boolean; sender: string }) {
   const router = useRouter();
   const [refresh] = useState(() => () => router.refresh());
   const [picks, setPicks] = useState<Record<string, Pick>>({});
@@ -462,6 +463,15 @@ export function GtpTable({ props, mayWrite, sender }: { props: ServerDataTablePr
     <ServerDataTable
       {...props}
       edit={mayWrite ? { key: "id", save: saveGtpField } : undefined}
+      // For every reader, with or without the edit.gtp right: the preview only reads.
+      rowActions={{
+        header: "Preview",
+        width: 110,
+        cell: cell((r, d) => {
+          const real = list<FileRef>(r.realFiles);
+          return real.length || d.hasDraft ? <PreviewSheet recordId={d.id} docket={d.docket} files={real} hasDraft={d.hasDraft} auto={auto} /> : <Dash />;
+        }),
+      }}
       cells={{
         excelFiles: cell((r, d) => <FilesCell d={d} mayWrite={mayWrite} refresh={refresh} />),
         autoGtp: cell((r, d) => <AutoCell row={r} d={d} mayWrite={mayWrite} refresh={refresh} />),

@@ -127,10 +127,17 @@ export async function fileOf(db: Db, user: GtpUser, attachmentId: string): Promi
 
 /** Only the GTP files the daily job listed may be opened from Smartsheet, not every attachment of the sheet. */
 export async function realGtpBlock(db: Db, user: GtpUser, id: string): Promise<Fail | null> {
+  const file = await realGtpFile(db, user, id);
+  return file.ok ? null : file;
+}
+
+/** The same check, with the file's name as the daily job listed it (the preview is chosen by it). */
+export async function realGtpFile(db: Db, user: GtpUser, id: string): Promise<{ ok: true; name: string } | Fail> {
   const no = viewBlock(user);
   if (no) return no;
   if (!/^\d+$/.test(id)) return fail("Bad attachment id.");
-  return (await db.query(`SELECT 1 FROM gtp_smartsheet_file WHERE "id" = $1`, [id])).rows.length ? null : fail("Not a GTP file from the last refresh.", 404);
+  const r = await db.query(`SELECT "name" FROM gtp_smartsheet_file WHERE "id" = $1`, [id]);
+  return r.rows.length ? { ok: true, name: String(r.rows[0].name ?? "") } : fail("Not a GTP file from the last refresh.", 404);
 }
 
 // ---------------------------------------------------------------- generate

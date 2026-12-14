@@ -7,9 +7,11 @@ import type { ServerDataTableProps } from "@/components/table/server-data-table"
 import { NotConnected } from "@/components/ui/not-connected";
 import { SHEETS } from "@/lib/gtp/auto/sources";
 import { mayWriteGtp, NO_GTP_WRITE } from "@/lib/gtp/desk";
+import { clientColumns } from "@/lib/tables/defs";
 import { GTP_TABLES } from "@/lib/tables/defs-gtp";
 import { requireFlowUser } from "../flow/_auth";
 import { FlowFrame } from "../flow/_frame";
+import type { AutoTable } from "./_preview";
 import { GtpTable } from "./_table";
 
 // The GTP page: the Laser GTP Generation Dashboard (laser-gtp-generation app/page.tsx), merged 14-Dec-26. One row per
@@ -95,6 +97,9 @@ export default async function GtpPage() {
     unstable_rethrow(e);
     console.error("[GTP] list not read:", e);
   }
+  // The AUTO GTP table of the preview window: its first page is asked for when a preview is opened (./_preview.tsx).
+  const autoDef = GTP_TABLES["gtp-auto-values"];
+  const auto: AutoTable = { table: autoDef.name, machine: "FLOW", title: autoDef.title, columns: clientColumns(autoDef), defaultSort: autoDef.defaultSort, defaultSize: autoDef.defaultSize };
   return (
     <FlowFrame>
       <FlowPage
@@ -104,7 +109,7 @@ export default async function GtpPage() {
         <Sources />
         {!mayWrite && <p className="text-label text-ink-2">{NO_GTP_WRITE}</p>}
         {table ? (
-          <GtpTable props={table} mayWrite={mayWrite} sender={user.name ?? ""} />
+          <GtpTable props={table} auto={auto} mayWrite={mayWrite} sender={user.name ?? ""} />
         ) : (
           <NotConnected message="The GTP list could not be read. If the GTP tables are not in this database yet, the GTP migration (20261214180000_gtp) has to be applied first.">
             Nothing else in the dashboard reads these tables, so the other pages are not affected.
