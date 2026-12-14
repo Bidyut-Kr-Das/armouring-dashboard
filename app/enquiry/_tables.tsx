@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import type { Row } from "@/lib/tables/shared";
+import { deskLinks } from "@/lib/flow/types";
 import { editHref } from "./_access";
 import { checkMailNowAction, createFromMailAction, ignoreMailAction, linkMailAction, type MailActionResponse } from "./actions";
 import { editEnquiry } from "./docket/actions";
@@ -18,8 +19,9 @@ const DocketLink = ({ docket }: { docket: string }) => (docket ? <Link href={edi
  * The enquiry list with laser-tender's edits in its rows (app/page.tsx:1652-1960): Allocated To from the assignee names – permanent
  * once set, and the same party's other unallocated dockets follow – Status, Email, Subject and Contact as text, Reverse Auction and
  * Lost / Still Scope as choices ("Awarded" comes from the contract, so it is not a choice). `clear` = the choice that empties a cell.
+ * `mayCost`: "Draft costing" on each row (app/page.tsx:2034-2046, the admin only there) – opens the docket's costing page, which has the run button.
  */
-export function EnquiriesTable({ props, assignees, clear }: { props: ServerDataTableProps; assignees: string[]; clear: string }) {
+export function EnquiriesTable({ props, assignees, clear, mayCost }: { props: ServerDataTableProps; assignees: string[]; clear: string; mayCost: boolean }) {
   return (
     <ServerDataTable
       {...props}
@@ -33,6 +35,20 @@ export function EnquiriesTable({ props, assignees, clear }: { props: ServerDataT
           return r.success ? null : (r.error ?? "Could not save the change.");
         },
       }}
+      rowActions={
+        mayCost
+          ? {
+              header: "Costing",
+              width: 130,
+              cell: (r) =>
+                str(r.docketNumber) ? (
+                  <Link href={deskLinks.costing(str(r.docketNumber))} className={link}>
+                    Draft costing<span className="sr-only"> of {str(r.docketNumber)}</span>
+                  </Link>
+                ) : null,
+            }
+          : undefined
+      }
     />
   );
 }

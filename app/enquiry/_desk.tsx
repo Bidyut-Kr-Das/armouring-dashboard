@@ -39,7 +39,8 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
     rowLink: enquiries ? { path: "/enquiry/docket", key: "docketNumber" } : undefined,
   };
   // Those who may edit enquiries edit in the rows, as in laser-tender's list; everyone else reads the same table.
-  const table = mayEdit ? <EnquiriesTable props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} /> : <ServerTable {...options} />;
+  // "Draft costing" on the rows needs the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts): the admin, who may also edit.
+  const table = mayEdit ? <EnquiriesTable props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} /> : <ServerTable {...options} />;
   return (
     <FlowFrame>
       <FlowPage title={page.label} subtitle={(await readPageSummaries(db))[summaryKey(page)] ?? page.summary} updated={(await deskFreshness(db, page.table)) || undefined} actions={mayEdit ? <><RefreshButton /><AllocateButton /></> : undefined}>
