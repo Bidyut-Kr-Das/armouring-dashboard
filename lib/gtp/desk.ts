@@ -82,7 +82,7 @@ export async function addFiles(
   if (no) return no;
   if (!Array.isArray(files) || !files.length || files.length > GTP_FILES_PER_UPLOAD) return fail(`Add 1 to ${GTP_FILES_PER_UPLOAD} files.`);
   if (!(await docketExists(db, String(id)))) return fail("Docket not found.", 404);
-  const rows: unknown[][] = [];
+  const rows: { i: number; name: string; url: string; type: string; size: number }[] = [];
   for (const f of files as { pathname?: unknown; name?: unknown }[]) {
     const pathname = String(f?.pathname ?? "");
     const name = String(f?.name ?? "").slice(0, 200);
@@ -91,17 +91,17 @@ export async function addFiles(
     const stored = await info(pathname);
     if (!stored) return fail("A file did not reach the store. Try again.");
     if (stored.size > GTP_FILE_MAX_BYTES) return fail(`${name} is larger than ${GTP_FILE_MAX_BYTES / 1024 / 1024} MB.`);
-    rows.push([id, name, pathname, stored.contentType, stored.size]);
+    rows.push({ i: rows.length, name, url: pathname, type: stored.contentType, size: stored.size });
   }
-  const out: { id: string; name: string }[] = [];
-  // One at a time: upload order is the order of the tables in the document.
-  for (const row of rows) {
-    const r = await db.query(
-      `INSERT INTO gtp_attachment ("id", "recordId", "name", "url", "type", "size", "createdAt", "updatedAt") VALUES (${NEW_ID}, $1, $2, $3, $4, $5, clock_timestamp() AT TIME ZONE 'UTC', ${UTC_NOW}) RETURNING "id", "name"`,
-      row,
-    );
-    out.push(r.rows[0]);
-  }
+  // Upload order is the order of the tables in the document (read by "createdAt", then "id"): each file is a millisecond after the one before.
+  const made = await db.query(
+    `INSERT INTO gtp_attachment ("id", "recordId", "name", "url", "type", "size", "createdAt", "updatedAt")
+     SELECT ${NEW_ID}, $1, r."name", r."url", r."type", r."size", ${UTC_NOW} + r."i" * interval '1 millisecond', ${UTC_NOW}
+     FROM json_to_recordset($2::json) AS r("i" int, "name" text, "url" text, "type" text, "size" int) ORDER BY r."i"
+     RETURNING "id", "name", "url"`,
+    [id, json(rows)],
+  );
+  const out = rows.map((f) => made.rows.find((m: { url: string }) => m.url === f.url)).map((m: { id: string; name: string }) => ({ id: m.id, name: m.name }));
   return { ok: true, files: out };
 }
 
@@ -219,7 +219,7 @@ export async function reviewStep(db: Db, user: GtpUser, body: Record<string, unk
   try {
     // Read first: without the gtp_mail table this fails before any mail goes out.
     const latest: { stage: string; version: number } | undefined = (
-      await db.query(`SELECT "stage", "version" FROM gtp_mail WHERE "recordId" = $1 ORDER BY "createdAt" DESC LIMIT 1`, [recordId]).catch(() => {
+      await db.query(`SELECT "stage", "version" FROM gtp_mail WHERE "recordId" = $1 ORDER BY "createdAt" DESC, ("stage" = 'client') DESC, ("stage" = 'approved') DESC LIMIT 1`, [recordId]).catch(() => {
         throw new Error("Could not read the review history. If the gtp_mail table is not created yet, apply the GTP migration.");
       })
     ).rows[0];
