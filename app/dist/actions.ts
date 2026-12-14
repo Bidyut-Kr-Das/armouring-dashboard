@@ -10,7 +10,7 @@ import { db } from "@/lib/db";
 import { billDetail } from "@/lib/dist/data";
 import { mayFollow, type ContactForm } from "@/lib/dist/followup";
 import { REMINDER_SETTING } from "@/lib/dist/reminder";
-import { assignProject, logContact, setOwner } from "@/lib/dist/store";
+import { assignProject, logContact, setHod, setOwner } from "@/lib/dist/store";
 
 async function me() {
   const user = (await auth())?.user;
@@ -45,6 +45,17 @@ export async function changeOwner(billNo: string, ownerUserId: string): Promise<
   const to = text(ownerUserId) ? await owner(text(ownerUserId)) : null;
   if (text(ownerUserId) && !to) return "Choose a user who may follow up bills (role Projects).";
   const why = await setOwner(db, { billNo: text(billNo), ownerUserId: to, who: m.who });
+  if (!why) changed();
+  return why;
+}
+
+/** Set or clear ("") a project's HOD: directors and the MD (the same right as a bill's owner). */
+export async function changeHod(projectId: string, hodUserId: string): Promise<string | null> {
+  const m = await me();
+  if (!m || !can(m.user, "edit.distOwner")) return "Only the directors and the MD can set a project's HOD.";
+  const to = text(hodUserId) ? await owner(text(hodUserId)) : null;
+  if (text(hodUserId) && !to) return "Choose a user who may follow up bills (role Projects).";
+  const why = await setHod(db, { projectId: text(projectId), hodUserId: to, who: m.who });
   if (!why) changed();
   return why;
 }

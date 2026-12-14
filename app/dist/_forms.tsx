@@ -4,7 +4,7 @@ import { useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { MODES, nextStages, type ContactForm, type Stage } from "@/lib/dist/followup";
-import { addContact, assignProjectBills, changeOwner, setReminder } from "./actions";
+import { addContact, assignProjectBills, changeHod, changeOwner, setReminder } from "./actions";
 
 export type Choice = { id: string; label: string };
 
@@ -155,6 +155,41 @@ export function AssignProject({ projects, owners }: { projects: Choice[]; owners
       </Field>
       <Button type="submit" loading={x.pending}>
         Assign
+      </Button>
+      <Said error={x.error} done={x.done} />
+    </Form>
+  );
+}
+
+/** A project's HOD (directors and the MD): the website user who may follow up its bills and gets its flags. */
+export function HodEntry({ projects, owners }: { projects: (Choice & { hodUserId: string | null })[]; owners: Choice[] }) {
+  const [projectId, setProject] = useState("");
+  const [to, setTo] = useState("");
+  const x = useAct();
+  return (
+    <Form className="flex flex-wrap items-end gap-3" onSubmit={() => x.run(async () => ({ error: await changeHod(projectId, to), done: "HOD saved." }))}>
+      <Field label="Project">
+        <Select
+          value={projectId}
+          onChange={(e) => {
+            setProject(e.target.value);
+            setTo(projects.find((p) => p.id === e.target.value)?.hodUserId ?? "");
+          }}
+          required
+        >
+          <option value="">Choose a project</option>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="HOD">
+        <OwnerSelect value={to} onChange={setTo} owners={owners} blank="No HOD" />
+      </Field>
+      <Button type="submit" loading={x.pending}>
+        Save HOD
       </Button>
       <Said error={x.error} done={x.done} />
     </Form>

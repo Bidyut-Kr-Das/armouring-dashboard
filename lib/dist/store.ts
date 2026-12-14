@@ -102,6 +102,17 @@ export async function setOwner(db: DistDb, o: { billNo: string; ownerUserId: str
   return found.n ? null : "No such bill.";
 }
 
+/** Sets or clears a project's HOD (a website user: he may follow up the project's bills and gets its flags); logged with old and new. Null = done. */
+export async function setHod(db: DistDb, o: { projectId: string; hodUserId: string | null; who: string }): Promise<string | null> {
+  const [found] = await db.$queryRaw<{ n: number }[]>(Prisma.sql`
+    WITH old AS (SELECT id, hod_user_id FROM dist_project WHERE id = ${o.projectId}),
+         u AS (UPDATE dist_project p SET hod_user_id = ${o.hodUserId} FROM old WHERE p.id = old.id RETURNING p.id),
+         c AS (INSERT INTO dist_change ("by", tbl, key, field, old_value, new_value)
+               SELECT ${o.who}::text, 'dist_project', old.id, 'hod_user_id', old.hod_user_id, ${o.hodUserId}::text FROM old, u WHERE old.hod_user_id IS DISTINCT FROM ${o.hodUserId}::text)
+    SELECT count(*)::int AS n FROM old`);
+  return found.n ? null : "No such project.";
+}
+
 /** Gives every open bill of a project that has no owner to one owner (the first step to "no bill without an owner"). Returns how many. */
 export async function assignProject(db: DistDb, o: { projectId: string; ownerUserId: string; who: string }): Promise<number> {
   return db.$executeRaw(Prisma.sql`

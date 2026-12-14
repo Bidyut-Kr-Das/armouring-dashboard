@@ -20,7 +20,11 @@ export const instant = false;
  */
 export default async function DistBillPage({ params }: { params: Promise<{ billNo: string }> }) {
   await connection();
-  const billNo = decodeURIComponent((await params).billNo);
+  const raw = (await params).billNo;
+  let billNo = raw;
+  try {
+    billNo = decodeURIComponent(raw);
+  } catch {} // a bill no with a bare "%" is taken as written
   const user = await requireDistUser(`/dist/bill/${encodeURIComponent(billNo)}`);
   const bill = await billDetail(db, billNo).catch(() => null);
   if (!bill || !isStage(bill.stage)) notFound();

@@ -241,6 +241,19 @@ export const DIST_TABLES = {
       WHERE c.tbl = 'dist_bill' AND c.key = ${key ?? ""}::text) t`,
     5,
   ),
+  // The website's own log outside one bill (scope key = the dist_change "tbl" names, comma-separated): reminder mails sent and the
+  // switch ("reminder,setting"), project HODs ("dist_project"), flags, rules. Ground rule 4: every change is logged and can be seen.
+  "dist-changes": def(
+    "dist-changes", "Log",
+    [{ key: "at", label: "When", kind: "time" }, date("day", "Day"), text("by", "By"), pick("tbl", "Of"), text("key", "Which"), pick("field", "What"), text("oldValue", "Old"), text("newValue", "New"), int("id", "No")],
+    { key: "id", dir: "desc" }, "id",
+    ({ key }) => q`(
+      SELECT c.id::int AS id, c.at, ${day(q`c.at AT TIME ZONE 'Asia/Kolkata'`)} AS "day", c."by", c.tbl, c.key, c.field,
+             coalesce(${person("o")}, c.old_value) AS "oldValue", coalesce(${person("n")}, c.new_value) AS "newValue"
+      FROM dist_change c LEFT JOIN users o ON c.field LIKE '%user_id' AND o.id = c.old_value LEFT JOIN users n ON c.field LIKE '%user_id' AND n.id = c.new_value
+      WHERE c.tbl = ANY(string_to_array(${key ?? ""}::text, ','))) t`,
+    5,
+  ),
   // Locations (page 15). Scope key "jmr" = JMR done but survey not done (DP-D-02), "nosup" = no HOD / supervisor (DP-D-03).
   "dist-locations": def(
     "dist-locations", "Locations",

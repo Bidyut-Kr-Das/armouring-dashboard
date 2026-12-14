@@ -9,7 +9,7 @@ import { STAGES } from "@/lib/dist/followup";
 import { distPage } from "@/lib/dist/pages";
 import { dueBills, reminderOn, reminders, REMINDER_SETTING } from "@/lib/dist/reminder";
 import { int } from "@/lib/format";
-import { AssignProject, ReminderSwitch } from "../_forms";
+import { AssignProject, HodEntry, ReminderSwitch } from "../_forms";
 import { DistFrame, distFresh, DistNotConnected, money, requireDistUser } from "../_shell";
 
 export const metadata = { title: "Bill follow-up – Distribution projects" };
@@ -36,10 +36,11 @@ export default async function DistFollowupPage() {
     );
   const assign = can(user, "edit.distOwner");
   const today = plantToday();
-  const [stages, owners, unowned, setting, due] = await Promise.all([
+  const [stages, owners, unowned, projects, setting, due] = await Promise.all([
     stageCounts(db),
     assign ? db.user.findMany({ where: { role: { in: rolesWith("edit.distFollowup") } }, select: { id: true, name: true, email: true }, orderBy: { email: "asc" } }) : [],
     assign ? db.distProject.findMany({ where: { bills: { some: { balance: { gt: 0 }, ownerUserId: null } } }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [],
+    assign ? db.distProject.findMany({ select: { id: true, name: true, hodUserId: true }, orderBy: { name: "asc" } }) : [],
     db.setting.findUnique({ where: { key: REMINDER_SETTING } }),
     dueBills(db, today),
   ]);
@@ -79,6 +80,11 @@ export default async function DistFollowupPage() {
           )}
         </Panel>
       )}
+      {assign && (
+        <Panel id="hod" title="Project HOD" subtitle="The HOD of a project may follow up all its bills and gets its flags. HODs are users with the Projects role (Admin → Users). Every change is logged">
+          <HodEntry projects={projects.map((x) => ({ id: x.id, label: x.name, hodUserId: x.hodUserId }))} owners={owners.map((o) => ({ id: o.id, label: o.name ?? o.email }))} />
+        </Panel>
+      )}
       <Panel
         id="reminder"
         title="Daily reminder"
@@ -89,6 +95,9 @@ export default async function DistFollowupPage() {
           Due today: {int(due.length)} {due.length === 1 ? "bill" : "bills"} with {int(mails.length)} {mails.length === 1 ? "owner" : "owners"}. Bills without an owner get no reminder.
         </p>
         {can(user, "edit.settings") && <ReminderSwitch on={on} />}
+        <div className="mt-4">
+          <ServerTable name="dist-changes" machineCode="DIST" plant="kgp" scopeKey="reminder,setting" />
+        </div>
       </Panel>
     </DistFrame>
   );

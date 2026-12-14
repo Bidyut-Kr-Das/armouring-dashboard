@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { billDetail, stageCounts } from "../../lib/dist/data.ts";
 import { mayFollow, type ContactForm } from "../../lib/dist/followup.ts";
 import { dueBills, reminderOn, reminders } from "../../lib/dist/reminder.ts";
-import { assignProject, importExtract, logContact, setOwner } from "../../lib/dist/store.ts";
+import { assignProject, importExtract, logContact, setHod, setOwner } from "../../lib/dist/store.ts";
 import { DIST_TABLES } from "../../lib/tables/defs-dist.ts";
 import { defaultParams } from "../../lib/tables/params.ts";
 import { fetchRows } from "../../lib/tables/query.ts";
@@ -77,6 +77,18 @@ describe("owners", () => {
     const owners = await db.pg.query<{ bill_no: string; owner_user_id: string | null }>(`SELECT bill_no, owner_user_id FROM dist_bill ORDER BY bill_no`);
     expect(owners.rows.map((r) => r.owner_user_id)).toEqual(["u1", null, "u2"]);
     expect((await changes()).length).toBe(2);
+  });
+  it("a project's HOD is set and logged; the HOD may then follow up its bills; the log table names him", async () => {
+    expect(await setHod(db, { projectId: "P1", hodUserId: "u1", who: "md@example.com" })).toBeNull();
+    expect(await setHod(db, { projectId: "P1", hodUserId: "u1", who: "md@example.com" })).toBeNull();
+    expect(await setHod(db, { projectId: "NOPE", hodUserId: "u1", who: "md@example.com" })).toBe("No such project.");
+    const bill = (await billDetail(db, "B-1"))!;
+    expect(bill).toMatchObject({ hodUserId: "u1", hod: "Owner One", ownerUserId: null });
+    expect(mayFollow({ id: "u1", md: false, follow: true }, bill)).toBe(true);
+    expect(mayFollow({ id: "u2", md: false, follow: true }, bill)).toBe(false);
+    expect(await rows("dist-changes", "dist_project,reminder")).toMatchObject([{ by: "md@example.com", tbl: "dist_project", key: "P1", field: "hod_user_id", oldValue: null, newValue: "Owner One" }]);
+    await importExtract(db, EXTRACT); // an import never touches the HOD
+    expect((await billDetail(db, "B-1"))!.hodUserId).toBe("u1");
   });
   it("stage counts are of open bills", async () => {
     expect(await stageCounts(db)).toEqual([{ stage: "Followup Yet To Do", bills: 2, os: 8_00_00_000 }]);
