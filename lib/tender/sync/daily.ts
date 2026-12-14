@@ -8,7 +8,7 @@ import { runGsheetsSync, type GsheetsResult } from "./gsheets.ts";
 import { runSupplyHistorySync, type SupplyCounts } from "./supply-history.ts";
 import { runLogisticsSync, type LogisticsResult } from "./logistics.ts";
 
-const TX_MS = 10 * 60_000; // a whole tab / ERP table / sheet is one transaction
+const TX_MS = 30 * 60_000; // a whole tab / ERP table / sheet is one transaction; an item sheet (10,000 rows, one by one to Neon) took over 10 min from the office (14-Dec-26)
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export const istDate = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
