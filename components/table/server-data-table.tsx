@@ -141,6 +141,47 @@ function EditCell({ column, value, save }: { column: ClientColumn; value: Row[st
   );
 }
 
+/** A text cell that is typed into: Enter or leaving the box saves, Escape gives up; on failure the stored value comes back and it says why. */
+function EditTextCell({ column, value, save }: { column: ClientColumn; value: Row[string]; save: (value: string) => Promise<string | null> }) {
+  const [stored, setStored] = useState(value === null ? "" : String(value));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <span className="inline-flex w-full items-center gap-2">
+      <input
+        aria-label={column.label}
+        className={cn(FIELD, "h-7 w-full min-w-24 px-1.5 text-xs")}
+        defaultValue={stored}
+        disabled={busy}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") {
+            e.currentTarget.value = stored;
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={async (e) => {
+          const input = e.currentTarget;
+          const next = input.value.trim();
+          if (next === stored) return;
+          setBusy(true);
+          const why = await save(next).catch(() => "Could not save. Try again.");
+          setBusy(false);
+          setError(why);
+          if (why) input.value = stored;
+          else setStored(next);
+        }}
+      />
+      {busy && <Spinner className="size-3" />}
+      {error && (
+        <span role="alert" className="text-xs text-bad" title={error}>
+          Not saved
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** The view a table opens on (from the page's URL), already checked by the server. */
 export type StartView = Partial<Pick<TableParams, "q" | "sort" | "dir" | "filters" | "text" | "range">>;
 
@@ -273,6 +314,8 @@ export function ServerDataTable({
             edit && c.edit ? (
               // Keyed by row id and value, so a new page or a reload shows the stored value.
               <EditCell key={`${String(r[edit.key])}:${String(r[c.key])}`} column={c} value={r[c.key]} save={(v) => edit.save(String(r[edit.key]), c.key, v)} />
+            ) : edit && c.editText ? (
+              <EditTextCell key={`${String(r[edit.key])}:${String(r[c.key])}`} column={c} value={r[c.key]} save={(v) => edit.save(String(r[edit.key]), c.key, v)} />
             ) : (
               <LinkedCell column={c} row={r} plant={linkPlant} />
             )),

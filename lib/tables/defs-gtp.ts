@@ -1,0 +1,69 @@
+import { Prisma } from "../generated/prisma/client.ts";
+import type { ColumnDef, SqlTableDef } from "./defs.ts";
+
+// The GTP page's table (app/gtp; laser-gtp-generation components/data-table/data-table-container.tsx COLUMNS), 14-Dec-26.
+// Same columns, order and filter words as the old app. Registered in TABLES (defs.ts); signed-in readers only (roles: []).
+// The hidden columns carry what the row's buttons need (app/gtp/_table.tsx): file lists as JSON text, the latest AUTO GTP
+// run and the latest review step. Column names inside the SQL are the source's (migration 20261214180000_gtp).
+
+const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", search: true, ...o });
+const word = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...o });
+const hidden = (key: string): ColumnDef => ({ key, label: key, kind: "text", hidden: true });
+
+/** A run still "running" after this long stopped with its server (laser-gtp-generation app/api/auto-gtp/route.ts STALE_MS). */
+export const GTP_RUN_STALE_MINUTES = 10;
+
+export const GTP_TABLES = {
+  "gtp-dockets": {
+    name: "gtp-dockets",
+    title: "Dockets",
+    columns: [
+      text("docketNumber", "Docket Number"),
+      text("utility", "Utility"),
+      text("partyName", "Party Name"),
+      text("projectRefNo", "Project Ref No"),
+      text("enquiryTenderNo", "Enquiry/Tender No"),
+      text("loiNo", "Reference No/LOI No/PO No", { editText: true }),
+      text("project", "Project", { editText: true }),
+      word("excelFiles", "Excel Files"),
+      word("autoGtp", "AUTO GTP", { tones: { "Draft ready": "good", Running: "warning", Failed: "critical" } }),
+      word("realGtps", "Real GTP"),
+      word("orientation", "Orientation"),
+      word("titleBlock", "Title Block"),
+      word("generate", "Generate GTP"),
+      word("review", "Review", { tones: { "In review": "warning", Approved: "good", "Sent to client": "good" } }),
+      hidden("id"), hidden("files"), hidden("realFiles"), hidden("titleRows"),
+      hidden("autoStep"), hidden("autoMessage"), hidden("autoCounts"), { key: "hasDraft", label: "hasDraft", kind: "bool", hidden: true },
+      { key: "version", label: "version", kind: "number", format: "int", hidden: true },
+      hidden("reviewStage"), { key: "reviewVersion", label: "reviewVersion", kind: "number", format: "int", hidden: true }, hidden("reviewSentTo"), hidden("reviewAt"),
+    ],
+    // "createdAt" is a timestamp without zone holding UTC (written by Prisma), so "now" is taken in UTC too.
+    source: () => Prisma.sql`(
+      SELECT d."id" AS "id", d."docketNumber" AS "docketNumber", d."utility" AS "utility", d."partyName" AS "partyName", d."projectRefNo" AS "projectRefNo",
+        d."enquiryTenderNo" AS "enquiryTenderNo", d."loiNo" AS "loiNo", d."Project" AS "project",
+        CASE WHEN f.files IS NULL THEN 'No files' ELSE 'Has files' END AS "excelFiles", f.files::text AS "files",
+        CASE r.status WHEN 'running' THEN 'Running' WHEN 'done' THEN 'Draft ready' WHEN 'failed' THEN 'Failed' ELSE 'Not run' END AS "autoGtp",
+        r.step AS "autoStep", r.message AS "autoMessage", r.counts::text AS "autoCounts",
+        EXISTS (SELECT 1 FROM gtp_auto_run x WHERE x."recordId" = d."id" AND x.status = 'done') AS "hasDraft",
+        CASE WHEN g.files IS NULL THEN 'No GTP' ELSE 'Has GTP' END AS "realGtps", g.files::text AS "realFiles",
+        'Portrait' AS "orientation",
+        CASE d."titleBlockMode" WHEN 'custom' THEN 'Custom' WHEN 'none' THEN 'None' ELSE 'Standard' END AS "titleBlock", d."titleBlockCustomRows"::text AS "titleRows",
+        CASE WHEN coalesce(d."generationVersion", 0) > 0 THEN 'Generated' ELSE 'Not generated' END AS "generate", coalesce(d."generationVersion", 0) AS "version",
+        CASE m.stage WHEN 'review' THEN 'In review' WHEN 'approved' THEN 'Approved' WHEN 'client' THEN 'Sent to client' ELSE 'Not sent' END AS "review",
+        m.stage AS "reviewStage", m.version AS "reviewVersion", m."sentTo" AS "reviewSentTo", to_char(m."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "reviewAt"
+      FROM gtp_docket d
+      LEFT JOIN LATERAL (SELECT json_agg(json_build_object('id', a."id", 'name', a."name") ORDER BY a."createdAt", a."id") AS files FROM gtp_attachment a WHERE a."recordId" = d."id") f ON true
+      LEFT JOIN LATERAL (SELECT json_agg(json_build_object('id', s."id", 'name', s."name") ORDER BY s."name") AS files FROM gtp_smartsheet_file s WHERE s."docketNumber" = d."docketNumber") g ON true
+      LEFT JOIN LATERAL (
+        SELECT CASE WHEN x.status = 'running' AND x."createdAt" < (now() AT TIME ZONE 'UTC') - make_interval(mins => ${GTP_RUN_STALE_MINUTES}) THEN 'failed' ELSE x.status END AS status,
+          x.step, CASE WHEN x.status = 'running' AND x."createdAt" < (now() AT TIME ZONE 'UTC') - make_interval(mins => ${GTP_RUN_STALE_MINUTES}) THEN 'The run stopped before it finished. Start it again.' ELSE x.message END AS message, x.counts
+        FROM gtp_auto_run x WHERE x."recordId" = d."id" ORDER BY x."createdAt" DESC LIMIT 1) r ON true
+      LEFT JOIN LATERAL (SELECT y.stage, y.version, y."sentTo", y."createdAt" FROM gtp_mail y WHERE y."recordId" = d."id" ORDER BY y."createdAt" DESC LIMIT 1) m ON true
+    ) t`,
+    defaultOrder: Prisma.sql`"docketNumber" ASC NULLS LAST`,
+    tiebreak: Prisma.sql`"id" ASC`,
+    defaultSort: { key: "docketNumber", dir: "asc" },
+    defaultSize: 25,
+    roles: [],
+  } satisfies SqlTableDef,
+};

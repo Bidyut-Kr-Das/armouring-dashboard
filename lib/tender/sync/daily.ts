@@ -24,6 +24,7 @@ export interface DailyResult {
   supply?: { status: "ok" | "failed"; reason?: string } & Partial<SupplyCounts>;
   logistics?: { status: "ok" | "partial" | "failed"; reason?: string } & Partial<LogisticsResult>;
   recost?: { status: "ok" | "partial" | "failed"; checked?: number; revised?: string[]; failed?: string[]; reason?: string };
+  gtp?: import("../../gtp/sync.ts").GtpSyncResult;
   durationMs: number;
 }
 
@@ -134,6 +135,18 @@ export async function runTenderDaily(client: PrismaClient, opts: { allocate?: bo
       } catch (err) {
         result.recost = { status: "failed", reason: msg(err) };
         console.error("[TenderDaily] Recost of unsent offers failed:", msg(err));
+      }
+    }
+
+    // GTP page (lib/gtp/sync.ts; the old GTP app's "Sync" button): new dockets from the enquiry table just refreshed, and the
+    // GTP-named files on the Sales Enquiry rows. On its own, never part of `success`. Not in a dry run or a single-step run.
+    if (!only && !dryRun) {
+      try {
+        const [{ runGtpSync }, { fetchGtpAttachments }] = await Promise.all([import("../../gtp/sync.ts"), import("../../gtp/auto/sources.ts")]);
+        result.gtp = await runGtpSync(db, fetchGtpAttachments);
+      } catch (err) {
+        result.gtp = { status: "failed", reason: msg(err) };
+        console.error("[TenderDaily] GTP docket sync failed:", msg(err));
       }
     }
 

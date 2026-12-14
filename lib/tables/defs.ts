@@ -18,6 +18,7 @@ import { PRICE_MOVE_TABLES } from "./defs-price-move.ts";
 import { ENQUIRY_WRITE_TABLES } from "./defs-enquiry-write.ts";
 import { MARKETING_TABLES } from "./defs-marketing.ts";
 import { DIST_TABLES } from "./defs-dist.ts";
+import { GTP_TABLES } from "./defs-gtp.ts";
 
 // The whitelist. Table names, column names and SQL sources reach the database only from this file;
 // request input is only ever matched against it and bound as values.
@@ -40,6 +41,7 @@ import { DIST_TABLES } from "./defs-dist.ts";
 // the search box. Formatting is `format`; nothing page-specific goes into the table component.
 //
 // MORE (column fields, ServerTable props):
+//   - Text edit: { key: "loiNo", ..., editText: true } -> with an EditSpec (as for `edit` dropdowns) the cell is typed into; Enter or leaving it saves.
 //   - Link:   { key: "prodOrder", ..., href: "/factory/orders" }  -> /<plant>/factory/orders/<value>. `hrefKey: "id"` links
 //             by another column's value; give that column `hidden: true` if it is not to be shown (it is still fetched).
 //   - Web link: { key: "driveLink", ..., link: true } -> an http(s) value shows as "Open" (new tab); the export keeps the address.
@@ -76,6 +78,8 @@ export type ColumnDef = {
   words?: readonly [string, string];
   /** Editable by an admin through a dropdown of these values (a bool column: "true" / "false"). */
   edit?: readonly string[];
+  /** Editable as free text by a reader given an EditSpec (a text column): click, type, Enter or click away saves. */
+  editText?: boolean;
   /** The cell links to `/<plant>${href}/<value>` (href without the plant, e.g. "/factory/orders"); an href without the leading
    *  slash is from the site root, no plant (e.g. "quotation/costing" -> /quotation/costing/<value>). */
   href?: string;
@@ -312,12 +316,13 @@ export const TABLES = {
   ...ENQUIRY_WRITE_TABLES,
   ...MARKETING_TABLES,
   ...DIST_TABLES,
+  ...GTP_TABLES,
 } satisfies Record<string, TableDef>;
 
 export type TableName = keyof typeof TABLES;
 export const isTableName = (s: string): s is TableName => Object.hasOwn(TABLES, s);
 
 /** What the browser needs to draw the table. No SQL crosses to the client. */
-export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "words" | "edit" | "search" | "href" | "hrefKey" | "link" | "tones" | "hidden">;
+export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "words" | "edit" | "editText" | "search" | "href" | "hrefKey" | "link" | "tones" | "hidden">;
 export const clientColumns = (def: TableDef): ClientColumn[] =>
-  def.columns.map(({ key, label, kind, format, words, edit, search, href, hrefKey, link, tones, hidden }) => ({ key, label, kind, format, words, edit, search, href, hrefKey, link, tones, hidden }));
+  def.columns.map(({ key, label, kind, format, words, edit, editText, search, href, hrefKey, link, tones, hidden }) => ({ key, label, kind, format, words, edit, editText, search, href, hrefKey, link, tones, hidden }));

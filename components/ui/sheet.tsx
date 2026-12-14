@@ -13,7 +13,22 @@ const SPRING = { type: "spring", bounce: 0, duration: 0.35 } as const;
  * (user, 10-Dec-26). Native <dialog>: focus stays inside, Escape and the scrim close it. Enters from the right and
  * leaves the same way (spatial consistency); reduced motion fades instead.
  */
-export function SettingsSheet({ title = "Settings", label = "Settings", children }: { title?: string; label?: string; children: ReactNode }) {
+export function SettingsSheet({
+  title = "Settings",
+  label = "Settings",
+  icon = <Settings2 className="size-3.5" aria-hidden />,
+  size,
+  disabled,
+  children,
+}: {
+  title?: string;
+  label?: string;
+  /** The opening button's icon, size and state: for a sheet that is a form of one table row (GTP title block, GTP mail). */
+  icon?: ReactNode;
+  size?: "sm" | "md";
+  disabled?: boolean;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
   const reduce = useReducedMotion();
@@ -24,8 +39,8 @@ export function SettingsSheet({ title = "Settings", label = "Settings", children
 
   return (
     <>
-      <Button onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}>
-        <Settings2 className="size-3.5" aria-hidden />
+      <Button size={size} disabled={disabled} onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}>
+        {icon}
         {label}
       </Button>
       <dialog
