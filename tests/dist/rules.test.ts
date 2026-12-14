@@ -73,6 +73,14 @@ describe("contractor payment control (phase P3)", () => {
     const [{ id }] = (await rows("dist-flags", "open")) as { id: number }[];
     await flagAct(db, { id, act: "waive", text: "Measured at site", who: "md@example.com" });
     expect(await c1()).toMatchObject({ payCheck: "MD approved", approvedBy: "md@example.com", paidAfterFlag: null });
+    // The MD's yes lasts while the gap does: bills back within consumption close the waiver, and a new gap asks the MD again.
+    await db.pg.exec(`UPDATE dist_contractor_bill SET qty = 3312 WHERE id = 'CB1'`);
+    expect(await runFlags(db)).toMatchObject({ failing: 0, closed: 1 });
+    expect((await c1()).payCheck).toBe("No gap");
+    expect(await rows("dist-flags", "closed")).toMatchObject([{ status: "Done", closedBy: "rule check (was waived by md@example.com)" }]);
+    await db.pg.exec(`UPDATE dist_contractor_bill SET qty = 4000 WHERE id = 'CB1'`);
+    expect(await runFlags(db)).toMatchObject({ raised: 1 });
+    expect(await c1()).toMatchObject({ payCheck: "Ask the MD before paying (DP-B-01)", approvedBy: null });
   });
 });
 

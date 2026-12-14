@@ -23,6 +23,8 @@ const STEPS: { title: string; subtitle: string; table: TableName; scopeKey?: str
 
 /**
  * One project traced from LOA to payment on one screen (guide section 8, phase P4 "done when").
+ * shortcut: no link to production orders, dispatch or cost centres – the extract has no key joining a project to them; build it when the key is named (open point 1).
+ * shortcut: the in-app assistant ("Ask") does not answer about Distribution Projects – its questions and tools are the plant's (lib/assistant); add them once the data is live and the tally is confirmed.
  * shortcut: the steps are filtered by the project's name, so two projects with one name would show together; give the tables a project scope if that happens.
  */
 export default async function DistProjectPage({ params }: { params: Promise<{ id: string }> }) {
@@ -54,6 +56,9 @@ export default async function DistProjectPage({ params }: { params: Promise<{ id
       <NotConnected message="Not connected: production orders, dispatch and cost centres of this project">
         The link from an EPC project to the cable / conductor production orders made for it, their dispatch, and its cost centres (purchase, logistics, raw material, consumables) needs a key that joins the two – the
         project&apos;s code on the production order or the cost centre. The extract does not carry one yet, so nothing is shown here and nothing is guessed.
+      </NotConnected>
+      <NotConnected message="Not connected: the assistant (Ask) for Distribution Projects">
+        The in-app assistant answers about the plant&apos;s plan, cards and rules only. It does not yet answer about projects, bills, flags or the DP rules; that is added once the extract is live and the headline figures are confirmed.
       </NotConnected>
     </DistFrame>
   );

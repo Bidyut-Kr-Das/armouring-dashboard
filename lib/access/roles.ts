@@ -26,7 +26,7 @@ export const PERMISSIONS = [
   { key: "edit.system", label: "Edit system", hint: "System set-up: sync schedules, technical switches" },
   { key: "edit.connections", label: "Edit data connections", hint: "Connect sources and start a sync" },
   { key: "edit.distFollowup", label: "Follow up project bills", hint: "Log a contact and move the stage on own bills and own projects' bills (/dist)" },
-  { key: "edit.distOwner", label: "Assign bill owners", hint: "Set or change the follow-up owner of a project bill (/dist)" },
+  { key: "edit.distOwner", label: "Assign bill owners", hint: "Set or change the follow-up owner of a project bill and the HOD of a project (/dist)" },
   { key: "edit.distAudit", label: "Audit remark on project flags", hint: "Write an audit remark on a Distribution Projects red flag (/dist/flags)" },
   { key: "edit.users", label: "Manage users", hint: "Users, roles and the admin pages" },
   { key: "approve", label: "Approve", hint: "The MD's approvals (lots, decisions)" },
