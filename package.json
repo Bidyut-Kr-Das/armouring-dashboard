@@ -22,6 +22,7 @@
     "flow:sync": "node scripts/flow-sync.ts",
     "khg:sync": "node scripts/khg-sync.ts",
     "tender:copy": "node scripts/tender-copy.ts",
+    "gtp:copy": "node scripts/gtp-copy.ts",
     "sync:tender": "node scripts/tender-sync.ts",
     "postinstall": "prisma generate"
   },
@@ -52,6 +53,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "postgres": "3.4.7",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^5.1.0"
