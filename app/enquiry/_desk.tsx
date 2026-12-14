@@ -1,9 +1,11 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import { FlowPage } from "@/components/flow/page";
+import { FlowPage, LinkSwitch } from "@/components/flow/page";
 import { ServerTable, tableProps, type TableOptions } from "@/components/table/server-table";
 import { CLEAR_EDIT } from "@/lib/tables/defs-tender";
 import { allocatedToOptions } from "@/lib/tender/enquiry-detail";
+import { readAssignedCounts } from "@/lib/tender/enquiry-edit";
+import { prismaDb } from "@/lib/tender/sql";
 import { EnquiriesTable } from "./_tables";
 import type { TableName } from "@/lib/tables/defs";
 import { TENDER_PAGES, tenderPage, type TenderStage } from "@/lib/tender/pages";
@@ -27,7 +29,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   if (!page) notFound();
   const user = await requireFlowUser(`/${stage}/${slug}`);
   if (page.roles && !page.roles.includes(user.role ?? "")) notFound(); // e.g. Asset: the roles that may view everything
-  const status = (await searchParams).status;
+  const { status, allocatedTo } = await searchParams;
   // The enquiry list (laser-tender home): a row opens its docket page; "Refresh data" and "Allocate tender" for those who may edit enquiries.
   const enquiries = page.table === "tq-enquiries";
   const mayEdit = enquiries && (can(user, "edit.enquiry") || can(user, "edit.tender"));
@@ -35,7 +37,8 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
     name: page.table as TableName,
     machineCode: "FLOW",
     plant: "kgp",
-    initialFilters: typeof status === "string" && status ? { status: [status] } : undefined,
+    // ?allocatedTo= (the "Assigned tenders by person" links below): one person's enquiries; empty = the unallocated ones
+    initialFilters: typeof status === "string" && status ? { status: [status] } : enquiries && typeof allocatedTo === "string" ? { allocatedTo: [allocatedTo] } : undefined,
     rowLink: enquiries ? { path: "/enquiry/docket", key: "docketNumber" } : undefined,
   };
   // Those who may edit enquiries edit in the rows, as in laser-tender's list; everyone else reads the same table.
@@ -44,9 +47,29 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   return (
     <FlowFrame>
       <FlowPage title={page.label} subtitle={(await readPageSummaries(db))[summaryKey(page)] ?? page.summary} updated={(await deskFreshness(db, page.table)) || undefined} actions={mayEdit ? <><RefreshButton /><AllocateButton /></> : undefined}>
+        {enquiries && <AssignedTenders path={`/${stage}/${slug}`} current={typeof allocatedTo === "string" ? allocatedTo : ALL} />}
         {stage === "logistics" ? <LogisticsGate>{table}</LogisticsGate> : table}
       </FlowPage>
     </FlowFrame>
+  );
+}
+
+const ALL = "*";
+
+/**
+ * laser-tender app/page.tsx:1143-1183 "Assigned tenders by person": how many enquiries each person has, and the unallocated ones;
+ * a click opens the list on that person. There the counts followed the list's other filters; here they are over every enquiry
+ * (the Allocated To filter of the table has the counts under the filters in use).
+ */
+async function AssignedTenders({ path, current }: { path: string; current: string }) {
+  const { unallocated, people } = await readAssignedCounts(prismaDb(db));
+  const option = (value: string, label: string, count: number) => ({ value, label: `${label} ${count.toLocaleString("en-IN")}`, href: `${path}?allocatedTo=${encodeURIComponent(value)}` });
+  return (
+    <LinkSwitch
+      label="Assigned tenders by person"
+      current={current}
+      options={[{ value: ALL, label: "All", href: path }, option("", "Unallocated", unallocated), ...people.map((p) => option(p.name, p.name, p.count))]}
+    />
   );
 }
 

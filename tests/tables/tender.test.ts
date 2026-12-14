@@ -9,9 +9,10 @@ import { isWebLink } from "../../lib/tables/shared.ts";
 import { PGlite } from "@electric-sql/pglite";
 import type { Prisma } from "../../lib/generated/prisma/client.ts";
 import { defaultParams } from "../../lib/tables/params.ts";
-import { fetchRows } from "../../lib/tables/query.ts";
+import { fetchFacet, fetchRows } from "../../lib/tables/query.ts";
 import { ON_OFFICE_SERVER, shownAttachment } from "../../lib/tender/attachment.ts";
-import { checkValue, EDIT_COLUMNS, type EditField } from "../../lib/tender/enquiry-edit.ts";
+import { checkValue, EDIT_COLUMNS, readAssignedCounts, type EditField } from "../../lib/tender/enquiry-edit.ts";
+import type { Db } from "../../lib/tender/sql.ts";
 import { schemaSql } from "../tender/_schema.ts";
 
 const ASSET = [...new Set([...rolesWith("view.asset"), ...rolesWith("view.all")])];
@@ -134,10 +135,29 @@ describe("enquiry list against the database (PGlite)", () => {
     expect(sheetRows(def.columns, page.rows).flat().join("|")).not.toContain("ENC1.");
     // laser-tender app/page.tsx:1073-1078: Tenders 2 (Tender, Laser Tender), Purchases 1, Unclassified 2 (Budgetary, blank), With Quotation 2 (" " is none)
     expect(page.stats).toEqual([
-      { label: "Total Records", value: 5 }, { label: "Tenders", value: 2 }, { label: "Purchases", value: 1 }, { label: "Unclassified", value: 2 }, { label: "With Quotation", value: 2 },
+      { label: "Total Records", value: 5 }, { label: "Tenders", value: 2, note: "incl. Laser Tender" }, { label: "Purchases", value: 1 },
+      { label: "Unclassified", value: 2, note: "Budgetary or blank type" }, { label: "With Quotation", value: 2 },
     ]);
     const tenders = await fetchRows(def, { ...defaultParams(def, "FLOW"), filters: { tenderPurchase: ["Tender"] } }, { client, since: new Date() });
     expect(tenders.stats?.map((s) => s.value)).toEqual([1, 1, 0, 0, 1]);
+
+    // laser-tender app/page.tsx:37,846-875: "A, B" counts for both people; no name (no row, NULL, blank) = unallocated; a deleted enquiry is not counted
+    await pg.exec(`
+      UPDATE "SmartsheetTender" SET "allocatedTo" = 'PRITIKANA' WHERE id = '1';
+      UPDATE "SmartsheetTender" SET "allocatedTo" = ' TASHMITA ,PRITIKANA,' WHERE id = '2';
+      UPDATE "SmartsheetTender" SET "allocatedTo" = ' ' WHERE id = '3';
+      INSERT INTO enquiry (docket_no, deleted_at) VALUES ('ENQ-9', now());
+      INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo") VALUES ('4', now(), 'ENQ-4', 'AKASH'), ('9', now(), 'ENQ-9', 'AKASH');`);
+    expect(await readAssignedCounts(pg as unknown as Db)).toEqual({ unallocated: 2, people: [{ name: "PRITIKANA", count: 2 }, { name: "AKASH", count: 1 }, { name: "TASHMITA", count: 1 }] });
+    // the list's own Allocated To filter offers and matches the same names, with the same counts
+    const env = { client, since: new Date() };
+    expect((await fetchFacet(def, "allocatedTo", defaultParams(def, "FLOW"), "", 0, env)).options).toEqual([
+      { value: "", count: 2 }, { value: "PRITIKANA", count: 2 }, { value: "AKASH", count: 1 }, { value: "TASHMITA", count: 1 },
+    ]);
+    const dockets = async (who: string) => (await fetchRows(def, { ...defaultParams(def, "FLOW"), filters: { allocatedTo: [who] } }, env)).rows.map((r) => r.docketNumber).sort();
+    expect(await dockets("PRITIKANA")).toEqual(["ENQ-1", "ENQ-2"]);
+    expect(await dockets("TASHMITA")).toEqual(["ENQ-2"]);
+    expect(await dockets("")).toEqual(["ENQ-3", "ENQ-5"]);
     await pg.close();
   });
 });

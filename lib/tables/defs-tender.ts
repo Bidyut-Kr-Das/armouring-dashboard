@@ -185,7 +185,9 @@ export const TENDER_TABLES = {
              nullif(btrim(e.utility), '') AS "utility", nullif(btrim(e.quotation_no), '') AS "quotationNumber", t."contractNo" AS "contractNo",
              -- laser-tender app/page.tsx:100-111,157-163: a contract makes it "Awarded", whatever was set.
              CASE WHEN nullif(btrim(t."contractNo"), '') IS NOT NULL THEN 'Awarded' ELSE nullif(btrim(t."LostStillScope"), '') END AS "lostStillScope", ${ymd("e.quotation_date")} AS "quotationDate", nullif(btrim(e.account_holder), '') AS "accountHolder",
-             t."allocatedTo" AS "allocatedTo", t.status AS "status", ${edited("emailId", "enquiry_from_email")} AS "emailId",
+             t."allocatedTo" AS "allocatedTo", t.status AS "status",
+             -- laser-tender app/page.tsx:37,775-781: Allocated To may hold several names ("A, B"); its filter offers and matches each name
+             ARRAY(SELECT btrim(x) FROM unnest(string_to_array(coalesce(t."allocatedTo", ''), ',')) x WHERE btrim(x) <> '') AS "allocatedToArr", ${edited("emailId", "enquiry_from_email")} AS "emailId",
              ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNo",
              t."reverseAuctionApplicable" AS "reverseAuction", t."cvaValue" AS "cvaValue", nullif(btrim(e.enquiry_category), '') AS "tenderPurchase",
              t."proposedErpItemName" AS "itemName", t."proposedQty" AS "tenderQty", t."priceBasis" AS "priceBasis",
@@ -205,7 +207,7 @@ export const TENDER_TABLES = {
       dayCol("quotationDate", "Quotation Date"),
       text("accountHolder", "Account Holder"),
       // laser-tender app/page.tsx:1652-1960: the list's own edits (lib/tender/enquiry-edit.ts EDIT_COLUMNS); the page gives the names.
-      text("allocatedTo", "Allocated To", { edit: [] }),
+      text("allocatedTo", "Allocated To", { edit: [], array: true }),
       text("status", "Status", { editText: true }),
       text("emailId", "Email Id", { editText: true }),
       text("emailSubjectLine", "Email Subject Line", { editText: true }),
@@ -226,9 +228,9 @@ export const TENDER_TABLES = {
     // (budgetary or blank), by subtraction as there. There over every enquiry; here over the rows that match, as every stats tile.
     stats: [
       { label: "Total Records", sql: Prisma.sql`count(*)` },
-      { label: "Tenders", sql: Prisma.sql`count(*) FILTER (WHERE "tenderPurchase" ILIKE '%tender%')` },
+      { label: "Tenders", note: "incl. Laser Tender", sql: Prisma.sql`count(*) FILTER (WHERE "tenderPurchase" ILIKE '%tender%')` },
       { label: "Purchases", sql: Prisma.sql`count(*) FILTER (WHERE "tenderPurchase" ILIKE '%purchase%')` },
-      { label: "Unclassified", sql: Prisma.sql`count(*) - count(*) FILTER (WHERE "tenderPurchase" ILIKE '%tender%') - count(*) FILTER (WHERE "tenderPurchase" ILIKE '%purchase%')` },
+      { label: "Unclassified", note: "Budgetary or blank type", sql: Prisma.sql`count(*) - count(*) FILTER (WHERE "tenderPurchase" ILIKE '%tender%') - count(*) FILTER (WHERE "tenderPurchase" ILIKE '%purchase%')` },
       { label: "With Quotation", sql: Prisma.sql`count(*) FILTER (WHERE "quotationNumber" <> '')` },
     ],
   }),

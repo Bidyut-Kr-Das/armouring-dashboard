@@ -14,7 +14,7 @@ import { DataTable } from "./data-table";
 import { Button, cn, Dash, FIELD, Spinner } from "./ui";
 import type { ColumnFilterType, DataTableColumn, FilterOptions, FilterState } from "./types";
 
-type Page = { rows: Row[]; total: number; stats?: { label: string; value: number }[] };
+type Page = { rows: Row[]; total: number; stats?: { label: string; value: number; note?: string }[] };
 type State = Omit<TableParams, "machine">;
 type Facet = { options: FacetOption[]; hasMore: boolean; loading: boolean; failed: boolean; oq: string };
 
@@ -377,7 +377,7 @@ export function ServerDataTable({
         <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]" role="status">
           {stats.map((s) => (
             <div key={s.label} className="rounded-panel border border-line-2 bg-surface p-3">
-              <Stat label={s.label} value={s.value.toLocaleString("en-IN")} />
+              <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
             </div>
           ))}
         </div>

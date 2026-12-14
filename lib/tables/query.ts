@@ -65,7 +65,7 @@ export function buildOrderBy(def: SqlTableDef, p: TableParams): Prisma.Sql {
 }
 
 /** One page of rows and the total that match. */
-export async function fetchRows(def: TableDef, p: TableParams, env: QueryEnv): Promise<{ rows: Row[]; total: number; stats?: { label: string; value: number }[] }> {
+export async function fetchRows(def: TableDef, p: TableParams, env: QueryEnv): Promise<{ rows: Row[]; total: number; stats?: { label: string; value: number; note?: string }[] }> {
   if (isRowsDef(def)) return memoryPage(def, await def.rows({ machine: p.machine, since: env.since, key: p.key }), p);
   const source = def.source({ machine: p.machine, since: env.since, key: p.key });
   const where = buildWhere(def, p);
@@ -79,7 +79,7 @@ export async function fetchRows(def: TableDef, p: TableParams, env: QueryEnv): P
   ]);
   const n = counted.n;
   return {
-    ...(def.stats ? { stats: def.stats.map((st, i) => ({ label: st.label, value: Number(counted[`s${i}`] ?? 0) })) } : {}),
+    ...(def.stats ? { stats: def.stats.map((st, i) => ({ label: st.label, value: Number(counted[`s${i}`] ?? 0), ...(st.note && { note: st.note }) })) } : {}),
     rows: rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : (v as Row[string])]))),
     total: n,
   };
