@@ -115,7 +115,7 @@ describe("contract, logistics and asset desks (laser-tender merge, part 2)", () 
 });
 
 describe("enquiry list against the database (PGlite)", () => {
-  it("attachment: a plain link stays, an encrypted office-server path is never sent (page, filter values and export read the same rows)", { timeout: 60_000 }, async () => {
+  it("attachment: a plain link stays, an encrypted office-server path is never sent (page, filter values and export read the same rows); the count tiles", { timeout: 60_000 }, async () => {
     expect([shownAttachment("ENC1.aXY=.dGFn.ZGF0YQ=="), shownAttachment(" https://drive.example/f "), shownAttachment("  "), shownAttachment(null)]).toEqual([ON_OFFICE_SERVER, "https://drive.example/f", null, null]);
     const pg = new PGlite();
     await pg.exec(schemaSql());
@@ -131,6 +131,12 @@ describe("enquiry list against the database (PGlite)", () => {
     expect(page.rows.map((r) => r.attachment)).toEqual([ON_OFFICE_SERVER, "https://drive.example/f", null, null, null]);
     expect(JSON.stringify(page.rows)).not.toContain("ENC1.");
     expect(sheetRows(def.columns, page.rows).flat().join("|")).not.toContain("ENC1.");
+    // laser-tender app/page.tsx:1073-1078: Tenders 2 (Tender, Laser Tender), Purchases 1, Unclassified 2 (Budgetary, blank), With Quotation 2 (" " is none)
+    expect(page.stats).toEqual([
+      { label: "Total Records", value: 5 }, { label: "Tenders", value: 2 }, { label: "Purchases", value: 1 }, { label: "Unclassified", value: 2 }, { label: "With Quotation", value: 2 },
+    ]);
+    const tenders = await fetchRows(def, { ...defaultParams(def, "FLOW"), filters: { tenderPurchase: ["Tender"] } }, { client, since: new Date() });
+    expect(tenders.stats?.map((s) => s.value)).toEqual([1, 1, 0, 0, 1]);
     await pg.close();
   });
 });

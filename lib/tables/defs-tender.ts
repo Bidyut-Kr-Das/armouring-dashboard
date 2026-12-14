@@ -219,6 +219,15 @@ export const TENDER_TABLES = {
     defaultOrder: Prisma.sql`"enquiryDate" DESC NULLS LAST`,
     defaultSort: { key: "enquiryDate", dir: "desc" },
     tiebreak: Prisma.sql`"docketNumber" DESC`,
+    // laser-tender app/page.tsx:1073-1078,1090-1111: the type holds the word (so "Laser Tender" is a tender); Unclassified = the rest
+    // (budgetary or blank), by subtraction as there. There over every enquiry; here over the rows that match, as every stats tile.
+    stats: [
+      { label: "Total Records", sql: Prisma.sql`count(*)` },
+      { label: "Tenders", sql: Prisma.sql`count(*) FILTER (WHERE "tenderPurchase" ILIKE '%tender%')` },
+      { label: "Purchases", sql: Prisma.sql`count(*) FILTER (WHERE "tenderPurchase" ILIKE '%purchase%')` },
+      { label: "Unclassified", sql: Prisma.sql`count(*) - count(*) FILTER (WHERE "tenderPurchase" ILIKE '%tender%') - count(*) FILTER (WHERE "tenderPurchase" ILIKE '%purchase%')` },
+      { label: "With Quotation", sql: Prisma.sql`count(*) FILTER (WHERE "quotationNumber" <> '')` },
+    ],
   }),
   // app/enquiries/mails: one list, the page's views are the Status filter.
   "tq-enquiry-mails": def({
