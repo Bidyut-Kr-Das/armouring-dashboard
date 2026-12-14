@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { dbFor } from "../lib/db.ts";
 import { distTotals } from "../lib/dist/data.ts";
 import type { Extract } from "../lib/dist/import.ts";
+import { runFlags } from "../lib/dist/rules.ts";
 import { importExtract } from "../lib/dist/store.ts";
 import { tallyLines } from "../lib/dist/tally.ts";
 
@@ -25,6 +26,7 @@ const db = dbFor("kgp"); // company level: the dist_* tables are in the main sch
 try {
   const results = await importExtract(db, JSON.parse(readFileSync(file, "utf8")) as Extract);
   console.table(results);
+  console.log("Rule check:", await runFlags(db)); // the flags follow the data just loaded (approved rules only)
   if (process.argv.includes("--tally")) console.table(tallyLines(await distTotals(db)));
   if (results.some((r) => !r.ok)) process.exitCode = 1;
 } finally {

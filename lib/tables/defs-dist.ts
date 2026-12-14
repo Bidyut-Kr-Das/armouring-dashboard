@@ -254,6 +254,40 @@ export const DIST_TABLES = {
       WHERE c.tbl = ANY(string_to_array(${key ?? ""}::text, ','))) t`,
     5,
   ),
+  // Red flags (/dist/flags, phase P2). Scope key "open" = every open flag, "closed" = done and waived, a user id = his open flags.
+  // "Goes to" is the rule's own "on fail"; the audit remark is the latest one written on the flag (kept in dist_change).
+  "dist-flags": def(
+    "dist-flags", "Red flags",
+    [int("id", "No"), pick("rule", "Rule"), text("message", "Flag"), text("project", "Project"), text("ref", "Of"), text("owner", "Owner"), pick("goesTo", "Goes to"), date("raised", "Raised"), int("age", "Days open"),
+      pick("status", "Status", { Open: "critical", "Waived by the MD": "warning", Done: "good" }), text("auditRemark", "Audit remark"), text("closedBy", "Closed by"), date("closedOn", "Closed on")],
+    { key: "age", dir: "desc" }, "id",
+    ({ key }) => q`(
+      SELECT f.id::int AS id, f.rule_code AS rule, f.message, coalesce(p.name, f.project_id) AS project, f.ref_key AS ref, ${person("u")} AS owner, r.on_fail AS "goesTo",
+             ${day(q`f.raised_at AT TIME ZONE 'Asia/Kolkata'`)} AS raised, CASE WHEN f.status = 'open' THEN (${TODAY} - (f.raised_at AT TIME ZONE 'Asia/Kolkata')::date)::int END AS age,
+             CASE f.status WHEN 'open' THEN 'Open' WHEN 'waived' THEN 'Waived by the MD' ELSE 'Done' END AS status, a.remark AS "auditRemark", f.closed_by AS "closedBy",
+             ${day(q`f.closed_at AT TIME ZONE 'Asia/Kolkata'`)} AS "closedOn"
+      FROM dist_flag f LEFT JOIN dist_project p ON p.id = f.project_id LEFT JOIN users u ON u.id = f.owner_user_id
+      LEFT JOIN LATERAL (SELECT on_fail FROM dist_rule x WHERE x.code = f.rule_code AND x.status <> 'replaced' ORDER BY x.id DESC LIMIT 1) r ON true
+      LEFT JOIN LATERAL (SELECT new_value AS remark FROM dist_change c WHERE c.tbl = 'dist_flag' AND c.key = f.id::text AND c.field = 'audit_remark' ORDER BY c.id DESC LIMIT 1) a ON true
+      WHERE CASE ${key ?? ""}::text WHEN 'open' THEN f.status = 'open' WHEN 'closed' THEN f.status <> 'open' ELSE f.status = 'open' AND f.owner_user_id = ${key ?? ""}::text END) t`,
+  ),
+  // The DP rules (/dist/rules). Scope key "" = the rules in force, "replaced" = their earlier versions. "Is it running" says the same as lib/dist/rules.ts ruleState.
+  "dist-rules": def(
+    "dist-rules", "Rules",
+    [text("code", "Code"), pick("topic", "Topic"), text("rule", "Rule"), text("onFail", "On fail"), text("days", "Days"), pick("status", "Status", { Approved: "good", Proposed: "warning", Off: "neutral", Replaced: "neutral" }),
+      text("running", "Is it running"), int("openFlags", "Open flags"), date("givenOn", "Given on"), int("id", "Version no"), int("replacedBy", "Replaced by")],
+    { key: "code", dir: "asc" }, "id",
+    ({ key }) => q`(
+      SELECT r.id, r.code, r.topic, r.rule, r.on_fail AS "onFail", initcap(r.status) AS status, ${day(q`r.given_on`)} AS "givenOn", r.replaced_by AS "replacedBy",
+             CASE WHEN r.condition -> 'days' IS NOT NULL THEN coalesce(r.condition ->> 'days', 'To confirm' || coalesce(' (proposed ' || (r.condition ->> 'proposedDays') || ')', '')) END AS days,
+             CASE WHEN r.status = 'replaced' THEN 'Replaced'
+                  WHEN r.condition ->> 'enforced' IS NOT NULL THEN 'Enforced ' || (r.condition ->> 'enforced')
+                  WHEN r.condition ->> 'needs' IS NOT NULL THEN 'Cannot run yet: needs ' || (r.condition ->> 'needs')
+                  WHEN r.status = 'off' THEN 'Switched off' WHEN r.status <> 'approved' THEN 'Waiting for the MD''s approval'
+                  WHEN r.condition -> 'days' IS NOT NULL AND r.condition ->> 'days' IS NULL THEN 'Days to confirm' ELSE 'Running' END AS running,
+             (SELECT count(*) FROM dist_flag f WHERE f.rule_code = r.code AND f.status = 'open')::int AS "openFlags"
+      FROM dist_rule r WHERE (${key ?? ""}::text = 'replaced') = (r.status = 'replaced')) t`,
+  ),
   // Locations (page 15). Scope key "jmr" = JMR done but survey not done (DP-D-02), "nosup" = no HOD / supervisor (DP-D-03).
   "dist-locations": def(
     "dist-locations", "Locations",

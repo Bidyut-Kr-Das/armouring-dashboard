@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { billDetail } from "@/lib/dist/data";
 import { mayFollow, type ContactForm } from "@/lib/dist/followup";
 import { REMINDER_SETTING } from "@/lib/dist/reminder";
+import { changeRule, FLAG_ACTS, flagAct, runFlags, type FlagAct, type RulePatch } from "@/lib/dist/rules";
 import { assignProject, logContact, setHod, setOwner } from "@/lib/dist/store";
 
 async function me() {
@@ -69,6 +70,36 @@ export async function assignProjectBills(projectId: string, ownerUserId: string)
   const n = await assignProject(db, { projectId: text(projectId), ownerUserId: to, who: m.who });
   changed();
   return { error: null, done: n ? `${n} open ${n === 1 ? "bill" : "bills"} assigned.` : "No open bill without an owner in this project." };
+}
+
+// ── Rules and flags (phase P2) ──
+
+/** Check the running rules now and bring the flags in line: the MD (the scheduled job does the same after a data load). */
+export async function checkFlagsNow(): Promise<{ error: string | null; done?: string }> {
+  const m = await me();
+  if (!m || !can(m.user, "approve")) return { error: "Only the MD can run the rule check from here." };
+  const r = await runFlags(db);
+  changed();
+  return { error: null, done: `${r.rules} rules checked: ${r.raised} new ${r.raised === 1 ? "flag" : "flags"}, ${r.closed} closed, ${r.failing} failing in all.` };
+}
+
+/** The MD changes a rule (status, days, wording, on fail): stored as a new version, logged. */
+export async function saveRule(code: string, patch: RulePatch): Promise<string | null> {
+  const m = await me();
+  if (!m || !can(m.user, "approve")) return "Only the MD can change a rule.";
+  const why = await changeRule(db, { code: text(code), who: m.who, patch: { status: text(patch?.status), days: text(patch?.days), rule: text(patch?.rule), onFail: text(patch?.onFail) } });
+  if (!why) changed();
+  return why;
+}
+
+/** On one flag: audit writes a remark; the MD waives it or takes the waiver back (guide section 6). */
+export async function actOnFlag(id: number, act: FlagAct, note: string): Promise<string | null> {
+  const m = await me();
+  if (!m || !FLAG_ACTS.includes(act)) return "Sign in to update a flag.";
+  if (!can(m.user, act === "remark" ? "edit.distAudit" : "approve")) return act === "remark" ? "Only audit can write an audit remark." : "Only the MD can waive a flag or take a waiver back.";
+  const why = await flagAct(db, { id: Number(id), act, text: text(note), who: m.who });
+  if (!why) changed();
+  return why;
 }
 
 /** Switch the owners' daily reminder mail on or off (the admin's settings right). Off until switched on here; logged. */

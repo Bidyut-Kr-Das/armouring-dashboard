@@ -27,6 +27,7 @@ export const PERMISSIONS = [
   { key: "edit.connections", label: "Edit data connections", hint: "Connect sources and start a sync" },
   { key: "edit.distFollowup", label: "Follow up project bills", hint: "Log a contact and move the stage on own bills and own projects' bills (/dist)" },
   { key: "edit.distOwner", label: "Assign bill owners", hint: "Set or change the follow-up owner of a project bill (/dist)" },
+  { key: "edit.distAudit", label: "Audit remark on project flags", hint: "Write an audit remark on a Distribution Projects red flag (/dist/flags)" },
   { key: "edit.users", label: "Manage users", hint: "Users, roles and the admin pages" },
   { key: "approve", label: "Approve", hint: "The MD's approvals (lots, decisions)" },
 ] as const;
@@ -59,7 +60,7 @@ export const ROLE_DEFS: readonly RoleDef[] = [
   // both hold this role and write only on their own. shortcut: they read every project, until open point 7 (who sees which projects / states) is answered.
   { key: "projects", label: "Projects", who: "Project HODs and bill follow-up owners", description: "Distribution Projects: view, and follow up own bills and own projects' bills.", permissions: ["view.dist", "edit.distFollowup"] },
   { key: "accounts", label: "Accounts", who: "Accounts", description: "Distribution Projects: view all bills and receipts. Allocation, CN / DN and JV stay in ERP.", permissions: ["view.dist"] },
-  { key: "audit", label: "Audit", who: "Meghdut Bhattacharya (internal audit)", description: "Distribution Projects: view everything, read only.", permissions: ["view.dist"] },
+  { key: "audit", label: "Audit", who: "Meghdut Bhattacharya (internal audit)", description: "Distribution Projects: view everything; change nothing except an audit remark on a flag.", permissions: ["view.dist", "edit.distAudit"] },
   { key: "viewer", label: "Viewer", who: "Anyone else signed in", description: "Read only.", permissions: [] },
   // Before 10-Dec-26: what they may enter is their Factory rights (lib/factory/rights.ts); Club & Run and the assistant read the role itself.
   { key: "planner", label: "Planner", who: "", description: "Factory: drawings, order mails, offers. Assistant: planning questions.", permissions: [], legacy: true },

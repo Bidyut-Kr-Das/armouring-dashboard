@@ -89,7 +89,13 @@ export const DIST_PAGES: DistPage[] = [
   },
 ];
 
+/** Pages with their own route and forms (app/dist/flags, app/dist/rules): listed for the sidebar only. */
+const OWN_PAGES: SideItem[] = [
+  { label: "Red flags", path: "/dist/flags", abs: true, icon: "message" },
+  { label: "Rules", path: "/dist/rules", abs: true, icon: "book" },
+];
+
 export const distPage = (slug: string) => DIST_PAGES.find((p) => p.slug === slug) ?? null;
 
 /** The module's sidebar: the overview, then one entry per page. */
-export const DIST_SIDE: SideItem[] = [{ label: "Overview", path: "/dist", abs: true, exact: true, icon: "home" }, ...DIST_PAGES.map((p): SideItem => ({ label: p.label, path: `/dist/${p.slug}`, abs: true, icon: p.icon }))];
+export const DIST_SIDE: SideItem[] = [{ label: "Overview", path: "/dist", abs: true, exact: true, icon: "home" }, ...DIST_PAGES.map((p): SideItem => ({ label: p.label, path: `/dist/${p.slug}`, abs: true, icon: p.icon })), ...OWN_PAGES];

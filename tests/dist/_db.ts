@@ -12,7 +12,7 @@ let pglite: PGlite | undefined;
 /** One PGlite per file, schema reset per call. */
 export async function freshDb(): Promise<DistDb & { pg: PGlite; env: QueryEnv }> {
   const pg = (pglite ??= new PGlite());
-  await pg.exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public;" + USERS + mig("20261214160000_dist_projects") + mig("20261214160100_dist_roles"));
+  await pg.exec("DROP SCHEMA public CASCADE; CREATE SCHEMA public;" + USERS + mig("20261214160000_dist_projects") + mig("20261214160100_dist_roles") + mig("20261214190000_dist_rules_seed"));
   const db = {
     $queryRaw: <T>(q: Prisma.Sql) => pg.query(q.text, q.values as unknown[]).then((r) => r.rows as T),
     $executeRaw: (q: Prisma.Sql) => pg.query(q.text, q.values as unknown[]).then((r) => r.affectedRows ?? 0),

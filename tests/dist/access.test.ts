@@ -1,7 +1,7 @@
 // Guide section 6 (roles and permissions) as the website's one role model (lib/access/roles.ts).
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
-import { can, ROLE_KEYS, rolesWith } from "../../lib/access/roles.ts";
+import { can, permissionsOf, ROLE_KEYS, rolesWith } from "../../lib/access/roles.ts";
 import { DIST_PAGES, DIST_SIDE } from "../../lib/dist/pages.ts";
 import { locate, sideFor, sideTabOf } from "../../lib/nav.ts";
 import { DIST_TABLES } from "../../lib/tables/defs-dist.ts";
@@ -23,6 +23,8 @@ describe("distribution roles", () => {
     expect(rolesWith("edit.distOwner").sort()).toEqual(["admin", "director"]);
     for (const r of ["accounts", "audit"]) for (const p of ["edit.distFollowup", "edit.distOwner", "approve", "edit.settings"] as const) expect(can(u(r), p), `${r} ${p}`).toBe(false);
     expect(can(u("projects"), "approve")).toBe(false);
+    expect(rolesWith("edit.distAudit").sort()).toEqual(["admin", "audit"]); // guide section 6: audit writes an audit remark on flags, nothing else
+    expect(permissionsOf("audit")).toEqual(["view.dist", "edit.distAudit"]);
   });
 });
 

@@ -4,7 +4,8 @@ import { useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { MODES, nextStages, type ContactForm, type Stage } from "@/lib/dist/followup";
-import { addContact, assignProjectBills, changeHod, changeOwner, setReminder } from "./actions";
+import type { FlagAct } from "@/lib/dist/rules";
+import { actOnFlag, addContact, assignProjectBills, changeHod, changeOwner, checkFlagsNow, saveRule, setReminder } from "./actions";
 
 export type Choice = { id: string; label: string };
 
@@ -192,6 +193,111 @@ export function HodEntry({ projects, owners }: { projects: (Choice & { hodUserId
         Save HOD
       </Button>
       <Said error={x.error} done={x.done} />
+    </Form>
+  );
+}
+
+/** The MD runs the rule check now (the scheduled job does the same). */
+export function CheckNow() {
+  const x = useAct();
+  return (
+    <span className="flex flex-wrap items-center gap-3">
+      <Said error={x.error} done={x.done} />
+      <Button loading={x.pending} onClick={() => x.run(checkFlagsNow)}>
+        Check the rules now
+      </Button>
+    </span>
+  );
+}
+
+const ACT_LABEL: Record<FlagAct, string> = { remark: "Audit remark", waive: "Waive (MD)", reopen: "Take the waiver back (MD)" };
+
+/** On one flag, by its number: an audit remark, the MD's waiver with its reason, or taking a waiver back. */
+export function FlagEntry({ acts }: { acts: FlagAct[] }) {
+  const [id, setId] = useState("");
+  const [act, setAct] = useState<FlagAct>(acts[0]);
+  const [note, setNote] = useState("");
+  const x = useAct();
+  return (
+    <Form onSubmit={() => x.run(async () => ({ error: await actOnFlag(Number(id), act, note), done: "Saved and logged." }))}>
+      <Field label="Flag no">
+        <Input type="number" inputMode="numeric" min={1} value={id} onChange={(e) => setId(e.target.value)} required />
+      </Field>
+      <Field label="What">
+        <Select value={act} onChange={(e) => setAct(e.target.value as FlagAct)}>
+          {acts.map((a) => (
+            <option key={a} value={a}>
+              {ACT_LABEL[a]}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <div className="sm:col-span-2">
+        <Field label={act === "remark" ? "Remark" : "Reason"}>
+          <Input value={note} onChange={(e) => setNote(e.target.value)} required={act !== "reopen"} />
+        </Field>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4">
+        <Button type="submit" variant="primary" loading={x.pending}>
+          Save
+        </Button>
+        <Said error={x.error} done={x.done} />
+      </div>
+    </Form>
+  );
+}
+
+export type RuleChoice = { code: string; rule: string; onFail: string; status: string; /** null = the rule has no threshold in days; "" = to confirm. */ days: string | null };
+
+/** The MD changes a rule: saved as a new version. */
+export function RuleEntry({ rules }: { rules: RuleChoice[] }) {
+  const [r, setR] = useState<RuleChoice | null>(null);
+  const x = useAct();
+  const set = (patch: Partial<RuleChoice>) => setR((v) => (v ? { ...v, ...patch } : v));
+  return (
+    <Form onSubmit={() => r && x.run(async () => ({ error: await saveRule(r.code, { status: r.status, days: r.days ?? "", rule: r.rule, onFail: r.onFail }), done: `${r.code} saved as a new version.` }))}>
+      <Field label="Rule">
+        <Select value={r?.code ?? ""} onChange={(e) => setR(rules.find((v) => v.code === e.target.value) ?? null)} required>
+          <option value="">Choose a rule</option>
+          {rules.map((v) => (
+            <option key={v.code} value={v.code}>
+              {v.code}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {r && (
+        <>
+          <Field label="Status">
+            <Select value={r.status} onChange={(e) => set({ status: e.target.value })}>
+              <option value="proposed">Proposed</option>
+              <option value="approved">Approved</option>
+              <option value="off">Off</option>
+            </Select>
+          </Field>
+          {r.days !== null && (
+            <Field label="Days (empty = to confirm)">
+              <Input type="number" inputMode="numeric" min={1} max={3650} value={r.days} onChange={(e) => set({ days: e.target.value })} />
+            </Field>
+          )}
+          <div className="sm:col-span-2 lg:col-span-4">
+            <Field label="Rule, in the MD's words">
+              <Input value={r.rule} onChange={(e) => set({ rule: e.target.value })} required />
+            </Field>
+          </div>
+          <div className="sm:col-span-2 lg:col-span-4">
+            <Field label="On fail">
+              <Input value={r.onFail} onChange={(e) => set({ onFail: e.target.value })} required />
+            </Field>
+          </div>
+        </>
+      )}
+      <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-4">
+        <Button type="submit" variant="primary" loading={x.pending} disabled={!r}>
+          Save rule
+        </Button>
+        <Said error={x.error} done={x.done} />
+      </div>
     </Form>
   );
 }
