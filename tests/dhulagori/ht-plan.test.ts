@@ -1,7 +1,7 @@
 // Poly Park HT cable rules of the MD, version of 12-Dec-26: machine choice, rule rates, to-confirm points and the plan.
 import { describe, expect, it } from "vitest";
 import { armouringRoute, conductorClasses, htRoutes, tapingOf, type HtItem, type HtStage } from "../../lib/dhulagori/ht-rules.ts";
-import { planHt, type HtInput, type HtLine, type HtOrderIn } from "../../lib/dhulagori/ht-plan.ts";
+import { planHt, projectOf, type HtInput, type HtLine, type HtOrderIn } from "../../lib/dhulagori/ht-plan.ts";
 import { parseArmour } from "../../lib/club/polypark.ts";
 
 const ALL = new Set<HtStage>(["CONDUCTOR", "INSULATION", "TAPING", "LAYING", "INNER", "ARMOURING", "FINISH"]);
@@ -82,9 +82,24 @@ describe("G, H: laying and sheathing", () => {
     expect(ms(item(C(400), { bom: { LAYING: ["PP FILLER"] } }), "LAYING")).toEqual(["DT-4 6"]);
   });
   it("laying for 3 core only", () => expect(htRoutes(item("1 CORE X 630 SQ. MM. AL/ARM (XLPE) - 33 KV"), ALL).some((r) => r.stage === "LAYING")).toBe(false));
-  it("H3: inner sheath Extruder 60 up to 185, Extruder 59 above", () => {
-    expect(ms(item(C(185)), "INNER")).toEqual(["Extruder 60 6"]);
-    expect(ms(item(C(240)), "INNER")).toEqual(["Extruder 59 6"]);
+  it("H5: inner sheath Extruder 60 up to 185, Extruder 59 above; Extruder 36 last (only with no outer load)", () => {
+    expect(ms(item(C(185)), "INNER")).toEqual(["Extruder 60 6", "Extruder 59 6", "Extruder 36 6"]);
+    expect(ms(item(C(240)), "INNER")).toEqual(["Extruder 59 6", "Extruder 36 6"]);
+  });
+  it("H3 (MD 14-Dec-26): Extruder 60 runs only 11 kV up to 300, or 33 kV single core up to 400; Extruder 59 outer only 11 kV up to 300", () => {
+    expect(ms(item(C(120, 33)), "INNER")).toEqual(["Extruder 59 6", "Extruder 36 6"]);
+    const sc = item("1 CORE X 150 SQ. MM. AL/ARM - STRIP (XLPE) - 33 KV");
+    expect(ms(sc, "INNER")[0]).toBe("Extruder 60 6");
+    expect(ms(item("1 CORE X 150 SQ. MM. AL/ARM - STRIP (XLPE) - 33 KV"), "FINISH")).toEqual(["Extruder 60 4"]);
+  });
+  it("H6: 33 kV 3 core, RC tape and TATA Power single core outer go to Extruder 36; up to 185 sq mm there at 4", () => {
+    expect(ms(item(C(120, 33)), "FINISH")).toEqual(["Extruder 36 4"]);
+    expect(ms(item(C(300, 33)), "FINISH")).toEqual(["Extruder 36 9"]);
+    const rc = item(C(95), { bom: { FINISH: ["PVC ST-2 COMPOUND", "RC TAPE 50 MM"] } });
+    expect(ms(rc, "FINISH")).toEqual(["Extruder 36 4"]);
+    const tata = item("1 CORE X 95 SQ. MM. AL/ARM - STRIP (XLPE) - 11 KV", { party: "TATA POWER DELHI DISTRIBUTION LTD" });
+    expect(ms(tata, "FINISH")).toEqual(["Extruder 36 4"]);
+    expect(ms(tata, "INNER")[0]).toBe("Extruder 60 6");
   });
   it("H4 + H5: STEEL WIRE = GI wire → Extruder 36 at 4, any size; strip above 185 Extruder 36 at 9", () => {
     expect(ms(item(C(185)), "FINISH")).toEqual(["Extruder 60 4", "Extruder 59 4"]);
@@ -152,12 +167,23 @@ describe("J: the plan", () => {
     for (const r of big.rows.filter((r) => r.machine === "Sioplas 3 (KGP)")) {
       const first = big.rows.filter((x) => x.machine === "Sioplass-01" && x.d === r.d).reduce((s, x) => s + x.share, 0);
       expect(first).toBeGreaterThan(0.99);
-      expect(r.labels).toContain("Kharagpur line · K2 to confirm");
+      expect(r.labels).toContain("Kharagpur line · K1 to confirm");
     }
     expect(big.orders.every((o) => o.outerEnd)).toBe(true);
   });
-  it("H2: an extruder doing inner sheath on a day does no outer sheath that day", () => {
-    for (const [, rs] of Map.groupBy(p.rows.filter((r) => /Extruder/.test(r.machine)), (r) => `${r.machine}|${r.d}`)) expect(new Set(rs.map((r) => r.stage)).size).toBe(1);
+  it("H4: long inner / outer runs – a change of sheath on an extruder is planned as a ~6 h change", () => {
+    const big = run([order("A", C11, 6), order("B", C11, 4), order("C", C11, 5)]);
+    for (const [, rs] of Map.groupBy(big.rows.filter((r) => /Extruder/.test(r.machine)), (r) => r.machine)) {
+      const jobs = rs.filter((r) => r.prodOrder !== "–");
+      const changes = rs.filter((r) => r.labels.includes("Inner ↔ outer sheath change ~6 h (H4)"));
+      const switches = jobs.filter((r, i) => i > 0 && r.stage !== jobs[i - 1].stage).length;
+      expect(changes.length).toBe(switches);
+      for (const c of changes) expect(c.share).toBe(0.25);
+    }
+  });
+  it("B8: the project of a Laser row is the text in brackets of its Party Ref No.", () => {
+    expect(projectOf("N926Y-00014 (KESCO - RDSS - KANPUR)")).toBe("KESCO - RDSS - KANPUR");
+    expect(projectOf("PO 123")).toBeNull();
   });
   it("A5: only lots ticked Approved by MD, unless the MD said to include others", () => {
     const lots = [{ lotNo: "PL-1", runOrder: 1, approvedByMd: false }];
@@ -216,7 +242,7 @@ describe("J: the plan", () => {
     expect(ins.filter((r) => r.prodOrder !== "–").map((r) => r.prodOrder).filter((x, i, a) => x !== a[i - 1])).toEqual(["G1", "G2", "I1"]);
     const change = ins.filter((r) => r.labels.some((l) => l.startsWith("Run change")));
     expect(change.map((r) => r.share)).toEqual([0.5]);
-    expect(change[0].labels[0]).toContain("K3");
+    expect(change[0].labels[0]).toContain("K2");
   });
   it("curing (Puja 12-Dec-26): Sioplass-01 core goes to taping only after 1 day of curing; Kharagpur curing to confirm", () => {
     const q = run([order("A", C11, 1, { CONDUCTOR: 1 })]);

@@ -23,7 +23,7 @@ export const CORE_STAGES = new Set<HtStage>(["CONDUCTOR", "INSULATION", "TAPING"
 export const unitOf = (s: HtStage) => (CORE_STAGES.has(s) ? "core km" : "cable km");
 
 /** Codes of what cannot be planned. K… = the MD's own to-confirm points; Q… = a value the rules or SFG do not give. */
-export const HOLD = { B6: "B6", K1: "K1", K2: "K2", K3: "K3", K5: "K5", K7: "K7", noRate: "Q1", noMachine: "Q2", noData: "Q3", count: "Q5" } as const;
+export const HOLD = { B6: "B6", K1: "K1", K2: "K2", K3: "K3", K4: "K4", K6: "K6", noRate: "Q1", noMachine: "Q2", noData: "Q3", count: "Q5" } as const;
 export const HOLD_TEXT: Record<string, string> = {
   ...Object.fromEntries(rules.toConfirm.map(([c, t]) => [c, t])),
   B6: "Aluminium armour size and count come from the IS (B6): the diameter under armour (B6b) and the armour for it (B6c) need the IS construction tables, not loaded in the app yet.",
@@ -131,6 +131,8 @@ export type HtItem = {
   armourMaterial: string | null;
   /** Wire / strip count from the Strip-Wire Count tab (B5), else null. */
   count: number | null;
+  /** SFG party (H3 / H6: TATA Power single core); absent = not known. */
+  party?: string | null;
 };
 
 /** A7: wires of an HT cable conductor – up to 150 sq mm 19, 185 to 300 37, 400 and above 61. */
@@ -180,19 +182,42 @@ const layingRoute = (it: HtItem): Route => {
   return route("LAYING", rules.laying, size ? [size] : []);
 };
 
-/** H3. Pressure inner sheath cannot be recognised yet (K5), so its rule is not applied. */
-const innerRoute = (it: HtItem): Route =>
-  it.sqmm === null ? { stage: "INNER", classes: [], rule: "H3", choices: [], hold: hold(HOLD.noData, "Size not in the item name.") } : route("INNER", rules.inner, [it.sqmm <= 185 ? "LE185" : "GT185"]);
+/** H6: RC tape on the outer sheath, from the outer-sheath (or inner-sheath) BOM. */
+export const rcTapeOf = (it: Pick<HtItem, "bom">) => [...(it.bom.FINISH ?? []), ...(it.bom.INNER ?? [])].some((b) => /\bR\.?\s?C\.?\s*TAPE|RUBBERI[SZ]ED\s+COTTON/i.test(b));
+/** H3 / H6: a TATA Power single core cable. */
+export const tataSingleCore = (it: Pick<HtItem, "party" | "cores">) => it.cores === 1 && /TATA\s*POWER/i.test(it.party ?? "");
+/** H3 (MD 14-Dec-26): Extruder 60 runs inner and outer only up to 300 sq mm 11 kV, or 33 kV single core up to 400 sq mm. */
+const ext60Size = (it: HtItem) => it.sqmm !== null && ((it.kv === 11 && it.sqmm <= 300) || (it.kv === 33 && it.cores === 1 && it.sqmm <= 400));
+/** H3: Extruder 59 outer only up to 300 sq mm 11 kV. */
+const ext59Outer = (it: HtItem) => it.sqmm !== null && it.kv === 11 && it.sqmm <= 300;
 
-/** H4 + H5: STEEL WIRE armour in the BOM is GI wire armour. */
+/** H3 + H5. Extruder 36 is the last choice and takes inner only on a day it has no outer load (the planner checks). Pressure
+ *  inner sheath cannot be recognised yet (K4), so its rule is not applied. */
+const innerRoute = (it: HtItem): Route => {
+  if (it.sqmm === null) return { stage: "INNER", classes: [], rule: "H5", choices: [], hold: hold(HOLD.noData, "Size not in the item name.") };
+  return route("INNER", rules.inner, [it.sqmm <= 185 ? "LE185" : "GT185"], ext60Size(it) ? [] : ["Extruder 60"]);
+};
+
+/** H3 + H6 + H7: STEEL WIRE armour in the BOM is GI wire armour. A job never goes on an extruder that cannot run it;
+ *  up to 185 sq mm that neither Ext 60 nor Ext 59 can run moves to Ext 36 at the same 4 km/day. */
 const outerRoute = (it: HtItem): Route => {
-  if (it.sqmm === null) return { stage: "FINISH", classes: [], rule: "H4", choices: [], hold: hold(HOLD.noData, "Size not in the item name.") };
+  if (it.sqmm === null) return { stage: "FINISH", classes: [], rule: "H6", choices: [], hold: hold(HOLD.noData, "Size not in the item name.") };
   const a = it.armour;
+  const rc = rcTapeOf(it);
+  const tata = tataSingleCore(it);
   const classes = [it.sqmm <= 185 ? "LE185" : "GT185"];
   if (a?.kind === "strip" && it.sqmm > 185) classes.push("GT185_STRIP");
   if (a?.kind === "wire" && !a.aluminium) classes.push("GI_WIRE");
   if (a?.kind === "wire" && a.aluminium) classes.push("AL_WIRE");
-  return route("FINISH", rules.outer, classes);
+  if (rc) classes.push("RC_TAPE");
+  if (it.kv === 33 && it.cores === 3) classes.push("KV33_3C");
+  if (tata) classes.push("TATA_1C");
+  const drop = [...(ext60Size(it) && !rc && !tata ? [] : ["Extruder 60"]), ...(ext59Outer(it) && !rc ? [] : ["Extruder 59"])];
+  if (it.sqmm <= 185 && drop.length === 2) {
+    if (it.kv === null) return { stage: "FINISH", classes, rule: "H3", choices: [], hold: hold(HOLD.noData, "kV not in the item name.") };
+    classes.push("TO36");
+  }
+  return route("FINISH", rules.outer, classes, drop);
 };
 
 /** B3, B4, I1: armouring machines in order of choice for an armour and its wire / strip count. */

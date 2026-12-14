@@ -1,12 +1,12 @@
 {
   "ruleset": "Poly Park HT cable rules",
-  "version": 5,
-  "date": "2026-12-12",
+  "version": 6,
+  "date": "2026-12-14",
   "approvedBy": "Deepak Goel (MD)",
   "plant": "Poly Park (Dhulagarh)",
   "series": "P126Y",
   "source": "docs/polypark_ht_planning_rules_12-Dec-26.md",
-  "note": "Rules of the MD, version of 12-Dec-2026 (replaces 11-Dec and 12-Dec morning; B6 method and the A5 sheet added, K renumbered K1–K7, D11 MST-1 61-strand 12). Section K is to confirm: shown, never applied as final logic.",
+  "note": "Rules of the MD, version of 12-Dec-2026, section H revised by the MD on 14-Dec-2026 with Jayanta Ghosh's Extruder 59/60/36 routing list (machine limits H3, long inner / outer runs with a 6 h change H4, Extruder 36 inner only with no outer load); B8 project from Party Ref No.; K renumbered K1–K6. Section K is to confirm: shown, never applied as final logic.",
   "text": {
     "A": {
       "title": "Scope and sources",
@@ -74,7 +74,7 @@
         ],
         [
           "B8",
-          "Party Laser Power & Infra: show the project with the party. Project name comes from the CONSIGNEE (MD, 12-Dec-26). SFG has no consignee field: ERP field TO CONFIRM (see K1)."
+          "Party Laser Power & Infra: show the project with the party. Project name comes from the \"Party Ref No.\" field (PARTYREFNO / PARTY_REF_NO in SFG): the text in brackets, e.g. \"N926Y-00014 (KESCO - RDSS - KANPUR)\" → \"KESCO - RDSS - KANPUR\" (MD, 12-Dec-26)."
         ],
         [
           "B9",
@@ -264,7 +264,7 @@
       ]
     },
     "H": {
-      "title": "Inner and outer sheath",
+      "title": "Inner and outer sheath (revised by MD 14-Dec-26 with Jayanta's routing list of 12-Dec-26)",
       "rules": [
         [
           "H1",
@@ -272,19 +272,27 @@
         ],
         [
           "H2",
-          "An extruder doing inner sheath on a day does no outer sheath that day."
+          "MD order and rates decide the FIRST choice (185 sq mm line). Machine limits (H3) decide what a machine CAN run; a job never goes on a machine that cannot run it – it moves to the next allowed machine."
         ],
         [
           "H3",
-          "Inner sheath: up to 185 sq mm → Extruder 60 (6); above 185 → Extruder 59 (6); pressure inner sheath → Extruder 59 only (4)."
+          "Machine limits: Extruder 59: inner – every cable; outer – only up to 300 sq mm 11 kV (no 33 kV outer); no RC tape outer. Extruder 60: inner and outer only up to 300 sq mm 11 kV; no 33 kV EXCEPT 33 kV single core up to 400 sq mm (inner and outer; MD 14-Dec-26); TATA Power single core – inner yes, outer NO; no RC tape outer. Extruder 36: everything; ONLY machine for RC tape outer; inner on Ext 36 only when it has no outer load."
         ],
         [
           "H4",
-          "Outer sheath: up to 185 sq mm → Extruder 60 (4), then Extruder 59 (4); above 185 strip armoured → Extruder 36 (9); GI wire armoured, any size → Extruder 36 (4)."
+          "Long run: keep long inner runs and long outer runs on each extruder; each inner <-> outer change = about 6 hours (count it). (Replaces \"an extruder doing inner sheath on a day does no outer sheath that day\".)"
         ],
         [
           "H5",
-          "\"STEEL WIRE\" armour in the BOM = GI wire armour (MD, 12-Dec-26)."
+          "Inner sheath: up to 185 sq mm → Extruder 60 (6) if allowed by H3, else Extruder 59; above 185 → Extruder 59 (6); pressure inner sheath → Extruder 59 only (4); Extruder 36 also when it has no outer load (6 km/day, same as Ext 60 / 59; MD 14-Dec-26)."
+        ],
+        [
+          "H6",
+          "Outer sheath: up to 185 sq mm → Extruder 60 (4), then Extruder 59 (4), within H3; above 185 strip armoured → Extruder 36 (9); GI wire armoured, any size → Extruder 36 (4); RC tape → Extruder 36 only; 33 kV 3 core → Extruder 36; TATA Power single core → Extruder 36. Outer sheath up to 185 sq mm moved to Extruder 36 by H3 (e.g. 33 kV 3 core): same rate as on Ext 60 / 59 = 4 km/day (MD, 14-Dec-26)."
+        ],
+        [
+          "H7",
+          "\"STEEL WIRE\" armour in the BOM = GI wire armour."
         ]
       ]
     },
@@ -347,7 +355,7 @@
         ],
         [
           "L5",
-          "Developer Q5 – project name for Laser rows: from the consignee (B8); field to confirm (K1)."
+          "Developer Q5 – project name for Laser rows: from \"Party Ref No.\" (PARTYREFNO), text in brackets (B8)."
         ],
         [
           "L6",
@@ -366,6 +374,10 @@
           "Long-run rule for CCV / Sioplass-01 / Sioplass Line 2 and Kharagpur-HOD core rule (E2, E5)."
         ],
         [
+          "L12",
+          "Sheathing revised 14-Dec-26 with Jayanta's Extruder 59/60/36 routing list (H)."
+        ],
+        [
           "L11",
           "MST-1, 61-strand HT conductor: 12 km/day (D11)."
         ],
@@ -379,30 +391,26 @@
   "toConfirm": [
     [
       "K1",
-      "B8: ERP field that holds the consignee (SFG has only PARTYREFNO, e.g. \"N926Y-00014 (KESCO - RDSS - KANPUR)\")."
-    ],
-    [
-      "K2",
       "E2/E3: is the plant of the core decided only by the HOD in SFG (so the Poly Park plan never puts a job on Sioplas 3 / 4 KGP by itself)?"
     ],
     [
-      "K3",
+      "K2",
       "E5e: change time on Sioplass-01 and Sioplass Line 2 (CCV given as 10–12 hours)."
     ],
     [
-      "K4",
+      "K3",
       "E5f: \"armouring needs first\" – currently taken as lot order of the sheet."
     ],
     [
-      "K5",
+      "K4",
       "H3: how to recognise pressure inner sheath (not in BOM)."
     ],
     [
-      "K6",
+      "K5",
       "Kharagpur core arrival dates at Poly Park."
     ],
     [
-      "K7",
+      "K6",
       "LT / AB cable rules (insulation Extruder 24, 40, 23; PVC 3, 48, 58; AB laying SKIP 1600, DT-7) – parked by the MD."
     ]
   ],
@@ -1199,25 +1207,28 @@
     },
     "choice": [
       {
-        "code": "H3-1",
+        "code": "H5-1",
         "classes": [
           "LE185"
         ],
         "machines": [
-          "Extruder 60"
+          "Extruder 60",
+          "Extruder 59",
+          "Extruder 36"
         ]
       },
       {
-        "code": "H3-2",
+        "code": "H5-2",
         "classes": [
           "GT185"
         ],
         "machines": [
-          "Extruder 59"
+          "Extruder 59",
+          "Extruder 36"
         ]
       },
       {
-        "code": "H3-3",
+        "code": "H5-3",
         "classes": [
           "PRESSURE"
         ],
@@ -1225,14 +1236,19 @@
           "Extruder 59"
         ],
         "over": [
-          "H3-1",
-          "H3-2"
+          "H5-1",
+          "H5-2"
         ]
       }
     ],
     "rates": [
       [
         "Extruder 60",
+        "LE185",
+        6
+      ],
+      [
+        "Extruder 59",
         "LE185",
         6
       ],
@@ -1245,20 +1261,35 @@
         "Extruder 59",
         "PRESSURE",
         4
+      ],
+      [
+        "Extruder 36",
+        "LE185",
+        6
+      ],
+      [
+        "Extruder 36",
+        "GT185",
+        6
       ]
-    ]
+    ],
+    "note": "H5: Extruder 36 takes inner sheath only on a day it has no outer sheath load (planner). Ext 59 up to 185 sq mm at 6, same as Ext 60 (H5: \"same as Ext 60 / 59\")."
   },
   "outer": {
     "classes": {
       "LE185": "Outer sheath up to 185 sq mm",
       "GT185": "Outer sheath above 185 sq mm",
       "GT185_STRIP": "Above 185 sq mm, strip armoured",
-      "GI_WIRE": "GI wire armoured cable, any size (STEEL WIRE in BOM = GI wire, H5)",
-      "AL_WIRE": "Aluminium wire armoured cable"
+      "GI_WIRE": "GI wire armoured cable, any size (STEEL WIRE in BOM = GI wire, H7)",
+      "AL_WIRE": "Aluminium wire armoured cable",
+      "RC_TAPE": "Outer sheath with RC tape",
+      "KV33_3C": "33 kV 3 core",
+      "TATA_1C": "TATA Power single core",
+      "TO36": "Up to 185 sq mm that Ext 60 and Ext 59 cannot run (H3)"
     },
     "choice": [
       {
-        "code": "H4-1",
+        "code": "H6-1",
         "classes": [
           "LE185"
         ],
@@ -1268,7 +1299,7 @@
         ]
       },
       {
-        "code": "H4-2",
+        "code": "H6-2",
         "classes": [
           "GT185"
         ],
@@ -1277,7 +1308,7 @@
         ]
       },
       {
-        "code": "H4-3",
+        "code": "H6-3",
         "classes": [
           "GI_WIRE"
         ],
@@ -1285,8 +1316,60 @@
           "Extruder 36"
         ],
         "over": [
-          "H4-1",
-          "H4-2"
+          "H6-1",
+          "H6-2"
+        ]
+      },
+      {
+        "code": "H6-4",
+        "classes": [
+          "RC_TAPE"
+        ],
+        "machines": [
+          "Extruder 36"
+        ],
+        "over": [
+          "H6-1",
+          "H6-2"
+        ]
+      },
+      {
+        "code": "H6-5",
+        "classes": [
+          "KV33_3C"
+        ],
+        "machines": [
+          "Extruder 36"
+        ],
+        "over": [
+          "H6-1",
+          "H6-2"
+        ]
+      },
+      {
+        "code": "H6-6",
+        "classes": [
+          "TATA_1C"
+        ],
+        "machines": [
+          "Extruder 36"
+        ],
+        "over": [
+          "H6-1",
+          "H6-2"
+        ]
+      },
+      {
+        "code": "H6-7",
+        "classes": [
+          "TO36"
+        ],
+        "machines": [
+          "Extruder 36"
+        ],
+        "over": [
+          "H6-1",
+          "H6-2"
         ]
       }
     ],
@@ -1302,6 +1385,11 @@
         4
       ],
       [
+        "Extruder 36",
+        "LE185",
+        4
+      ],
+      [
         "Extruder 59",
         "LE185",
         4
@@ -1312,6 +1400,43 @@
         4
       ]
     ]
+  },
+  "sheathLimits": {
+    "note": "H3 (MD 14-Dec-26, from Jayanta's list of 12-Dec-26): what an extruder can run. A job never goes on a machine that cannot run it.",
+    "Extruder 59": {
+      "inner": "every cable",
+      "outer": {
+        "kv": [
+          11
+        ],
+        "maxSqmm": 300
+      },
+      "rcTapeOuter": false
+    },
+    "Extruder 60": {
+      "inner": {
+        "kv": [
+          11
+        ],
+        "maxSqmm": 300,
+        "or33kvSingleCoreMaxSqmm": 400
+      },
+      "outer": {
+        "kv": [
+          11
+        ],
+        "maxSqmm": 300,
+        "or33kvSingleCoreMaxSqmm": 400
+      },
+      "tataSingleCoreOuter": false,
+      "rcTapeOuter": false
+    },
+    "Extruder 36": {
+      "inner": "every cable, only with no outer load",
+      "outer": "every cable"
+    },
+    "changeHours": 6,
+    "dayHours": 24
   },
   "armouring": {
     "rates": {

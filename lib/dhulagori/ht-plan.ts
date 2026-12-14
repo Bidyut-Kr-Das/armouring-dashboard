@@ -21,7 +21,7 @@ export const PP_HT_ALL_LOTS = "pp_ht_all_lots";
 
 /** A stage line of an order. `hod` = the SFG HOD of the line (E2 reads it for conductor and insulation). */
 export type HtLine = { stage: HtStage; item: string; net: number; done: number; unit: string; bom: string[]; hod?: string | null };
-export type HtOrderIn = { prodOrder: string; mcNo: string | null; party: string | null; cable: string | null; approved: boolean; lines: HtLine[] };
+export type HtOrderIn = { prodOrder: string; mcNo: string | null; party: string | null; /** SFG "Party Ref No." (B8); absent on inputs stored before it. */ partyRef?: string | null; cable: string | null; approved: boolean; lines: HtLine[] };
 export type HtInput = { pulledAt: string; orders: HtOrderIn[] };
 
 const text = (v: unknown) => String(v ?? "").trim();
@@ -66,7 +66,7 @@ export function htInputFromClone(c: Clone): HtInput {
     }
     const r = rs[0];
     orders.push({
-      prodOrder, mcNo: text(r.MC_NO) || null, party: text(r.ACC_NAME) || null, cable: text(r.FG_ITEM_NAME) || null, approved: text(r.APPROVE_STATUS) === "APPROVED",
+      prodOrder, mcNo: text(r.MC_NO) || null, party: text(r.ACC_NAME) || null, partyRef: text(r.PARTYREFNO ?? r.PARTY_REF_NO) || null, cable: text(r.FG_ITEM_NAME) || null, approved: text(r.APPROVE_STATUS) === "APPROVED",
       lines: [...lines.values()].map(({ codes: _c, ...l }) => ({ ...l, net: r3(l.net), done: r3(Math.min(l.done, l.net)) })), // eslint-disable-line @typescript-eslint/no-unused-vars
     });
   }
@@ -120,8 +120,15 @@ const ARM_ORDER = ["Armouring No-1", "Armouring No-4", "Armouring No-6", "Multis
 const EXTRUDER_STAGES = new Set<HtStage>(["INNER", "FINISH"]);
 /** D9: the MST-1 jobs that come first (61 strands, HT 37–61). */
 const MST1_FIRST = (r: Route | null) => !!r?.classes.some((c) => c === "S61" || c === "HT_37_61");
-/** B8 / K1: the project of a Laser Power & Infra row comes from the consignee, whose ERP field is to confirm. */
-const partyText = (p: string | null) => (/LASER POWER/i.test(p ?? "") ? `${p} · project: consignee field to confirm (K1)` : (p ?? ""));
+/** B8: the project of a Laser Power & Infra row is the text in brackets of its "Party Ref No." ("N926Y-00014 (KESCO - RDSS - KANPUR)"). */
+export const projectOf = (ref: string | null | undefined) => /\(([^()]+)\)\s*$/.exec(ref ?? "")?.[1].trim() ?? null;
+const partyText = (p: string | null, ref?: string | null) => {
+  if (!/LASER POWER/i.test(p ?? "")) return p ?? "";
+  return `${p} · project: ${projectOf(ref) ?? "not in the Party Ref No. of the SFG pull"}`;
+};
+/** H4: an inner ↔ outer sheath change on an extruder (about 6 hours) as a share of the machine day. */
+const SHEATH_CHANGE = HT_RULES.sheathLimits.changeHours / HT_RULES.sheathLimits.dayHours;
+const EXT36 = "Extruder 36";
 
 /**
  * The plan. `counts` = the wire / strip count per cable name (Strip-Wire Count tab, B5). Orders are taken from the lots
@@ -148,7 +155,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     .sort((a, b) => lots.get(a.lotNo!)!.runOrder - lots.get(b.lotNo!)!.runOrder || (a.runOrderInLot ?? 1e9) - (b.runOrderInLot ?? 1e9) || (a.prodOrder < b.prodOrder ? -1 : 1));
   const notPlanned: NotPlanned[] = metas.flatMap((m) => {
     const o = byNo.get(m.prodOrder);
-    if (!o) return [{ ...m, code: HOLD.K7, text: `Not an open HT power cable order in SFG. ${HOLD_TEXT.K7}` }];
+    if (!o) return [{ ...m, code: HOLD.K6, text: `Not an open HT power cable order in SFG. ${HOLD_TEXT.K6}` }];
     return o.approved ? [] : [{ ...m, code: "A1", text: "Not approved in ERP: goes into no lot." }];
   });
 
@@ -162,7 +169,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     const cores = coresOf(inp.cable);
     const item: HtItem = {
       cable: inp.cable, kv: kvOf(inp.cable), sqmm: sqmmOf(inp.cable), cores,
-      bom: Object.fromEntries(inp.lines.map((l) => [l.stage, l.bom])), armour, armourMaterial: material, count: countOf(p.counts, inp.cable),
+      bom: Object.fromEntries(inp.lines.map((l) => [l.stage, l.bom])), armour, armourMaterial: material, count: countOf(p.counts, inp.cable), party: inp.party,
     };
     // E2: a Kharagpur HOD up to core = conductor and insulation are not planned here; the plan starts at taping (J4).
     const hod = [lines.get("CONDUCTOR")?.hod, lines.get("INSULATION")?.hod].find((h) => kgpHod(h)) ?? null;
@@ -181,7 +188,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     const group = item.kv !== null && cond ? `${item.kv} kV · ${cond.item} · ${conductorTaped(cond.bom) ? "taping over conductor" : "no taping"}` : null;
     const lotNo = meta.lotNo!;
     const view: HtOrderView = {
-      prodOrder: meta.prodOrder, lotNo, party: partyText(inp.party), cable: inp.cable ?? "", kv: item.kv, sqmm: item.sqmm, cores,
+      prodOrder: meta.prodOrder, lotNo, party: partyText(inp.party, inp.partyRef), cable: inp.cable ?? "", kv: item.kv, sqmm: item.sqmm, cores,
       armour: armourKey(armour) ?? material, core: hod ? `Kharagpur (HOD ${hod})` : "Poly Park", routes, outerEnd: null,
     };
     return { meta, lot: lots.get(lotNo)!, inp, item, st, chain, armKey: armourKey(armour), group, kgpCore: !!hod, atPP: null, view };
@@ -228,7 +235,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
   const coming = (o: O) => o.chain.slice(0, o.chain.indexOf("ARMOURING")).every((s) => !(left(o.st.get(s)!) > EPS && held_(o, s)));
 
   const used = new Map<string, number>();
-  const mode = new Map<string, HtStage>(); // H2: inner or outer sheath on an extruder that day
+  const mode = new Map<string, HtStage>(); // H4: what each extruder is running now (inner or outer sheath), kept across days
   const lastKv = new Map<string, number>(); // E4: Sioplas 4 (KGP) halt per 33 ↔ 11 kV change
   const armSize = new Map<string, string>(); // I2
   const runGroup = new Map<string, string>(); // E5: the run group loaded on a long-run line
@@ -271,13 +278,13 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
       occupy(machine, q / rc);
       x.planned += q;
       x.made.push({ q, from: d + waitDays(x.stage, machine), machine, day });
-      rows.push({ d, day, machine, stage: x.stage, prodOrder: o.meta.prodOrder, lotNo: o.meta.lotNo!, party: partyText(o.inp.party), cable: o.inp.cable ?? "", qty: r3(q * x.k), unit: unitOf(x.stage), rate, share: r3(q / rc), feed: f, labels });
+      rows.push({ d, day, machine, stage: x.stage, prodOrder: o.meta.prodOrder, lotNo: o.meta.lotNo!, party: partyText(o.inp.party, o.inp.partyRef), cable: o.inp.cable ?? "", qty: r3(q * x.k), unit: unitOf(x.stage), rate, share: r3(q / rc), feed: f, labels });
       planned += q;
       return q;
     };
-    const fixed = (machine: string, share: number, cable: string, label: string) => {
+    const fixed = (machine: string, share: number, cable: string, label: string, stage: HtStage = "INSULATION", feed = "–") => {
       occupy(machine, share);
-      rows.push({ d, day, machine, stage: "INSULATION", prodOrder: "–", lotNo: "–", party: "–", cable, qty: 0, unit: "core km", rate: null, share, feed: "–", labels: [label] });
+      rows.push({ d, day, machine, stage, prodOrder: "–", lotNo: "–", party: "–", cable, qty: 0, unit: unitOf(stage), rate: null, share, feed, labels: [label] });
     };
 
     // I2: armouring machines keep their armour size while cable of it is ready or coming; else the next lot's size.
@@ -310,7 +317,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     }
 
     // E5: each long-run line keeps its run group while that group has ready core; then the next group with ready core –
-    // the same kV first (E5a), then lot order (E5f, K4) – with a change of half a day (E5e). Never idle waiting (E5g).
+    // the same kV first (E5a), then lot order (E5f, K3) – with a change of half a day (E5e). Never idle waiting (E5g).
     for (const line of LONG_LINES) {
       const mine = os.filter((o) => {
         const x = o.st.get("INSULATION");
@@ -321,7 +328,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
       const kv = cur ? cur.split(" · ")[0] : null;
       const next = mine.find((o) => kv && o.group!.startsWith(`${kv} ·`)) ?? mine[0];
       if (!next) continue;
-      if (cur) fixed(line, Math.min(LONG.changeDays, cap(line)), `${cur} → ${next.group}`, LONG.changeToConfirm.includes(line) ? "Run change ½ day (E5e) · change time to confirm (K3)" : "Run change ½ day (E5e)");
+      if (cur) fixed(line, Math.min(LONG.changeDays, cap(line)), `${cur} → ${next.group}`, LONG.changeToConfirm.includes(line) ? "Run change ½ day (E5e) · change time to confirm (K2)" : "Run change ½ day (E5e)");
       runGroup.set(line, next.group!);
     }
 
@@ -330,9 +337,17 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
       const x = o.st.get("CONDUCTOR");
       return !!x && MST1_FIRST(x.route) && left(x) > EPS && !held_(o, "CONDUCTOR");
     });
-    for (const o of os)
-      for (const s of o.chain) {
-        if (s === "ARMOURING" || held_(o, s)) continue;
+    // H5: Extruder 36 takes inner sheath only on a day it has no outer load (outer work for it ready at the start of the day).
+    const outerOn36 = os.some((o) => {
+      const x = o.st.get("FINISH");
+      return !!x && !held_(o, "FINISH") && !!x.route?.choices.some((c) => c.machine === EXT36) && Math.min(left(x), feed(o, x)) > EPS;
+    });
+    // H4: long runs – first every job of the sheath each extruder is running now; a change to the other sheath only in the
+    // second pass, when the extruder still has room, at about 6 hours a change.
+    for (const pass of [1, 2])
+      for (const o of os)
+        for (const s of o.chain) {
+          if (s === "ARMOURING" || held_(o, s)) continue;
         const x = o.st.get(s)!;
         let q = Math.min(left(x), feed(o, x));
         if (q <= EPS) continue;
@@ -344,11 +359,16 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
             break;
           }
           if (cap(c.machine) <= EPS) continue;
-          if (EXTRUDER_STAGES.has(s) && mode.has(`${c.machine}|${d}`) && mode.get(`${c.machine}|${d}`) !== s) continue; // H2
+          if (s === "INNER" && c.machine === EXT36 && outerOn36) continue; // H5
+          if (EXTRUDER_STAGES.has(s) && mode.has(c.machine) && mode.get(c.machine) !== s) {
+            if (pass === 1 || cap(c.machine) <= SHEATH_CHANGE + EPS) continue; // H4: keep the run; change only with room left
+            fixed(c.machine, SHEATH_CHANGE, `${STAGE_LABEL[mode.get(c.machine)!]} → ${STAGE_LABEL[s]}`, "Inner ↔ outer sheath change ~6 h (H4)", s, "Sheath change on the extruder");
+            mode.set(c.machine, s);
+          }
           if (c.machine === "MST-1" && !MST1_FIRST(x.route) && mst1FirstOpen) continue; // D9: other ≥ 300 sq mm only when MST-1 is free
           if (LONG_LINES.has(c.machine) && runGroup.get(c.machine) !== o.group) break; // E5d: no run is broken; the job waits
           const labels: string[] = [];
-          if (KGP_LINES.has(c.machine)) labels.push("Kharagpur line · K2 to confirm");
+          if (KGP_LINES.has(c.machine)) labels.push("Kharagpur line · K1 to confirm");
           if (s === "INSULATION" && CURE_KGP.has(c.machine)) labels.push("Kharagpur curing (recipe hours) and truck load to confirm – taping fed next day meanwhile");
           if (s === "INSULATION" && CURE_PP.has(c.machine)) labels.push(`Curing ${CURE.polyPark.days} day before taping`);
           if (c.machine === KV_HALT && o.item.kv !== null) {
@@ -363,7 +383,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
           const got = put(o, x, c.machine, c.rate, q, labels);
           if (got > EPS) {
             q -= got;
-            if (EXTRUDER_STAGES.has(s)) mode.set(`${c.machine}|${d}`, s);
+            if (EXTRUDER_STAGES.has(s)) mode.set(c.machine, s);
             if (c.machine === KV_HALT && o.item.kv !== null) lastKv.set(c.machine, o.item.kv);
           }
         }
@@ -384,7 +404,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
       const own = holdOf.get(holdKey(o, s)) ?? holdOf.get(`${holdKey(o, s)}|later`);
       const up = o.chain.slice(0, o.chain.indexOf(s)).find((u) => holdOf.has(holdKey(o, u)) && left(o.st.get(u)!) > 1e-3);
       const why = own ?? (up ? { code: holdOf.get(holdKey(o, up))!.code, text: `Waits for ${STAGE_LABEL[up]}: ${holdOf.get(holdKey(o, up))!.text}` } : { code: "–", text: `Not finished within ${days} days.` });
-      held.push({ prodOrder: o.meta.prodOrder, lotNo: o.meta.lotNo!, party: partyText(o.inp.party), cable: o.inp.cable ?? "", stage: s, left: r3(rest * x.k), unit: unitOf(s), code: why.code, text: why.text });
+      held.push({ prodOrder: o.meta.prodOrder, lotNo: o.meta.lotNo!, party: partyText(o.inp.party, o.inp.partyRef), cable: o.inp.cable ?? "", stage: s, left: r3(rest * x.k), unit: unitOf(s), code: why.code, text: why.text });
     }
   }
   return { d0: p.d0, days, pulledAt: p.input.pulledAt, lots: [...new Set(os.map((o) => o.meta.lotNo!))], rows, held, orders: os.map((o) => o.view), notPlanned };

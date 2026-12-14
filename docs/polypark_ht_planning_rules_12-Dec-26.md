@@ -25,7 +25,7 @@ B6. Aluminium armour (wire or strip): count and size come from the IS standard (
     b. Diameter under armour: calculated from the item's IS specification (construction as per that IS).
     c. Armour wire / strip size and number of wires / strips: from that IS for that diameter under armour.
 B7. Armour type from the BOM of the ARMOURING stage: "Aluminium Wire Rod" = aluminium wire armour (no wire size in BOM); "ALUMINIUM STRIP" / "Aluminium STRIP (OLD)" = aluminium strip armour; steel wire / steel strip with size as written.
-B8. Party Laser Power & Infra: show the project with the party. Project name comes from the CONSIGNEE (MD, 12-Dec-26). SFG has no consignee field: ERP field TO CONFIRM (see K1).
+B8. Party Laser Power & Infra: show the project with the party. Project name comes from the "Party Ref No." field (PARTYREFNO / PARTY_REF_NO in SFG): the text in brackets, e.g. "N926Y-00014 (KESCO - RDSS - KANPUR)" → "KESCO - RDSS - KANPUR" (MD, 12-Dec-26).
 B9. Large order 1037 (Laser, UHBVN RDSS Haryana, 72 km): split into lots of about 25 km.
 B10. Production cards are for the whole series, conductor to outer sheath, lots running serially in lot order. No armouring-only card.
 
@@ -102,13 +102,23 @@ G2. 11 kV 3 core up to 300 sq mm → DT-3, DT-4 when free. 11 kV above 300 → D
 G3. PP filler (MD, 12-Dec-26): facility on both DT-3 and DT-4. PP filler items follow G2 and G4 like all other items. ("PP filler → DT-4 only" is withdrawn.)
 G4. Rates km/day: DT-3 11 kV ≤300 8, DT-3 33 kV ≤185 8; DT-4 11 kV >300 6, DT-4 33 kV >185 4, DT-4 11 kV ≤300 7.
 
-## H. Inner and outer sheath
+## H. Inner and outer sheath (revised by MD 14-Dec-26 with Jayanta's routing list of 12-Dec-26)
 H1. Extruder 6 = Extruder 59; use only "Extruder 59".
-H2. An extruder doing inner sheath on a day does no outer sheath that day.
-H3. Inner sheath: up to 185 sq mm → Extruder 60 (6); above 185 → Extruder 59 (6); pressure inner sheath → Extruder 59 only (4).
-H4. Outer sheath: up to 185 sq mm → Extruder 60 (4), then Extruder 59 (4); above 185 strip armoured → Extruder 36 (9);
-    GI wire armoured, any size → Extruder 36 (4).
-H5. "STEEL WIRE" armour in the BOM = GI wire armour (MD, 12-Dec-26).
+H2. MD order and rates decide the FIRST choice (185 sq mm line). Machine limits (H3) decide what a machine CAN run;
+    a job never goes on a machine that cannot run it – it moves to the next allowed machine.
+H3. Machine limits:
+    Extruder 59: inner – every cable; outer – only up to 300 sq mm 11 kV (no 33 kV outer); no RC tape outer.
+    Extruder 60: inner and outer only up to 300 sq mm 11 kV; no 33 kV EXCEPT 33 kV single core up to 400 sq mm (inner and outer; MD 14-Dec-26);
+                 TATA Power single core – inner yes, outer NO; no RC tape outer.
+    Extruder 36: everything; ONLY machine for RC tape outer; inner on Ext 36 only when it has no outer load.
+H4. Long run: keep long inner runs and long outer runs on each extruder; each inner <-> outer change = about 6 hours (count it).
+    (Replaces "an extruder doing inner sheath on a day does no outer sheath that day".)
+H5. Inner sheath: up to 185 sq mm → Extruder 60 (6) if allowed by H3, else Extruder 59; above 185 → Extruder 59 (6);
+    pressure inner sheath → Extruder 59 only (4); Extruder 36 also when it has no outer load (6 km/day, same as Ext 60 / 59; MD 14-Dec-26).
+H6. Outer sheath: up to 185 sq mm → Extruder 60 (4), then Extruder 59 (4), within H3; above 185 strip armoured → Extruder 36 (9);
+    GI wire armoured, any size → Extruder 36 (4); RC tape → Extruder 36 only; 33 kV 3 core → Extruder 36; TATA Power single core → Extruder 36.
+    Outer sheath up to 185 sq mm moved to Extruder 36 by H3 (e.g. 33 kV 3 core): same rate as on Ext 60 / 59 = 4 km/day (MD, 14-Dec-26).
+H7. "STEEL WIRE" armour in the BOM = GI wire armour.
 
 ## I. Armouring
 I1. Plan at rule rate: wire 5 km/day, strip 7 km/day.
@@ -122,23 +132,23 @@ J4. Kharagpur core: taken as available (arrival dates not given yet).
 J5. Show on the card: lot, production order, party (+ project for Laser), cable, stage/item, plan km, rate, feed source.
 
 ## K. To confirm with the MD (do not build final logic on these yet)
-K1. B8: ERP field that holds the consignee (SFG has only PARTYREFNO, e.g. "N926Y-00014 (KESCO - RDSS - KANPUR)").
-K2. E2/E3: is the plant of the core decided only by the HOD in SFG (so the Poly Park plan never puts a job on Sioplas 3 / 4 KGP by itself)?
-K3. E5e: change time on Sioplass-01 and Sioplass Line 2 (CCV given as 10–12 hours).
-K4. E5f: "armouring needs first" – currently taken as lot order of the sheet.
-K5. H3: how to recognise pressure inner sheath (not in BOM).
-K6. Kharagpur core arrival dates at Poly Park.
-K7. LT / AB cable rules (insulation Extruder 24, 40, 23; PVC 3, 48, 58; AB laying SKIP 1600, DT-7) – parked by the MD.
+K1. E2/E3: is the plant of the core decided only by the HOD in SFG (so the Poly Park plan never puts a job on Sioplas 3 / 4 KGP by itself)?
+K2. E5e: change time on Sioplass-01 and Sioplass Line 2 (CCV given as 10–12 hours).
+K3. E5f: "armouring needs first" – currently taken as lot order of the sheet.
+K4. H3: how to recognise pressure inner sheath (not in BOM).
+K5. Kharagpur core arrival dates at Poly Park.
+K6. LT / AB cable rules (insulation Extruder 24, 40, 23; PVC 3, 48, 58; AB laying SKIP 1600, DT-7) – parked by the MD.
 
 ## L. Changes in this version (12-Dec-26)
 L1. Developer Q1 – MST-2, 19-strand HT conductor with tape: 10 km/day (D11).
 L2. Developer Q2 – 33 kV core with water swellable tape: 6 km/day; old "DOUBLE" no longer exists, three-tape item = 6 km/day on No-1 only (F3).
 L3. Developer Q3 – MST-1, 37-strand HT conductor: 12 km/day (D11).
 L4. Developer Q4 – "STEEL WIRE" in BOM = GI wire (H5).
-L5. Developer Q5 – project name for Laser rows: from the consignee (B8); field to confirm (K1).
+L5. Developer Q5 – project name for Laser rows: from "Party Ref No." (PARTYREFNO), text in brackets (B8).
 L6. Taping rules revised (F).
 L7. Conductor taping on conductor machine; CONDUCTING TAPE stage not on taping machines (C12).
 L8. PP filler on DT-3 and DT-4 (G3).
 L9. Long-run rule for CCV / Sioplass-01 / Sioplass Line 2 and Kharagpur-HOD core rule (E2, E5).
+L12. Sheathing revised 14-Dec-26 with Jayanta's Extruder 59/60/36 routing list (H).
 L11. MST-1, 61-strand HT conductor: 12 km/day (D11).
 L10. Aluminium armour count and size from IS standard: IS/Part from item name, diameter under armour from the item's IS specification (B6).
