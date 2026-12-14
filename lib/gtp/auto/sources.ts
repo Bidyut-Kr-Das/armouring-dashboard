@@ -16,7 +16,8 @@ const SMARTSHEET = "https://api.smartsheet.com/2.0";
 // The name must start like this: "UIC SALES ENQUIRY ITEM LIST ERP" and "DELETED SALES ENQ ITEM LIST" are other things.
 const ITEM_SHEET_NAME = /^SALES ENQUIRY ITEM LIST ERP\b\s*(\d*)/i;
 
-const SHEETS = {
+/** The three master sheets a draft reads (also listed on the GTP page, app/gtp/page.tsx). */
+export const SHEETS = {
   specMaster: { id: "1lxHsPTGTHm4Qq6RpcnmkB-Lm2udZgOTO_PaDEDOJPv4", tab: "Specification Master", keyCol: "C", headerRow: 1 },
   bom: { id: "1pdw9cLlIS2JsS-5zQxnW2sEtM5THrIF6hPra6mmOGb8", tab: "MRP/IS", keyCol: "C", headerRow: 2 },
   typeTest: { id: "1WQxiamMK48ibN2WZlGdpIK4O3Ngyrn30jskHSklZAio", tab: "TYPE TESTS AVAILABLE", keyCol: "J", headerRow: 1 },
