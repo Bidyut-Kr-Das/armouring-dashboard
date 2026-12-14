@@ -8,6 +8,7 @@ import type { Db } from "../tender/sql.ts";
 import { GTP_RUN_STALE_MINUTES } from "../tables/defs-gtp.ts";
 import { GTP_FILE_MAX_BYTES, isExcelName, isGtpFilePath, parseGtpFilePath } from "./files.ts";
 import type { GenerateResult, GtpSource } from "./generate-for-record.ts";
+import { gtpEnv } from "./env.ts";
 
 export type GtpUser = { email?: string | null; name?: string | null; role?: string | null } | null | undefined;
 export type Fail = { ok: false; status: number; error: string };
@@ -279,9 +280,9 @@ function toHtml(message: string): string {
 
 /** The old app's n8n mail webhook, kept as it was (N8N_GTP_MAIL_WEBHOOK_URL, N8N_GTP_MAIL_KEY). Called only by reviewStep. */
 export async function sendGtpMail(mail: GtpMailOut): Promise<string | null> {
-  const url = process.env.N8N_GTP_MAIL_WEBHOOK_URL;
-  const key = process.env.N8N_GTP_MAIL_KEY;
-  if (!url || !key) throw new Error("Mail is not set up: N8N_GTP_MAIL_WEBHOOK_URL / N8N_GTP_MAIL_KEY are not set");
+  const url = gtpEnv("N8N_MAIL_WEBHOOK_URL") ?? process.env.N8N_GTP_MAIL_WEBHOOK_URL;
+  const key = gtpEnv("N8N_MAIL_KEY") ?? process.env.N8N_GTP_MAIL_KEY;
+  if (!url || !key) throw new Error("Mail is not set up: GTP_N8N_MAIL_WEBHOOK_URL / GTP_N8N_MAIL_KEY are not set");
   const form = new FormData();
   form.append("type", "gtp");
   form.append("to", mail.to);

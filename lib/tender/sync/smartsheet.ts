@@ -14,9 +14,11 @@ export interface SsSheet { id?: number | string; name?: string; columns: SsColum
 export type SheetCfg = { key: string; kind: SheetKind; sheetId: string; name: string; itemList?: string };
 export const SMARTSHEETS = config.smartsheet as SheetCfg[];
 
+// TENDER_SMARTSHEET_* first (user, 14-Dec-26): the deployment's existing SMARTSHEET_* values are left as they are; the plain name is the fallback.
+const env = (name: string) => process.env[`TENDER_${name}`]?.trim() || process.env[name]?.trim();
 function token(): string {
-  const t = process.env.SMARTSHEET_API_TOKEN?.trim();
-  if (!t) throw new Error("SMARTSHEET_API_TOKEN is not set");
+  const t = env("SMARTSHEET_API_TOKEN");
+  if (!t) throw new Error("TENDER_SMARTSHEET_API_TOKEN is not set");
   return t;
 }
 
@@ -315,9 +317,9 @@ export function refreshSummary(run: SmartsheetRun): { success: boolean; text: st
  */
 export async function syncSmartsheet(db: Db, opts: { full?: boolean; dryRun?: boolean } = {}): Promise<SmartsheetRun> {
   if (globalForSync.tenderSmartsheetSync && !opts.dryRun) return globalForSync.tenderSmartsheetSync as Promise<SmartsheetRun>;
-  const sheetId = process.env.SMARTSHEET_SHEET_ID?.trim();
-  if (!process.env.SMARTSHEET_API_TOKEN || !sheetId) {
-    console.warn("[SmartsheetSync] SMARTSHEET_API_TOKEN or SMARTSHEET_SHEET_ID not set, skipping sync");
+  const sheetId = env("SMARTSHEET_SHEET_ID");
+  if (!env("SMARTSHEET_API_TOKEN") || !sheetId) {
+    console.warn("[SmartsheetSync] TENDER_SMARTSHEET_API_TOKEN or TENDER_SMARTSHEET_SHEET_ID not set, skipping sync");
     return {};
   }
   const run = (async () => {

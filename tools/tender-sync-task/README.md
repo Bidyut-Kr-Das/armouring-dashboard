@@ -8,7 +8,7 @@ task runs on the same office machine as the Business Flow sync (`tools/flow-sync
 - Test once by hand: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\tender-sync-task\run-tender-sync.ps1`,
   then read `tools\tender-sync-task\logs\tender-sync.log` (one START / END line per step, with its result).
 - Register: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\tender-sync-task\install-task.ps1`.
-- `.env.local` on that machine needs, besides `DATABASE_URL`: `SMARTSHEET_API_TOKEN`, `SMARTSHEET_SHEET_ID`,
+- `.env.local` on that machine needs, besides `DATABASE_URL`: `SMARTSHEET_API_TOKEN`, `SMARTSHEET_SHEET_ID` (or `TENDER_SMARTSHEET_*`, read first),
   `TENDER_GOOGLE_CLIENT_EMAIL`, `TENDER_GOOGLE_PRIVATE_KEY`, `SFG_DATA_API_URL`, `TENDER_EXECUTIVE_DATABASE_URL`.
 
 Until the cut-over from laser-tender the task runs the four source steps only: no tender allocation and no recost of

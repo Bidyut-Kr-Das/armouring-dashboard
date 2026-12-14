@@ -7,6 +7,7 @@ import {
 } from "./sources.ts";
 import { fileToPages, classifyFiles, extractFromFile, type TenderFile, type Extraction, type Meter } from "./tender.ts";
 import { buildItem, isVerified, countValues, type GtpItem, type Requirement, type ClientFormatRow } from "./draft.ts";
+import { gtpEnv } from "../env.ts";
 
 export interface DraftResult {
   items: GtpItem[];
@@ -158,7 +159,7 @@ export async function buildDraft(
   const aiCache: AiCache = { items: "", files: {} };
   // Requirements and client formats, per document. Amendments last: the latest corrigendum wins.
   const extractions: (Extracted & { file: TenderFile })[] = [];
-  if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+  if (!gtpEnv("ANTHROPIC_API_KEY") && !process.env.ANTHROPIC_AUTH_TOKEN) {
     notes.push("Claude API key is not set: tender documents were not read");
   } else if (files.some((f) => f.pages.length > 0)) {
     try {

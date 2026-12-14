@@ -2,6 +2,7 @@
 import { google } from "googleapis";
 import { splitNameCode } from "./parse-item.ts";
 import { enquiryMailFiles as mailFiles } from "../enquiry-mails.ts";
+import { gtpEnv } from "../env.ts";
 
 // Every source here is read-only (spec v1.1 §9).
 // Changed for this app: the Google Sheets login is the tender sync's (TENDER_GOOGLE_CLIENT_EMAIL / TENDER_GOOGLE_PRIVATE_KEY,
@@ -71,8 +72,8 @@ async function fetchWithRetry(url: string, init: RequestInit, maxRetries = 3): P
 }
 
 async function smartsheet(path: string) {
-  const token = process.env.SMARTSHEET_API_TOKEN;
-  if (!token) throw new Error("SMARTSHEET_API_TOKEN is not set");
+  const token = gtpEnv("SMARTSHEET_API_TOKEN");
+  if (!token) throw new Error("GTP_SMARTSHEET_API_TOKEN is not set");
   const res = await fetchWithRetry(`${SMARTSHEET}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
@@ -205,8 +206,8 @@ export interface SourceFile {
 
 /** The files attached to the docket's row in Sales Enquiry 3. */
 export async function fetchRowAttachments(docket: string): Promise<SourceFile[]> {
-  const sheetId = process.env.SMARTSHEET_SHEET_ID;
-  if (!sheetId) throw new Error("SMARTSHEET_SHEET_ID is not set");
+  const sheetId = gtpEnv("SMARTSHEET_SHEET_ID");
+  if (!sheetId) throw new Error("GTP_SMARTSHEET_SHEET_ID is not set");
   const files: SourceFile[] = [];
   for (const row of await docketRows(sheetId, docket, [])) {
     const list = await smartsheet(`/sheets/${sheetId}/rows/${row.rowId}/attachments?includeAll=true`);
@@ -409,8 +410,8 @@ const GTP_NAME = /gtp|guaranteed|technical.?particular/i;
 
 /** Every Sales Enquiry row attachment whose file name says GTP, with the row it hangs on. */
 export async function fetchGtpAttachments(): Promise<{ id: string; name: string; rowId: number }[]> {
-  const sheetId = process.env.SMARTSHEET_SHEET_ID;
-  if (!sheetId) throw new Error("SMARTSHEET_SHEET_ID is not set");
+  const sheetId = gtpEnv("SMARTSHEET_SHEET_ID");
+  if (!sheetId) throw new Error("GTP_SMARTSHEET_SHEET_ID is not set");
   const first = await smartsheet(`/sheets/${sheetId}/attachments?pageSize=5000&page=1`);
   const more = await Promise.all(
     Array.from({ length: (first.totalPages ?? 1) - 1 }, (_, i) => smartsheet(`/sheets/${sheetId}/attachments?pageSize=5000&page=${i + 2}`))
@@ -423,5 +424,5 @@ export async function fetchGtpAttachments(): Promise<{ id: string; name: string;
 
 /** A fresh download link for one attachment of the Sales Enquiry sheet. It expires in minutes. */
 export async function attachmentUrl(id: string): Promise<string | undefined> {
-  return (await smartsheet(`/sheets/${process.env.SMARTSHEET_SHEET_ID}/attachments/${id}`)).url;
+  return (await smartsheet(`/sheets/${gtpEnv("SMARTSHEET_SHEET_ID")}/attachments/${id}`)).url;
 }
