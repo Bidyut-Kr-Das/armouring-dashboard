@@ -20,6 +20,7 @@
     "import:dist": "node scripts/dist-import.ts",
     "sync:drum-stock": "node scripts/drum-stock-sync.ts",
     "flow:sync": "node scripts/flow-sync.ts",
+    "khg:sync": "node scripts/khg-sync.ts",
     "tender:copy": "node scripts/tender-copy.ts",
     "sync:tender": "node scripts/tender-sync.ts",
     "postinstall": "prisma generate"
