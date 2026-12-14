@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { TABLES } from "../../lib/tables/defs.ts";
 import { DIST_ROLES, DIST_TABLES } from "../../lib/tables/defs-dist.ts";
 import { mayRead } from "../../lib/tables/handlers.ts";
-import { defaultParams } from "../../lib/tables/params.ts";
+import { defaultParams, parseTableParams } from "../../lib/tables/params.ts";
 import { fetchFacet, fetchRows } from "../../lib/tables/query.ts";
 import { importExtract } from "../../lib/dist/store.ts";
 import { EXTRACT, freshDb } from "./_db.ts";
@@ -51,6 +51,17 @@ describe("distribution tables", () => {
     expect(p2).toMatchObject({ id: "P2", billed: 200, toBill: 1800, os: 200, openBills: 1 });
   });
 
+  it("a project's page (phase P4) opens each step's table on that project: the filter is one the tables take", async () => {
+    for (const name of ["dist-progress", "dist-material", "dist-contractors", "dist-bills", "dist-receipts", "dist-retention", "dist-flags"] as const) {
+      const def = DIST_TABLES[name];
+      const p = parseTableParams(def, new URLSearchParams([["machine", "DIST"], ["f.project", "Project Two"]]));
+      expect(p.filters, name).toMatchObject({ project: ["Project Two"] });
+      for (const r of (await fetchRows(def, p, db.env)).rows) expect(r.project, name).toBe("Project Two");
+    }
+    const def = DIST_TABLES["dist-projects"];
+    expect((await fetchRows(def, parseTableParams(def, new URLSearchParams([["machine", "DIST"], ["f.id", "P2"]])), db.env)).rows.map((r) => r.name)).toEqual(["Project Two"]);
+    expect(def.columns.find((c) => c.key === "name")).toMatchObject({ href: "dist/project", hrefKey: "id" });
+  });
   it("OS by state or category; a project with no category reads (not given), not a blank row", async () => {
     expect(await rows("dist-os-by")).toEqual([{ grp: "Bihar", projects: 1, openBills: 1, os: 600 }, { grp: "Assam", projects: 1, openBills: 1, os: 200 }]);
     expect((await rows("dist-os-by", "category")).map((r) => r.grp)).toEqual(["RDSS", "(not given)"]);

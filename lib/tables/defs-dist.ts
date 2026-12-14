@@ -68,7 +68,7 @@ export const DIST_TABLES = {
   // Overview: every project with its LOA, billing and outstanding (Power BI pages 1, 17).
   "dist-projects": def(
     "dist-projects", "Projects",
-    [text("name", "Project"), pick("state", "State"), pick("category", "Category"), text("client", "Client"), text("hod", "HOD"), pick("status", "Status"), lakh("loa", "LOA value"), lakh("billed", "Billed"),
+    [text("name", "Project", { href: "dist/project", hrefKey: "id" }), pick("state", "State"), pick("category", "Category"), text("client", "Client"), text("hod", "HOD"), pick("status", "Status"), lakh("loa", "LOA value"), lakh("billed", "Billed"),
       lakh("toBill", "Balance to bill"), lakh("os", "Bill-wise OS"), lakh("retention", "Retention receivable"), int("openBills", "Open bills"), text("id", "Project code")],
     { key: "os", dir: "desc" }, "id",
     () => q`(
