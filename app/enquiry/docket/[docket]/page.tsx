@@ -1,7 +1,9 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { FlowPage } from "@/components/flow/page";
+import { buttonClass } from "@/components/ui/button";
 import { Badge, Panel } from "@/components/ui/panel";
 import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
@@ -11,6 +13,7 @@ import { activeRates, allocatedToOptions, readEnquiryDetail, readTenderRow, type
 import { requireFlowUser } from "../../../flow/_auth";
 import { FlowFrame } from "../../../flow/_frame";
 import { EditableFields } from "../_edit";
+import { editHref } from "../../_access";
 
 export const metadata = { title: "Enquiry docket" };
 export const instant = false;
@@ -136,6 +139,14 @@ export default async function EnquiryDocketPage({ params }: { params: Promise<{ 
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+          {/* TenderDetailSheet.tsx:313-317: shown when the enquiry sheet holds the docket (the edit page reads that row); the page itself says who may change what */}
+          {detail.enquiry.length > 0 && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link href={editHref(t.docketNumber)} className={buttonClass("secondary")}>
+                Edit enquiry / items
+              </Link>
             </div>
           )}
         </Panel>
