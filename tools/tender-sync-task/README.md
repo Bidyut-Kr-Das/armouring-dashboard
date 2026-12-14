@@ -2,7 +2,7 @@
 
 The Enquiry, Quotation, Contract and Logistics desks read the tender tables in the app's database. This task refreshes
 them once a day (07:30 IST) from their sources: Smartsheet, the Google Sheets of `lib/tender/sync/sheets.config.json`,
-supply history and SFG logistics. Supply history and logistics are LAN-only, so the deployed app cannot run them; the
+supply history and SFG logistics, and last the costing attachment links (`npm run sync:tender -- costing`). Supply history and logistics are LAN-only, so the deployed app cannot run them; the
 task runs on the same office machine as the Business Flow sync (`tools/flow-sync-task/README.md`: setup steps 1 to 3).
 
 - Test once by hand: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\tender-sync-task\run-tender-sync.ps1`,

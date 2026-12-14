@@ -21,7 +21,8 @@ Set-Content -Encoding utf8 $lock "tender"
 try {
   Set-Location $repo
   $failed = 0
-  $runs = if ($Whole) { , @() } else { @("smartsheet"), @("gsheets"), @("supply"), @("logistics") }
+  # "costing" = the costing sheet refresh (step 1 of laser-tender's nightly costing job): its own job, so it runs both ways.
+  $runs = if ($Whole) { @(), @("costing") } else { @("smartsheet"), @("gsheets"), @("supply"), @("logistics"), @("costing") }
   foreach ($stepArgs in $runs) {
     $name = if ($stepArgs.Count) { $stepArgs[0] } else { "whole job" }
     Add-Content -Encoding utf8 $log "=== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') START $name"
