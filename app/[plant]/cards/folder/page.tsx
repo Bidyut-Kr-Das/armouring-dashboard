@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { MainNav } from "@/components/dash/main-nav";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel } from "@/components/ui/panel";
+import { DownloadButton } from "@/components/ui/download";
 import { ServerTable } from "@/components/table/server-table";
 import { cachedCards5, cachedIssues, cachedSupply } from "@/lib/cached";
 import { cardTitle } from "@/lib/cards/data";
@@ -104,9 +105,9 @@ export default async function ProductionCardsFolder({ params, searchParams }: { 
       <a className="text-accent underline" href={l.view} target="_blank" rel="noreferrer">
         {l.label}
       </a>
-      <a className="text-label text-ink-2 underline" href={l.pdf} download>
+      <DownloadButton link href={l.pdf} name={`${l.label}.pdf`}>
         PDF
-      </a>
+      </DownloadButton>
     </li>
   );
   const shown = PARTS.filter((p) => allowed.has(p.key));

@@ -1,4 +1,4 @@
-import { launchChrome, printPdf } from "@/lib/cards/pdf";
+import { attachment, printPdf } from "@/lib/cards/pdf";
 import { plantOf } from "@/lib/plant-request";
 
 // Card as a PDF download. Card pages are public (proxy.ts guards /admin only), so no cookie is passed.
@@ -16,7 +16,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const pva = card === "pva"; // Plan vs Actual of one date (MD 12-Dec-26, PROVISIONAL)
   const date = q.get("date") ?? "";
   if ((!CARDS.has(card) && !v5 && !part && !pva) || !/^\d*$/.test(issue) || (pva && !/^\d{4}-\d{2}-\d{2}$/.test(date))) return new Response("Unknown card", { status: 400 });
-  const name = (q.get("name") ?? `KGP_${card}`).replace(/[^\w.-]/g, "_");
+  const name = (q.get("name") ?? `KGP_${card}`).replace(/[\\/:*?"<>|]/g, "_");
   // Card 1 prints its template HTML itself (guide v4, 5.4); the other cards print their page.
   const url = pva
     ? new URL(`/${plant}/cards/plan-actual/card?${new URLSearchParams({ date })}`, req.url)
@@ -26,13 +26,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
     ? new URL(`/${plant}/cards/production/v5?${new URLSearchParams({ card: v5, ...(issue ? { issue } : {}), ...Object.fromEntries([...q].filter(([k]) => k === "view" || k === "machine")) })}`, req.url)
     : new URL(`/${plant}/cards/${card === "production" ? "production/card" : card}${issue ? `?issue=${issue}` : ""}`, req.url);
 
-  const browser = await launchChrome();
   try {
-    const pdf = await printPdf(browser, url.href);
-    return new Response(Buffer.from(pdf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${name}.pdf"` } });
+    const pdf = await printPdf(url.href);
+    return new Response(Buffer.from(pdf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": attachment(`${name}.pdf`) } });
   } catch (e) {
     return new Response((e as Error).message, { status: 502 });
-  } finally {
-    await browser.close();
   }
 }

@@ -4,22 +4,53 @@ import puppeteer, { type Browser } from "puppeteer-core";
 
 // Card PDFs: headless Chrome prints the card page itself (its A4 landscape print CSS), so the PDF is the card as shown.
 // CHROME_PATH = a local Chrome (Windows dev); unset = the serverless Chromium of @sparticuz/chromium (Vercel).
-export const launchChrome = async () =>
+const launch = async () =>
   puppeteer.launch(
     process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH, headless: true } : { args: chromium.args, executablePath: await chromium.executablePath(), headless: true },
   );
 
-/** The page at `url` as PDF bytes; throws when the page does not answer 200. */
-export async function printPdf(browser: Browser, url: string) {
-  const page = await browser.newPage();
+// One Chrome for every download, kept open: launching one per request was slow, and many presses at once crashed the server.
+let shared: Promise<Browser> | null = null;
+export async function browser() {
+  const b = await (shared ??= launch().catch((e) => ((shared = null), Promise.reject(e))));
+  if (b.connected) return b;
+  shared = null;
+  return browser();
+}
+
+// At most this many card pages print at once, across all requests: serverless Chromium has little memory.
+const MAX_PAGES = Number(process.env.PDF_PAGES) || 6;
+let running = 0;
+const waiting: (() => void)[] = [];
+async function slot<T>(fn: () => Promise<T>) {
+  if (running >= MAX_PAGES) await new Promise<void>((r) => waiting.push(r));
+  else running++;
   try {
-    const res = await page.goto(url, { waitUntil: "networkidle0", timeout: 45_000 });
-    if (!res?.ok()) throw new Error(`Card page answered ${res?.status()}: ${url}`);
-    return await page.pdf({ preferCSSPageSize: true, printBackground: true });
+    return await fn();
   } finally {
-    await page.close();
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
   }
 }
+
+/** The page at `url` as PDF bytes; throws when the page does not answer 200. */
+export const printPdf = (url: string) =>
+  slot(async () => {
+    const page = await (await browser()).newPage();
+    try {
+      // Card pages are server-rendered: "load" + fonts is enough, networkidle0 added half a second idle wait per page.
+      const res = await page.goto(url, { waitUntil: "load", timeout: 45_000 });
+      if (!res?.ok()) throw new Error(`Card page answered ${res?.status()}: ${url}`);
+      await page.evaluate(() => document.fonts.ready);
+      return await page.pdf({ preferCSSPageSize: true, printBackground: true });
+    } finally {
+      await page.close();
+    }
+  });
+
+/** Content-Disposition for a download: ASCII name plus the exact UTF-8 name. */
+export const attachment = (name: string) => `attachment; filename="${name.replace(/[^\w.-]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 
 /** A zip of the files as stored (PDFs are compressed already); folders come from the "/" in the names. */
 export function zip(files: { name: string; data: Uint8Array }[], at = new Date()) {

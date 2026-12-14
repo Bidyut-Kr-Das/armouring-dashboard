@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { buttonClass } from "@/components/ui/button";
+import { DownloadButton } from "@/components/ui/download";
 import { cachedCards5, cachedSupply } from "@/lib/cached";
 import { buildModel } from "@/lib/cards/v5/model";
 import { machineCards, no2File } from "@/lib/cards/v5/no2";
@@ -62,13 +62,13 @@ export default async function ProductionCardsPage({ params, searchParams }: Page
   for (const p of PARTS) if (p.no >= 10 && p.no <= 15) cards.push({ label: p.name.replace(/^Part /, ""), path: "/cards/production", href: `/${plant}/cards/production?${issueQ}card=${p.no}`, current: p.no === card.no });
   const toolbar = data && (
     <>
-      <a className={buttonClass()} href={`/${plant}/cards/pdf?${new URLSearchParams({ card: part ? `p-${part.no}` : `v5-${card.no}`, issue: String(picked.issue.id), name: fileName, ...viewQ })}`} download>
+      <DownloadButton href={`/${plant}/cards/pdf?${new URLSearchParams({ card: part ? `p-${part.no}` : `v5-${card.no}`, issue: String(picked.issue.id), name: fileName, ...viewQ })}`} name={`${fileName}.pdf`}>
         Download card {card.no} PDF
-      </a>
+      </DownloadButton>
       {/* Every card of the issue, as the Drive folders of Card No. 2 (app/cards/zip); takes a minute or two. */}
-      <a className={buttonClass()} href={`/${plant}/cards/zip?issue=${picked.issue.id}`} download>
+      <DownloadButton href={`/${plant}/cards/zip?issue=${picked.issue.id}`} name="KGP_Production_Cards.zip">
         Download all (ZIP)
-      </a>
+      </DownloadButton>
     </>
   );
   return (

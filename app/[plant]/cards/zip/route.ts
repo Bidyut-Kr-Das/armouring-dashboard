@@ -1,5 +1,5 @@
 import { cachedCards5, cachedIssues, cachedSupply } from "@/lib/cached";
-import { launchChrome, printPdf, zip } from "@/lib/cards/pdf";
+import { attachment, printPdf, zip } from "@/lib/cards/pdf";
 import { buildModel } from "@/lib/cards/v5/model";
 import { machineCards, no2File } from "@/lib/cards/v5/no2";
 import { CARDS5, card5File, PART3 } from "@/lib/cards/v5/render";
@@ -40,17 +40,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
     ];
   });
 
-  const browser = await launchChrome();
   try {
-    // A few pages at a time: the serverless Chromium has little memory.
-    const out: { name: string; data: Uint8Array }[] = [];
-    for (let i = 0; i < files.length; i += 3)
-      out.push(...(await Promise.all(files.slice(i, i + 3).map(async (f) => ({ name: f.name.replace(/[\\:*?"<>|]/g, "_"), data: await printPdf(browser, f.url) })))));
-    const name = card5File(0, data).replace(/^0_KGP_Card0_/, "KGP_Production_Cards_").replace(/[^\w.-]/g, "_");
-    return new Response(zip(out), { headers: { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${name}.zip"` } });
+    // All pages at once; printPdf's pool caps how many Chrome prints together.
+    const out = await Promise.all(files.map(async (f) => ({ name: f.name.replace(/[\\:*?"<>|]/g, "_"), data: await printPdf(f.url) })));
+    const name = card5File(0, data).replace(/^0_KGP_Card0_/, "KGP_Production_Cards_");
+    return new Response(zip(out), { headers: { "Content-Type": "application/zip", "Content-Disposition": attachment(`${name}.zip`) } });
   } catch (e) {
     return new Response((e as Error).message, { status: 502 });
-  } finally {
-    await browser.close();
   }
 }

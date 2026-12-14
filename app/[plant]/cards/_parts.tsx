@@ -7,7 +7,7 @@ import { addDays, type CalCell } from "@/lib/cards/calendar";
 import { issueName, versionLabel, withdrawnText, type Issue } from "@/lib/cards/data";
 import { MainNav } from "@/components/dash/main-nav";
 import type { SideExtra } from "@/components/dash/sidebar";
-import { buttonClass } from "@/components/ui/button";
+import { DownloadButton } from "@/components/ui/download";
 import { SettingsSheet } from "@/components/ui/sheet";
 import { ConfirmButton, IssuePicker, RegenerateButton } from "./_controls";
 import { DEMO_LABEL, PLANTS, type PlantId } from "@/lib/plants";
@@ -76,13 +76,12 @@ export function CardShell({ plant, active, picked, variant = "", side, toolbar, 
             {picked?.issue.review && !demo && !withdrawnText(picked.issue) && <ConfirmButton id={picked.issue.id} />}
             {picked && active !== "/production" && (
               // Production has its own download button, by card (production/page.tsx). The server prints the card with headless Chrome (app/cards/pdf) and sends it as a file.
-              <a
-                className={buttonClass()}
+              <DownloadButton
                 href={`/${plant}/cards/pdf?${new URLSearchParams({ card: active.slice(1), issue: String(picked.issue.id), name: pdfName(CARD_TABS.find((t) => t.path === active)!.file, picked.issue) })}`}
-                download
+                name={`${pdfName(CARD_TABS.find((t) => t.path === active)!.file, picked.issue)}.pdf`}
               >
                 Download PDF
-              </a>
+              </DownloadButton>
             )}
           </div>
         </div>

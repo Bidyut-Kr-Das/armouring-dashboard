@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { auth } from "@/auth";
 import { MainNav } from "@/components/dash/main-nav";
 import { Button } from "@/components/ui/button";
+import { DownloadButton } from "@/components/ui/download";
 import { Input, Select } from "@/components/ui/field";
 import { NotConnected } from "@/components/ui/not-connected";
 import { Badge, Panel } from "@/components/ui/panel";
@@ -100,9 +101,9 @@ export default async function PlanVsActual({ params, searchParams }: { params: P
           <a className="text-accent underline" href={cardView} target="_blank" rel="noreferrer">
             Card of {day}
           </a>
-          <a className="text-accent underline" href={cardPdf} download>
+          <DownloadButton link href={cardPdf} name={`${pvaFile(d.issue?.cardNo ?? null, day)}.pdf`}>
             PDF
-          </a>
+          </DownloadButton>
         </span>
       </form>
 
