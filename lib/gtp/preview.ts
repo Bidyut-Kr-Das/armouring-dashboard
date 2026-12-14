@@ -82,6 +82,7 @@ export async function docxToHtml(docx: Uint8Array): Promise<string> {
   let root = "";
   const tables: Table[] = []; // the open tables, innermost last
   let para: { html: string; style: string } | null = null;
+  let inRun = false; // w:tab is also a tab stop in the paragraph's settings: only one inside a run is text
   let bold = false;
   let inText = false;
   let skip = 0; // inside mc:Fallback: the same content again, for old Word
@@ -146,6 +147,7 @@ export async function docxToHtml(docx: Uint8Array): Promise<string> {
         if (para) para.style = unxml(val);
         break;
       case "w:r":
+        inRun = !close && !selfClosed;
         bold = false;
         break;
       case "w:b":
@@ -155,11 +157,11 @@ export async function docxToHtml(docx: Uint8Array): Promise<string> {
         inText = !close && !selfClosed;
         break;
       case "w:tab":
-        if (para) para.html += " ";
+        if (para && inRun) para.html += " ";
         break;
       case "w:br":
       case "w:cr":
-        if (para) para.html += "<br>";
+        if (para && inRun) para.html += "<br>";
         break;
       case "w:tbl":
         endPara();

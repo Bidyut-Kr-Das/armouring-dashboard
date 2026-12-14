@@ -31,6 +31,7 @@ describe("docx to HTML", () => {
           p("Item 1", `<w:pStyle w:val="Heading1"/>`) +
           `<w:p><w:r><w:t>Plain </w:t></w:r><w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t>bold</w:t></w:r><w:r><w:rPr><w:b w:val="0"/></w:rPr><w:t> not</w:t><w:br/><w:t>next</w:t><w:tab/><w:t>tabbed</w:t></w:r></w:p>` +
           `<w:p/>` +
+          `<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr></w:p>` + // a tab stop, not text
           `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1"/></w:tblGrid>` +
           tr(tc(p("Description"), `<w:vMerge w:val="restart"/>`), tc(p("Unit"), `<w:vMerge w:val="restart"/>`), tc(p("Guaranteed Value"), `<w:gridSpan w:val="2"/>`)) +
           tr(tc(`<w:p/>`, `<w:vMerge/>`), tc(`<w:p/>`, `<w:vMerge/>`), tc(p("Required")), tc(p("Offered"))) +

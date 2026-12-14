@@ -463,33 +463,29 @@ export function GtpTable({ props, auto, mayWrite, sender }: { props: ServerDataT
     <ServerDataTable
       {...props}
       edit={mayWrite ? { key: "id", save: saveGtpField } : undefined}
-      // For every reader, with or without the edit.gtp right: the preview only reads.
-      rowActions={{
-        header: "Preview",
-        width: 110,
-        cell: cell((r, d) => {
-          const real = list<FileRef>(r.realFiles);
-          return real.length || d.hasDraft ? <PreviewSheet recordId={d.id} docket={d.docket} files={real} hasDraft={d.hasDraft} auto={auto} /> : <Dash />;
-        }),
-      }}
       cells={{
         excelFiles: cell((r, d) => <FilesCell d={d} mayWrite={mayWrite} refresh={refresh} />),
         autoGtp: cell((r, d) => <AutoCell row={r} d={d} mayWrite={mayWrite} refresh={refresh} />),
         // GTP-named files on the docket's Smartsheet row at the last daily refresh; some are the client's blank format, not a filled GTP.
-        realGtps: (r) => {
+        // The Preview button is for every reader, with or without the edit.gtp right: it only reads. It opens the Real GTP beside the AUTO GTP.
+        realGtps: cell((r, d) => {
           const files = list<FileRef>(r.realFiles);
-          return files.length ? (
-            <span className="flex max-h-20 max-w-48 flex-col gap-0.5 overflow-y-auto">
-              {files.map((f) => (
-                <a key={f.id} href={`/api/gtp/real?id=${encodeURIComponent(f.id)}`} target="_blank" rel="noopener noreferrer" title={f.name} className={cn(link, "truncate text-xs")}>
-                  {f.name}
-                </a>
-              ))}
-            </span>
-          ) : (
-            <Dash />
+          if (!files.length && !d.hasDraft) return <Dash />;
+          return (
+            <div className="flex flex-col items-start gap-1">
+              {files.length > 0 && (
+                <span className="flex max-h-20 max-w-48 flex-col gap-0.5 overflow-y-auto">
+                  {files.map((f) => (
+                    <a key={f.id} href={`/api/gtp/real?id=${encodeURIComponent(f.id)}`} target="_blank" rel="noopener noreferrer" title={f.name} className={cn(link, "truncate text-xs")}>
+                      {f.name}
+                    </a>
+                  ))}
+                </span>
+              )}
+              <PreviewSheet recordId={d.id} docket={d.docket} files={files} hasDraft={d.hasDraft} auto={auto} />
+            </div>
           );
-        },
+        }),
         orientation: cell((r, d) =>
           mayWrite ? (
             <select className={cn(FIELD, "h-7 w-auto px-1.5 text-xs")} aria-label={`Page orientation of the GTP of ${d.docket}`} value={d.orientation} onChange={(e) => pick(d.id)({ orientation: e.target.value as Orientation })}>
