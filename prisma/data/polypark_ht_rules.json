@@ -1,12 +1,12 @@
 {
   "ruleset": "Poly Park HT cable rules",
-  "version": 6,
+  "version": 7,
   "date": "2026-12-14",
   "approvedBy": "Deepak Goel (MD)",
   "plant": "Poly Park (Dhulagarh)",
   "series": "P126Y",
   "source": "docs/polypark_ht_planning_rules_12-Dec-26.md",
-  "note": "Rules of the MD, version of 12-Dec-2026, section H revised by the MD on 14-Dec-2026 with Jayanta Ghosh's Extruder 59/60/36 routing list (machine limits H3, long inner / outer runs with a 6 h change H4, Extruder 36 inner only with no outer load); B8 project from Party Ref No.; K renumbered K1–K6. Section K is to confirm: shown, never applied as final logic.",
+  "note": "Rules of the MD, version of 12-Dec-2026, section H revised by the MD on 14-Dec-2026 with Jayanta Ghosh's Extruder 59/60/36 routing list; v7 = the MD's corrections of 14-Dec-2026 (L13–L19): no Sioplas 3 / 4 (KGP) choice in the Poly Park plan (K1 answered), no curing day before taping, taping rates only on the allowed machines, Armouring No-6 / Multistrand 6 at 15, only MD-approved lots, Ext 36 rates. Section K is to confirm: shown, never applied as final logic.",
   "text": {
     "A": {
       "title": "Scope and sources",
@@ -29,7 +29,7 @@
         ],
         [
           "A5",
-          "Lots: Club & Run working sheet \"Poly Park Production Lots – Club & Run Together (Draft, KGP rules)\", https://docs.google.com/spreadsheets/d/1Du_d_E0g6Pp0CJTzBaiqSjXaT2nj6PC2h54Almv4Qls tabs \"Lots (Armour-wise)\" and \"Lot Orders (Armour-wise)\", PL-01 … PL-11. Read only; never write to it. Only the MD approves lots (column K). Claude / the app never ticks it."
+          "Lots: Club & Run working sheet \"Poly Park Production Lots – Club & Run Together (Draft, KGP rules)\", https://docs.google.com/spreadsheets/d/1Du_d_E0g6Pp0CJTzBaiqSjXaT2nj6PC2h54Almv4Qls tabs \"Lots (Armour-wise)\" and \"Lot Orders (Armour-wise)\", PL-01 … PL-11. Read only; never write to it. Only the MD approves lots (column K). Claude / the app never ticks it. The plan takes only the lots the MD has approved; there is no switch to plan other lots (MD, 14-Dec-26)."
         ],
         [
           "A6",
@@ -201,11 +201,11 @@
         ],
         [
           "E3",
-          "Machine rule (first, second): 33 kV 240–400 sq mm → CCV Line, Sioplas 4 (KGP) 33 kV below 240 or above 400 → Sioplas 4 (KGP) 11 kV above 400 → Sioplas 4 (KGP) 11 kV 400 → Sioplas 4 (KGP), CCV Line 11 kV below 400 → Sioplass-01, Sioplas 3 (KGP) Covered conductor → Sioplass Line 2, Sioplas 3 (KGP)"
+          "Machine rule in the Poly Park plan (first, second). Sioplas 3 / 4 (KGP) are no choice here: core made at Kharagpur comes in only through the HOD rule (E2) (MD, 14-Dec-26). 33 kV 240–400 sq mm → CCV Line; 11 kV 400 → CCV Line; 11 kV below 400 → Sioplass-01; Covered conductor → Sioplass Line 2. 33 kV below 240 or above 400 and 11 kV above 400 have only Sioplas 4 (KGP): such core comes from Kharagpur through E2 only."
         ],
         [
           "E4",
-          "Rates, core km per day: CCV 33 kV 6; CCV 11 kV 400 sq mm 8; Sioplass-01 above 185 sq mm 12, 185 and below 15; Sioplass Line 2 covered 20; Sioplas 4 (KGP) 33 kV 6, 11 kV 10 (1-day halt per 33↔11 kV change); Sioplas 3 (KGP) covered 25, 11 kV below 400 12."
+          "Rates, core km per day: CCV 33 kV 6; CCV 11 kV 400 sq mm 8; Sioplass-01 above 185 sq mm 12, 185 and below 15; Sioplass Line 2 covered 20."
         ],
         [
           "E5",
@@ -234,7 +234,7 @@
         ],
         [
           "F5",
-          "Rates are the same on all three machines."
+          "Same rate on the machines allowed for that item (F3) (MD, 14-Dec-26)."
         ],
         [
           "F6",
@@ -301,7 +301,7 @@
       "rules": [
         [
           "I1",
-          "Plan at rule rate: wire 5 km/day, strip 7 km/day."
+          "Plan at rule rate: Armouring No-1 and No-4 wire 5 km/day, strip 7 km/day; Armouring No-6 and Multistrand 6 15 km/day, wire and strip (MD, 14-Dec-26)."
         ],
         [
           "I2",
@@ -335,7 +335,7 @@
       ]
     },
     "L": {
-      "title": "Changes in this version (12-Dec-26)",
+      "title": "Changes in this version (12-Dec-26; corrections of 14-Dec-26)",
       "rules": [
         [
           "L1",
@@ -384,15 +384,39 @@
         [
           "L10",
           "Aluminium armour count and size from IS standard: IS/Part from item name, diameter under armour from the item's IS specification (B6)."
+        ],
+        [
+          "L13",
+          "Insulation: Sioplas 3 / 4 (KGP) removed as a choice in the Poly Park plan; core made at Kharagpur comes in only through the HOD rule (E2, E3, E4; K1 answered)."
+        ],
+        [
+          "L14",
+          "\"1 day curing before taping\" removed: it was added by the developer, not the MD's rule."
+        ],
+        [
+          "L15",
+          "Taping: rate rows removed for No-2 three tapes, No-3 three tapes, No-2 copper + water swellable, No-2 copper + semiconductive; F5 = same rate on the machines allowed for that item."
+        ],
+        [
+          "L16",
+          "Armouring No-6 and Multistrand 6: 15 km/day, wire and strip (I1)."
+        ],
+        [
+          "L17",
+          "Plan only lots approved by the MD (A5): the \"include lots not approved\" switch is removed."
+        ],
+        [
+          "L18",
+          "Card: the old consignee question (B8 consignee field) is removed."
+        ],
+        [
+          "L19",
+          "Ext 36 rates: inner sheath 6; outer sheath up to 185 sq mm moved to Ext 36 = 4 (H5, H6)."
         ]
       ]
     }
   },
   "toConfirm": [
-    [
-      "K1",
-      "E2/E3: is the plant of the core decided only by the HOD in SFG (so the Poly Park plan never puts a job on Sioplas 3 / 4 KGP by itself)?"
-    ],
     [
       "K2",
       "E5e: change time on Sioplass-01 and Sioplass Line 2 (CCV given as 10–12 hours)."
@@ -891,8 +915,7 @@
           "KV33_240_400"
         ],
         "machines": [
-          "CCV Line",
-          "Sioplas 4 (KGP)"
+          "CCV Line"
         ]
       },
       {
@@ -900,27 +923,24 @@
         "classes": [
           "KV33_LT240"
         ],
-        "machines": [
-          "Sioplas 4 (KGP)"
-        ]
+        "machines": [],
+        "kgpOnly": true
       },
       {
         "code": "E3-3",
         "classes": [
           "KV33_GT400"
         ],
-        "machines": [
-          "Sioplas 4 (KGP)"
-        ]
+        "machines": [],
+        "kgpOnly": true
       },
       {
         "code": "E3-4",
         "classes": [
           "KV11_GT400"
         ],
-        "machines": [
-          "Sioplas 4 (KGP)"
-        ]
+        "machines": [],
+        "kgpOnly": true
       },
       {
         "code": "E3-5",
@@ -928,7 +948,6 @@
           "KV11_400"
         ],
         "machines": [
-          "Sioplas 4 (KGP)",
           "CCV Line"
         ]
       },
@@ -938,8 +957,7 @@
           "KV11_LT400"
         ],
         "machines": [
-          "Sioplass-01",
-          "Sioplas 3 (KGP)"
+          "Sioplass-01"
         ]
       },
       {
@@ -948,8 +966,7 @@
           "COVERED"
         ],
         "machines": [
-          "Sioplass Line 2",
-          "Sioplas 3 (KGP)"
+          "Sioplass Line 2"
         ]
       }
     ],
@@ -978,33 +995,8 @@
         "Sioplass Line 2",
         "COVERED",
         20
-      ],
-      [
-        "Sioplas 4 (KGP)",
-        "KV33",
-        6
-      ],
-      [
-        "Sioplas 4 (KGP)",
-        "KV11",
-        10
-      ],
-      [
-        "Sioplas 3 (KGP)",
-        "COVERED",
-        25
-      ],
-      [
-        "Sioplas 3 (KGP)",
-        "KV11_LT400",
-        12
       ]
     ],
-    "kgpLines": [
-      "Sioplas 3 (KGP)",
-      "Sioplas 4 (KGP)"
-    ],
-    "kvHaltLine": "Sioplas 4 (KGP)",
     "longRun": {
       "lines": [
         "CCV Line",
@@ -1093,32 +1085,72 @@
     ],
     "rates": [
       [
-        "*Taping",
+        "Taping No-1",
         "THREE",
         6
       ],
       [
-        "*Taping",
+        "Taping No-1",
         "COPPER_WS",
         6
       ],
       [
-        "*Taping",
+        "Taping No-3",
+        "COPPER_WS",
+        6
+      ],
+      [
+        "Taping No-1",
         "COPPER_SC",
         12
       ],
       [
-        "*Taping",
+        "Taping No-3",
+        "COPPER_SC",
+        12
+      ],
+      [
+        "Taping No-2",
         "COPPER_11",
         12
       ],
       [
-        "*Taping",
+        "Taping No-3",
+        "COPPER_11",
+        12
+      ],
+      [
+        "Taping No-1",
+        "COPPER_11",
+        12
+      ],
+      [
+        "Taping No-2",
         "COPPER_33",
         12
       ],
       [
-        "*Taping",
+        "Taping No-1",
+        "COPPER_33",
+        12
+      ],
+      [
+        "Taping No-3",
+        "COPPER_33",
+        12
+      ],
+      [
+        "Taping No-2",
+        "SC_ONLY",
+        12
+      ],
+      [
+        "Taping No-3",
+        "SC_ONLY",
+        12
+      ],
+      [
+        "Taping No-1",
         "SC_ONLY",
         12
       ]
@@ -1398,6 +1430,11 @@
         "Extruder 60",
         "LE185",
         4
+      ],
+      [
+        "Extruder 36",
+        "TO36",
+        4
       ]
     ]
   },
@@ -1452,7 +1489,17 @@
     "no4MaxCount": 84,
     "no1MaxWireMm": 2.5,
     "no4MaxWireMm": 4,
-    "aluminiumSmallMax": 18
+    "aluminiumSmallMax": 18,
+    "machineRates": {
+      "Armouring No-6": {
+        "wire": 15,
+        "strip": 15
+      },
+      "Multistrand 6": {
+        "wire": 15,
+        "strip": 15
+      }
+    }
   },
   "lotSheet": {
     "id": "1Du_d_E0g6Pp0CJTzBaiqSjXaT2nj6PC2h54Almv4Qls",
@@ -1462,14 +1509,7 @@
     "approvedColumn": "K"
   },
   "curing": {
-    "note": "Puja, 12-Dec-26 (not in the MD's rule text): Sioplas core is cured before taping. Kharagpur: curing (recipe hours) and hot set test, dispatch by transfer challan when a truck load is ready, delivered at Poly Park the same day (within 5 h). Poly Park Sioplass-01 / Sioplass Line 2: 1 day of curing.",
-    "polyPark": {
-      "lines": [
-        "Sioplass-01",
-        "Sioplass Line 2"
-      ],
-      "days": 1
-    },
+    "note": "Puja, 12-Dec-26 (not in the MD's rule text): Kharagpur core is cured at Kharagpur (recipe hours) with the hot set test, dispatched by transfer challan when a truck load is ready, delivered at Poly Park the same day (within 5 h). Poly Park core has no curing day before taping (MD, 14-Dec-26: that was not his rule).",
     "kharagpur": {
       "lines": [
         "Sioplas 3 (KGP)",

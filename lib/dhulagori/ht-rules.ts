@@ -23,9 +23,10 @@ export const CORE_STAGES = new Set<HtStage>(["CONDUCTOR", "INSULATION", "TAPING"
 export const unitOf = (s: HtStage) => (CORE_STAGES.has(s) ? "core km" : "cable km");
 
 /** Codes of what cannot be planned. K… = the MD's own to-confirm points; Q… = a value the rules or SFG do not give. */
-export const HOLD = { B6: "B6", K1: "K1", K2: "K2", K3: "K3", K4: "K4", K6: "K6", noRate: "Q1", noMachine: "Q2", noData: "Q3", count: "Q5" } as const;
+export const HOLD = { B6: "B6", E2: "E2", K2: "K2", K3: "K3", K4: "K4", K6: "K6", noRate: "Q1", noMachine: "Q2", noData: "Q3", count: "Q5" } as const;
 export const HOLD_TEXT: Record<string, string> = {
   ...Object.fromEntries(rules.toConfirm.map(([c, t]) => [c, t])),
+  E2: "Core of this item is made only on Sioplas 4 (KGP): it comes into the Poly Park plan only through the HOD rule (E2), and the SFG HOD of this order is not Kharagpur.",
   B6: "Aluminium armour size and count come from the IS (B6): the diameter under armour (B6b) and the armour for it (B6c) need the IS construction tables, not loaded in the app yet.",
   Q1: "Rate to confirm: the rules give no rate, or two different rates, for this item on this machine.",
   Q2: "Machine to confirm: no machine rule covers this item.",
@@ -37,7 +38,7 @@ export type Hold = { code: string; text: string };
 export type Choice = { machine: string; rate: number | null; why: string };
 export type Route = { stage: HtStage; classes: string[]; rule: string; choices: Choice[]; hold: Hold | null };
 
-type Table = { classes: Record<string, string>; choice: { code: string; classes: string[]; machines: string[]; over?: string[] }[]; rates: (string | number)[][]; /** a class whose rate replaces another's on the same machine (D11) */ rateOver?: Record<string, string[]> };
+type Table = { classes: Record<string, string>; choice: { code: string; classes: string[]; machines: string[]; over?: string[]; /** E3: core made only on Sioplas 4 (KGP), not planned at Poly Park (MD 14-Dec-26) */ kgpOnly?: boolean }[]; rates: (string | number)[][]; /** a class whose rate replaces another's on the same machine (D11) */ rateOver?: Record<string, string[]> };
 
 const hold = (code: string, extra?: string): Hold => ({ code, text: extra ? `${HOLD_TEXT[code] ?? code} ${extra}` : (HOLD_TEXT[code] ?? code) });
 
@@ -54,7 +55,7 @@ export function machinesOf(t: Table, classes: string[]) {
 
 /** The rule rate of a machine for a set of classes: one value, or null when none or two different ones apply (D11 settles two). */
 export function rateOf(t: Table, machine: string, classes: string[]): { rate: number | null; why: string } {
-  const hit = t.rates.filter(([m, c]) => (m === machine || (m === "*Taping" && machine.startsWith("Taping"))) && classes.includes(String(c)));
+  const hit = t.rates.filter(([m, c]) => m === machine && classes.includes(String(c)));
   const replaced = new Set(hit.flatMap(([, c]) => t.rateOver?.[String(c)] ?? []));
   const rows = hit.filter(([, c]) => !replaced.has(String(c)));
   const values = [...new Set(rows.map((r) => Number(r[2])))];
@@ -162,8 +163,14 @@ export function insulationClasses(kv: number, sqmm: number) {
   if (kv === 11) return ["KV11", sqmm > 400 ? "KV11_GT400" : sqmm === 400 ? "KV11_400" : "KV11_LT400", sqmm > 185 ? "KV11_GT185" : "KV11_LE185"];
   return [];
 }
-const insulationRoute = (it: HtItem): Route =>
-  it.kv === null || it.sqmm === null ? { stage: "INSULATION", classes: [], rule: "E3", choices: [], hold: hold(HOLD.noData, "kV or size not in the item name.") } : route("INSULATION", rules.insulation, insulationClasses(it.kv, it.sqmm));
+/** E3 (MD 14-Dec-26): Sioplas 3 / 4 (KGP) are no choice in the Poly Park plan; an item made only on Sioplas 4 comes in through E2. */
+const insulationRoute = (it: HtItem): Route => {
+  if (it.kv === null || it.sqmm === null) return { stage: "INSULATION", classes: [], rule: "E3", choices: [], hold: hold(HOLD.noData, "kV or size not in the item name.") };
+  const classes = insulationClasses(it.kv, it.sqmm);
+  const r = route("INSULATION", rules.insulation, classes);
+  const kgp = (rules.insulation.choice as Table["choice"]).filter((c) => c.kgpOnly && c.classes.some((x) => classes.includes(x)));
+  return !r.choices.length && kgp.length ? { ...r, rule: kgp.map((c) => c.code).join(" + "), hold: hold(HOLD.E2) } : r;
+};
 
 /** F3 + F4: one pass on one machine; Taping No-3 takes 33 kV only up to 185 sq mm. */
 const tapingRoute = (it: HtItem): Route => {
@@ -227,8 +234,10 @@ export function armouringRoute(a: Armour | null, count: number | null): Route {
   const no = (code: string, extra?: string): Route => ({ ...base, rule: "B3 / B4", choices: [], hold: hold(code, extra) });
   if (!a || a.kind === "tape") return no(HOLD.noData, "Armour (wire / strip) not in the armouring BOM.");
   if (count === null) return no(HOLD.count);
-  const rate = a.kind === "wire" ? R.rates.wire : R.rates.strip;
-  const ch = (rule: string, ms: string[]): Route => ({ ...base, rule, choices: ms.map((machine) => ({ machine, rate, why: `${a.kind} armouring (I1)` })), hold: null });
+  // I1: No-1 / No-4 wire 5, strip 7; Armouring No-6 and Multistrand 6 15 for wire and strip (MD 14-Dec-26).
+  const own = R.machineRates as Record<string, { wire: number; strip: number }>;
+  const rateOn = (m: string) => (own[m] ?? R.rates)[a.kind === "wire" ? "wire" : "strip"];
+  const ch = (rule: string, ms: string[]): Route => ({ ...base, rule, choices: ms.map((machine) => ({ machine, rate: rateOn(machine), why: `${a.kind} armouring (I1)` })), hold: null });
   if (count > R.no4MaxCount) return no(HOLD.noMachine, `${count} wires / strips: above ${R.no4MaxCount}.`);
   if (a.aluminium) return count <= R.aluminiumSmallMax ? ch("B4", ["Armouring No-6", "Multistrand 6"]) : count <= R.no1MaxCount ? ch("B4", ["Armouring No-1"]) : ch("B4", ["Armouring No-4"]);
   if (a.kind === "strip") return count <= R.no1MaxCount ? ch("B3", ["Armouring No-1"]) : ch("B3", ["Armouring No-4"]);
@@ -256,12 +265,16 @@ export function htRoutes(it: HtItem, stages: Set<HtStage>): Route[] {
 export function rateRows() {
   const unit = (stage: string) => (["Conductor", "Insulation", "Taping"].includes(stage) ? "core km/day" : "cable km/day");
   const t = (stage: string, tbl: Table) =>
-    tbl.rates.map(([m, c, r]) => ({ stage, machine: m === "*Taping" ? "Taping No-1 / No-2 / No-3" : String(m), item: tbl.classes[String(c)] ?? String(c), rate: Number(r), unit: unit(stage) }));
+    tbl.rates.map(([m, c, r]) => ({ stage, machine: String(m), item: tbl.classes[String(c)] ?? String(c), rate: Number(r), unit: unit(stage) }));
   return [
     ...t("Conductor", rules.conductor), ...t("Insulation", rules.insulation), ...t("Taping", rules.taping), ...t("Laying", rules.laying),
     ...t("Inner sheath", rules.inner), ...t("Outer sheath", rules.outer),
-    { stage: "Armouring", machine: "Armouring No-1 / No-4 / No-6 · Multistrand 6", item: "Wire armouring", rate: rules.armouring.rates.wire, unit: "cable km/day" },
-    { stage: "Armouring", machine: "Armouring No-1 / No-4 / No-6 · Multistrand 6", item: "Strip armouring", rate: rules.armouring.rates.strip, unit: "cable km/day" },
+    { stage: "Armouring", machine: "Armouring No-1 / No-4", item: "Wire armouring", rate: rules.armouring.rates.wire, unit: "cable km/day" },
+    { stage: "Armouring", machine: "Armouring No-1 / No-4", item: "Strip armouring", rate: rules.armouring.rates.strip, unit: "cable km/day" },
+    ...Object.entries(rules.armouring.machineRates).flatMap(([machine, r]) => [
+      { stage: "Armouring", machine, item: "Wire armouring", rate: r.wire, unit: "cable km/day" },
+      { stage: "Armouring", machine, item: "Strip armouring", rate: r.strip, unit: "cable km/day" },
+    ]),
   ];
 }
 

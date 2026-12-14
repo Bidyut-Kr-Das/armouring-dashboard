@@ -16,8 +16,6 @@ import { conductorTaped, coresOf, HOLD, isOfItem, HOLD_TEXT, HT_RULES, HT_STAGES
 export const PP_HT_INPUT = "pp_ht_input";
 /** The orders already under production, planned ahead of the lots (Puja, 12-Dec-26): shown as this "lot". */
 export const ONGOING_LOT = "Under production";
-/** Settings key: the MD said to plan lots not ticked "Approved by MD" too. Off unless set. */
-export const PP_HT_ALL_LOTS = "pp_ht_all_lots";
 
 /** A stage line of an order. `hod` = the SFG HOD of the line (E2 reads it for conductor and insulation). */
 export type HtLine = { stage: HtStage; item: string; net: number; done: number; unit: string; bom: string[]; hod?: string | null };
@@ -98,7 +96,7 @@ export type HtOrderView = {
 export type NotPlanned = PlanMeta & { code: string; text: string };
 export type HtPlan = { d0: string; days: number; pulledAt: string; lots: string[]; rows: HtRow[]; held: HtHeld[]; orders: HtOrderView[]; notPlanned: NotPlanned[] };
 
-/** `made`: what the plan made of the stage, each lot of it with the first day the next stage may use it (J2, curing). */
+/** `made`: what the plan made of the stage, each lot of it with the first day the next stage may use it (J2). */
 type Made = { q: number; from: number; machine: string; day: string };
 type St = { stage: HtStage; net: number; done: number; planned: number; made: Made[]; route: Route | null; prev: HtStage | null; k: number };
 type O = { meta: PlanMeta; lot: PlanLot; inp: HtOrderIn; item: HtItem; st: Map<HtStage, St>; chain: HtStage[]; armKey: string | null; group: string | null; kgpCore: boolean;
@@ -106,16 +104,10 @@ type O = { meta: PlanMeta; lot: PlanLot; inp: HtOrderIn; item: HtItem; st: Map<H
   atPP: { km: number; challan: CoreTransfer["last"] | null } | null; view: HtOrderView };
 
 const armourKey = (a: Armour | null) => (a?.size ? `${a.aluminium ? "aluminium" : "steel"} ${a.kind} ${a.size}` : null);
-const KGP_LINES = new Set(HT_RULES.insulation.kgpLines);
-const KV_HALT = HT_RULES.insulation.kvHaltLine;
 const LONG = HT_RULES.insulation.longRun;
 const LONG_LINES = new Set(LONG.lines);
-const CURE = HT_RULES.curing;
-const CURE_PP = new Set(CURE.polyPark.lines);
-const CURE_KGP = new Set(CURE.kharagpur.lines);
-/** Days after the day made before the next stage may use it: the next day (J2), plus curing of Poly Park Sioplas core
- *  (Puja 12-Dec-26). Kharagpur curing and truck load wait for the recipe hours and drums per truck. */
-const waitDays = (stage: HtStage, machine: string) => 1 + (stage === "INSULATION" && CURE_PP.has(machine) ? CURE.polyPark.days : 0);
+/** J2: what a stage made may be used by the next stage from the next day. No curing day before taping (MD 14-Dec-26). */
+const WAIT_DAYS = 1;
 const ARM_ORDER = ["Armouring No-1", "Armouring No-4", "Armouring No-6", "Multistrand 6"];
 const EXTRUDER_STAGES = new Set<HtStage>(["INNER", "FINISH"]);
 /** D9: the MST-1 jobs that come first (61 strands, HT 37–61). */
@@ -132,16 +124,16 @@ const EXT36 = "Extruder 36";
 
 /**
  * The plan. `counts` = the wire / strip count per cable name (Strip-Wire Count tab, B5). Orders are taken from the lots
- * ticked "Approved by MD" only, unless `allLots` (the MD said to include others).
+ * ticked "Approved by MD" only (A5; MD 14-Dec-26: no switch to plan other lots).
  */
-export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[]; counts: Record<string, number>; allLots?: boolean; d0: string; days?: number;
+export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[]; counts: Record<string, number>; d0: string; days?: number;
   /** Kharagpur HT core sent to Poly Park per core item (ERP STOCK TRANSFER); without it Kharagpur core is taken as available (J4). */
   transfers?: Record<string, CoreTransfer> | null;
   /** Plan the orders already under production first, ahead of the lots (Puja, 12-Dec-26). */
   ongoing?: boolean;
 }): HtPlan {
   const days = p.days ?? 120;
-  const lots = new Map(p.lots.filter((l) => p.allLots || l.approvedByMd).map((l) => [l.lotNo, l]));
+  const lots = new Map(p.lots.filter((l) => l.approvedByMd).map((l) => [l.lotNo, l]));
   const byNo = new Map(p.input.orders.map((o) => [o.prodOrder, o]));
   const inLot = p.orders.filter((m) => m.lotNo && lots.has(m.lotNo));
   // Under production (Puja, 12-Dec-26): approved in ERP, some stage done, outer sheath not complete, in no planned lot.
@@ -149,7 +141,12 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
   const reached = (o: HtOrderIn) => Math.max(-1, ...o.lines.filter((l) => l.done > 0).map((l) => HT_STAGES.indexOf(l.stage)));
   const finished = (o: HtOrderIn) => o.lines.some((l) => l.stage === "FINISH" && l.net > 0 && l.net - l.done < LEFTOVER * l.net);
   const taken = new Set(inLot.map((m) => m.prodOrder));
-  const ongoing = p.ongoing ? p.input.orders.filter((o) => o.approved && !taken.has(o.prodOrder) && reached(o) >= 0 && !finished(o)).sort((a, b) => reached(b) - reached(a) || (a.prodOrder < b.prodOrder ? -1 : 1)) : [];
+  // A5 (MD 14-Dec-26, Puja chose strict): a started order in a lot the MD has not approved waits for that approval too.
+  const allLots = new Set(p.lots.map((l) => l.lotNo));
+  const waiting = new Map(p.orders.filter((m) => m.lotNo && allLots.has(m.lotNo) && !lots.has(m.lotNo)).map((m) => [m.prodOrder, m]));
+  const started = p.ongoing ? p.input.orders.filter((o) => o.approved && !taken.has(o.prodOrder) && reached(o) >= 0 && !finished(o)).sort((a, b) => reached(b) - reached(a) || (a.prodOrder < b.prodOrder ? -1 : 1)) : [];
+  const ongoing = started.filter((o) => !waiting.has(o.prodOrder));
+  const startedWaiting = started.filter((o) => waiting.has(o.prodOrder)).map((o) => waiting.get(o.prodOrder)!);
   if (ongoing.length) lots.set(ONGOING_LOT, { lotNo: ONGOING_LOT, runOrder: -Infinity, approvedByMd: true });
   const metas = [...ongoing.map((o, i) => ({ prodOrder: o.prodOrder, lotNo: ONGOING_LOT, runOrderInLot: i + 1 })), ...inLot]
     .sort((a, b) => lots.get(a.lotNo!)!.runOrder - lots.get(b.lotNo!)!.runOrder || (a.runOrderInLot ?? 1e9) - (b.runOrderInLot ?? 1e9) || (a.prodOrder < b.prodOrder ? -1 : 1));
@@ -157,7 +154,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     const o = byNo.get(m.prodOrder);
     if (!o) return [{ ...m, code: HOLD.K6, text: `Not an open HT power cable order in SFG. ${HOLD_TEXT.K6}` }];
     return o.approved ? [] : [{ ...m, code: "A1", text: "Not approved in ERP: goes into no lot." }];
-  });
+  }).concat(startedWaiting.map((m) => ({ ...m, code: "A5", text: `Under production, but its lot ${m.lotNo} is not approved by the MD: planned once the MD approves the lot (A5).` })));
 
   const os: O[] = metas.filter((m) => byNo.get(m.prodOrder)?.approved).map((meta) => {
     const inp = byNo.get(meta.prodOrder)!;
@@ -236,7 +233,6 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
 
   const used = new Map<string, number>();
   const mode = new Map<string, HtStage>(); // H4: what each extruder is running now (inner or outer sheath), kept across days
-  const lastKv = new Map<string, number>(); // E4: Sioplas 4 (KGP) halt per 33 ↔ 11 kV change
   const armSize = new Map<string, string>(); // I2
   const runGroup = new Map<string, string>(); // E5: the run group loaded on a long-run line
   let idle = 0;
@@ -247,7 +243,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     const occupy = (m: string, share: number) => used.set(`${m}|${d}`, (used.get(`${m}|${d}`) ?? 0) + share);
     let planned = 0;
 
-    /** J2: what the stage before finished and may be used today (up to yesterday; cured, for Sioplas core), less what
+    /** J2: what the stage before finished and may be used today (up to yesterday), less what
      *  this stage has taken. The first stage has no limit (rod; or core from Kharagpur, taken as available, J4). */
     const usable = (x: St) => x.done + x.made.reduce((s, m) => s + (m.from <= d ? m.q : 0), 0);
     /** Kharagpur core: what is at Poly Park by challan today; the rest from the second plan day (cured, a truck load
@@ -265,10 +261,9 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
       const pv = o.st.get(x.prev)!;
       const stock = pv.done - (x.done + x.planned);
       const last = pv.made.findLast((m) => m.from <= d);
-      const cured = last && x.prev === "INSULATION" && CURE_PP.has(last.machine) ? ` · cured ${CURE.polyPark.days} day` : "";
-      const made = last ? `${STAGE_LABEL[x.prev]} · ${last.machine} · ${last.day}${cured}` : null;
+      const made = last ? `${STAGE_LABEL[x.prev]} · ${last.machine} · ${last.day}` : null;
       if (q <= stock + EPS || !made) return `${STAGE_LABEL[x.prev]} · stock`;
-      return stock > EPS ? `${STAGE_LABEL[x.prev]} · stock + ${last!.machine} · ${last!.day}${cured}` : made;
+      return stock > EPS ? `${STAGE_LABEL[x.prev]} · stock + ${last!.machine} · ${last!.day}` : made;
     };
     const put = (o: O, x: St, machine: string, rate: number, qty: number, labels: string[]) => {
       const rc = rate / x.k;
@@ -277,7 +272,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
       const f = feedText(o, x, q);
       occupy(machine, q / rc);
       x.planned += q;
-      x.made.push({ q, from: d + waitDays(x.stage, machine), machine, day });
+      x.made.push({ q, from: d + WAIT_DAYS, machine, day });
       rows.push({ d, day, machine, stage: x.stage, prodOrder: o.meta.prodOrder, lotNo: o.meta.lotNo!, party: partyText(o.inp.party, o.inp.partyRef), cable: o.inp.cable ?? "", qty: r3(q * x.k), unit: unitOf(x.stage), rate, share: r3(q / rc), feed: f, labels });
       planned += q;
       return q;
@@ -368,23 +363,10 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
           if (c.machine === "MST-1" && !MST1_FIRST(x.route) && mst1FirstOpen) continue; // D9: other ≥ 300 sq mm only when MST-1 is free
           if (LONG_LINES.has(c.machine) && runGroup.get(c.machine) !== o.group) break; // E5d: no run is broken; the job waits
           const labels: string[] = [];
-          if (KGP_LINES.has(c.machine)) labels.push("Kharagpur line · K1 to confirm");
-          if (s === "INSULATION" && CURE_KGP.has(c.machine)) labels.push("Kharagpur curing (recipe hours) and truck load to confirm – taping fed next day meanwhile");
-          if (s === "INSULATION" && CURE_PP.has(c.machine)) labels.push(`Curing ${CURE.polyPark.days} day before taping`);
-          if (c.machine === KV_HALT && o.item.kv !== null) {
-            const was = lastKv.get(c.machine);
-            if (was !== undefined && was !== o.item.kv) {
-              if (cap(c.machine) < 1 - EPS) continue; // already running the other voltage today
-              fixed(c.machine, 1, `${was} kV → ${o.item.kv} kV`, "Halt · kV change (E4)");
-              lastKv.set(c.machine, o.item.kv);
-              continue;
-            }
-          }
           const got = put(o, x, c.machine, c.rate, q, labels);
           if (got > EPS) {
             q -= got;
             if (EXTRUDER_STAGES.has(s)) mode.set(c.machine, s);
-            if (c.machine === KV_HALT && o.item.kv !== null) lastKv.set(c.machine, o.item.kv);
           }
         }
       }

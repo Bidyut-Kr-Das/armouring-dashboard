@@ -1,5 +1,5 @@
 # Poly Park (Dhulagarh) – HT Club & Run and Production Planning Rules
-Version: 12-Dec-26 (replaces the block of 12-Dec-26 morning). Rules are from the MD (Deepak Goel) only.
+Version: 12-Dec-26 (replaces the block of 12-Dec-26 morning); section H revised 14-Dec-26; the MD's corrections of 14-Dec-26 (L13–L19) in rules v7. Rules are from the MD (Deepak Goel) only.
 Section letters are new in this version; see section L for what changed and the answers to the 5 developer questions.
 
 ## A. Scope and sources
@@ -11,6 +11,7 @@ A5. Lots: Club & Run working sheet "Poly Park Production Lots – Club & Run Tog
     https://docs.google.com/spreadsheets/d/1Du_d_E0g6Pp0CJTzBaiqSjXaT2nj6PC2h54Almv4Qls
     tabs "Lots (Armour-wise)" and "Lot Orders (Armour-wise)", PL-01 … PL-11. Read only; never write to it.
     Only the MD approves lots (column K). Claude / the app never ticks it.
+    The plan takes only the lots the MD has approved; there is no switch to plan other lots (MD, 14-Dec-26).
 A6. Stages for HT: CONDUCTOR, (CONDUCTING TAPE), INSULATION, TAPING, LAYING (3 core only), INNER, ARMOURING, FINISH (= outer sheath).
 A7. Wire count of a conductor: from IS 8130 (up to 150 sq mm = 19, 185 to 300 = 37, 400 and above = 61).
 
@@ -62,15 +63,13 @@ D11. When two rates fit (MD, 12-Dec-26):
 ## E. HT insulation
 E1. Poly Park lines: CCV Line, Sioplass-01, Sioplass Line 2 (covered conductor only).
 E2. Core made at Kharagpur (MD, 12-Dec-26): if the HOD up to core (conductor / insulation) in SFG is Mukesh Sharma or Kamalesh Sharma, the Poly Park plan does NOT plan that order's conductor or insulation. Its plan starts at copper taping; core is taken as coming from Kharagpur.
-E3. Machine rule (first, second):
-    33 kV 240–400 sq mm → CCV Line, Sioplas 4 (KGP)
-    33 kV below 240 or above 400 → Sioplas 4 (KGP)
-    11 kV above 400 → Sioplas 4 (KGP)
-    11 kV 400 → Sioplas 4 (KGP), CCV Line
-    11 kV below 400 → Sioplass-01, Sioplas 3 (KGP)
-    Covered conductor → Sioplass Line 2, Sioplas 3 (KGP)
-E4. Rates, core km per day: CCV 33 kV 6; CCV 11 kV 400 sq mm 8; Sioplass-01 above 185 sq mm 12, 185 and below 15; Sioplass Line 2 covered 20;
-    Sioplas 4 (KGP) 33 kV 6, 11 kV 10 (1-day halt per 33↔11 kV change); Sioplas 3 (KGP) covered 25, 11 kV below 400 12.
+E3. Machine rule in the Poly Park plan (MD, 14-Dec-26: Sioplas 3 / 4 (KGP) are no choice here; core made at Kharagpur comes in only through the HOD rule E2):
+    33 kV 240–400 sq mm → CCV Line
+    11 kV 400 → CCV Line
+    11 kV below 400 → Sioplass-01
+    Covered conductor → Sioplass Line 2
+    33 kV below 240 or above 400, and 11 kV above 400: only Sioplas 4 (KGP) – such core comes from Kharagpur through E2 only.
+E4. Rates, core km per day: CCV 33 kV 6; CCV 11 kV 400 sq mm 8; Sioplass-01 above 185 sq mm 12, 185 and below 15; Sioplass Line 2 covered 20.
 E5. Long-run rule for CCV Line, Sioplass-01, Sioplass Line 2 (MD, 12-Dec-26). NOT for Sioplas 3 / 4 at Kharagpur (Kharagpur rules there).
     a. Running kV takes a long run: no back and forth between 33 and 11 kV.
     b. Run group = kV + full conductor name in BOM (size, IS / GENERAL) + taping over conductor yes/no.
@@ -92,7 +91,7 @@ F3. Rule (first, second, third; km per day):
     33 kV plain copper → No-2, No-1, No-3; 12
     Semiconducting tape only, no copper → No-2, No-3, No-1; 12
 F4. Taping No-3: for 33 kV only up to 185 sq mm, for every item. 11 kV: no size limit.
-F5. Rates are the same on all three machines.
+F5. Same rate on the machines allowed for that item (F3) (MD, 14-Dec-26).
 F6. Withdrawn: two-process "double taping"; two-tape items on No-2; conductor taping on any taping machine; "No-1 first for every item".
 
 ## G. HT laying
@@ -121,7 +120,7 @@ H6. Outer sheath: up to 185 sq mm → Extruder 60 (4), then Extruder 59 (4), wit
 H7. "STEEL WIRE" armour in the BOM = GI wire armour.
 
 ## I. Armouring
-I1. Plan at rule rate: wire 5 km/day, strip 7 km/day.
+I1. Plan at rule rate: Armouring No-1 and No-4 wire 5 km/day, strip 7 km/day; Armouring No-6 and Multistrand 6 15 km/day, wire and strip (MD, 14-Dec-26).
 I2. Size campaign: armour size is not changed while cable of that size is ready or coming; this has priority over lot order.
 
 ## J. Planning engine
@@ -132,7 +131,6 @@ J4. Kharagpur core: taken as available (arrival dates not given yet).
 J5. Show on the card: lot, production order, party (+ project for Laser), cable, stage/item, plan km, rate, feed source.
 
 ## K. To confirm with the MD (do not build final logic on these yet)
-K1. E2/E3: is the plant of the core decided only by the HOD in SFG (so the Poly Park plan never puts a job on Sioplas 3 / 4 KGP by itself)?
 K2. E5e: change time on Sioplass-01 and Sioplass Line 2 (CCV given as 10–12 hours).
 K3. E5f: "armouring needs first" – currently taken as lot order of the sheet.
 K4. H3: how to recognise pressure inner sheath (not in BOM).
@@ -152,3 +150,12 @@ L9. Long-run rule for CCV / Sioplass-01 / Sioplass Line 2 and Kharagpur-HOD core
 L12. Sheathing revised 14-Dec-26 with Jayanta's Extruder 59/60/36 routing list (H).
 L11. MST-1, 61-strand HT conductor: 12 km/day (D11).
 L10. Aluminium armour count and size from IS standard: IS/Part from item name, diameter under armour from the item's IS specification (B6).
+
+## Corrections of the MD, 14-Dec-26 (rules v7)
+L13. Insulation: Sioplas 3 / 4 (KGP) removed as a choice in the Poly Park plan; core made at Kharagpur comes in only through the HOD rule (E2, E3, E4; K1 answered).
+L14. "1 day curing before taping" removed: it was added by the developer, not the MD's rule.
+L15. Taping: rate rows removed for No-2 three tapes, No-3 three tapes, No-2 copper + water swellable, No-2 copper + semiconductive; F5 = same rate on the machines allowed for that item.
+L16. Armouring No-6 and Multistrand 6: 15 km/day, wire and strip (I1).
+L17. Plan only lots approved by the MD (A5): the "include lots not approved" switch is removed.
+L18. Card: the old consignee question (B8 consignee field) is removed.
+L19. Ext 36 rates: inner sheath 6; outer sheath up to 185 sq mm moved to Ext 36 = 4 (H5, H6).

@@ -14,10 +14,11 @@ export function istText(iso: string) {
   return `${p(d.getUTCDate())}-${MON[d.getUTCMonth()]}-${String(d.getUTCFullYear()).slice(2)} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
 
-export async function makePpCards(db: PrismaClient, by: string) {
+/** `d0`: first plan day; by default the plant's today. */
+export async function makePpCards(db: PrismaClient, by: string, d0?: string) {
   const sheet = (await db.setting.findUnique({ where: { key: PP_HT_LOTS } }))?.value as SheetLots | undefined;
   const club = sheet?.readAt ? await mirrorSheetLots(db, sheet) : null;
-  const ht = await loadHtPlan();
+  const ht = await loadHtPlan(new Date(), d0);
   if (!ht.plan || !ht.input) throw new Error("No Poly Park HT input yet: run npm run sync:polypark on the LAN first");
   const issue = await storePpCardIssue(db, ht.plan, ht.input, by, sheet?.readAt ? istText(sheet.readAt) : null);
   return { issue, club };

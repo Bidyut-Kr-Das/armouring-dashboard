@@ -71,12 +71,12 @@ export function notPlannedRows(plan: HtPlan) {
   return [...held, ...not];
 }
 
-/** To-confirm rows of the cards (card5_to_confirm): the MD's K points, the plan's own holds, curing. Men per shift: the cards ask per machine. */
+/** To-confirm rows of the cards (card5_to_confirm): the MD's K points, the plan's own holds, Kharagpur core arrival. Men per shift: the cards ask per machine. */
 export function toConfirmRows(plan: HtPlan) {
   const out: { machine: string; orderRef: string; field: string; valueUsed: string; who: string }[] = HT_RULES.toConfirm.map(([code, text]) => ({ machine: "–", orderRef: code, field: String(text), valueUsed: "to confirm", who: "MD" }));
   for (const [code, hs] of Map.groupBy(plan.held.filter((h) => /^(Q|B6)/.test(h.code) && !h.text.startsWith("Waits for")), (h) => h.code))
     out.push({ machine: [...new Set(hs.map((h) => STAGE_LABEL[h.stage]))].join(" · "), orderRef: [...new Set(hs.map((h) => h.prodOrder))].join(", "), field: HOLD_TEXT[code]?.split(":")[0] ?? code, valueUsed: "not planned", who: "MD" });
-  out.push({ machine: "Sioplas 3 (KGP) · Sioplas 4 (KGP)", orderRef: "–", field: "Kharagpur curing (recipe hours) and drums per truck", valueUsed: "taping fed next day", who: "Puja" });
+  out.push({ machine: "Kharagpur core (E2)", orderRef: "–", field: "Kharagpur curing (recipe hours) and drums per truck", valueUsed: "core not at Poly Park by challan feeds taping from the second plan day", who: "Puja" });
   return out.map((t, i) => ({ seq: i + 1, ...t }));
 }
 
