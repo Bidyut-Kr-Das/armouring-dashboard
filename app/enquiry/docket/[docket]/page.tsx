@@ -7,6 +7,7 @@ import { buttonClass } from "@/components/ui/button";
 import { Badge, Panel } from "@/components/ui/panel";
 import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
+import { deskLinks } from "@/lib/flow/types";
 import { isWebLink } from "@/lib/tables/shared";
 import { shownAttachment } from "@/lib/tender/attachment";
 import { activeRates, allocatedToOptions, readEnquiryDetail, readTenderRow, type LabelValue } from "@/lib/tender/enquiry-detail";
@@ -59,6 +60,8 @@ export default async function EnquiryDocketPage({ params }: { params: Promise<{ 
   const [t, detail, options] = await Promise.all([readTenderRow(db, docket), readEnquiryDetail(db, docket), allocatedToOptions(db)]);
   if (!t) notFound();
   const canEdit = can(user, "edit.enquiry") || can(user, "edit.tender");
+  // laser-tender app/page.tsx:2034-2046 "Draft costing" (admin only): the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts)
+  const mayCost = can(user, "edit.settings");
   const rates = activeRates(t);
   const attachment = shownAttachment(t.attachmentUrl);
 
@@ -142,11 +145,19 @@ export default async function EnquiryDocketPage({ params }: { params: Promise<{ 
             </div>
           )}
           {/* TenderDetailSheet.tsx:313-317: shown when the enquiry sheet holds the docket (the edit page reads that row); the page itself says who may change what */}
-          {detail.enquiry.length > 0 && (
+          {(detail.enquiry.length > 0 || mayCost) && (
             <div className="mt-4 flex flex-wrap gap-2">
-              <Link href={editHref(t.docketNumber)} className={buttonClass("secondary")}>
-                Edit enquiry / items
-              </Link>
+              {detail.enquiry.length > 0 && (
+                <Link href={editHref(t.docketNumber)} className={buttonClass("secondary")}>
+                  Edit enquiry / items
+                </Link>
+              )}
+              {/* opens the docket's costing page, which has the run button, also before the first run */}
+              {mayCost && (
+                <Link href={deskLinks.costing(t.docketNumber)} className={buttonClass("secondary")}>
+                  Draft costing
+                </Link>
+              )}
             </div>
           )}
         </Panel>
