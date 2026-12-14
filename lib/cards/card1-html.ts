@@ -1,5 +1,6 @@
 // Card 1 as the template HTML (guide v4 section 5): the template's CSS kept as given, its data-section blocks filled
 // from the stored issue. Fixed code only: the same issue always gives the same page.
+import { forPlant, PLANTS, type PlantId } from "../plants.ts";
 import { CARD1_CSS } from "./card1-style.ts";
 import { addDays, dayIndex, dddDMon, dMon } from "./calendar.ts";
 import type { Rules } from "./rules.ts";
@@ -13,6 +14,8 @@ export type Card1Input = {
   rules: Rules;
   /** Men per shift by S4 machine name. */
   men: Map<string, number | null>;
+  /** Plant of the card: its name in the header and titles; unset = Kharagpur. */
+  plant?: PlantId;
 };
 
 const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -23,7 +26,7 @@ const LABOUR = "the labour can be utilized for some other purposes";
 const facts = (rows: [string, string, string?][]) =>
   `<table class=facts data-section='facts'>${rows.map(([l, v, cls]) => `<tr><td class=fl>${esc(l)}</td><td${cls ? ` class=${cls}` : ""}>${v}</td></tr>`).join("")}</table>`;
 
-export function renderCard1({ issue, rows, notPlanned, toConfirm, rules, men }: Card1Input): string {
+export function renderCard1({ issue, rows, notPlanned, toConfirm, rules, men, plant = "kgp" }: Card1Input): string {
   const cardNo = issue.cardNo ?? "–";
   const end = issue.periodEnd ?? rows.filter((r) => r.qty > 0).map((r) => r.day).sort().at(-1) ?? issue.d0;
   const n = dayIndex(end, issue.d0) + 1;
@@ -51,7 +54,7 @@ export function renderCard1({ issue, rows, notPlanned, toConfirm, rules, men }: 
   const menOf = (m: Rules["machines"][number]) => men.get(m.s4Name) ?? null;
 
   const head = (act: string, grp: string, title: string) =>
-    `<div class=page><div><span class=cardno>Production Card No. ${esc(cardNo)}</span><span class=action>${esc(act)}</span></div><div class=grp>Kharagpur plant · ${esc(grp)}</div><h1>${esc(title)}</h1>${issue.review ? "<div class=rev>FOR REVIEW PURPOSE ONLY – draft shown to the MD, not issued to the plant</div>" : ""}`;
+    `<div class=page><div><span class=cardno>Production Card No. ${esc(cardNo)}</span><span class=action>${esc(act)}</span></div><div class=grp>${esc(PLANTS[plant].place)} plant · ${esc(grp)}</div><h1>${esc(title)}</h1>${issue.review ? "<div class=rev>FOR REVIEW PURPOSE ONLY – draft shown to the MD, not issued to the plant</div>" : ""}`;
   const foot = "</div>";
 
   // ── 5.1 cover ──
@@ -68,7 +71,7 @@ export function renderCard1({ issue, rows, notPlanned, toConfirm, rules, men }: 
     })
     .join("");
   const cover =
-    head(action, "Cover", String(cf.title ?? "KGP Machine Production Cards")) +
+    head(action, "Cover", forPlant(plant, String(cf.title ?? "KGP Machine Production Cards"))) +
     `<div class=top><div class=l>${facts([
       ["Card period", period],
       ["Data", esc(`Balances: SFG dashboard live as of ${issue.s8PulledAt ?? "–"} (pulled fresh for this card). Lots: Club & Run sheet, only lots ticked “Approved by MD”, in run order.`)],
@@ -188,10 +191,10 @@ export function renderCard1({ issue, rows, notPlanned, toConfirm, rules, men }: 
     return head(w === 0 ? "FOR INFORMATION ONLY" : action, m.group, m.machine) + top + body + foot;
   });
 
-  const title = `KGP Machine Production Cards · Production Card No. ${cardNo}`;
+  const title = `${forPlant(plant, "KGP")} Machine Production Cards · Production Card No. ${cardNo}`;
   const page = `@page{size:A4 landscape;margin:16mm 9mm 12mm 9mm;
  @top-left{content:"${title}";font:700 9pt Roboto;color:#1c3a6b}
  @top-right{content:"Card No. ${cardNo} · Page " counter(page) " of " counter(pages);font:700 11pt Roboto;color:#1c3a6b}}`;
   // One watermark only: print repeats a fixed element on every page, so one per page block would stack (guide 5: one per page).
-  return `<!DOCTYPE html><html><head><meta charset=utf-8><title>${esc(`KGP Machine Production Cards – Production Card No. ${cardNo}`)}</title><style>${page}${CARD1_CSS}</style></head><body>${issue.review ? "<div class=wm>FOR REVIEW PURPOSE ONLY</div>" : ""}${cover}${rmPage}${pages.join("")}</body></html>`;
+  return `<!DOCTYPE html><html><head><meta charset=utf-8><title>${esc(`${forPlant(plant, "KGP")} Machine Production Cards – Production Card No. ${cardNo}`)}</title><style>${page}${CARD1_CSS}</style></head><body>${issue.review ? "<div class=wm>FOR REVIEW PURPOSE ONLY</div>" : ""}${cover}${rmPage}${pages.join("")}</body></html>`;
 }

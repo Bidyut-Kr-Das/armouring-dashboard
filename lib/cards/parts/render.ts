@@ -2,6 +2,7 @@
 // template.html"): made with every Production Card No. n from the MD's templates. A value whose source is not connected
 // yet prints blank (logic file: "no number, no text"); the card fills itself once the source is connected. Only source
 // values, fixed-formula numbers and fixed labels – no written text. Pure: the caller passes what was read.
+import { forPlant, PLANTS, type PlantId } from "../../plants.ts";
 import type { PlanRow } from "../sheet.ts";
 import type { Tables } from "../sources.ts";
 import type { PartDefaults, Route } from "./defaults.ts";
@@ -17,6 +18,8 @@ export type PartHeader = {
   periodEnd: string | null;
   /** Review / withdrawn mark, printed across every page; null = none. */
   watermark: string | null;
+  /** Plant of the card: its name on the page header and titles; unset = Kharagpur. */
+  plant?: PlantId;
 };
 export type PartInput = {
   header: PartHeader;
@@ -69,7 +72,7 @@ function table(cols: string[], rows: string[][], blank = 2, total?: string[]) {
 const sources = (rows: [string, string][]) => `<h3>Sources</h3><table class=src>${rows.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table>`;
 
 function page(h: PartHeader, part: string, no: number, of: number, forBar: string, title: string, label: string, actions: Action[], body: string, sub = "") {
-  const top = `<div class=topl><span>${esc(part)} · Production Card No. ${esc(h.cardNo ?? "")} · Page ${no} of ${of}</span><span>Kharagpur · issued ${esc(dmy(h.issueDate))} · Rev ${esc(h.rev)} · Club &amp; Run data ${esc(h.dataTime ?? "")}</span></div>`;
+  const top = `<div class=topl><span>${esc(part)} · Production Card No. ${esc(h.cardNo ?? "")} · Page ${no} of ${of}</span><span>${esc(PLANTS[h.plant ?? "kgp"].place)} · issued ${esc(dmy(h.issueDate))} · Rev ${esc(h.rev)} · Club &amp; Run data ${esc(h.dataTime ?? "")}</span></div>`;
   const act = `<div class=act><div class=ah>⚠ ACTION REQUIRED – who must act, and by when</div><table style="margin:0"><tr><th>#</th><th>Item</th><th>Action</th><th>Who</th><th>By when</th></tr>${actions.map(([i, a, w, b], k) => `<tr><td>${k + 1}</td><td><b>${esc(i)}</b></td><td>${esc(a)}</td><td class=who>${esc(w)}</td><td><b>${esc(b)}</b></td></tr>`).join("")}</table></div>`;
   return `${no > 1 ? "<div class=pb></div>" : ""}<div class=page>${h.watermark ? `<div class=wm>${esc(h.watermark)}</div>` : ""}${top}<div class=for>${esc(forBar)}</div><h1>${esc(title)}</h1>${sub ? `<div class=sub>${esc(sub)}</div>` : ""}<div class=lab>${esc(label)}</div>${act}${body}</div>`;
 }
@@ -170,18 +173,18 @@ function part11(x: PartInput) {
   const h = x.header;
   const forBar = "For: MD | Rule owners";
   const made = producedOn(x.jobs, x.live, h.d0, h.periodEnd ?? h.d0);
-  const p1 = page(h, "KGP Control Tower", 1, 2, forBar, `Control Tower – ${dmy(made.day)} · shift `, "FOR ACTION – rule owners",
+  const p1 = page(h, forPlant(h.plant ?? "kgp", "KGP Control Tower"), 1, 2, forBar, `Control Tower – ${dmy(made.day)} · shift `, "FOR ACTION – rule owners",
     [["Open exceptions", "Fix within 4 h", "Rule owner", ""], ["Escalated", "Decide", "MD", ""]],
     `<h3>Men and machines</h3>${table([">Attendance (punch)", ">Allocated to machines", ">Machines allocated", ">Machines produced", ">Men present · not on any machine"], [["", "", "", made.day ? String(made.qty.size) : "", ""]], 1)}` +
       table(["Machine", "Card plan (Y/N)", ">Men planned", ">Men allocated (ERP)", "Produced in shift (SFG)", ">Qty produced", "Code"],
         cardMachines(x.jobs).map((m) => [m, "Y", String(x.men?.[m] ?? ""), "", made.day && made.seen.has(m) ? (made.qty.has(m) ? "Y" : "N") : "", made.day && made.seen.has(m) ? num(made.qty.get(m) ?? 0, 2) : "", ""]), 2) +
       `<div class=sub>Code: OK · No production · Not on card · Men short · Men extra</div>`);
-  const p2 = page(h, "KGP Control Tower", 2, 2, forBar, "Control Tower – rules and exception log", "FOR ACTION – rule owners",
+  const p2 = page(h, forPlant(h.plant ?? "kgp", "KGP Control Tower"), 2, 2, forBar, "Control Tower – rules and exception log", "FOR ACTION – rule owners",
     [["Exception log", "Close · action · reason", "Rule owner", "4 h from alert"]],
     table(["Rule", "Rule group", "Owner", ">Escalation h", ">Open today", ">Escalated"], x.defaults.controlRules.map((r) => [r.rule, r.group, r.owner, String(r.escalationH), "", ""])) +
       table(["Rule", "Date · time", "Man / machine / order", "Owner", "Alert time", "Escalation time", "Action taken", "Reason code", "Closed", "Escalated"], [], 2) +
       sources([["Rules list", "Sheet KGP Control Tower – Rules List"], ["Exception log", "Sheet KGP Control Tower – Exception Log"], ["Attendance", "Punch data (not ERP)"], ["Allocation", "ERP labour allocation"], ["Production", `SFG dashboard stock movement (PROD) per machine godown${x.live ? ` · ${x.live.at}` : ""}`], ["Plan", "Current Production Card No. folder"]]));
-  return doc("KGP Control Tower", [p1, p2]);
+  return doc(forPlant(h.plant ?? "kgp", "KGP Control Tower"), [p1, p2]);
 }
 
 function part12(x: PartInput) {

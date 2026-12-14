@@ -10,7 +10,7 @@ import type { SideExtra } from "@/components/dash/sidebar";
 import { DownloadButton } from "@/components/ui/download";
 import { SettingsSheet } from "@/components/ui/sheet";
 import { ConfirmButton, IssuePicker, RegenerateButton } from "./_controls";
-import { DEMO_LABEL, PLANTS, type PlantId } from "@/lib/plants";
+import { DEMO_LABEL, forPlant, PLANTS, type PlantId } from "@/lib/plants";
 
 export const CARD_TABS = [
   { path: "/production", label: "Production", title: "KGP Machine Production Cards", file: "KGP_Machine_Production_Cards" },
@@ -53,7 +53,7 @@ export function CardShell({ plant, active, picked, variant = "", side, toolbar, 
   const demo = PLANTS[plant].status === "demo";
   const query = picked && picked.issue.id !== picked.issues[0].id ? `?issue=${picked.issue.id}` : "";
   // The footer of every printed page (guides, "PDF"): card name, version, page x of y.
-  const footer = picked && `${CARD_TABS.find((t) => t.path === active)!.title} · ${versionLabel(picked.issue)} · page `;
+  const footer = picked && `${forPlant(plant, CARD_TABS.find((t) => t.path === active)!.title)} · ${versionLabel(picked.issue)} · page `;
   return (
     <>
       {footer && <style>{`@page card { @bottom-right { content: ${JSON.stringify(footer)} counter(page) " of " counter(pages); font: 7pt Arial, sans-serif; color: #555; } }`}</style>}
@@ -77,8 +77,8 @@ export function CardShell({ plant, active, picked, variant = "", side, toolbar, 
             {picked && active !== "/production" && (
               // Production has its own download button, by card (production/page.tsx). The server prints the card with headless Chrome (app/cards/pdf) and sends it as a file.
               <DownloadButton
-                href={`/${plant}/cards/pdf?${new URLSearchParams({ card: active.slice(1), issue: String(picked.issue.id), name: pdfName(CARD_TABS.find((t) => t.path === active)!.file, picked.issue) })}`}
-                name={`${pdfName(CARD_TABS.find((t) => t.path === active)!.file, picked.issue)}.pdf`}
+                href={`/${plant}/cards/pdf?${new URLSearchParams({ card: active.slice(1), issue: String(picked.issue.id), name: pdfName(forPlant(plant, CARD_TABS.find((t) => t.path === active)!.file), picked.issue) })}`}
+                name={`${pdfName(forPlant(plant, CARD_TABS.find((t) => t.path === active)!.file), picked.issue)}.pdf`}
               >
                 Download PDF
               </DownloadButton>

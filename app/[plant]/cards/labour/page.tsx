@@ -1,3 +1,4 @@
+import { forPlant, PLANTS } from "@/lib/plants";
 import { cachedLabour } from "@/lib/cached";
 import { connection } from "next/server";
 import { versionLabel } from "@/lib/cards/data";
@@ -20,7 +21,7 @@ export default async function LabourCardPage({ params, searchParams }: PageProps
     return (
       <CardShell plant={plant} active="/labour" picked={picked} variant="labour">
         <Sheet>
-          <Top version={versionLabel(issue)} group="Kharagpur plant" title="KGP Labour Allocation Card" facts={[]} right={null} />
+          <Top version={versionLabel(issue)} group={`${PLANTS[plant].place} plant`} title={forPlant(plant, "KGP Labour Allocation Card")} facts={[]} right={null} />
           <How><b>Labour Allocation Card not built:</b> <span style={{ whiteSpace: "pre-line" }}>{issue.labourProblem ?? "No labour allocation was stored for this version"}</span></How>
         </Sheet>
       </CardShell>
@@ -33,8 +34,8 @@ export default async function LabourCardPage({ params, searchParams }: PageProps
       <Sheet>
         <Top
           version={versionLabel(issue)}
-          group="Kharagpur plant"
-          title="KGP Labour Allocation Card"
+          group={`${PLANTS[plant].place} plant`}
+          title={forPlant(plant, "KGP Labour Allocation Card")}
           facts={[
             ["Card period", f.period],
             ["Follows", `Machine Production Cards ${versionLabel(issue)}${issue.rosterName ? ` (roster ${issue.rosterName})` : ""}`],
@@ -87,7 +88,7 @@ export default async function LabourCardPage({ params, searchParams }: PageProps
       </Sheet>
       {card.days.map((d) => (
         <Sheet key={d.day}>
-          <div className="grp">KGP Labour Allocation Card · who is on which machine</div>
+          <div className="grp">{forPlant(plant, "KGP Labour Allocation Card")} · who is on which machine</div>
           <h2>{d.title}</h2>
           {d.machines.length > 0 && (
             <table className="t">

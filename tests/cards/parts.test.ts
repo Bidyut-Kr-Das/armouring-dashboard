@@ -27,7 +27,14 @@ describe("Production Cards access (MD 12-Dec-26)", () => {
 });
 
 describe("Parts 10–15 (MD 12-Dec-26)", () => {
-  it("names files as the folder structure mail", () => expect(partFile(10, 5)).toBe("10_KGP_SFG_Transfer_Card_No5"));
+  it("names files as the folder structure mail", () => expect(partFile(10, 5, "kgp")).toBe("10_KGP_SFG_Transfer_Card_No5"));
+  it("names Poly Park files and pages Poly Park, not KGP (user, 14-Dec-26)", () => {
+    expect(partFile(11, 5, "dhulagori")).toBe("11_PolyPark_Control_Tower_Card_No5");
+    const html = renderPart(11, { ...input(), header: { ...input().header, plant: "dhulagori" } });
+    expect(html).toContain("Poly Park Control Tower");
+    expect(html).toContain("Poly Park · issued");
+    expect(html).not.toMatch(/Kharagpur · issued|>KGP Control Tower/); // the source sheet keeps its real name
+  });
   it("lets a rules version override a default, keeps the rest", () => {
     const d = partDefaults({ parts: { consumptionLimitPct: 3 } });
     expect(d.consumptionLimitPct).toBe(3);

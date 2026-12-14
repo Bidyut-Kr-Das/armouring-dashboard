@@ -195,7 +195,7 @@ export function renderSummary(m: Model): string {
       ["SFG dashboard – BOM", "Material kg per km", at(d.readAt.bom)],
       // The read time of the drum sheet is not stored with an issue.
       ["RAW MATERIALS REQUIREMENT sheet", "ACSR FG drum size · m per drum", at(null)],
-      [`KGP card rule set ${d.r2.version}`, "Machines · rates · planning logic", "–"],
+      [`${m.label("format:plant", "KGP")} card rule set ${d.r2.version}`, "Machines · rates · planning logic", "–"],
       ...(ms
         ? [
             ["Praveen Paul mail 10-Dec-26", "MS-11 / MS-19 configurations and checks", "–"],

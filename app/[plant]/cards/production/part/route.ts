@@ -18,6 +18,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const data = issue && (await cachedCards5(plant, issue.id));
   if (!data) return new Response("No such card issue", { status: 404 });
   const input = await loadPartInput(dbFor(plant), data);
+  input.header.plant = plant;
   // Parts 10, 11, 13 read their actuals live from the remote SFG; Kharagpur godowns only.
   if (plant === "kgp" && [10, 11, 13].includes(no)) input.live = await readLive();
   return new Response(renderPart(no, input), { headers: { "Content-Type": "text/html; charset=utf-8" } });

@@ -10,5 +10,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const issue = asked ? issues.find((i) => String(i.id) === asked) : issues[0];
   if (!issue) return new Response("No such card issue", { status: 404 });
   const [rows, extras] = await Promise.all([cachedCardPlan(plant, issue.id), cachedCard1Extras(plant, issue.id, issue.rulesVersion)]);
-  return new Response(renderCard1({ issue, rows, ...extras }), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+  return new Response(renderCard1({ issue, rows, ...extras, plant }), { headers: { "Content-Type": "text/html; charset=utf-8" } });
 }

@@ -1,3 +1,4 @@
+import { forPlant, PLANTS } from "@/lib/plants";
 import { cachedDrums } from "@/lib/cached";
 import { connection } from "next/server";
 import { versionLabel } from "@/lib/cards/data";
@@ -21,8 +22,8 @@ export default async function DrumAssemblyCardPage({ params, searchParams }: Pag
     return (
       <CardShell plant={plant} active="/drum-assembly" picked={picked} variant="drums">
         <Sheet>
-          <Top version={versionLabel(issue)} group="Kharagpur plant" title="KGP Drum Assembly Card" facts={[]} right={null} />
-          <How><b>KGP Drum Assembly Card not built:</b> <span style={{ whiteSpace: "pre-line" }}>{issue.drumProblem ?? "No drum data was stored for this version"}</span></How>
+          <Top version={versionLabel(issue)} group={`${PLANTS[plant].place} plant`} title={forPlant(plant, "KGP Drum Assembly Card")} facts={[]} right={null} />
+          <How><b>{forPlant(plant, "KGP Drum Assembly Card")} not built:</b> <span style={{ whiteSpace: "pre-line" }}>{issue.drumProblem ?? "No drum data was stored for this version"}</span></How>
         </Sheet>
       </CardShell>
     );
@@ -36,12 +37,12 @@ export default async function DrumAssemblyCardPage({ params, searchParams }: Pag
 
   return (
     <CardShell plant={plant} active="/drum-assembly" picked={picked} variant="drums">
-      {changes && <DrumChangesPage changes={changes} version={versionLabel(issue)} card="KGP Drum Assembly Card" />}
+      {changes && <DrumChangesPage changes={changes} version={versionLabel(issue)} card={forPlant(plant, "KGP Drum Assembly Card")} />}
       <Sheet>
         <Top
           version={versionLabel(issue)}
-          group="Kharagpur plant"
-          title="KGP Drum Assembly Card"
+          group={`${PLANTS[plant].place} plant`}
+          title={forPlant(plant, "KGP Drum Assembly Card")}
           facts={[
             ["Card period", f.period],
             ["Follows", "Finished Goods Drum Requirement Card, same version"],

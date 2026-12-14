@@ -1,3 +1,4 @@
+import { forPlant } from "@/lib/plants";
 import Link from "next/link";
 import { connection } from "next/server";
 import { auth } from "@/auth";
@@ -80,25 +81,25 @@ export default async function ProductionCardsFolder({ params, searchParams }: { 
       const today = istDay();
       const last = issue.periodEnd && issue.periodEnd < today ? issue.periodEnd : today;
       const dates = issue.d0 <= last ? daysFrom(issue.d0, last).reverse() : [];
-      return { groups: [{ title: `Plan vs Actual – one file per date (entry: Production → Plan vs Actual)`, links: dates.map((d) => ({ label: pvaFile(cn, d), view: `/${plant}/cards/plan-actual/card?${q({ date: d })}`, pdf: `/${plant}/cards/pdf?${q({ card: "pva", date: d, name: pvaFile(cn, d) })}` })) }] };
+      return { groups: [{ title: `Plan vs Actual – one file per date (entry: Production → Plan vs Actual)`, links: dates.map((d) => ({ label: pvaFile(cn, d, plant), view: `/${plant}/cards/plan-actual/card?${q({ date: d })}`, pdf: `/${plant}/cards/pdf?${q({ card: "pva", date: d, name: pvaFile(cn, d, plant) })}` })) }] };
     }
-    if (p.no <= 2) return { head: { label: p.name, view: v5(p.no), pdf: pdf(`v5-${p.no}`, card5File(p.no, data)) } };
-    if (p.key === "3.issue") return { head: { label: p.name, view: v5(3), pdf: pdf("v5-3", card5File(3, data)) } };
+    if (p.no <= 2) return { head: { label: p.name, view: v5(p.no), pdf: pdf(`v5-${p.no}`, card5File(p.no, data, plant)) } };
+    if (p.key === "3.issue") return { head: { label: p.name, view: v5(3), pdf: pdf("v5-3", card5File(3, data, plant)) } };
     if (p.key === "3.supply" || p.key === "3.drum") {
       const x = PART3.find((y) => y.view === (p.key === "3.drum" ? "drum" : "supply"))!;
-      return { head: { label: p.name, view: v5(3, { view: x.view }), pdf: pdf("v5-3", x.file(cn), { view: x.view }) } };
+      return { head: { label: p.name, view: v5(3, { view: x.view }), pdf: pdf("v5-3", x.file(cn, plant), { view: x.view }) } };
     }
     if (p.key === "3.rmj") return { groups: [{ title: p.name, links: rmj.map((r) => ({ label: r.key, view: v5(3, { view: "rmj", machine: r.key }), pdf: pdf("v5-3", r.key, { view: "rmj", machine: r.key }) })) }] };
     if (p.no <= 8 && m)
       return {
         groups: [
-          { title: "1 For process head", links: [{ label: card5File(p.no, data), view: v5(p.no), pdf: pdf(`v5-${p.no}`, card5File(p.no, data)) }] },
+          { title: "1 For process head", links: [{ label: card5File(p.no, data, plant), view: v5(p.no), pdf: pdf(`v5-${p.no}`, card5File(p.no, data, plant)) }] },
           { title: "2 For machine", links: machineCards(m, p.no).map((x) => ({ label: no2File(m, p.no, "machine", x.name), view: v5(p.no, { view: "machine", machine: x.name }), pdf: pdf(`v5-${p.no}`, no2File(m, p.no, "machine", x.name), { view: "machine", machine: x.name }) })) },
           { title: "3 For inspection", links: [{ label: no2File(m, p.no, "insp", ""), view: v5(p.no, { view: "insp" }), pdf: pdf(`v5-${p.no}`, no2File(m, p.no, "insp", ""), { view: "insp" }) }] },
         ],
       };
-    if (p.no === 9) return { head: { label: `9_KGP_Labour_Card_No${cn ?? "–"}`, view: `/${plant}/cards/labour?${q({ issue: id })}`, pdf: pdf("labour", `9_KGP_Labour_Card_No${cn ?? "–"}`) } };
-    return { head: { label: partFile(p.no, cn), view: `/${plant}/cards/production/part?${q({ part: String(p.no), issue: id })}`, pdf: pdf(`p-${p.no}`, partFile(p.no, cn)) } };
+    if (p.no === 9) return { head: { label: forPlant(plant, `9_KGP_Labour_Card_No${cn ?? "–"}`), view: `/${plant}/cards/labour?${q({ issue: id })}`, pdf: pdf("labour", forPlant(plant, `9_KGP_Labour_Card_No${cn ?? "–"}`)) } };
+    return { head: { label: partFile(p.no, cn, plant), view: `/${plant}/cards/production/part?${q({ part: String(p.no), issue: id })}`, pdf: pdf(`p-${p.no}`, partFile(p.no, cn, plant)) } };
   };
   const LinkRow = ({ l }: { l: Link }) => (
     <li className="flex flex-wrap items-baseline gap-x-3">
@@ -133,18 +134,18 @@ export default async function ProductionCardsFolder({ params, searchParams }: { 
                   <div className={p.no === 3 ? "ml-4" : ""}>
                     {!p.built ? (
                       <span>
-                        {p.name} <span className="text-ink-2">– to be built</span>
+                        {forPlant(plant, p.name)} <span className="text-ink-2">– to be built</span>
                       </span>
                     ) : l.head ? (
                       <div>
-                        <span className="font-semibold">{p.name}</span> <span className="text-label text-ink-2">· For: {p.forWho}</span>
+                        <span className="font-semibold">{forPlant(plant, p.name)}</span> <span className="text-label text-ink-2">· For: {p.forWho}</span>
                         <ul className="ml-4 mt-1">
                           <LinkRow l={l.head} />
                         </ul>
                       </div>
                     ) : (
                       <div>
-                        <span className="font-semibold">{p.name}</span> <span className="text-label text-ink-2">· For: {p.forWho}</span>
+                        <span className="font-semibold">{forPlant(plant, p.name)}</span> <span className="text-label text-ink-2">· For: {p.forWho}</span>
                         {l.groups?.map((g) => (
                           <div key={g.title} className="ml-4 mt-1">
                             <div className="text-label font-semibold text-ink-2">{g.title}</div>
@@ -180,7 +181,7 @@ export default async function ProductionCardsFolder({ params, searchParams }: { 
         <>
           <Panel id="access" title="Who sees which parts" subtitle="Each person signs in with the email ID below and sees only these parts. A person not in the list sees nothing; the admin and directors see all.">
             <ServerTable name="card-access" machineCode="ALL" />
-            <AccessForm parts={PARTS.map((p) => ({ key: p.key, name: p.no === 3 ? `Part 3 – ${p.name}` : p.name }))} />
+            <AccessForm parts={PARTS.map((p) => ({ key: p.key, name: p.no === 3 ? `Part 3 – ${forPlant(plant, p.name)}` : p.name }))} />
           </Panel>
           <Panel id="access-log" title="Access changes" subtitle="Every change, with its date and who made it.">
             <ServerTable name="card-access-log" machineCode="ALL" />

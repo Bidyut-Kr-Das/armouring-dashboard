@@ -16,6 +16,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const d0 = today.issue?.d0 && today.issue.d0 < day ? today.issue.d0 : day;
   const range = await loadRange(plant, d0 < first ? d0 : first, day, rules);
   const html = renderPva({
+    plant,
     day,
     cardNo: today.issue?.cardNo ?? null,
     watermark: today.issue ? (withdrawnText(today.issue) ?? (today.issue.review ? "FOR REVIEW PURPOSE ONLY" : null)) : null,

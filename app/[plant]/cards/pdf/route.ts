@@ -1,3 +1,4 @@
+import { PLANTS } from "@/lib/plants";
 import { attachment, printPdf } from "@/lib/cards/pdf";
 import { plantOf } from "@/lib/plant-request";
 
@@ -16,7 +17,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const pva = card === "pva"; // Plan vs Actual of one date (MD 12-Dec-26, PROVISIONAL)
   const date = q.get("date") ?? "";
   if ((!CARDS.has(card) && !v5 && !part && !pva) || !/^\d*$/.test(issue) || (pva && !/^\d{4}-\d{2}-\d{2}$/.test(date))) return new Response("Unknown card", { status: 400 });
-  const name = (q.get("name") ?? `KGP_${card}`).replace(/[\\/:*?"<>|]/g, "_");
+  const name = (q.get("name") ?? `${PLANTS[plant].code}_${card}`).replace(/[\\/:*?"<>|]/g, "_");
   // Card 1 prints its template HTML itself (guide v4, 5.4); the other cards print their page.
   const url = pva
     ? new URL(`/${plant}/cards/plan-actual/card?${new URLSearchParams({ date })}`, req.url)

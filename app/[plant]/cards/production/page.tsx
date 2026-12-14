@@ -1,3 +1,4 @@
+import { forPlant, PLANTS } from "@/lib/plants";
 import { connection } from "next/server";
 import { DownloadButton } from "@/components/ui/download";
 import { cachedCards5, cachedSupply } from "@/lib/cached";
@@ -37,8 +38,8 @@ export default async function ProductionCardsPage({ params, searchParams }: Page
     : m3 && part3 ? part3.view : m3 && sp.view === "rmj" && rmj.some((x) => x.key === sp.machine) ? "rmj" : "head";
   const machine = view === "machine" || view === "rmj" ? String(sp.machine) : "";
   const fileName =
-    !data ? "" : part ? partFile(part.no, data.issue.cardNo) : view === "machine" || view === "insp" ? no2File(m!, card.no, view, machine) : view === "rmj" ? machine
-    : part3 && view === part3.view ? part3.file(data.issue.cardNo) : card5File(card.no, data);
+    !data ? "" : part ? partFile(part.no, data.issue.cardNo, plant) : view === "machine" || view === "insp" ? no2File(m!, card.no, view, machine) : view === "rmj" ? machine
+    : part3 && view === part3.view ? part3.file(data.issue.cardNo, plant) : card5File(card.no, data, plant);
   const viewQ = view === "head" ? {} : { view, ...(machine ? { machine } : {}) };
   const sub = (q: Record<string, string>) => `/${plant}/cards/production?${new URLSearchParams({ ...(issueQ ? { issue: String(picked.issue.id) } : {}), card: String(card.no), ...q })}`;
   // The 8 cards are sub-items of Production in the sidebar; the shown card lists its own pages under it.
@@ -59,14 +60,14 @@ export default async function ProductionCardsPage({ params, searchParams }: Page
     current: c.no === card.no && !pages.length,
     children: c.no === card.no && pages.length ? pages : undefined,
   }));
-  for (const p of PARTS) if (p.no >= 10 && p.no <= 15) cards.push({ label: p.name.replace(/^Part /, ""), path: "/cards/production", href: `/${plant}/cards/production?${issueQ}card=${p.no}`, current: p.no === card.no });
+  for (const p of PARTS) if (p.no >= 10 && p.no <= 15) cards.push({ label: forPlant(plant, p.name).replace(/^Part /, ""), path: "/cards/production", href: `/${plant}/cards/production?${issueQ}card=${p.no}`, current: p.no === card.no });
   const toolbar = data && (
     <>
       <DownloadButton href={`/${plant}/cards/pdf?${new URLSearchParams({ card: part ? `p-${part.no}` : `v5-${card.no}`, issue: String(picked.issue.id), name: fileName, ...viewQ })}`} name={`${fileName}.pdf`}>
         Download card {card.no} PDF
       </DownloadButton>
       {/* Every card of the issue, as the Drive folders of Card No. 2 (app/cards/zip); takes a minute or two. */}
-      <DownloadButton href={`/${plant}/cards/zip?issue=${picked.issue.id}`} name="KGP_Production_Cards.zip">
+      <DownloadButton href={`/${plant}/cards/zip?issue=${picked.issue.id}`} name={`${PLANTS[plant].code}_Production_Cards.zip`}>
         Download all (ZIP)
       </DownloadButton>
     </>

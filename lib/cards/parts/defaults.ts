@@ -3,6 +3,8 @@
 // Defaults_12Dec26.md"). These are the defaults every card prints; a rules version may override them under `parts`
 // (rules.parts.routes / controlRules / purposeCodes / instructedBy / consumptionLimitPct / fgForkliftMaxInch / inCharge /
 // fgYard), MD only. Values the MD left open stay null and print blank. Pure.
+import { forPlant, type PlantId } from "../../plants.ts";
+
 
 /** One entry of the folder: `key` is what the access list grants ("3.supply", "4", "pva" …). */
 export type PartDef = { key: string; no: number; name: string; forWho: string; built: boolean };
@@ -41,7 +43,7 @@ export const PART_FILE: Record<number, string> = {
   14: "14_KGP_Unapproved_Orders_List",
   15: "15_KGP_FG_Transfer",
 };
-export const partFile = (no: number, cardNo: number | null) => `${PART_FILE[no] ?? `Part${no}`}_Card_No${cardNo ?? "–"}`;
+export const partFile = (no: number, cardNo: number | null, plant: PlantId) => forPlant(plant, `${PART_FILE[no] ?? `Part${no}`}_Card_No${cardNo ?? "–"}`);
 
 export type Route = { from: string; to: string; handling: string; fromMachines: string[]; toMachines: string[] };
 export type ControlRule = { rule: string; group: string; owner: string; escalationH: number };

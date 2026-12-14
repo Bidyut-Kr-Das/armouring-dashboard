@@ -24,12 +24,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
     const s = data.r2.sections.find((x) => x.cardNo === c.no);
     // ASCII hyphen, not Drive's en dash: older Windows unzip garbles non-ASCII folder names.
     const part = `Part ${c.no} - ${s?.title ?? ("folder" in c ? c.folder : c.fileKey)}`;
-    const head = { name: `${part}/${s ? "1 For process head/" : ""}${card5File(c.no, data)}.pdf`, url: page({ card: String(c.no) }) };
+    const head = { name: `${part}/${s ? "1 For process head/" : ""}${card5File(c.no, data, plant)}.pdf`, url: page({ card: String(c.no) }) };
     // Part 3 as the issued Card No. 3 folder: issue card, drum assembly, supply plan, then the justifications in their own folder.
     if (c.no === 3)
       return [
         head,
-        ...PART3.map((p) => ({ name: `${part}/${p.file(data.issue.cardNo)}.pdf`, url: page({ card: "3", view: p.view }) })),
+        ...PART3.map((p) => ({ name: `${part}/${p.file(data.issue.cardNo, plant)}.pdf`, url: page({ card: "3", view: p.view }) })),
         ...rmj.map((x) => ({ name: `${part}/Raw Material Requirement Justification/${x.key}.pdf`, url: page({ card: "3", view: "rmj", machine: x.key }) })),
       ];
     if (!s) return [head];
@@ -43,7 +43,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   try {
     // All pages at once; printPdf's pool caps how many Chrome prints together.
     const out = await Promise.all(files.map(async (f) => ({ name: f.name.replace(/[\\:*?"<>|]/g, "_"), data: await printPdf(f.url) })));
-    const name = card5File(0, data).replace(/^0_KGP_Card0_/, "KGP_Production_Cards_");
+    const name = card5File(0, data, plant).replace(/^0_(\w+?)_Card0_/, "$1_Production_Cards_");
     return new Response(zip(out), { headers: { "Content-Type": "application/zip", "Content-Disposition": attachment(`${name}.zip`) } });
   } catch (e) {
     return new Response((e as Error).message, { status: 502 });

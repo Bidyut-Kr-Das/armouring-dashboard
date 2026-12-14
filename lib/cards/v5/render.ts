@@ -1,4 +1,5 @@
 // The 8 cards of one issue (guides v1, 26-Nov-26): card number → its HTML, and the PDF file name of each.
+import { forPlant, PLANTS, type PlantId } from "../../plants.ts";
 import type { Card5Data } from "./data.ts";
 import { renderGlance } from "./glance.ts";
 import { buildModel } from "./model.ts";
@@ -10,7 +11,7 @@ import { renderRmj, renderSupplyPlan, type SupplyInput } from "./supply3.ts";
 
 /** Part 3 views besides the issue card: tab label, `view`, and the file name (Card No. 3 names). "rmj" takes `machine` = an rmjList key. */
 export const PART3 = [
-  { view: "drum", label: "Drum assembly", file: (no: number | null) => `3_KGP_Drum_Assembly_Card_No${no ?? "–"}` },
+  { view: "drum", label: "Drum assembly", file: (no: number | null, plant: PlantId) => forPlant(plant, `3_KGP_Drum_Assembly_Card_No${no ?? "–"}`) },
   { view: "supply", label: "Supply plan", file: (no: number | null) => `RM_Supply_Plan_Card_No${no ?? "–"}` },
 ] as const;
 
@@ -46,8 +47,8 @@ export function renderCard5(data: Card5Data, no: number, view?: string | null, m
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ddMon = (d: string) => `${+d.slice(8)}${MON[+d.slice(5, 7) - 1]}`;
 /** "1_KGP_Summary_Card_No3_27Nov-16Dec" (ground rule 6), without ".pdf". */
-export function card5File(no: number, data: Pick<Card5Data, "issue" | "r2">) {
+export function card5File(no: number, data: Pick<Card5Data, "issue" | "r2">, plant: PlantId) {
   const key = data.r2.sections.find((s) => s.cardNo === no)?.fileKey ?? CARDS5.find((c) => c.no === no)?.fileKey ?? `Card${no}`;
   const { cardNo, d0, periodEnd } = data.issue;
-  return `${no}_KGP_${key}_Card_No${cardNo ?? "–"}_${ddMon(d0)}-${ddMon(periodEnd ?? d0)}`;
+  return `${no}_${PLANTS[plant].code}_${key}_Card_No${cardNo ?? "–"}_${ddMon(d0)}-${ddMon(periodEnd ?? d0)}`;
 }

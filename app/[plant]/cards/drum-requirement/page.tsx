@@ -1,3 +1,4 @@
+import { forPlant, PLANTS } from "@/lib/plants";
 import { cachedDrums } from "@/lib/cached";
 import { connection } from "next/server";
 import { versionLabel } from "@/lib/cards/data";
@@ -21,8 +22,8 @@ export default async function DrumRequirementCardPage({ params, searchParams }: 
     return (
       <CardShell plant={plant} active="/drum-requirement" picked={picked} variant="drums">
         <Sheet>
-          <Top version={versionLabel(issue)} group="Kharagpur plant" title="KGP Finished Goods Drum Requirement Card" facts={[]} right={null} />
-          <How><b>KGP Finished Goods Drum Requirement Card not built:</b> <span style={{ whiteSpace: "pre-line" }}>{issue.drumProblem ?? "No drum data was stored for this version"}</span></How>
+          <Top version={versionLabel(issue)} group={`${PLANTS[plant].place} plant`} title={forPlant(plant, "KGP Finished Goods Drum Requirement Card")} facts={[]} right={null} />
+          <How><b>{forPlant(plant, "KGP Finished Goods Drum Requirement Card")} not built:</b> <span style={{ whiteSpace: "pre-line" }}>{issue.drumProblem ?? "No drum data was stored for this version"}</span></How>
         </Sheet>
       </CardShell>
     );
@@ -36,12 +37,12 @@ export default async function DrumRequirementCardPage({ params, searchParams }: 
 
   return (
     <CardShell plant={plant} active="/drum-requirement" picked={picked} variant="drums">
-      {changes && <DrumChangesPage changes={changes} version={versionLabel(issue)} card="KGP Finished Goods Drum Requirement Card" />}
+      {changes && <DrumChangesPage changes={changes} version={versionLabel(issue)} card={forPlant(plant, "KGP Finished Goods Drum Requirement Card")} />}
       <Sheet>
         <Top
           version={versionLabel(issue)}
-          group="Kharagpur plant"
-          title="KGP Finished Goods Drum Requirement Card"
+          group={`${PLANTS[plant].place} plant`}
+          title={forPlant(plant, "KGP Finished Goods Drum Requirement Card")}
           facts={[
             ["Card period", f.period],
             ["Follows", `Machine Production Cards ${versionLabel(issue)}`],

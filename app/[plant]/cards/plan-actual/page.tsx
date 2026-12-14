@@ -73,7 +73,7 @@ export default async function PlanVsActual({ params, searchParams }: { params: P
   const pendingN = mine.filter((r) => r.pending).length;
   const q = (o: Record<string, string>) => `/${plant}/cards/plan-actual?${new URLSearchParams(o)}`;
   const cardView = `/${plant}/cards/plan-actual/card?${new URLSearchParams({ date: day })}`;
-  const cardPdf = `/${plant}/cards/pdf?${new URLSearchParams({ card: "pva", date: day, name: pvaFile(d.issue?.cardNo ?? null, day) })}`;
+  const cardPdf = `/${plant}/cards/pdf?${new URLSearchParams({ card: "pva", date: day, name: pvaFile(d.issue?.cardNo ?? null, day, plant) })}`;
 
   const sum = (rs: PvaRow[], f: (r: PvaRow) => number | null) => (rs.some((r) => f(r) !== null) ? rs.reduce((s, r) => s + (f(r) ?? 0), 0) : null);
 
@@ -101,7 +101,7 @@ export default async function PlanVsActual({ params, searchParams }: { params: P
           <a className="text-accent underline" href={cardView} target="_blank" rel="noreferrer">
             Card of {day}
           </a>
-          <DownloadButton link href={cardPdf} name={`${pvaFile(d.issue?.cardNo ?? null, day)}.pdf`}>
+          <DownloadButton link href={cardPdf} name={`${pvaFile(d.issue?.cardNo ?? null, day, plant)}.pdf`}>
             PDF
           </DownloadButton>
         </span>

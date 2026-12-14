@@ -3,11 +3,14 @@
 // summary" (reason table and date-wise trend). Prints "PROVISIONAL" in the title and top line until the MD approves the
 // final version. Values with no source yet print blank. Only source values, fixed formulas and the supervisor's own
 // remark – no written text. Pure.
+import { PLANTS, type PlantId } from "../../plants.ts";
 import { dmy, esc, num, CSS } from "../parts/render.ts";
 import { istStamp } from "../v5/data.ts";
 import { inUnit, machineDays, mainUnit, reasonSummary, trend, type PvaRow, type PvaRules } from "./logic.ts";
 
 export type PvaCardInput = {
+  /** Plant of the card, named on the page header; unset = Kharagpur. */
+  plant?: PlantId;
   day: string;
   cardNo: number | null;
   /** Review / withdrawn mark of the card the plan comes from; null = none. */
@@ -34,7 +37,7 @@ export function renderPva(x: PvaCardInput): string {
   const date = dmy(x.day);
   const byWhen = (h: number | null) => (h === null ? "" : `shift end + ${h} h`);
   const top = (no: number) =>
-    `<div class=topl><span>Plan vs Actual (PROVISIONAL) · Production Card No. ${esc(x.cardNo ?? "")} · Page ${no} of 2</span><span>Kharagpur · ${esc(date)} · shift D + N · SFG data ${esc(x.actualAt ?? "")}</span></div>`;
+    `<div class=topl><span>Plan vs Actual (PROVISIONAL) · Production Card No. ${esc(x.cardNo ?? "")} · Page ${no} of 2</span><span>${esc(PLANTS[x.plant ?? "kgp"].place)} · ${esc(date)} · shift D + N · SFG data ${esc(x.actualAt ?? "")}</span></div>`;
   const act = (rows: [string, string, string, string][]) =>
     `<div class=act><div class=ah>⚠ ACTION REQUIRED – who must act, and by when</div><table style="margin:0"><tr><th>#</th><th>Item</th><th>Action</th><th>Who</th><th>By when</th></tr>${rows.map(([i, a, w, b], k) => `<tr><td>${k + 1}</td><td><b>${esc(i)}</b></td><td>${esc(a)}</td><td class=who>${esc(w)}</td><td><b>${esc(b)}</b></td></tr>`).join("")}</table></div>`;
   const wm = x.watermark ? `<div class=wm>${esc(x.watermark)}</div>` : "";
@@ -97,4 +100,4 @@ export function renderPva(x: PvaCardInput): string {
 }
 
 /** File name of one date's card: "PvA_KGP_Card_No<n>_<dd-Mon-yy>". */
-export const pvaFile = (cardNo: number | null, day: string) => `PvA_KGP_Card_No${cardNo ?? "–"}_${dmy(day)}`;
+export const pvaFile = (cardNo: number | null, day: string, plant: PlantId) => `PvA_${PLANTS[plant].code}_Card_No${cardNo ?? "–"}_${dmy(day)}`;
