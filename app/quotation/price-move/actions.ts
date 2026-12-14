@@ -3,7 +3,7 @@
 // Price-move page actions, ported from laser-tender actions/priceMove.ts (eeec942): same validation and writes.
 // Laser's ADMIN = our admin role (lib/access/roles.ts); adding a quotation is open to any signed-in user, as in laser.
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { requireEditor } from "@/lib/access/editor";
 import { changed } from "@/lib/cached";
 import { plantToday } from "@/lib/club/load";
 import { db } from "@/lib/db";
@@ -16,7 +16,11 @@ const pos = (v: FormDataEntryValue | null) => { const n = Number(String(v ?? "")
 const date = (v: FormDataEntryValue | null) => { const s = String(v ?? ""); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null; };
 /** A markup percentage as typed ("20" = 20%) -> fraction; blank = 0. laser actions/priceMove.ts:224 */
 const pctOf = (v: FormDataEntryValue | null) => { const s = String(v ?? "").trim(); if (!s) return 0; const n = Number(s); return Number.isFinite(n) && n >= 0 && n < 100 ? n / 100 : null; };
-const user = async () => (await auth())?.user ?? back("Sign in first");
+/** Signed in, and not the view-only cards login (lib/access/editor.ts); otherwise back with the reason. */
+const user = async () => {
+  const u = await requireEditor("Sign in first");
+  return typeof u === "string" ? back(u) : u;
+};
 const setSetting = (k: string, v: string) => db.$executeRawUnsafe("INSERT INTO app_setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", k, v);
 
 /** Record a quotation (section 1). Rates and quantities are per km, as the costing. laser actions/priceMove.ts:227 */

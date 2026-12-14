@@ -1,5 +1,5 @@
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
-import { auth } from "@/auth";
+import { requireEditor } from "@/lib/access/editor";
 import { parsePhotoPath, PHOTO_MAX_BYTES, PHOTO_TYPES } from "@/lib/factory/photos";
 
 // Phase 2: gives the phone a short-lived token to put one photo straight into the store (photos are larger than a
@@ -11,8 +11,9 @@ export async function POST(req: Request) {
       body,
       request: req,
       onBeforeGenerateToken: async (pathname) => {
-        const user = (await auth())?.user;
-        if (!user?.email) throw new Error("Sign in to add photos.");
+        const user = await requireEditor("Sign in to add photos.");
+        if (typeof user === "string") throw new Error(user);
+        if (!user.email) throw new Error("Sign in to add photos.");
         if (!parsePhotoPath(pathname)) throw new Error("Not a factory photo path.");
         return { allowedContentTypes: [...PHOTO_TYPES], maximumSizeInBytes: PHOTO_MAX_BYTES, addRandomSuffix: true, allowOverwrite: false };
       },

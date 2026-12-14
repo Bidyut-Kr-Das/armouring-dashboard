@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { cardEditUser } from "@/lib/cards/edit-guard";
 import { changed } from "@/lib/cached";
 import { actionDb, actionPlant } from "@/lib/plant-request";
 import { changeValue, editRules, RulesError, setMachineOrders, setOrderDecision, setRunOrder } from "@/lib/cards/rules";
@@ -20,8 +20,9 @@ const value = (v: FormDataEntryValue | null) => {
 /** One change to the Card 1 rules, from the rules page. The MD only (admin); stored as a new version with the reason. */
 export async function editCard1Rules(form: FormData) {
   const db = await actionDb();
-  const user = (await auth())?.user;
-  if (user?.role !== "admin") redirect(`/${await actionPlant()}/cards/rules?err=${encodeURIComponent("Only the MD can change the Card 1 rules.")}`);
+  const user = await cardEditUser("Only the MD can change the Card 1 rules.");
+  // Signed out or the view-only "cards" role (the guard's reason), then the MD only (admin).
+  if (typeof user === "string" || user.role !== "admin") redirect(`/${await actionPlant()}/cards/rules?err=${encodeURIComponent(typeof user === "string" ? user : "Only the MD can change the Card 1 rules.")}`);
   const f = (k: string) => String(form.get(k) ?? "").trim();
   const edit =
     f("op") === "value" ? changeValue(f("path"), value(form.get("value")))

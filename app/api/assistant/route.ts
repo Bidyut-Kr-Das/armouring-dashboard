@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ask, asker, questionsFor } from "@/lib/assistant/ask";
+import { VIEW_ONLY, viewOnly } from "@/lib/access/roles";
 
 // The in-app assistant (guided mode): GET = the quick questions of the user's role, POST = one question. Read only.
 
@@ -20,6 +21,7 @@ const Body = z.object({
 export async function POST(req: Request) {
   const user = await asker();
   if (!user) return Response.json({ reply: "Sign in to use the assistant." }, { status: 401 });
+  if (viewOnly(user)) return Response.json({ reply: VIEW_ONLY }, { status: 403 }); // the cards login: cards only (Puja 14-Dec-26)
   const body = Body.safeParse(await req.json().catch(() => null));
   if (!body.success || (!body.data.text?.trim() && !body.data.id)) return Response.json({ reply: "Ask a question." }, { status: 400 });
   try {

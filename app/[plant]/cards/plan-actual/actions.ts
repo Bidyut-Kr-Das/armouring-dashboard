@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
 import { logUsage } from "@/lib/access/usage-log";
+import { cardEditUser } from "@/lib/cards/edit-guard";
 import { accessRow, isPvaHead, pvaMachinesFor } from "@/lib/cards/parts/access";
 import { hasMachine, lockAt, OTHER, type Shift } from "@/lib/cards/pva/logic";
 import { loadRange, reopensFor, rulesNow } from "@/lib/cards/pva/load";
@@ -22,8 +22,9 @@ async function isOpen(plant: Awaited<ReturnType<typeof actionPlant>>, day: strin
 
 /** A shift supervisor saves the reason (and remark) for one Short / Not run / Not in plan line. User and time are stored. */
 export async function saveReason(f: ReasonInput): Promise<string | null> {
-  const user = (await auth())?.user;
-  if (!user?.email) return "Sign in with your own email ID.";
+  const user = await cardEditUser("Sign in with your own email ID.");
+  if (typeof user === "string") return user; // signed out, or the view-only "cards" role
+  if (!user.email) return "Sign in with your own email ID.";
   const plant = await actionPlant();
   if (!isDay(f.day) || (f.shift !== "D" && f.shift !== "N")) return "Pick the date and shift.";
   const machines = pvaMachinesFor(user, await accessRow(db, user.email));
@@ -50,8 +51,9 @@ export async function saveReason(f: ReasonInput): Promise<string | null> {
 
 /** A section head or the MD reopens entry for a date · shift (one machine or "*") after the limit, for `hours`. Logged. */
 export async function reopenEntry(f: { day: string; shift: Shift; machine: string; hours: number; note: string }): Promise<string | null> {
-  const user = (await auth())?.user;
-  if (!user?.email) return "Sign in with your own email ID.";
+  const user = await cardEditUser("Sign in with your own email ID.");
+  if (typeof user === "string") return user; // signed out, or the view-only "cards" role
+  if (!user.email) return "Sign in with your own email ID.";
   const plant = await actionPlant();
   if (!isPvaHead(pvaMachinesFor(user, await accessRow(db, user.email)))) return "Only a section head or the MD can reopen entry.";
   if (!isDay(f.day) || (f.shift !== "D" && f.shift !== "N")) return "Pick the date and shift.";
