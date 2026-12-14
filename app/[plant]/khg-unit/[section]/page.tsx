@@ -9,6 +9,9 @@ import { plantOf } from "@/lib/plant-request";
 import type { KHG_TABLES } from "@/lib/tables/defs-khg";
 import { ShedPlan } from "@/components/khg/shed-plan";
 import { OPEN, REVS } from "@/lib/khg-unit/shed-layout";
+import { CopyText } from "@/components/khg/copy-text";
+import { DocText } from "@/components/khg/doc-text";
+import { GPT_PROMPTS, kickoff, layoutBrief, type HandoverDoc } from "@/lib/khg-unit/handover-docs";
 
 type KhgTable = keyof typeof KHG_TABLES;
 import { KhgShell, SubjectPanel } from "../_shell";
@@ -50,6 +53,18 @@ function Sources({ x, st }: { x: KhgSection; st: KhgStatus | null }) {
   );
 }
 
+/** A handover document, folded: the MD's text as he wrote it. */
+function Doc({ id, d, note }: { id: string; d: HandoverDoc; note: string }) {
+  return (
+    <Panel id={id} title={d.title} subtitle={`${note} · ${d.file}, developer handover pack of 14-Dec-2026`}>
+      <details>
+        <summary className="cursor-pointer text-md font-semibold text-accent">Show the document</summary>
+        <DocText text={d.text} />
+      </details>
+    </Panel>
+  );
+}
+
 /** One subject tracker group: gates, activities, open points, items required, meeting updates. */
 function TrackerGroup({ g, T }: { g: NonNullable<KhgSection["groups"]>[number]; T: (name: KhgTable, key?: string) => React.ReactNode }) {
   const id = g.key.replace(/[^a-z]/gi, "-").toLowerCase();
@@ -87,6 +102,8 @@ export default async function KhgUnitSection({ params }: { params: Promise<{ pla
             <ol className="list-decimal space-y-1 pl-5 text-md">{OPEN.map((o) => <li key={o}>{o}</li>)}</ol>
           </Panel>
           <Panel id="blocks" title="All blocks" subtitle="Sizes are typical estimates (length × width, metres) until vendor drawings come">{T("khg-shed-blocks")}</Panel>
+          <Doc id="layout-brief" d={layoutBrief} note="Drum handling basis, crane facts, building facts, machines, open points" />
+          <Doc id="kickoff" d={kickoff} note="Scope of the expansion as listed by the MD; points unclear in the recording" />
           <Panel id="revisions" title="Revisions">
             <ul className="space-y-1 text-md">{[...REVS].reverse().map(([r, t]) => <li key={r + t}><b>{r}</b>: {t}</li>)}</ul>
           </Panel>
@@ -109,6 +126,17 @@ export default async function KhgUnitSection({ params }: { params: Promise<{ pla
       {x.groups?.map((g) => <TrackerGroup key={g.key} g={g} T={T} />)}
       {x.purchase && (
         <>
+          <Panel id="gpt" title="ChatGPT vendor-search prompts" subtitle="The MD runs these in ChatGPT himself; the results are merged into the vendor tabs with Added by = ChatGPT. Copy only: nothing is run or sent from here">
+            <div className="space-y-2">
+              {GPT_PROMPTS.map((d) => (
+                <details key={d.file} className="rounded-lg border border-line px-3 py-2">
+                  <summary className="cursor-pointer text-md font-semibold">{d.title}</summary>
+                  <div className="my-2"><CopyText text={d.text} /></div>
+                  <DocText text={d.text} skipTitle={false} />
+                </details>
+              ))}
+            </div>
+          </Panel>
           <Panel id="pending" title="Pending items" subtitle="App – Pending Items. Needs the MD = open with no decision yet. Approve is not send: nothing is sent from here">{T("khg-pending")}</Panel>
           <Panel id="checklist" title="MD checklist" subtitle="App – MD Checklist: G = given by MD, R = MD to come back">{T("khg-checklist")}</Panel>
           <Panel id="requirements" title="Requirements" subtitle="RFQs with their plant / site (App – Requirement Site); mails and replies from the Mail Log">{T("khg-requirements")}</Panel>
