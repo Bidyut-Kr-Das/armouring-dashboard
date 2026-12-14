@@ -25,6 +25,9 @@ const preBid = Prisma.join([...PRE_BID_STAGES]);
 
 export const DUE_TONES = { Red: "critical", Amber: "warning", OK: "good" } as const;
 const FIT_TONES = { Fit: "good", Gap: "warning", "Not fit": "critical", "Not checked": "neutral" } as const;
+const MATCH_TONES = { Met: "good", Partly: "warning", "Not met": "critical", Unchecked: "neutral" } as const;
+/** A tender's own lines when the table's key is its id; every tender's otherwise (a list page passes today's date). */
+const ofTender = ({ key }: TableScope, col: string) => Prisma.sql`(${key ?? ""}::text !~ '^[0-9]+$' OR ${Prisma.raw(col)}::text = ${key ?? ""})`;
 
 /** §5.1: days left = last submission date − today (IST), while the bid is not in yet; red / amber by the rules. */
 const tenderList = (name: string, title: string, exportOnly: boolean): SqlTableDef =>
@@ -168,5 +171,137 @@ export const MARKETING_TABLES = {
     defaultOrder: Prisma.sql`"serial" ASC`,
     defaultSort: { key: "serial", dir: "asc" },
     tiebreak: Prisma.sql`"serial" ASC`,
+  }),
+
+  // ── Phase 2 (migration 20261214170000_marketing_qr) ──
+  // §3.3 QR lines: one tender's (key = its id) or, on the workbench, every tender's.
+  "mkt-qr-lines": def({
+    name: "mkt-qr-lines",
+    title: "QR lines",
+    source: (scope) => Prisma.sql`(
+      SELECT q.id::text AS "id", t.tender_ref AS "tenderRef", t.client_name AS "client", q.qr_type AS "qrType", q.category AS "category", q.requirement_text AS "requirement",
+             q.min_value::float8 AS "minValue", q.value_unit AS "valueUnit", q.period_years AS "periodYears", q.item_match AS "itemMatch", q.proof_required AS "proofRequired",
+             q.certificate_required AS "certificateRequired", q.mandatory AS "mandatory", q.match_status AS "status",
+             (SELECT string_agg(e, '; ') FROM jsonb_array_elements_text(coalesce(q.matched_evidence, '[]'::jsonb)) e) AS "evidence", q.gap_note AS "gap"
+      FROM mkt_qr_line q JOIN mkt_tender t ON t.id = q.tender_id WHERE ${ofTender(scope, "q.tender_id")}) t`,
+    columns: [hiddenId, text("tenderRef", "Tender ref"), text("client", "Client"), text("qrType", "QR type", { search: false }), text("category", "Category", { search: false }),
+      text("requirement", "Requirement"), num("minValue", "Minimum"), text("valueUnit", "Unit", { search: false }), num("periodYears", "Years", "int"), text("itemMatch", "Counts: item containing"),
+      text("proofRequired", "Proof required"), { key: "certificateRequired", label: "Certificate demanded", kind: "bool" }, { key: "mandatory", label: "Mandatory", kind: "bool" },
+      text("status", "Status", { search: false, tones: MATCH_TONES }), text("evidence", "Evidence"), text("gap", "Gap")],
+    defaultOrder: Prisma.sql`"tenderRef" DESC`,
+    defaultSort: null,
+    tiebreak: Prisma.sql`"id" ASC`,
+  }),
+  // R4: issued QR reports, as issued. The lines of one report are in its snapshot (shown on the tender's page).
+  "mkt-qr-reports": def({
+    name: "mkt-qr-reports",
+    title: "Issued QR reports",
+    source: (scope) => Prisma.sql`(
+      SELECT r.id::text AS "id", t.tender_ref AS "tenderRef", t.client_name AS "client", ${stamp("r.issued_at")} AS "issuedAt", r.issued_by AS "issuedBy", r.fit_result AS "fit",
+             jsonb_array_length(r.snapshot->'lines') AS "lines",
+             (SELECT string_agg((l->>'requirement_text') || ': ' || (l->>'match_status'), '; ') FROM jsonb_array_elements(r.snapshot->'lines') l) AS "asIssued",
+             (SELECT string_agg(m, '; ') FROM jsonb_array_elements_text(r.snapshot->'missing') m) AS "missing"
+      FROM mkt_qr_report r JOIN mkt_tender t ON t.id = r.tender_id WHERE ${ofTender(scope, "r.tender_id")}) t`,
+    columns: [hiddenId, text("tenderRef", "Tender ref"), text("client", "Client"), { key: "issuedAt", label: "Issued", kind: "time" }, text("issuedBy", "Issued by"),
+      text("fit", "Fit as issued", { search: false, tones: FIT_TONES }), num("lines", "Lines", "int"), text("asIssued", "Lines as issued"), text("missing", "Missing documents as issued")],
+    defaultOrder: Prisma.sql`"issuedAt" DESC`,
+    defaultSort: { key: "issuedAt", dir: "desc" },
+    tiebreak: Prisma.sql`"id" DESC`,
+  }),
+  // §3.4 Credentials Master: the two lists kept here. Past supplies and type tests are the Supply history and Type test pages.
+  "mkt-financial-years": def({
+    name: "mkt-financial-years",
+    title: "Financial years",
+    source: () => Prisma.sql`(SELECT id::text AS "id", fy AS "fy", turnover::float8 AS "turnover", net_worth::float8 AS "netWorth", audited AS "audited", file AS "file" FROM mkt_financial_year) t`,
+    columns: [hiddenId, text("fy", "Financial year"), num("turnover", "Turnover"), num("netWorth", "Net worth"), { key: "audited", label: "Audited", kind: "bool" }, text("file", "File", { search: false, link: true })],
+    defaultOrder: Prisma.sql`"fy" DESC`,
+    defaultSort: { key: "fy", dir: "desc" },
+    tiebreak: Prisma.sql`"id" ASC`,
+  }),
+  "mkt-company-certs": def({
+    name: "mkt-company-certs",
+    title: "Company certificates",
+    source: () => Prisma.sql`(SELECT id::text AS "id", name AS "name", cert_no AS "certNo", products AS "products", ${day("valid_from")} AS "validFrom", ${day("valid_until")} AS "validUntil", file AS "file"
+      FROM mkt_company_certificate) t`,
+    columns: [hiddenId, text("name", "Certificate"), text("certNo", "Number"), text("products", "Products"), dayCol("validFrom", "Valid from"), dayCol("validUntil", "Valid until"),
+      text("file", "File", { search: false, link: true })],
+    defaultOrder: Prisma.sql`"validUntil" ASC NULLS LAST`,
+    defaultSort: { key: "validUntil", dir: "asc" },
+    tiebreak: Prisma.sql`"id" ASC`,
+  }),
+  // §3.7 the trial log of Puja's QR route.
+  "mkt-qr-trial": def({
+    name: "mkt-qr-trial",
+    title: "QR trial log",
+    source: () => Prisma.sql`(
+      SELECT x.id::text AS "id", x.trial_no AS "trialNo", t.tender_ref AS "tenderRef", t.client_name AS "client", t.fit_result AS "fit", x.time_taken_hours::float8 AS "hours",
+             x.gaps_found AS "gapsFound", x.report_accepted_by_team AS "accepted", x.client_query_on_qr AS "clientQuery", x.remarks AS "remarks", x.reviewed_by AS "reviewedBy"
+      FROM mkt_qr_trial x JOIN mkt_tender t ON t.id = x.tender_id) t`,
+    columns: [hiddenId, num("trialNo", "Trial no.", "int"), text("tenderRef", "Tender ref"), text("client", "Client"), text("fit", "QR fit", { search: false, tones: FIT_TONES }), num("hours", "Time taken (h)"),
+      text("gapsFound", "Gaps found"), { key: "accepted", label: "Report accepted by team", kind: "bool" }, { key: "clientQuery", label: "Client query on QR", kind: "bool" }, text("remarks", "Remarks"),
+      text("reviewedBy", "Reviewed by")],
+    defaultOrder: Prisma.sql`"trialNo" ASC`,
+    defaultSort: { key: "trialNo", dir: "asc" },
+    tiebreak: Prisma.sql`"id" ASC`,
+    stats: [
+      { label: "Entries", sql: Prisma.sql`count(*)` },
+      { label: "Average time (h)", sql: Prisma.sql`coalesce(avg("hours"), 0)` },
+      { label: "Reports accepted", sql: Prisma.sql`count(*) FILTER (WHERE "accepted")` },
+      { label: "Client queries on QR", sql: Prisma.sql`count(*) FILTER (WHERE "clientQuery")` },
+    ],
+  }),
+  // §5.4: price bid not opened price_unopened_days after submission, result still awaited; flagged when the bid validity has run out.
+  "mkt-price-unopened": def({
+    name: "mkt-price-unopened",
+    title: "Price bid not opened",
+    source: (scope) => Prisma.sql`(
+      SELECT id::text AS "id", tender_ref AS "tenderRef", client_name AS "client", nit_no AS "nitNo", ${day("submitted_on")} AS "submittedOn", ${today(scope)} - submitted_on AS "daysSince",
+             bid_validity_days AS "bidValidityDays", ${day("submitted_on + bid_validity_days")} AS "validUntil", coalesce(submitted_on + bid_validity_days < ${today(scope)}, false) AS "validityExpired",
+             emd_amount::float8 AS "emd"
+      FROM mkt_tender WHERE stage = 'Submitted' AND result = 'Awaiting' AND ${today(scope)} - submitted_on > ${rule("price_unopened_days")}) t`,
+    columns: [hiddenId, text("tenderRef", "Tender ref"), text("client", "Client"), text("nitNo", "Tender / NIT no."), dayCol("submittedOn", "Submitted on"), num("daysSince", "Days since", "int"),
+      num("bidValidityDays", "Bid validity (days)", "int"), dayCol("validUntil", "Bid valid until"), { key: "validityExpired", label: "Validity expired", kind: "bool" }, num("emd", "EMD")],
+    defaultOrder: Prisma.sql`"daysSince" DESC`,
+    defaultSort: { key: "daysSince", dir: "desc" },
+    tiebreak: Prisma.sql`"id" ASC`,
+  }),
+  "mkt-l1-pending": def({
+    name: "mkt-l1-pending",
+    title: "We are L1, order pending",
+    source: (scope) => Prisma.sql`(
+      SELECT id::text AS "id", tender_ref AS "tenderRef", client_name AS "client", nit_no AS "nitNo", ${day("result_date")} AS "resultDate", ${today(scope)} - result_date AS "daysSince",
+             our_price::float8 AS "ourPrice", currency AS "currency", owner AS "owner"
+      FROM mkt_tender WHERE stage = 'L1') t`,
+    columns: [hiddenId, text("tenderRef", "Tender ref"), text("client", "Client"), text("nitNo", "Tender / NIT no."), dayCol("resultDate", "L1 on"), num("daysSince", "Days since", "int"),
+      num("ourPrice", "Our price"), text("currency", "Currency", { search: false }), text("owner", "Owner")],
+    defaultOrder: Prisma.sql`"daysSince" DESC NULLS LAST`,
+    defaultSort: { key: "daysSince", dir: "desc" },
+    tiebreak: Prisma.sql`"id" ASC`,
+  }),
+  // §3.11: every bid that went in and has no viability review yet.
+  "mkt-viability-pending": def({
+    name: "mkt-viability-pending",
+    title: "Viability review pending",
+    source: () => Prisma.sql`(
+      SELECT t.id::text AS "id", t.tender_ref AS "tenderRef", t.client_name AS "client", t.price_type AS "priceType", t.stage AS "stage", t.result AS "result", ${day("t.submitted_on")} AS "submittedOn"
+      FROM mkt_tender t WHERE t.submitted_on IS NOT NULL AND NOT EXISTS (SELECT 1 FROM mkt_viability v WHERE v.tender_id = t.id)) t`,
+    columns: [hiddenId, text("tenderRef", "Tender ref"), text("client", "Client"), text("priceType", "Price type", { search: false }), text("stage", "Stage", { search: false }),
+      text("result", "Result", { search: false }), dayCol("submittedOn", "Submitted on")],
+    defaultOrder: Prisma.sql`"submittedOn" ASC`,
+    defaultSort: { key: "submittedOn", dir: "asc" },
+    tiebreak: Prisma.sql`"id" ASC`,
+  }),
+  "mkt-viability": def({
+    name: "mkt-viability",
+    title: "Viability reviews",
+    source: (scope) => Prisma.sql`(
+      SELECT v.id::text AS "id", t.tender_ref AS "tenderRef", t.client_name AS "client", v.price_type AS "priceType", v.viable AS "viable", v.reason AS "reason", v.reviewed_by AS "reviewedBy",
+             ${day("v.reviewed_on")} AS "reviewedOn"
+      FROM mkt_viability v JOIN mkt_tender t ON t.id = v.tender_id WHERE ${ofTender(scope, "v.tender_id")}) t`,
+    columns: [hiddenId, text("tenderRef", "Tender ref"), text("client", "Client"), text("priceType", "Price type", { search: false }),
+      text("viable", "Viable", { search: false, tones: { Viable: "good", "Not viable": "critical" } }), text("reason", "Reason"), text("reviewedBy", "Reviewed by"), dayCol("reviewedOn", "Reviewed on")],
+    defaultOrder: Prisma.sql`"reviewedOn" DESC NULLS LAST`,
+    defaultSort: { key: "reviewedOn", dir: "desc" },
+    tiebreak: Prisma.sql`"id" ASC`,
   }),
 } satisfies Record<string, SqlTableDef>;

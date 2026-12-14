@@ -15,9 +15,10 @@ export type MarketingPanel = {
   /** Columns holding a link (a mail in Gmail). */
   links?: string[];
 };
-export type MarketingPage = { slug: string; label: string; icon: IconName; summary: string; /** The database table the page cannot do without. */ needs: string; migration: string; panels: MarketingPanel[] };
+export type MarketingPage = { slug: string; label: string; icon: IconName; summary: string; /** The database table the page cannot do without. */ needs: string; migration: string; /** Pages elsewhere that hold part of the subject (a page is listed once). */ see?: { label: string; href: string }[]; panels: MarketingPanel[] };
 
 const M1 = "20261214130000_marketing";
+const M2 = "20261214170000_marketing_qr";
 
 export const MARKETING_PAGES: MarketingPage[] = [
   { slug: "tenders", label: "Tenders", icon: "file-text", needs: "mkt_tender", migration: M1,
@@ -39,6 +40,27 @@ export const MARKETING_PAGES: MarketingPage[] = [
   { slug: "actions", label: "Action tracker", icon: "user-check", needs: "mkt_action", migration: M1,
     summary: "Management Action Tracker: area, action, owner, next action, due date and status. Kept here in place of the Google Sheet.",
     panels: [{ table: "mkt-actions", edit: "action", add: { register: "action", label: "Add action" } }] },
+  // Phase 2
+  { slug: "qr", label: "QR check", icon: "user-check", needs: "mkt_qr_line", migration: M2,
+    summary: "QR workbench: every tender's qualification lines against what Laser has (Met, Partly, Not met), and the QR reports issued. Lines are added and checked on the tender's own page.",
+    panels: [{ table: "mkt-qr-lines", edit: "qr-line" }, { table: "mkt-qr-reports" }] },
+  { slug: "credentials", label: "Credentials", icon: "book", needs: "mkt_financial_year", migration: M2,
+    summary: "Credentials Master: turnover and net worth by year, and company certificates. Past supplies, type tests and performance history stay on their own pages, read from ERP and the ledgers.",
+    see: [{ label: "Supply history", href: "/quotation/supply-history" }, { label: "Type test", href: "/quotation/type-test" }, { label: "Performance history", href: "/quotation/performance" }],
+    panels: [
+      { table: "mkt-financial-years", edit: "financial-year", add: { register: "financial-year", label: "Add year" } },
+      { table: "mkt-company-certs", edit: "company-certificate", add: { register: "company-certificate", label: "Add certificate" } },
+    ] },
+  { slug: "trial", label: "QR trial", icon: "timer", needs: "mkt_qr_trial", migration: M2,
+    summary: "The trial of the new QR route: one entry per tender (time taken, gaps found, report accepted, client query). After the set number of entries the log is locked for the MD's decision.",
+    panels: [{ table: "mkt-qr-trial", edit: "trial", add: { register: "trial", label: "Add entry" }, note: "An entry is best added from the tender's page, which fills in the tender." }] },
+  { slug: "followup", label: "Follow-up", icon: "timer", needs: "mkt_viability", migration: M2,
+    summary: "After submission: price bids not opened, L1 tenders waiting for the order, and bids waiting for the viability review. A row opens the tender.",
+    panels: [
+      { table: "mkt-price-unopened", rowPath: "/marketing/tenders" },
+      { table: "mkt-l1-pending", rowPath: "/marketing/tenders" },
+      { table: "mkt-viability-pending", rowPath: "/marketing/tenders" },
+    ] },
 ];
 
 export const marketingPage = (slug: string) => MARKETING_PAGES.find((p) => p.slug === slug) ?? null;

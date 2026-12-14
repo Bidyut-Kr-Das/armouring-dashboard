@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FlowPage } from "@/components/flow/page";
 import { buttonClass } from "@/components/ui/button";
@@ -29,6 +30,12 @@ export default async function MarketingListPage({ params, searchParams }: { para
     <FlowFrame>
       <FlowPage title={page.label} subtitle={page.summary}>
         <Notice error={one(sp.error)} ok={one(sp.ok)} />
+        {page.see && (
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-label">
+            <span className="text-ink-2">Kept on their own pages:</span>
+            {page.see.map((s) => <Link key={s.href} href={s.href} className="font-medium text-accent-ink hover:underline">{s.label}</Link>)}
+          </p>
+        )}
         {!there ? (
           <NotConnected message={NOT_READY(page.migration)}>The page shows its lists once the migration is applied. Nothing is shown as 0 until then.</NotConnected>
         ) : (

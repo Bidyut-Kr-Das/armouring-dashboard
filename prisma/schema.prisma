@@ -3355,3 +3355,115 @@ model DistSyncRun {
   @@index([tbl, id])
   @@map("dist_sync_run")
 }
+
+// Marketing phase 2 (migration 20261214170000_marketing_qr).
+
+/// §3.3 one QR line of a tender; status by the QR check (lib/marketing/qr.ts) or by hand.
+model MktQrLine {
+  id                  BigInt   @id @default(autoincrement())
+  tenderId            BigInt   @map("tender_id")
+  qrType              String   @map("qr_type")
+  category            String
+  productGroup        String?  @map("product_group")
+  itemMatch           String?  @map("item_match")
+  requirementText     String   @map("requirement_text")
+  minValue            Decimal? @map("min_value") @db.Decimal
+  valueUnit           String?  @map("value_unit")
+  periodYears         Int?     @map("period_years")
+  proofRequired       String?  @map("proof_required")
+  certificateRequired Boolean  @default(false) @map("certificate_required")
+  mandatory           Boolean  @default(true)
+  matchStatus         String   @default("Unchecked") @map("match_status")
+  matchedEvidence     Json?    @map("matched_evidence")
+  gapNote             String?  @map("gap_note")
+  createdBy           String?  @map("created_by")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy           String?  @map("updated_by")
+  updatedAt           DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@index([tenderId], map: "mkt_qr_line_tender_idx")
+  @@map("mkt_qr_line")
+}
+
+/// §3.4 turnover and net worth by financial year.
+model MktFinancialYear {
+  id        BigInt   @id @default(autoincrement())
+  fy        String   @unique
+  turnover  Decimal? @db.Decimal
+  netWorth  Decimal? @map("net_worth") @db.Decimal
+  audited   Boolean  @default(false)
+  file      String?
+  createdBy String?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy String?  @map("updated_by")
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@map("mkt_financial_year")
+}
+
+/// §3.4 company certificates (ISO, BIS licence …) with validity.
+model MktCompanyCertificate {
+  id         BigInt    @id @default(autoincrement())
+  name       String
+  certNo     String?   @map("cert_no")
+  products   String?
+  validFrom  DateTime? @map("valid_from") @db.Date
+  validUntil DateTime? @map("valid_until") @db.Date
+  file       String?
+  createdBy  String?   @map("created_by")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy  String?   @map("updated_by")
+  updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@map("mkt_company_certificate")
+}
+
+/// R4: an issued QR report; snapshot = lines, fit and missing documents as issued.
+model MktQrReport {
+  id        BigInt   @id @default(autoincrement())
+  tenderId  BigInt   @map("tender_id")
+  fitResult String   @map("fit_result")
+  snapshot  Json
+  issuedBy  String   @map("issued_by")
+  issuedAt  DateTime @default(now()) @map("issued_at") @db.Timestamptz
+
+  @@index([tenderId], map: "mkt_qr_report_tender_idx")
+  @@map("mkt_qr_report")
+}
+
+/// §3.7 trial log of the new QR route: numbered entries, locked after qr_trial_size.
+model MktQrTrial {
+  id                   BigInt   @id @default(autoincrement())
+  tenderId             BigInt   @unique @map("tender_id")
+  trialNo              Int      @unique @map("trial_no")
+  timeTakenHours       Decimal? @map("time_taken_hours") @db.Decimal
+  gapsFound            String?  @map("gaps_found")
+  reportAcceptedByTeam Boolean  @default(false) @map("report_accepted_by_team")
+  clientQueryOnQr      Boolean  @default(false) @map("client_query_on_qr")
+  remarks              String?
+  reviewedBy           String?  @map("reviewed_by")
+  createdBy            String?  @map("created_by")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy            String?  @map("updated_by")
+  updatedAt            DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@map("mkt_qr_trial")
+}
+
+/// §3.11 post-participation viability review, firm and variable price separately.
+model MktViability {
+  id         BigInt    @id @default(autoincrement())
+  tenderId   BigInt    @map("tender_id")
+  priceType  String    @map("price_type")
+  viable     String
+  reason     String
+  reviewedBy String?   @map("reviewed_by")
+  reviewedOn DateTime? @map("reviewed_on") @db.Date
+  createdBy  String?   @map("created_by")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy  String?   @map("updated_by")
+  updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@unique([tenderId, priceType])
+  @@map("mkt_viability")
+}

@@ -7,6 +7,7 @@ import { Field, Input, Select } from "@/components/ui/field";
 import { Badge, Panel } from "@/components/ui/panel";
 import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
+import { missingDocuments } from "@/lib/marketing/qr";
 import { readRow, ready } from "@/lib/marketing/read";
 import { REGISTERS, type Values } from "@/lib/marketing/registers";
 import { daysLeft, dueBand, istToday } from "@/lib/marketing/rules";
@@ -15,7 +16,7 @@ import { readRules } from "@/lib/marketing/write";
 import { prismaDb } from "@/lib/tender/sql";
 import { requireFlowUser } from "../../../flow/_auth";
 import { FlowFrame } from "../../../flow/_frame";
-import { attachCertificateAction, proposeBidAction, transitionAction } from "../../actions";
+import { attachCertificateAction, issueQrReportAction, proposeBidAction, runQrCheckAction, transitionAction } from "../../actions";
 import { MarketingTable, Notice, one, type Search } from "../../_parts";
 
 export const metadata = { title: "Marketing · Tender" };
@@ -41,7 +42,7 @@ function Facts({ rows }: { rows: [string, unknown][] }) {
 /**
  * One tender (Developer Guide §10): summary with the AI extraction, the stage and its allowed moves (§4), the bid
  * proposal, the certificates going with the bid (R7), submission and result with the frozen snapshot beside the
- * current figures (R4), and the history with the mails that moved it (R6, R8). QR lines and costing checks: phases 2, 3.
+ * current figures (R4), and the history with the mails that moved it (R6, R8). QR lines with the check and the issued reports, and the viability review. Costing checks: phase 3.
  */
 export default async function TenderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Search }) {
   await connection();
@@ -67,6 +68,9 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
   const snap = t.snapshot as Values | null;
   const moved = snap ? REGISTERS.tender.fields.filter((f) => !f.syncOnly && JSON.stringify(snap[f.name] ?? null) !== JSON.stringify(t[f.name] ?? null)) : [];
   const extraction = (t.extraction ?? null) as Values | null;
+  // Phase 2 tables come with their own migration: without it the page shows phase 1 only.
+  const qr = await ready(d, "mkt_qr_line");
+  const missing = qr ? missingDocuments((await d.query("SELECT match_status, gap_note, requirement_text FROM mkt_qr_line WHERE tender_id = $1::bigint ORDER BY id", [id])).rows) : [];
   const back = <input type="hidden" name="back" value={path} />;
   const tid = <input type="hidden" name="id" value={id} />;
 
@@ -121,6 +125,28 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
           </div>
         </Panel>
 
+        {/* QR & Fit (guide §10): the lines, the check (§5.2), the missing documents (§5.3) and the issued reports (R4). */}
+        {qr && (
+          <>
+            <MarketingTable panel={{ table: "mkt-qr-lines", edit: "qr-line", add: may ? { register: "qr-line", label: "Add QR line", preset: { tender_id: id, mandatory: "true" } } : undefined,
+              note: "Supply, order value, type test, turnover and net worth lines are checked against the ERP sale bills, the Type Test ledger and the Credentials Master. Other lines are set by hand." }} scopeKey={id}>
+              {may && (
+                <div className="mb-3 flex flex-wrap gap-3">
+                  <form action={runQrCheckAction}>{tid}{back}<button type="submit" className={buttonClass("primary")}>Run QR check</button></form>
+                  <form action={issueQrReportAction}>{tid}{back}<button type="submit" className={buttonClass()}>Issue QR report</button></form>
+                </div>
+              )}
+              {missing.length > 0 && (
+                <div className="mb-3 rounded-panel border border-line-2 bg-surface p-4">
+                  <p className="text-label font-semibold">Missing documents</p>
+                  <ul className="mt-1 list-disc pl-5 text-label text-ink-2">{missing.map((m) => <li key={m}>{m}</li>)}</ul>
+                </div>
+              )}
+            </MarketingTable>
+            <MarketingTable panel={{ table: "mkt-qr-reports", note: "Each report keeps the lines and the fit as they were when it was issued. Use the table's Excel export for a copy." }} scopeKey={id} />
+          </>
+        )}
+
         <MarketingTable panel={{ table: "mkt-tender-certs", note: "Only a certificate verified with the customer, with verifier and date on record, can be added." }} scopeKey={id}>
           {may && (
             <form action={attachCertificateAction} className="mb-3 flex flex-wrap items-end gap-3">
@@ -139,6 +165,13 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
             </p>
           )}
         </Panel>
+
+        {qr && (
+          <MarketingTable panel={{ table: "mkt-viability", edit: "viability", add: may ? { register: "viability", label: "Add viability review", preset: { tender_id: id, ...(t.price_type ? { price_type: String(t.price_type) } : {}) } } : undefined,
+            note: "Post-participation assessment: viable or not viable, firm and variable price separately, with the reason." }} scopeKey={id}>
+            {may && <p className="mb-3"><Link href={`/marketing/edit/trial/new?tender_id=${id}`} className="text-label font-medium text-accent-ink hover:underline">Log this tender in the QR trial</Link></p>}
+          </MarketingTable>
+        )}
 
         <MarketingTable panel={{ table: "mkt-tender-history", links: ["mail"] }} scopeKey={id} />
       </FlowPage>

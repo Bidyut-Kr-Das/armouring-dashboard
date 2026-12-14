@@ -10,7 +10,8 @@ import { changed } from "@/lib/cached";
 import { db } from "@/lib/db";
 import { REGISTERS } from "@/lib/marketing/registers";
 import { istToday } from "@/lib/marketing/rules";
-import { attachCertificate, createCertRequests, decideBid, proposeBid, saveRecord, saveRules, transition } from "@/lib/marketing/write";
+import { issueQrReport, runQrCheck, saveRegister } from "@/lib/marketing/qr-write";
+import { attachCertificate, createCertRequests, decideBid, proposeBid, saveRules, transition } from "@/lib/marketing/write";
 import { prismaDb, type Db } from "@/lib/tender/sql";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -39,8 +40,8 @@ export async function saveRecordAction(f: FormData) {
   if (!reg || (id === null && reg.noCreate)) redirect("/marketing");
   await run(`/marketing/edit/${reg.key}/${id === null ? "new" : encodeURIComponent(id)}`, "edit.tender", async (d, actor, today) => {
     const values = Object.fromEntries(reg.fields.filter((x) => !x.syncOnly).map((x) => [x.name, f.get(x.name)]));
-    const pk = await saveRecord(d, reg, id, values, actor, today);
-    return reg.key === "tender" ? `/marketing/tenders/${pk}` : reg.back;
+    const pk = await saveRegister(d, reg, id, values, actor, today);
+    return reg.key === "tender" ? `/marketing/tenders/${pk}` : reg.parent && /^\d+$/.test(text(f, "tender_id")) ? `/marketing/tenders/${text(f, "tender_id")}` : reg.back;
   });
 }
 
@@ -69,4 +70,18 @@ export async function saveRulesAction(f: FormData) {
     await saveRules(d, Object.fromEntries([...f.entries()].filter(([k]) => !k.startsWith("$"))), actor);
     return "/marketing/rules?ok=Saved";
   });
+}
+
+/** Guide §7 POST …/qr/check: runs §5.2 on the tender's lines and says the fit and what is missing. */
+export async function runQrCheckAction(f: FormData) {
+  const back = backOf(f);
+  await run(back, "edit.tender", async (d, actor, today) => {
+    const { fit, missing } = await runQrCheck(d, text(f, "id"), actor, today);
+    return `${back}?ok=${encodeURIComponent(`QR check done: ${fit}${missing.length ? `. Missing: ${missing.join(" | ")}` : ""}`.slice(0, 600))}`;
+  });
+}
+
+export async function issueQrReportAction(f: FormData) {
+  const back = backOf(f);
+  await run(back, "edit.tender", async (d, actor) => `${back}?ok=${encodeURIComponent(`QR report no. ${await issueQrReport(d, text(f, "id"), actor)} issued`)}`);
 }

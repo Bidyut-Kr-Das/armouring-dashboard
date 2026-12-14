@@ -7,11 +7,11 @@ import { MARKETING_RULES_KEY, rulesFrom, RULE_DEFS, type MarketingRules } from "
 import { canMove, DECISION_STAGES, isStage, SOURCES, type Stage } from "./stages.ts";
 
 type Change = Record<string, { old: unknown; new: unknown }>;
-const audit = (db: Db, actor: string, action: string, table: string, pk: unknown, changes: unknown) =>
+export const audit = (db: Db, actor: string, action: string, table: string, pk: unknown, changes: unknown) =>
   db.query("INSERT INTO audit_log (actor, action, table_name, pk, changes) VALUES ($1, $2, $3, $4, $5::jsonb)", [actor, action, table, String(pk), JSON.stringify(changes)]);
 
 /** A value as text for comparing old with new: JSON with sorted keys (jsonb does not keep key order). */
-function canon(v: unknown): string | null {
+export function canon(v: unknown): string | null {
   if (v === null || v === undefined) return null;
   const sort = (x: unknown): unknown => (Array.isArray(x) ? x.map(sort) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sort((x as Values)[k])])) : x);
   return typeof v === "object" ? JSON.stringify(sort(v)) : String(v);
@@ -81,7 +81,7 @@ export async function syncTenders(db: Db, rows: unknown, today: string, actor = 
   return out;
 }
 
-async function tenderOf(db: Db, id: string) {
+export async function tenderOf(db: Db, id: string) {
   const row = (await db.query("SELECT to_jsonb(t) AS row FROM mkt_tender t WHERE id::text = $1 FOR UPDATE", [id])).rows[0]?.row as Values | undefined;
   if (!row || !isStage(row.stage)) throw new Error("Tender not found");
   return row as Values & { stage: Stage };

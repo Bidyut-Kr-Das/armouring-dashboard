@@ -20,7 +20,7 @@ const area = "min-h-24 w-full rounded-control border border-line bg-surface px-3
 
 function Control({ f, value }: { f: FieldDef; value: unknown }) {
   const v = value == null ? "" : String(value);
-  if (f.type === "bool") return <Checkbox name={f.name} label={f.label} defaultChecked={value === true} />;
+  if (f.type === "bool") return <Checkbox name={f.name} label={f.label} defaultChecked={value === true || value === "true"} />;
   return (
     <Field label={f.required ? `${f.label} *` : f.label}>
       {f.type === "select" ? (

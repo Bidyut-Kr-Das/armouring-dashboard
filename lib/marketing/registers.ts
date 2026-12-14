@@ -1,6 +1,7 @@
 // The Marketing module's registers (docs/marketing/03-Developer-Guide.md §3): what a person may type into each table.
 // One description per register drives the one entry form (app/marketing/edit) and the one save (lib/marketing/write.ts
 // saveRecord). Table and column names reach SQL only from here. Pure.
+import { MATCH_STATUSES, QR_CATEGORIES, QR_TYPES } from "./qr.ts";
 import { EMD_MODES, EXPORT_FITS, PRICE_TYPES, PRODUCT_GROUPS, RESULTS, SOURCES, UNITS } from "./stages.ts";
 
 export type FieldType = "text" | "long" | "number" | "int" | "date" | "bool" | "select" | "json";
@@ -17,6 +18,8 @@ export type Register = {
   pk?: string;
   /** The key is given (another table's id): the first save creates the row. */
   upsert?: boolean;
+  /** A tender's own lines (field tender_id): after a save, back to that tender. */
+  parent?: boolean;
   /** No "new" form: rows come from elsewhere (a sync, a bulk action). */
   noCreate?: boolean;
   /** Columns the system sets from the typed values; may throw to refuse the save. */
@@ -31,7 +34,9 @@ export const REQUEST_STATUSES = ["To request", "Requested", "Reminder sent", "Re
 export const ACTION_AREAS = ["BG", "EMD", "Tender review", "Registration", "Tender search", "Post participation", "Costing", "Private enquiry", "AI development"] as const;
 export const ACTION_STATUSES = ["Pending", "In progress", "Completed", "On hold"] as const;
 
-const MONEY = "Dates and money";
+/** The tender a line belongs to: filled by the tender page that opens the form. */
+const TENDER_ID: FieldDef = { name: "tender_id", label: "Tender (internal id, from the tender page)", type: "int", required: true };
+const MONEY ="Dates and money";
 const SUB = "Submission";
 const RES = "Result";
 
@@ -167,6 +172,74 @@ export const REGISTERS: Record<string, Register> = {
       sel("status", "Status", ACTION_STATUSES, { required: true }),
       t("management_note", "Management note", { type: "long" }),
     ],
+  },
+  // §3.3. The automatic check (lib/marketing/qr.ts) sets the status of the categories it has a formula for; the others
+  // (capacity, ISO/BIS, other) are set here by hand.
+  "qr-line": {
+    key: "qr-line",
+    table: "mkt_qr_line",
+    title: "QR line",
+    back: "/marketing/qr",
+    parent: true,
+    fields: [
+      TENDER_ID,
+      sel("qr_type", "QR type", QR_TYPES, { required: true }),
+      sel("category", "Category", QR_CATEGORIES, { required: true }),
+      sel("product_group", "Product group", PRODUCT_GROUPS),
+      t("item_match", "Counts: item schedule / item name containing"),
+      t("requirement_text", "Requirement (exact wording from the tender)", { type: "long", required: true }),
+      t("min_value", "Minimum value", { type: "number" }),
+      t("value_unit", "Unit of the value"),
+      t("period_years", "Look-back (years)", { type: "int" }),
+      t("proof_required", "Proof required"),
+      t("certificate_required", "Performance certificate demanded", { type: "bool" }),
+      t("mandatory", "Mandatory line", { type: "bool" }),
+      sel("match_status", "Status (set by hand where there is no automatic check)", MATCH_STATUSES),
+      t("gap_note", "Gap note", { type: "long" }),
+    ],
+    derive: (next) => ("match_status" in next && next.match_status === null ? { match_status: "Unchecked" } : {}),
+  },
+  // §3.4
+  "financial-year": {
+    key: "financial-year",
+    table: "mkt_financial_year",
+    title: "Financial year",
+    back: "/marketing/credentials",
+    fields: [t("fy", "Financial year (2025-26)", { required: true }), t("turnover", "Turnover", { type: "number" }), t("net_worth", "Net worth", { type: "number" }), t("audited", "Audited", { type: "bool" }), t("file", "File link")],
+  },
+  "company-certificate": {
+    key: "company-certificate",
+    table: "mkt_company_certificate",
+    title: "Company certificate",
+    back: "/marketing/credentials",
+    fields: [t("name", "Certificate (ISO, BIS licence …)", { required: true }), t("cert_no", "Number"), t("products", "Products covered"), t("valid_from", "Valid from", { type: "date" }), t("valid_until", "Valid until", { type: "date" }), t("file", "File link")],
+  },
+  // §3.7. The entry's number is given by the system; after qr_trial_size entries the log is locked (write.ts saveRegister).
+  trial: {
+    key: "trial",
+    table: "mkt_qr_trial",
+    title: "QR trial entry",
+    back: "/marketing/trial",
+    fields: [
+      TENDER_ID,
+      t("trial_no", "Trial no.", { type: "int", syncOnly: true }),
+      t("time_taken_hours", "Time taken (hours)", { type: "number" }),
+      t("gaps_found", "Gaps found", { type: "long" }),
+      t("report_accepted_by_team", "Report accepted by the team", { type: "bool" }),
+      t("client_query_on_qr", "Client raised a query on QR", { type: "bool" }),
+      t("remarks", "Remarks", { type: "long" }),
+      t("reviewed_by", "Reviewed by"),
+    ],
+  },
+  // §3.11: who and when are the signed-in person and today.
+  viability: {
+    key: "viability",
+    table: "mkt_viability",
+    title: "Viability review",
+    back: "/marketing/followup",
+    parent: true,
+    fields: [TENDER_ID, sel("price_type", "Price type", PRICE_TYPES, { required: true }), sel("viable", "Viable or not", ["Viable", "Not viable"], { required: true }), t("reason", "Reason", { type: "long", required: true })],
+    derive: (_next, _old, actor, today) => ({ reviewed_by: actor, reviewed_on: today }),
   },
 };
 
