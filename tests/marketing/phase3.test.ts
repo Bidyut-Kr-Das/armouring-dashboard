@@ -6,7 +6,7 @@ import { REGISTERS } from "../../lib/marketing/registers.ts";
 import { createEnquiryFromTender, saveRecord, saveRules, transition } from "../../lib/marketing/write.ts";
 import { MARKETING_TABLES } from "../../lib/tables/defs-marketing.ts";
 import type { Db } from "../../lib/tender/sql.ts";
-import { freshDb, ME, tableRows, TODAY } from "./_db.ts";
+import { freshDb, ME, tableRows, tableStats, TODAY } from "./_db.ts";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -24,6 +24,10 @@ describe("BG and EMD (§3.12, §5.5)", () => {
     const rows = Object.fromEntries((await tableRows(db, MARKETING_TABLES["mkt-bg"], { key: TODAY })).map((r) => [r.id, r]));
     expect([at180, at181, released, live].map((id) => [rows[id].refundDue, rows[id].state])).toEqual([[false, "Expired, not released"], [true, "Expired, not released"], [false, "Released"], [false, "Live"]]);
     expect(rows[at181].year).toBe("2025");
+    // The totals above the table: 100 + 250 + 400 + 50; all but the released 400; only BG-181 is past the 180 days.
+    expect(await tableStats(db, MARKETING_TABLES["mkt-bg"], { key: TODAY })).toEqual({ BGs: 4, Amount: 800, "Amount not released": 400, "Refund application due": 1 });
+    // §10: owner filter. The totals are of the filtered rows.
+    expect(await tableStats(db, MARKETING_TABLES["mkt-bg"], { key: TODAY, "f.owner": "Nobo" })).toEqual({ BGs: 1, Amount: 100, "Amount not released": 100, "Refund application due": 0 });
     await saveRules(db, { bg_refund_days: "179" }, ME); // R5: the admin's number, no deploy
     expect((await tableRows(db, MARKETING_TABLES["mkt-bg"], { key: TODAY })).filter((r) => r.refundDue).map((r) => r.id).sort()).toEqual([at180, at181].sort());
 
@@ -32,6 +36,7 @@ describe("BG and EMD (§3.12, §5.5)", () => {
     await add(db, "emd", { beneficiary: "APDCL", amount: "20", paid_on: "2021-02-01", written_off_in_erp: "on" });
     await add(db, "emd", { beneficiary: "TCN", amount: "70", paid_on: "2025-02-01", refunded_on: "2025-09-01" });
     expect((await tableRows(db, MARKETING_TABLES["mkt-emd"])).map((r) => [r.beneficiary, r.year, r.state])).toEqual([["APDCL", "2021", "Written off in ERP"], ["WBSEDCL", "2024", "Locked"], ["TCN", "2025", "Refunded"]]);
+    expect(await tableStats(db, MARKETING_TABLES["mkt-emd"])).toEqual({ EMDs: 3, Amount: 120, "Amount not refunded": 50 });
     expect(await lockedMoney(db)).toEqual({ bg: 400, emd: 50 }); // 100 + 250 + 50 not released; 30 + 20 not refunded
     await expect(add(db, "bg", { amount: "1" })).rejects.toThrow(/BG no\. is needed/);
   });

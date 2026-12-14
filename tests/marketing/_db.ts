@@ -23,10 +23,13 @@ export async function freshDb(): Promise<Db> {
 }
 
 /** One page of a shared table (lib/tables) read from PGlite, as /api/tables would give it. */
-export async function tableRows(db: Db, def: TableDef, params: Record<string, string> = {}) {
+async function tablePage(db: Db, def: TableDef, params: Record<string, string> = {}) {
   const client = { $queryRaw: async <T>(q: Prisma.Sql) => (await db.query(q.text, q.values as unknown[])).rows as T };
-  return (await fetchRows(def, parseTableParams(def, new URLSearchParams({ machine: "FLOW", size: "100", ...params })), { client, since: new Date(0) })).rows;
+  return fetchRows(def, parseTableParams(def, new URLSearchParams({ machine: "FLOW", size: "100", ...params })), { client, since: new Date(0) });
 }
+export const tableRows = async (db: Db, def: TableDef, params: Record<string, string> = {}) => (await tablePage(db, def, params)).rows;
+/** The totals above a table (the def's `stats`), by label; they follow the column filters. */
+export const tableStats = async (db: Db, def: TableDef, params: Record<string, string> = {}) => Object.fromEntries(((await tablePage(db, def, params)).stats ?? []).map((s) => [s.label, s.value]));
 
 export const ME = "tester@example.com";
 export const TODAY = "2026-12-14";

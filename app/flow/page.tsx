@@ -35,7 +35,8 @@ export default async function FlowHomePage() {
   const statuses = [...home.lastSynced, ...profit.lastSynced, ...tenders.lastSynced];
   // Shown only once the marketing tables are in the database (their migration is applied by the owner).
   const mkt = prismaDb(db);
-  const marketing = (await ready(mkt, "mkt_tender")) ? await stageCounts(mkt) : null;
+  // A failure here only hides the Marketing block: the page itself stays as it was (guide §13.7).
+  const marketing = await ready(mkt, "mkt_tender").then((ok) => (ok ? stageCounts(mkt) : null)).catch(() => null);
 
   const fyTenders = tenders.rows.filter((t) => inFy(t.vrDate ?? t.deadline, fy));
   const won = fyTenders.filter((t) => t.won === true).length;
