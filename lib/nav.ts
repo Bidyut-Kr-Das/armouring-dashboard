@@ -109,9 +109,11 @@ export const stages = (): Stage[] => [
       { label: "Factory home", path: "/factory", icon: "home", exact: true },
     ],
   },
-  { key: "nomination", label: "6 Nomination", subs: [{ label: "Cut-section", path: "/factory/samples", icon: "layers" }] },
-  { key: "inspection", label: "7 Inspection offer", subs: [{ label: "Offers to raise", path: "/factory/offers", icon: "user-check" }] },
-  { key: "dispatch", label: "8 Dispatch instruction", subs: [{ label: "Inspection to DI", path: "/factory/di", icon: "file-text" }, { label: "Logistics", path: "/logistics", abs: true, icon: "calendar", side: tenderSide("logistics") }] },
+  // After production: inspection call, nomination, inspection report (user, 14-Dec-26).
+  { key: "inspection", label: "6 Inspection call", subs: [{ label: "Offers to raise", path: "/factory/offers", icon: "user-check" }] },
+  { key: "nomination", label: "7 Nomination", subs: [{ label: "Cut-section", path: "/factory/samples", icon: "layers" }] },
+  { key: "report", label: "8 Inspection report", subs: [{ label: "Inspection to DI", path: "/factory/di", icon: "file-text" }] },
+  { key: "dispatch", label: "9 Dispatch instruction", subs: [{ label: "Logistics", path: "/logistics", abs: true, icon: "calendar", side: tenderSide("logistics") }] },
 ];
 
 /** Pages outside the stages, at the right end of the stage row; their sidebar is their own pages. */

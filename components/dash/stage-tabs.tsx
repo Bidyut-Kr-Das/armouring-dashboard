@@ -5,8 +5,8 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { BRAND } from "@/components/flow/theme";
-import { locate, samePageOn, SIDE_TABS, sideTabOf, stageHref, stages, subHref } from "@/lib/nav";
-import { PLANTS, type PlantId } from "@/lib/plants";
+import { locate, SIDE_TABS, sideTabOf, stageHref, stages, subHref } from "@/lib/nav";
+import type { PlantId } from "@/lib/plants";
 
 // The blue top bar (tender executive dashboard v3 shell): logo, the 8 stages (level 1, the Business Flow). The marker slides
 // between stages on a spring. Level 2 is the sidebar, level 3 the page's tab row (sidebar.tsx).
@@ -14,7 +14,7 @@ import { PLANTS, type PlantId } from "@/lib/plants";
 const SLIDE = { type: "spring", bounce: 0, duration: 0.4 } as const;
 const STAGE = "press ease-move relative flex h-12 shrink-0 items-center px-3 text-md";
 
-/** The 8 stages. Production also picks the plant: the two plants' data never mix. */
+/** The stages. Production's plant is picked in the sidebar (sidebar.tsx PlantSwitch): the two plants' data never mix. */
 export function StageTabs({ plant, query = "", account }: { plant: PlantId; query?: string; account: ReactNode }) {
   const pathname = usePathname();
   const reduceMotion = useReducedMotion();
@@ -45,21 +45,6 @@ export function StageTabs({ plant, query = "", account }: { plant: PlantId; quer
             </Link>
           ))}
         </nav>
-        {stage?.key === "production" && (
-          <span role="group" aria-label="Plant" className="ml-2 flex shrink-0 gap-0.5 rounded-sm bg-black/20 p-0.5">
-            {Object.values(PLANTS).map((p) => (
-              <Link
-                key={p.id}
-                href={p.id === plant ? pathname : samePageOn(p.id, plant, pathname)}
-                aria-current={p.id === plant ? "true" : undefined}
-                className={`press ease-move inline-flex h-7 items-center gap-1.5 rounded-sm px-2 text-sm ${p.id === plant ? "bg-white font-semibold text-accent-ink" : "text-white/75 hover:text-white"}`}
-              >
-                {p.name}
-                {p.status === "demo" && <span className="rounded-full bg-bad px-1.5 text-3xs font-semibold text-white">Demo</span>}
-              </Link>
-            ))}
-          </span>
-        )}
         {/* A light-surface button: it needs ink, not the bar's white. */}
         <span className="ml-2 shrink-0 text-ink">{account}</span>
       </div>

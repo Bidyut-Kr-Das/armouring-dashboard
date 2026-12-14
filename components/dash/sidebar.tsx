@@ -7,8 +7,8 @@ import {
   BookOpen, CalendarDays, ChevronRight, CircleHelp, CreditCard, Cylinder, Factory, FileSignature, FileText, History, House, Inbox, Layers,
   Mail, MessageSquare, PanelLeftClose, PanelLeftOpen, Timer, Trophy, UserCheck, UserCog, Users, Wrench, type LucideIcon,
 } from "lucide-react";
-import { pathOf, sideActive, sideFor, withExtra, type IconName, type SideExtra, type SideItem } from "@/lib/nav";
-import type { PlantId } from "@/lib/plants";
+import { locate, pathOf, samePageOn, sideActive, sideFor, withExtra, type IconName, type SideExtra, type SideItem } from "@/lib/nav";
+import { PLANTS, type PlantId } from "@/lib/plants";
 import { cn } from "@/components/table/ui";
 
 const ICONS: Record<IconName, LucideIcon> = {
@@ -81,6 +81,7 @@ export function Sidebar({ plant, query = "", extra = {}, items: own }: { plant: 
       id="side-nav"
       className="fixed bottom-0 left-0 top-[calc(var(--bar,0px)+var(--topbar-h))] z-(--z-rail) flex w-(--sidebar-w) flex-col overflow-hidden border-r bg-rail in-data-[sidebar=collapsed]:w-(--sidebar-rail-w) max-md:w-(--sidebar-rail-w) print:hidden"
     >
+      <PlantSwitch plant={plant} />
       <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         <ul className="flex flex-col gap-px">
           {items.map((i) => (
@@ -138,6 +139,28 @@ export function PageTabs({ plant, query = "", extra = {}, items: own }: { plant:
             );
           })}
         </nav>
+      ))}
+    </div>
+  );
+}
+
+/** Production's plant picker (user, 14-Dec-26: in the sidebar): the same page on the other plant. Collapsed, each plant shows its initial. */
+function PlantSwitch({ plant }: { plant: PlantId }) {
+  const pathname = usePathname();
+  if (locate(plant, pathname).stage?.key !== "production") return null;
+  return (
+    <div role="group" aria-label="Plant" className="flex shrink-0 gap-0.5 border-b p-2 in-data-[sidebar=collapsed]:flex-col max-md:flex-col">
+      {Object.values(PLANTS).map((p) => (
+        <Link
+          key={p.id}
+          href={p.id === plant ? pathname : samePageOn(p.id, plant, pathname)}
+          aria-current={p.id === plant ? "true" : undefined}
+          title={p.name}
+          className={cn("press flex h-7 flex-1 items-center justify-center rounded-lg px-2 text-sm", p.id === plant ? "bg-accent font-semibold text-on-accent" : "text-ink-2 hover:bg-hover")}
+        >
+          <span className="in-data-[sidebar=collapsed]:hidden max-md:hidden">{p.name}</span>
+          <span aria-hidden className="hidden in-data-[sidebar=collapsed]:inline max-md:inline">{p.name[0]}</span>
+        </Link>
       ))}
     </div>
   );

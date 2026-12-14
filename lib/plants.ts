@@ -28,7 +28,7 @@ export const PLANTS = {
   dhulagori: {
     id: "dhulagori",
     name: "Dhulagori",
-    status: "demo",
+    status: "live" as Plant["status"], // user, 14-Dec-26: no demo tags (the demo mode stays for another plant)
     schema: "dhulagori",
     sources: false, // user, 02-Dec-26: no sheet to sync; Dhulagori Club & Run is done in the app
     grid: true,
