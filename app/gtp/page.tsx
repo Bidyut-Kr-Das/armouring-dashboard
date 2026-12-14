@@ -88,14 +88,7 @@ export default async function GtpPage() {
         subtitle="Guaranteed Technical Particulars, one row per enquiry docket: upload the Excel sheets or run AUTO GTP, generate the DOCX or PDF, mail it for review, approve it, and mail the approved PDF to the client."
       >
         <Sources />
-        {/* shortcut: the notes below are the known gaps of the merge (14-Dec-26); drop each when it is closed. */}
-        <ul className="list-disc space-y-1 pl-5 text-label text-ink-2">
-          {!mayWrite && <li>{NO_GTP_WRITE}</li>}
-          <li>New dockets and the Real GTP file list come with the daily tender refresh; there is no Sync button here.</li>
-          <li>Orientation and the Excel / Auto choice are kept in this browser only, so the Orientation filter always reads Portrait.</li>
-          <li>Files uploaded in the old GTP app still open from Google Drive; files uploaded here are kept in the dashboard&apos;s private store.</li>
-          <li>AUTO GTP has up to 5 minutes per run. A run that needs longer shows Failed after 10 minutes: start it again (what the AI already read is kept).</li>
-        </ul>
+        {!mayWrite && <p className="text-label text-ink-2">{NO_GTP_WRITE}</p>}
         {table ? (
           <GtpTable props={table} mayWrite={mayWrite} sender={user.name ?? ""} />
         ) : (
