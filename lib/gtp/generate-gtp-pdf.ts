@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import Handlebars from "handlebars";
 // Changed: the browser is the app's own launcher (puppeteer-core + @sparticuz/chromium on Vercel, CHROME_PATH locally), not full puppeteer.
-import { launchChrome } from "../cards/pdf.ts";
+import { browser } from "../cards/pdf.ts";
 import type {
   GTPDocumentData,
   GTPTable,
@@ -259,10 +259,10 @@ export async function generateGtpPdf(
 
   // shortcut: serverless Chromium carries no Calibri / Georgia / Arial, so on Vercel the PDF falls back to its own sans font
   // and line breaks can differ from the old app's; ship the fonts with the function if the look must match exactly.
-  const browser = await launchChrome();
+  // The shared Chrome of the card downloads: close only this page, never the browser.
+  const page = await (await browser()).newPage();
 
   try {
-    const page = await browser.newPage();
 
     await page.setContent(
       `<style>html,body{margin:0;padding:0;}</style><div id="probe" style="width:${contentWidthPx}px;">${headerHtml}</div>`,
@@ -294,6 +294,6 @@ export async function generateGtpPdf(
     fs.writeFileSync(options.outputPath, pdfBuffer);
     return Buffer.from(pdfBuffer);
   } finally {
-    await browser.close();
+    await page.close();
   }
 }
