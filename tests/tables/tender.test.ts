@@ -6,6 +6,12 @@ import { cleanSummary } from "../../lib/tender/page-summary.ts";
 import { rolesWith } from "../../lib/access/roles.ts";
 import { mayRead, sheetRows } from "../../lib/tables/handlers.ts";
 import { isWebLink } from "../../lib/tables/shared.ts";
+import { PGlite } from "@electric-sql/pglite";
+import type { Prisma } from "../../lib/generated/prisma/client.ts";
+import { defaultParams } from "../../lib/tables/params.ts";
+import { fetchRows } from "../../lib/tables/query.ts";
+import { ON_OFFICE_SERVER, shownAttachment } from "../../lib/tender/attachment.ts";
+import { schemaSql } from "../tender/_schema.ts";
 
 const ASSET = [...new Set([...rolesWith("view.asset"), ...rolesWith("view.all")])];
 
@@ -105,6 +111,27 @@ describe("contract, logistics and asset desks (laser-tender merge, part 2)", () 
     expect((await withColumns(def)).columns.map((c) => c.key)).toEqual([...base.columns.map((c) => c.key), "newCol"]);
     expect(await withColumns(TENDER_TABLES["tq-enquiries"])).toBe(TENDER_TABLES["tq-enquiries"]);
     expect(typeof base.columnsFor).toBe("function");
+  });
+});
+
+describe("enquiry list against the database (PGlite)", () => {
+  it("attachment: a plain link stays, an encrypted office-server path is never sent (page, filter values and export read the same rows)", { timeout: 60_000 }, async () => {
+    expect([shownAttachment("ENC1.aXY=.dGFn.ZGF0YQ=="), shownAttachment(" https://drive.example/f "), shownAttachment("  "), shownAttachment(null)]).toEqual([ON_OFFICE_SERVER, "https://drive.example/f", null, null]);
+    const pg = new PGlite();
+    await pg.exec(schemaSql());
+    await pg.exec(`
+      INSERT INTO enquiry (docket_no, enquiry_date, enquiry_category, quotation_no) VALUES
+        ('ENQ-1', '2026-12-01', 'Tender', 'Q-1'), ('ENQ-2', '2026-12-02', 'Laser Tender', NULL), ('ENQ-3', '2026-12-03', 'Purchase', ' '),
+        ('ENQ-4', '2026-12-04', 'Budgetary', 'Q-4'), ('ENQ-5', '2026-12-05', NULL, NULL);
+      INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "attachmentUrl") VALUES
+        ('1', now(), 'ENQ-1', 'ENC1.aXY=.dGFn.ZGF0YQ=='), ('2', now(), 'ENQ-2', 'https://drive.example/f'), ('3', now(), 'ENQ-3', '');`);
+    const def = TENDER_TABLES["tq-enquiries"];
+    const client = { $queryRaw: async <T,>(q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows as T };
+    const page = await fetchRows(def, { ...defaultParams(def, "FLOW"), sort: "docketNumber", dir: "asc" }, { client, since: new Date() });
+    expect(page.rows.map((r) => r.attachment)).toEqual([ON_OFFICE_SERVER, "https://drive.example/f", null, null, null]);
+    expect(JSON.stringify(page.rows)).not.toContain("ENC1.");
+    expect(sheetRows(def.columns, page.rows).flat().join("|")).not.toContain("ENC1.");
+    await pg.close();
   });
 });
 

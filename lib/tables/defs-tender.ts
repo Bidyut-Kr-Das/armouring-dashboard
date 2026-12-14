@@ -2,6 +2,7 @@ import { Prisma } from "../generated/prisma/client.ts";
 import { rolesWith } from "../access/roles.ts";
 import type { ColumnDef, RowsTableDef, SqlTableDef } from "./defs.ts";
 import type { PageSize, Row } from "./shared.ts";
+import { ON_OFFICE_SERVER } from "../tender/attachment.ts";
 
 // Tables of the enquiry → quotation pages merged from laser-tender (LASERPOWER ENQUIRY), 11-Dec-26. Registered in TABLES
 // (defs.ts) by one spread. Same columns as laser-tender's pages (app/page.tsx, lib/reports.ts, app/enquiries/mails,
@@ -185,7 +186,9 @@ export const TENDER_TABLES = {
              t."allocatedTo" AS "allocatedTo", t.status AS "status", ${edited("emailId", "enquiry_from_email")} AS "emailId",
              ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNo",
              t."reverseAuctionApplicable" AS "reverseAuction", t."cvaValue" AS "cvaValue", nullif(btrim(e.enquiry_category), '') AS "tenderPurchase",
-             t."proposedErpItemName" AS "itemName", t."proposedQty" AS "tenderQty", t."attachmentUrl" AS "attachment", t."priceBasis" AS "priceBasis",
+             t."proposedErpItemName" AS "itemName", t."proposedQty" AS "tenderQty", t."priceBasis" AS "priceBasis",
+             -- an encrypted office file-server path is never sent to the page or the export (lib/tender/attachment.ts)
+             CASE WHEN btrim(t."attachmentUrl") LIKE 'ENC1.%' THEN ${ON_OFFICE_SERVER} ELSE nullif(btrim(t."attachmentUrl"), '') END AS "attachment",
              ${rmRates} AS "rawMaterials"
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
       WHERE e.deleted_at IS NULL) t`,

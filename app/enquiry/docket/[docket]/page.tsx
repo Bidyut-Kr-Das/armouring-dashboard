@@ -5,6 +5,8 @@ import { FlowPage } from "@/components/flow/page";
 import { Badge, Panel } from "@/components/ui/panel";
 import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
+import { isWebLink } from "@/lib/tables/shared";
+import { shownAttachment } from "@/lib/tender/attachment";
 import { activeRates, allocatedToOptions, readEnquiryDetail, readTenderRow, type LabelValue } from "@/lib/tender/enquiry-detail";
 import { requireFlowUser } from "../../../flow/_auth";
 import { FlowFrame } from "../../../flow/_frame";
@@ -55,6 +57,7 @@ export default async function EnquiryDocketPage({ params }: { params: Promise<{ 
   if (!t) notFound();
   const canEdit = can(user, "edit.enquiry") || can(user, "edit.tender");
   const rates = activeRates(t);
+  const attachment = shownAttachment(t.attachmentUrl);
 
   return (
     <FlowFrame>
@@ -109,7 +112,18 @@ export default async function EnquiryDocketPage({ params }: { params: Promise<{ 
               ["Item Name", t.proposedErpItemName],
               ["Tender Qty", t.proposedQty],
               ["Price Basis", t.priceBasis],
-              ["Attachment", t.attachmentUrl ? t.attachmentUrl.slice(0, 48) : null],
+              [
+                "Attachment",
+                // laser-tender app/api/costing/download/route.ts:32: a plain link opens; an office-server file is only named (lib/tender/attachment.ts)
+                isWebLink(attachment) ? (
+                  <a href={attachment.trim()} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink hover:underline">
+                    Open<span aria-hidden> ↗</span>
+                    <span className="sr-only"> attachment (new tab)</span>
+                  </a>
+                ) : (
+                  attachment
+                ),
+              ],
             ]}
           />
           {rates.length > 0 && (
