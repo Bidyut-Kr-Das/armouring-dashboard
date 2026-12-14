@@ -206,7 +206,7 @@ export const KHG_TABLES = {
       { key: "company", label: "Company", kind: "text", search: true },
       { key: "mailType", label: "RFQ", kind: "text" },
       { key: "file", label: "File", kind: "text", search: true },
-      { key: "link", label: "Drive link", kind: "text" },
+      { key: "link", label: "Drive link", kind: "text", link: true },
       { key: "day", label: "Received", kind: "day" },
       { key: "from", label: "From", kind: "text" },
     ],
