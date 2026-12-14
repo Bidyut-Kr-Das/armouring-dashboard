@@ -19,7 +19,7 @@ export interface DailyResult {
   dryRun?: boolean;
   error?: string;
   refresh: { status: "ok" | "partial" | "failed"; inserted?: number; updated?: number; skipped?: number; failed?: number; enquiry?: unknown; enquiryError?: string; current?: number };
-  allocate: { status: "ok" | "skipped" | "failed"; reason?: string; updated?: number; matched?: number } & Record<string, unknown>;
+  allocate: { status: "ok" | "skipped" | "failed"; reason?: string; updated?: number; matched?: number; perPerson?: Record<string, number> };
   sheets?: { status: "ok" | "partial" | "failed"; reason?: string } & Partial<GsheetsResult>;
   supply?: { status: "ok" | "failed"; reason?: string } & Partial<SupplyCounts>;
   logistics?: { status: "ok" | "partial" | "failed"; reason?: string } & Partial<LogisticsResult>;
@@ -81,10 +81,10 @@ export async function runTenderDaily(client: PrismaClient, opts: { allocate?: bo
     } else {
       try {
         // imported when used: a step whose module fails to load fails alone (node scripts load each module as written)
-        const { allocateTenders, TENDER_ALLOCATION_ASSIGNEES } = await import("../allocation.ts");
+        const { allocateTenders } = await import("../allocation.ts");
         const plan = await allocateTenders(client, "scheduler");
-        const perPerson = Object.fromEntries(TENDER_ALLOCATION_ASSIGNEES.map((a) => [a, Object.values(plan.byCategory).reduce((sum, b) => sum + b[a], 0)]));
-        result.allocate = { status: "ok", updated: plan.totalUpdated, matched: plan.totalMatched, ...perPerson };
+        const perPerson = Object.fromEntries(plan.assignees.map((a) => [a, Object.values(plan.byCategory).reduce((sum, b) => sum + b[a], 0)]));
+        result.allocate = { status: "ok", updated: plan.totalUpdated, matched: plan.totalMatched, perPerson };
         console.log(`[TenderDaily] Allocation done: ${plan.totalUpdated} of ${plan.totalMatched} unallocated tenders assigned`);
       } catch (err) {
         allocationFailed = true;

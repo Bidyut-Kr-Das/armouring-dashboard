@@ -3,7 +3,6 @@
 // each of its items. Labels from laser-tender db/columns.json (copied to ./enquiry-columns.json: db column, sheet title).
 import type { PrismaClient } from "../generated/prisma/client.ts";
 import columns from "./enquiry-columns.json" with { type: "json" };
-import { splitNames } from "./enquiry-edit.ts";
 
 type Db = Pick<PrismaClient, "$queryRaw">;
 
@@ -84,10 +83,9 @@ export async function readEnquiryDetail(db: Db, docketNumber: string): Promise<E
   return { enquiry: e[0] ? labelled("sales_enquiry", e[0].j) : [], items: i.map((r) => labelled("item_list", r.j)) };
 }
 
-/** laser-tender app/page.tsx:840-869 allocatedToCounts: every name anyone is allocated, the Allocated To dropdown's choices. */
+/** laser-tender actions/tenders.ts:58-62 getAssigneeNames: the Allocated To dropdown's choices (table tender_assignee). */
 export async function allocatedToOptions(db: Db): Promise<string[]> {
-  const rows = await db.$queryRaw<{ a: string }[]>`SELECT DISTINCT "allocatedTo" AS a FROM "SmartsheetTender" WHERE NULLIF(btrim("allocatedTo"), '') IS NOT NULL`;
-  return [...new Set(rows.flatMap((r) => splitNames(r.a)))].sort((a, b) => a.localeCompare(b));
+  return (await db.$queryRaw<{ name: string }[]>`SELECT name FROM tender_assignee ORDER BY name`).map((r) => r.name);
 }
 
 /** TenderDetailSheet.tsx:117-126: the raw-material rates that are set and not 0. */

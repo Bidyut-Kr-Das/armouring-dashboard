@@ -97,7 +97,7 @@ describe("Allocate tender (lib/tenderAllocation.ts)", () => {
   });
   it("goes round-robin by category then docket, continuing from the count already held", () => {
     const row = (id: string, cat: string | null): TenderAllocationRow => ({ id, docketNumber: `ENQ-${id}`, accountHolder: "PUJA AGARWAL", tenderPurchase: cat, allocatedTo: null });
-    const plan = planAllocation([row("10", "Tender"), row("2", "Tender"), row("3", null), row("4", "Purchase")], 5);
+    const plan = planAllocation([row("10", "Tender"), row("2", "Tender"), row("3", null), row("4", "Purchase")], 5, ["PRITIKANA", "RITWICK", "TASHMITA", "AKASH"]);
     // start 5 -> RITWICK; order: null (3), tender (2, 10), purchase (4)
     expect(plan.rows.map((r) => [r.docketNumber, r.after.allocatedTo])).toEqual([
       ["ENQ-3", "RITWICK"],
@@ -107,6 +107,14 @@ describe("Allocate tender (lib/tenderAllocation.ts)", () => {
     ]);
     expect(plan.byCategory.tender).toMatchObject({ total: 2, TASHMITA: 1, AKASH: 1, skipped: 0 });
     expect(plan.totalMatched).toBe(4);
+  });
+  it("allocates to the given assignees (table tender_assignee) and refuses an empty list", () => {
+    const row = (id: string): TenderAllocationRow => ({ id, docketNumber: `ENQ-${id}`, accountHolder: "PUJA AGARWAL", tenderPurchase: "Tender", allocatedTo: null });
+    const plan = planAllocation([row("1"), row("2"), row("3")], 1, ["ANU", "BINA"]);
+    expect(plan.assignees).toEqual(["ANU", "BINA"]);
+    expect(plan.rows.map((r) => r.after.allocatedTo)).toEqual(["BINA", "ANU", "BINA"]);
+    expect(plan.byCategory.tender).toEqual({ total: 3, skipped: 0, ANU: 1, BINA: 2 });
+    expect(() => planAllocation([row("1")], 0, [])).toThrow("No assignees configured (table tender_assignee is empty)");
   });
 });
 
