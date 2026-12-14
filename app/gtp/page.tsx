@@ -44,7 +44,7 @@ function Sources() {
     { icon: ScanLine, title: "Scanned PDFs are not read", text: "They are listed and flagged." },
     { icon: MailCheck, title: "Nothing is mailed by itself", text: "Review, approval and client mail need a click." },
   ];
-  const card = "flex items-start gap-3 rounded-control border border-line bg-surface px-3 py-2.5";
+  const card = "flex items-start gap-2 rounded-control border border-line bg-surface px-2.5 py-2";
   const Card = ({ icon: Icon, title, text, href }: (typeof sources)[number]) => {
     const inner = (
       <>
@@ -67,9 +67,10 @@ function Sources() {
       <div className={card}>{inner}</div>
     );
   };
-  const grid = "mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4";
+  // One row of cards per group on a wide screen, so the table below keeps most of the window (user, 14-Dec-26).
+  const grid = "mt-1.5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8";
   return (
-    <section aria-label="Data sources and rules of the GTP" className="space-y-4">
+    <section aria-label="Data sources and rules of the GTP" className="space-y-3">
       <div>
         <h2 className="text-label font-semibold text-ink">Where the data comes from</h2>
         <div className={grid}>{sources.map((c) => <Card key={c.title} {...c} />)}</div>

@@ -384,7 +384,7 @@ export function DataTable<Row>({
       const box = el.getBoundingClientRect();
       const below = main ? main.getBoundingClientRect().bottom - box.bottom : 24;
       const room = Math.floor(window.innerHeight - (box.top + window.scrollY) - below);
-      setFitHeight(room >= 320 ? room : null);
+      setFitHeight(room >= 240 ? room : null);
     };
     fit();
     const observer = new ResizeObserver(fit);
