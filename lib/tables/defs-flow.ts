@@ -8,6 +8,7 @@ import { itemId } from "../sales/status.ts";
 import { fyOf, isFy } from "../../components/flow/fy.ts";
 import { inPeriod, periodOf, periodStart } from "../../components/flow/period.ts";
 import { CLOCK_TONES, ESCALATION_TONES, MD_TO_GIVE, PROFIT_TONES } from "../../components/flow/words.ts";
+import { shownAttachment } from "../tender/attachment.ts"; // never the encrypted office path in the Attachment column
 
 // Tables of the Business Flow pages (10-Dec-26 conversion to the server-side table). Registered in TABLES (defs.ts) by one spread.
 // Every table is for signed-in readers only (roles: []), as app/flow/_auth.ts. Company level: `machine` is not used.
@@ -143,7 +144,7 @@ export function enquiryRow(e: EnquiryRow & { heldBy?: string | null }): Row {
     priceBasis: e.priceBasis, alRate: e.alRate, cuRate: e.cuRate, quotationNo: e.quotationNo, quotationDate: day(e.quotationDate), contractNo: e.contractNo,
     lostOrScope: e.lostOrScope, accountHolder: e.accountHolder, allocatedTo: e.allocatedTo ?? UNALLOCATED, status: e.status,
     reverseAuction: e.reverseAuction === null ? null : e.reverseAuction ? "Yes" : "No", cvaValue: e.cvaText ?? (e.cvaValue === null ? null : String(e.cvaValue)), tenderRefNo: e.tenderRefNo,
-    emailId: e.emailId, emailSubject: e.emailSubject, contactNo: e.contactNo, attachment: e.attachment ?? null, alAlloyRate: e.alAlloyRate ?? null, semiconRate: e.semiconRate ?? null,
+    emailId: e.emailId, emailSubject: e.emailSubject, contactNo: e.contactNo, attachment: shownAttachment(e.attachment), alAlloyRate: e.alAlloyRate ?? null, semiconRate: e.semiconRate ?? null,
     xlpeRate: e.xlpeRate ?? null, st2Rate: e.st2Rate ?? null, steelRate: e.steelRate ?? null, fillerRate: e.fillerRate ?? null,
     source: e.source === "mail" ? "Enquiry mail" : "Terminal",
   };
