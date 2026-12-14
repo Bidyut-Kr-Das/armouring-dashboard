@@ -3467,3 +3467,96 @@ model MktViability {
   @@unique([tenderId, priceType])
   @@map("mkt_viability")
 }
+
+// ---- GTP (merge of laser-gtp-generation, migration 20261214180000_gtp). Field and column names are the source's, so the
+// ---- ported code (lib/gtp) and the exact copy (npm run gtp:copy) need no renaming; only the tables carry the gtp_ prefix.
+// ---- Timestamps are the source's TIMESTAMP(3). byUser / startedBy hold what the source held (Clerk ids or emails) and our users' emails.
+
+/// source DocketRecord: one row per docket. Joined to enquiry by docket number, no foreign key.
+model GtpDocket {
+  id                   String          @id @default(cuid())
+  docketNumber         String?
+  utility              String?
+  partyName            String?
+  projectRefNo         String?
+  enquiryTenderNo      String?
+  titleBlockMode       String?         @default("standard") // CHECK: standard | custom | none
+  titleBlockCustomRows Json?
+  loiNo                String?
+  Project              String?
+  generationVersion    Int?            @default(0)
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+  attachments          GtpAttachment[]
+  mails                GtpMail[]
+  autoGtpRuns          GtpAutoRun[]
+
+  @@index([utility])
+  @@index([partyName])
+  @@index([docketNumber])
+  @@map("gtp_docket")
+}
+
+/// source Attachment: an uploaded Excel file. url = Vercel Blob pathname (gtp/…), or a Google Drive link on rows copied from the old app.
+model GtpAttachment {
+  id        String    @id @default(cuid())
+  recordId  String
+  name      String
+  url       String
+  type      String?
+  size      Int?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  record    GtpDocket @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@index([recordId])
+  @@map("gtp_attachment")
+}
+
+/// source GtpMail: one row per step of the review flow (mailed for review, approved, mailed to the client). The latest row of a docket is its stage.
+model GtpMail {
+  id        String    @id @default(cuid())
+  recordId  String
+  stage     String // CHECK: review | approved | client
+  version   Int
+  sentTo    String?
+  cc        String?
+  byUser    String?
+  messageId String?
+  fileName  String?
+  pdf       Bytes? // the exact PDF mailed for review; the client gets this same file
+  createdAt DateTime  @default(now())
+  record    GtpDocket @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@index([recordId, createdAt])
+  @@map("gtp_mail")
+}
+
+/// source AutoGtpRun: one row per click on AUTO GTP. The latest finished row of a docket is its draft.
+model GtpAutoRun {
+  id         String    @id @default(cuid())
+  recordId   String
+  status     String    @default("running") // CHECK: running | done | failed
+  step       String?
+  message    String?
+  counts     Json?
+  result     Json?
+  pages      Json?
+  startedBy  String?
+  createdAt  DateTime  @default(now())
+  finishedAt DateTime?
+  record     GtpDocket @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@index([recordId, createdAt])
+  @@map("gtp_auto_run")
+}
+
+/// source SmartsheetGtp: GTP-named files on Sales Enquiry rows in Smartsheet (id = Smartsheet attachment id). Rewritten by every refresh.
+model GtpSmartsheetFile {
+  id           String @id
+  docketNumber String
+  name         String
+
+  @@index([docketNumber])
+  @@map("gtp_smartsheet_file")
+}
