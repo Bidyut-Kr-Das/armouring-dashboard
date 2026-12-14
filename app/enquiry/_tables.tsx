@@ -8,10 +8,34 @@ import { ServerDataTable, type ServerDataTableProps } from "@/components/table/s
 import type { Row } from "@/lib/tables/shared";
 import { editHref } from "./_access";
 import { checkMailNowAction, createFromMailAction, ignoreMailAction, linkMailAction, type MailActionResponse } from "./actions";
+import { editEnquiry } from "./docket/actions";
 
 const link = "font-medium text-accent-ink hover:underline";
 const str = (v: Row[string] | undefined) => (v === null || v === undefined ? "" : String(v));
 const DocketLink = ({ docket }: { docket: string }) => (docket ? <Link href={editHref(docket)} className={link}>{docket}</Link> : <>–</>);
+
+/**
+ * The enquiry list with laser-tender's edits in its rows (app/page.tsx:1652-1960): Allocated To from the assignee names – permanent
+ * once set, and the same party's other unallocated dockets follow – Status, Email, Subject and Contact as text, Reverse Auction and
+ * Lost / Still Scope as choices ("Awarded" comes from the contract, so it is not a choice). `clear` = the choice that empties a cell.
+ */
+export function EnquiriesTable({ props, assignees, clear }: { props: ServerDataTableProps; assignees: string[]; clear: string }) {
+  return (
+    <ServerDataTable
+      {...props}
+      edit={{
+        key: "docketNumber",
+        options: { allocatedTo: assignees },
+        locked: (r, c) => (c === "allocatedTo" ? !!str(r.allocatedTo).trim() : c === "lostStillScope" && r.lostStillScope === "Awarded"),
+        refresh: ["allocatedTo", "reverseAuction", "lostStillScope"],
+        save: async (docket, field, value) => {
+          const r = await editEnquiry(docket, field, value === clear || value === "" ? null : value);
+          return r.success ? null : (r.error ?? "Could not save the change.");
+        },
+      }}
+    />
+  );
+}
 
 /** "Created in the dashboard" (laser-tender app/enquiries/new/page.tsx:25-30): the docket opens its edit page. */
 export function NewEnquiriesTable({ props }: { props: ServerDataTableProps }) {

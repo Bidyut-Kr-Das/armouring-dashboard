@@ -10,6 +10,8 @@ import { ON_OFFICE_SERVER } from "../tender/attachment.ts";
 // Company level and commercial: signed-in readers only (roles: []). The tables are the migration
 // 20261211120000_laser_tender_enquiry copies, filled by scripts/tender-copy.ts.
 
+/** The dropdown choice that empties an editable cell (the page's save sends null for it). */
+export const CLEAR_EDIT = "Clear";
 const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", search: true, ...o });
 const num = (key: string, label: string): ColumnDef => ({ key, label, kind: "number", format: "plain" });
 const dayCol = (key: string, label: string): ColumnDef => ({ key, label, kind: "day" });
@@ -199,15 +201,16 @@ export const TENDER_TABLES = {
       text("utility", "Location / Utility"),
       text("quotationNumber", "Quotation Number"),
       text("contractNo", "Contract Number"),
-      text("lostStillScope", "Lost / Still Scope", { search: false, tones: { Awarded: "good", Lost: "warning", "Still Scope": "neutral" } }),
+      text("lostStillScope", "Lost / Still Scope", { search: false, tones: { Awarded: "good", Lost: "warning", "Still Scope": "neutral" }, edit: ["Lost", "Still Scope", CLEAR_EDIT] }),
       dayCol("quotationDate", "Quotation Date"),
       text("accountHolder", "Account Holder"),
-      text("allocatedTo", "Allocated To"),
-      text("status", "Status"),
-      text("emailId", "Email Id"),
-      text("emailSubjectLine", "Email Subject Line"),
-      text("contactNo", "Contact No"),
-      text("reverseAuction", "Reverse Auction", { search: false }),
+      // laser-tender app/page.tsx:1652-1960: the list's own edits (lib/tender/enquiry-edit.ts EDIT_COLUMNS); the page gives the names.
+      text("allocatedTo", "Allocated To", { edit: [] }),
+      text("status", "Status", { editText: true }),
+      text("emailId", "Email Id", { editText: true }),
+      text("emailSubjectLine", "Email Subject Line", { editText: true }),
+      text("contactNo", "Contact No", { editText: true }),
+      text("reverseAuction", "Reverse Auction", { search: false, edit: ["yes", "no", CLEAR_EDIT] }),
       text("cvaValue", "CVA Value", { search: false }),
       text("tenderPurchase", "Tender / Purchase / Budgetary / Laser Tender", { search: false }),
       text("itemName", "Item Name"),

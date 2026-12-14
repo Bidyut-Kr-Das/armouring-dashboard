@@ -18,8 +18,18 @@ type Page = { rows: Row[]; total: number; stats?: { label: string; value: number
 type State = Omit<TableParams, "machine">;
 type Facet = { options: FacetOption[]; hasMore: boolean; loading: boolean; failed: boolean; oq: string };
 
-/** Given only to readers allowed to edit: columns with `edit` values become dropdowns; `key` names the row's id column. */
-export type EditSpec = { key: string; save: (id: string, column: string, value: string) => Promise<string | null> };
+/**
+ * Given only to readers allowed to edit: columns with `edit` values become dropdowns and `editText` columns a text box;
+ * `key` names the row's id column. `options`: a column's choices when they are not fixed (names from a table).
+ * `locked`: this row's cell is not editable. `refresh`: columns whose save changes more than the cell, so the list reloads.
+ */
+export type EditSpec = {
+  key: string;
+  save: (id: string, column: string, value: string) => Promise<string | null>;
+  options?: Record<string, readonly string[]>;
+  locked?: (row: Row, column: string) => boolean;
+  refresh?: readonly string[];
+};
 
 const getJson = async <T,>(url: string, signal: AbortSignal): Promise<T> => {
   const res = await fetch(url, { signal });
@@ -102,7 +112,7 @@ function Cell({ column, value }: { column: ClientColumn; value: Row[string] | un
 }
 
 /** A dropdown that saves on change; on failure it goes back to the stored value and says why. */
-function EditCell({ column, value, save }: { column: ClientColumn; value: Row[string]; save: (value: string) => Promise<string | null> }) {
+function EditCell({ column, value, options, save }: { column: ClientColumn; value: Row[string]; options: readonly string[]; save: (value: string) => Promise<string | null> }) {
   const [current, setCurrent] = useState(value === null ? "" : String(value));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,7 +135,8 @@ function EditCell({ column, value, save }: { column: ClientColumn; value: Row[st
         }}
       >
         {current === "" && <option value="">–</option>}
-        {column.edit!.map((v) => (
+        {current !== "" && !options.includes(current) && <option value={current}>{current}</option>}
+        {options.map((v) => (
           <option key={v} value={v}>
             {column.kind === "bool" ? yesNo(column, v === "true") : v}
           </option>
@@ -310,15 +321,18 @@ export function ServerDataTable({
         optionLabel: (v) => optionLabel(c, v),
         cell:
           cells?.[c.key] ??
-          ((r) =>
-            edit && c.edit ? (
-              // Keyed by row id and value, so a new page or a reload shows the stored value.
-              <EditCell key={`${String(r[edit.key])}:${String(r[c.key])}`} column={c} value={r[c.key]} save={(v) => edit.save(String(r[edit.key]), c.key, v)} />
-            ) : edit && c.editText ? (
-              <EditTextCell key={`${String(r[edit.key])}:${String(r[c.key])}`} column={c} value={r[c.key]} save={(v) => edit.save(String(r[edit.key]), c.key, v)} />
-            ) : (
-              <LinkedCell column={c} row={r} plant={linkPlant} />
-            )),
+          ((r) => {
+            const options = edit?.options?.[c.key] ?? c.edit;
+            if (!edit || !(options || c.editText) || edit.locked?.(r, c.key)) return <LinkedCell column={c} row={r} plant={linkPlant} />;
+            const save = async (v: string) => {
+              const why = await edit.save(String(r[edit.key]), c.key, v);
+              if (!why && edit.refresh?.includes(c.key)) setRetries((n) => n + 1);
+              return why;
+            };
+            // Keyed by row id and value, so a new page or a reload shows the stored value.
+            const key = `${String(r[edit.key])}:${String(r[c.key])}`;
+            return options ? <EditCell key={key} column={c} value={r[c.key]} options={options} save={save} /> : <EditTextCell key={key} column={c} value={r[c.key]} save={save} />;
+          }),
       })),
       ...(rowActions ? [{ id: "__actions", header: rowActions.header, width: rowActions.width ?? 140, sortable: false, cell: rowActions.cell }] : []),
     ],

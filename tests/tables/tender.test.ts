@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clientColumns, TABLES, withColumns } from "../../lib/tables/defs.ts";
-import { keyOf, TENDER_TABLES } from "../../lib/tables/defs-tender.ts";
+import { CLEAR_EDIT, keyOf, TENDER_TABLES } from "../../lib/tables/defs-tender.ts";
 import { TENDER_PAGES, TENDER_STAGES, tenderSide } from "../../lib/tender/pages.ts";
 import { cleanSummary } from "../../lib/tender/page-summary.ts";
 import { rolesWith } from "../../lib/access/roles.ts";
@@ -11,6 +11,7 @@ import type { Prisma } from "../../lib/generated/prisma/client.ts";
 import { defaultParams } from "../../lib/tables/params.ts";
 import { fetchRows } from "../../lib/tables/query.ts";
 import { ON_OFFICE_SERVER, shownAttachment } from "../../lib/tender/attachment.ts";
+import { checkValue, EDIT_COLUMNS, type EditField } from "../../lib/tender/enquiry-edit.ts";
 import { schemaSql } from "../tender/_schema.ts";
 
 const ASSET = [...new Set([...rolesWith("view.asset"), ...rolesWith("view.all")])];
@@ -148,5 +149,12 @@ describe("page summaries (laser-tender lib/pageSummary.ts)", () => {
     expect(() => cleanSummary("/enquiry/items", Array(41).fill("w").join(" "))).toThrow("40 words or fewer (this one has 41)");
     expect(cleanSummary("/enquiry/items", Array(40).fill("w").join(" "))).toHaveLength(79);
     expect(() => cleanSummary("/reports", "x")).toThrow("Unknown page");
+  });
+  it("the enquiry list edits in its rows exactly the fields the save accepts, with choices the save allows", () => {
+    const cols = clientColumns(TENDER_TABLES["tq-enquiries"]).filter((c) => c.edit || c.editText);
+    expect(new Set(cols.map((c) => c.key))).toEqual(new Set(Object.keys(EDIT_COLUMNS)));
+    // every fixed choice but the clearing one is a value the server check takes as it is
+    for (const c of cols) for (const v of (c.edit ?? []).filter((v) => v !== CLEAR_EDIT)) expect(checkValue(c.key as EditField, v)).toEqual({ ok: true, value: v });
+    expect(cols.filter((c) => c.editText).map((c) => c.key)).toEqual(["status", "emailId", "emailSubjectLine", "contactNo"]);
   });
 });

@@ -1,7 +1,10 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { FlowPage } from "@/components/flow/page";
-import { ServerTable } from "@/components/table/server-table";
+import { ServerTable, tableProps, type TableOptions } from "@/components/table/server-table";
+import { CLEAR_EDIT } from "@/lib/tables/defs-tender";
+import { allocatedToOptions } from "@/lib/tender/enquiry-detail";
+import { EnquiriesTable } from "./_tables";
 import type { TableName } from "@/lib/tables/defs";
 import { TENDER_PAGES, tenderPage, type TenderStage } from "@/lib/tender/pages";
 import { requireFlowUser } from "../flow/_auth";
@@ -27,18 +30,19 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   const status = (await searchParams).status;
   // The enquiry list (laser-tender home): a row opens its docket page; "Refresh data" and "Allocate tender" for those who may edit enquiries.
   const enquiries = page.table === "tq-enquiries";
-  const table = (
-    <ServerTable
-      name={page.table as TableName}
-      machineCode="FLOW"
-      plant="kgp"
-      initialFilters={typeof status === "string" && status ? { status: [status] } : undefined}
-      rowLink={enquiries ? { path: "/enquiry/docket", key: "docketNumber" } : undefined}
-    />
-  );
+  const mayEdit = enquiries && (can(user, "edit.enquiry") || can(user, "edit.tender"));
+  const options: TableOptions = {
+    name: page.table as TableName,
+    machineCode: "FLOW",
+    plant: "kgp",
+    initialFilters: typeof status === "string" && status ? { status: [status] } : undefined,
+    rowLink: enquiries ? { path: "/enquiry/docket", key: "docketNumber" } : undefined,
+  };
+  // Those who may edit enquiries edit in the rows, as in laser-tender's list; everyone else reads the same table.
+  const table = mayEdit ? <EnquiriesTable props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} /> : <ServerTable {...options} />;
   return (
     <FlowFrame>
-      <FlowPage title={page.label} subtitle={(await readPageSummaries(db))[summaryKey(page)] ?? page.summary} updated={(await deskFreshness(db, page.table)) || undefined} actions={enquiries && (can(user, "edit.enquiry") || can(user, "edit.tender")) ? <><RefreshButton /><AllocateButton /></> : undefined}>
+      <FlowPage title={page.label} subtitle={(await readPageSummaries(db))[summaryKey(page)] ?? page.summary} updated={(await deskFreshness(db, page.table)) || undefined} actions={mayEdit ? <><RefreshButton /><AllocateButton /></> : undefined}>
         {stage === "logistics" ? <LogisticsGate>{table}</LogisticsGate> : table}
       </FlowPage>
     </FlowFrame>
