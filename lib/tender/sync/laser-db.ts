@@ -9,6 +9,15 @@ import { inTransaction, type Db } from "../sql.ts";
 
 export const LASER_DB_JOB = "laser-db:merge";
 
+/** Tender-row fields people edit in laser-tender's list (lib/tender/enquiry-edit.ts EDIT_COLUMNS): its value wins, an emptied field too. */
+const EDITED = ["allocatedTo", "status", "LostStillScope", "contactNo", "emailId", "emailSubjectLine", "reverseAuctionApplicable"];
+/**
+ * Tender-row fields its costing jobs fill and nothing here does: the costing sheet link, and what its office parsing queue reads out
+ * of the costing sheet (laser-tender lib/costingMapping.mjs: CVA, item, quantity, price basis, raw-material rates). Its value when
+ * it has one; never emptied.
+ */
+const FILLED = ["attachmentUrl", "costingScanAttemptedAt", "cvaValue", "proposedErpItemName", "proposedQty", "priceBasis", "aluminiumPrice", "aluminiumAlloyPrice",
+  "copperTapePrice", "extrudedSemiconductivePrice", "htXlpePrice", "pvcTypeSt2Price", "galvanisedSteelFlatStripPrice", "fillerPrice"];
 /** Tables whose missing rows are added by primary key, parents first. */
 const ADD: { table: string; key: string }[] = [
   { table: "app_setting", key: "key" },
@@ -55,9 +64,7 @@ export async function syncLaserDb(src: Db, db: Db, opts: { dryRun?: boolean } = 
       const ours = await columns(db, t);
       common[t] = (await columns(src, t)).filter((c) => ours.includes(c));
     }
-    const tenders = (await src.query(
-      `SELECT "docketNumber" AS d, "allocatedTo" AS a, status AS s, "LostStillScope" AS l, "attachmentUrl" AS u, "costingScanAttemptedAt"::text AS c,
-              "contactNo" AS cn, "emailId" AS e, "emailSubjectLine" AS es, "reverseAuctionApplicable" AS ra FROM "SmartsheetTender" WHERE "docketNumber" IS NOT NULL`)).rows;
+    const tenders = (await src.query(`SELECT row_to_json(x) AS j FROM (SELECT "docketNumber", ${[...EDITED, ...FILLED].map(q).join(", ")} FROM "SmartsheetTender" WHERE "docketNumber" IS NOT NULL) x`)).rows.map((r) => r.j);
     const assignees = await rowsOf(src, "tender_assignee");
     const source: Record<string, unknown[]> = {};
     for (const { table } of ADD) source[table] = await rowsOf(src, table);
@@ -70,14 +77,13 @@ export async function syncLaserDb(src: Db, db: Db, opts: { dryRun?: boolean } = 
 
     const ROLLBACK = new Error("dry run");
     await inTransaction(db, async () => {
-      // The fields people edit in laser-tender's list (lib/tender/enquiry-edit.ts EDIT_COLUMNS) and what its costing scan sets;
-      // a link is never emptied. By docket: a row's id differs between the two databases.
+      // By docket: a row's id differs between the two databases.
+      const next = (c: string) => (EDITED.includes(c) ? `r.${q(c)}` : `coalesce(r.${q(c)}, t.${q(c)})`);
+      const all = [...EDITED, ...FILLED];
       counts.tenderRows = (await db.query(
-        `WITH up AS (UPDATE "SmartsheetTender" t SET "allocatedTo" = r.a, status = r.s, "LostStillScope" = r.l, "attachmentUrl" = coalesce(r.u, t."attachmentUrl"),
-             "costingScanAttemptedAt" = r.c::timestamp, "contactNo" = r.cn, "emailId" = r.e, "emailSubjectLine" = r.es, "reverseAuctionApplicable" = r.ra
-           FROM json_to_recordset($1::text::json) AS r(d text, a text, s text, l text, u text, c text, cn text, e text, es text, ra text)
-           WHERE t."docketNumber" = r.d AND (t."allocatedTo", t.status, t."LostStillScope", t."attachmentUrl", t."costingScanAttemptedAt", t."contactNo", t."emailId", t."emailSubjectLine", t."reverseAuctionApplicable")
-             IS DISTINCT FROM (r.a, r.s, r.l, coalesce(r.u, t."attachmentUrl"), r.c::timestamp, r.cn, r.e, r.es, r.ra) RETURNING 1) SELECT count(*)::int AS n FROM up`,
+        `WITH up AS (UPDATE "SmartsheetTender" t SET ${all.map((c) => `${q(c)} = ${next(c)}`).join(", ")}
+           FROM json_populate_recordset(null::"SmartsheetTender", $1::text::json) AS r
+           WHERE t."docketNumber" = r."docketNumber" AND (${all.map((c) => `t.${q(c)}`).join(", ")}) IS DISTINCT FROM (${all.map(next).join(", ")}) RETURNING 1) SELECT count(*)::int AS n FROM up`,
         [JSON.stringify(tenders)])).rows[0].n;
       counts.assignees = (await db.query(
         `WITH up AS (INSERT INTO tender_assignee (name, phone) SELECT name, phone FROM json_to_recordset($1::text::json) AS r(name text, phone text)
