@@ -31,7 +31,7 @@ function Sources() {
     </li>
   );
   return (
-    <details className="rounded-control border border-line bg-surface px-4 py-3 text-label text-ink-2">
+    <details open className="rounded-control border border-line bg-surface px-4 py-3 text-label text-ink-2">
       <summary className="cursor-pointer font-medium text-ink">Data sources and rules of the GTP</summary>
       <div className="mt-3 grid gap-4 lg:grid-cols-2">
         <div>
