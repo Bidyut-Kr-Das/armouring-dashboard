@@ -14,6 +14,168 @@
         "value": "roboto",
         "createdAt": "2026-11-19T11:44:42.125Z",
         "reason": "KGP card look is fixed by docs/KGP_4_Cards_Build_Spec.md section 2.2: Roboto 400/700"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/10_KGP_SFG_Transfer_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:10.021Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/10_KGP_SFG_Transfer_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:10.126Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/10_KGP_SFG_Transfer_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:10.220Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/11_KGP_Control_Tower_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:10.312Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/11_KGP_Control_Tower_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:10.405Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/11_KGP_Control_Tower_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:10.499Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/12_KGP_Rewinding_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:10.592Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/12_KGP_Rewinding_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:10.686Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/12_KGP_Rewinding_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:10.778Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/13_KGP_Consumption_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:10.871Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/13_KGP_Consumption_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:10.967Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/13_KGP_Consumption_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:11.059Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/14_KGP_Unapproved_Orders_List_Card_No4.html"
+        ],
+        "createdAt": "2026-12-14T06:22:11.152Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/14_KGP_Unapproved_Orders_List_Card_No4.html"
+        ],
+        "createdAt": "2026-12-14T06:22:11.246Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/14_KGP_Unapproved_Orders_List_Card_No4.html"
+        ],
+        "createdAt": "2026-12-14T06:22:11.343Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/15_KGP_FG_Transfer_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:11.442Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/15_KGP_FG_Transfer_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:11.540Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
+      },
+      {
+        "rule": "undersized-ui-text",
+        "value": "*",
+        "files": [
+          "docs/10 to 15 cards/15_KGP_FG_Transfer_template.html"
+        ],
+        "createdAt": "2026-12-14T06:22:11.631Z",
+        "reason": "MD-supplied print template (12-Dec-26), reference document not edited this session; printed production cards are the CLAUDE.md design exception"
       }
     ]
   }

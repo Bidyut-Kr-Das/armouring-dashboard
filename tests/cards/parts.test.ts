@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { cleanParts, partsFor } from "../../lib/cards/parts/access.ts";
 import { PART_DEFAULTS, PART_KEYS, partDefaults, partFile } from "../../lib/cards/parts/defaults.ts";
-import { plannedKg, plannedMoves, renderPart, routeOf, unapprovedOrders, type PartInput } from "../../lib/cards/parts/render.ts";
+import { machineKey, type Live } from "../../lib/cards/parts/sfg-live.ts";
+import { drumInch, fgMoves, m2mByRoute, plannedKg, producedOn, plannedMoves, renderPart, routeOf, unapprovedOrders, type PartInput } from "../../lib/cards/parts/render.ts";
 import type { PlanRow } from "../../lib/cards/sheet.ts";
 
 const job = (o: Partial<PlanRow>): PlanRow => ({ version: "", rowNo: 1, day: "2026-12-14", process: "Insulation", machine: "Extruder 22", prodOrder: "P726Y-00100", mc: "", partyCable: "ABC · 4C x 35", lot: "", qty: 5, unit: "km", sizeCore: "", material: "", feed: "", feedStatus: "ok", job: "", materials: [], timeUsed: 0, feeds: [], labels: [], ...o }) as PlanRow;
@@ -74,5 +75,68 @@ describe("Parts 10–15 (MD 12-Dec-26)", () => {
     expect(renderPart(11, input())).toContain("Sujoy Chowdhury");
     expect(renderPart(12, input())).toContain("Instruction: Mukesh · Debika · Kamlesh · ");
     expect(() => renderPart(9, input())).toThrow();
+  });
+  it("reads a drum's flange size in inch, steel drums from mm", () => {
+    expect(drumInch("48×20×28×2.25 RDSO")).toBe(48);
+    expect(drumInch("STEEL DRUM - 2500×1500×1400")).toBe(98);
+    expect(drumInch("")).toBeNull();
+  });
+  it("makes Part 15 FG drums from the card's finishing jobs and the RM-sheet drum", () => {
+    const jobs = [
+      job({ jobSpec: "Outer sheath", machine: "Extruder 51", qty: 5, prodOrder: "P1" }),
+      job({ jobSpec: "ACSR on FG drums", machine: "Skip 8", qty: 60, prodOrder: "P2", day: "2026-12-13" }),
+      job({ jobSpec: "Inner sheath", machine: "Extruder 52", qty: 5, prodOrder: "P1" }),
+      job({ jobSpec: "Outer sheath", machine: "Extruder 52", qty: 2, prodOrder: "P3" }),
+    ];
+    const drums = [{ prodOrder: "P1", drumSize: "68×34×36×3", drumKm: 0.5 }, { prodOrder: "P2", drumSize: "43×15×28×2.25", drumKm: 2.5 }];
+    expect(fgMoves(jobs, drums, 50)).toEqual([
+      { day: "2026-12-13", machine: "Skip 8", prodOrder: "P2", what: "ABC · 4C x 35", drums: 24, drumSize: "43×15×28×2.25", lengthM: 2500, handling: "Forklift" },
+      { day: "2026-12-14", machine: "Extruder 51", prodOrder: "P1", what: "ABC · 4C x 35", drums: 10, drumSize: "68×34×36×3", lengthM: 500, handling: "Hydra" },
+      { day: "2026-12-14", machine: "Extruder 52", prodOrder: "P3", what: "ABC · 4C x 35", drums: null, drumSize: "", lengthM: null, handling: "" },
+    ]);
+    const html = renderPart(15, input({ jobs, tables: { sfgOrders: [], lines: [], drums, bom: [] } as unknown as PartInput["tables"] }));
+    expect(html).toContain("Fill drum size · P3");
+    expect(html).toContain("34 drums");
+  });
+  it("fills Part 11 machines with the card's men and Part 13 material codes from the BOM", () => {
+    const jobs = [job({ machine: "Extruder 22", qty: 10, materials: [{ material: "PVC", kg: 500 }] })];
+    expect(renderPart(11, input({ jobs, men: { "Extruder 22": 4 } }))).toMatch(/Extruder 22<\/td><td>Y<\/td><td class=n>4</);
+    const t = { sfgOrders: [], lines: [], drums: [], bom: [{ sfgBom: "B", lineNo: 1, materialCode: "RP01", material: "PVC", kgPerKm: 50 }] } as unknown as PartInput["tables"];
+    expect(renderPart(13, input({ jobs, tables: t }))).toMatch(/PVC<\/td><td>RP01<\/td><td class=n>500<\/td>/);
+  });
+  describe("live SFG stock movement (user 14-Dec-26)", () => {
+    const mv = (o: Partial<Live["rows"][number]>) => ({ item: "", nature: "SM", godown: "", day: "2026-12-13", tn: "M2M", recd: 0, issued: 1, count: 1, ...o });
+    it("matches card machines to Kharagpur godowns", () => {
+      expect(machineKey("Skip (12+7)-2")).toBe(machineKey("SKIP MACHINE (12+7) - 2 KGP WIP P0061"));
+      expect(machineKey("MS-14")).toBe(machineKey("MULTISTRAND NO-14 (37 BOBBIN) KGP WIP - P0061"));
+      expect(machineKey("DT-9")).toBe(machineKey("DRUM TWISTER NO.-9 KGP WIP - P0061"));
+      expect(machineKey("WD14")).toBe(machineKey("WIRE DRAWING NO - 14 KGP - WIP P0061"));
+      expect(machineKey("Boiler 7")).toBeNull();
+    });
+    it("counts M2M drums per route over 10 days, MS-11 on its own route, unknown routes blank", () => {
+      const live: Live = { at: "", day: "2026-12-14", rows: [
+        mv({ godown: "MULTI STRAND NO.-11 KGP WIP - P0061", count: 4 }),
+        mv({ godown: "MULTISTRAND NO-14 (37 BOBBIN) KGP WIP - P0061", count: 3, day: "2026-12-12" }),
+        mv({ godown: "MULTISTRAND NO-14 (37 BOBBIN) KGP WIP - P0061", count: 2 }),
+        mv({ godown: "MULTISTRAND NO-1 WIP - P0003", count: 50 }),
+        mv({ godown: "SKIP MACHINE NO-8 KGP WIP - P0061", count: 9, day: "2026-11-01" }),
+      ] };
+      const r = m2mByRoute(PART_DEFAULTS.routes, live);
+      expect(r[0]).toEqual({ avg: 0.5, peak: 3 });
+      expect(r[5]).toEqual({ avg: 0.4, peak: 4 });
+      expect(r[4]).toBeNull();
+    });
+    it("takes production of the last complete SFG day in the card period, blank for machines SFG does not keep", () => {
+      const jobs = [job({ machine: "Extruder 22" }), job({ machine: "Laying 7" }), job({ machine: "Boiler 7" })];
+      const live: Live = { at: "", day: "2026-12-14", rows: [
+        mv({ tn: "PROD", godown: "EXTRUDER NO-22 KGP WIP - P0061", recd: 5, day: "2026-12-13" }),
+        mv({ tn: "PROD", godown: "EXTRUDER NO-22 KGP WIP - P0061", recd: 9, day: "2026-12-14" }),
+        mv({ tn: "M2M", godown: "LAYING MACHINE NO-7 KGP WIP - P0061" }),
+      ] };
+      const p = producedOn(jobs, live, "2026-12-12", "2026-12-31");
+      expect(p.day).toBe("2026-12-13");
+      expect([...p.qty]).toEqual([["Extruder 22", 5]]);
+      expect([...p.seen]).toEqual(["Extruder 22", "Laying 7"]);
+    });
   });
 });

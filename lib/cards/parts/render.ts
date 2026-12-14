@@ -5,6 +5,7 @@
 import type { PlanRow } from "../sheet.ts";
 import type { Tables } from "../sources.ts";
 import type { PartDefaults, Route } from "./defaults.ts";
+import { isKgp, machineKey, machineOf, type Live } from "./sfg-live.ts";
 
 export type PartHeader = {
   cardNo: number | null;
@@ -22,7 +23,11 @@ export type PartInput = {
   defaults: PartDefaults;
   jobs: PlanRow[];
   /** The SFG pull the card was planned from (source snapshot); null when the issue has none. */
-  tables: Pick<Tables, "sfgOrders" | "lines" | "drums"> | null;
+  tables: Pick<Tables, "sfgOrders" | "lines" | "drums" | "bom"> | null;
+  /** Men per shift the card planned, by machine (the cards' own men table); absent = blank. */
+  men?: Record<string, number | null>;
+  /** Stock movement read live from the remote SFG (Kharagpur only); null / absent = those fields blank. */
+  live?: Live | null;
   /** When that SFG pull was read, "dd-Mon-yy HH:mm"; null = blank. */
   sfgAt: string | null;
 };
@@ -91,16 +96,47 @@ export function plannedMoves(jobs: PlanRow[], routes: Route[]): Move[] {
   return out.sort((a, b) => a.day.localeCompare(b.day) || a.from.localeCompare(b.from));
 }
 
+const addDays = (d: string, k: number) => new Date(Date.parse(`${d}T00:00:00Z`) + k * 86_400_000).toISOString().slice(0, 10);
+
+/** The route a machine's moves count for: the route naming that very machine first ("MS-11" → MS-11 → Sioplas 4), else one naming its kind ("MS-"). */
+export function routeOfMachine(routes: Route[], godown: string): number {
+  const g = machineOf(godown);
+  if (!g) return -1;
+  const score = (p: string) => { const m = machineOf(p); return !m || m.kind !== g.kind ? 0 : m.no === null ? 1 : m.no === g.no ? 2 : 0; };
+  let best = -1, top = 0;
+  routes.forEach((r, i) => { const s = Math.max(0, ...r.fromMachines.map(score)); if (s > top) [best, top] = [i, s]; });
+  return best;
+}
+
+/** Part 10 last 10 days per route (SFG M2M, one transaction = one drum): semi-finished items moved out of the route's
+ *  Kharagpur machines over the 10 days to SFG's latest M2M day, Σ ÷ 10, and the peak day. null = SFG not read. */
+export function m2mByRoute(routes: Route[], live: Live | null | undefined): ({ avg: number; peak: number } | null)[] {
+  if (!live) return routes.map(() => null);
+  const m2m = live.rows.filter((r) => r.tn === "M2M" && r.nature === "SM" && r.issued > 0 && isKgp(r.godown));
+  const last = m2m.reduce((a, r) => (r.day > a ? r.day : a), "");
+  const from = last ? addDays(last, -9) : "";
+  const days = routes.map(() => new Map<string, number>());
+  const known = new Set(live.rows.filter((r) => isKgp(r.godown)).map((r) => routeOfMachine(routes, r.godown)));
+  for (const r of m2m) {
+    if (r.day < from) continue;
+    const i = routeOfMachine(routes, r.godown);
+    if (i >= 0) days[i].set(r.day, (days[i].get(r.day) ?? 0) + r.count);
+  }
+  return routes.map((rt, i) => (rt.fromMachines.length && known.has(i) ? { avg: [...days[i].values()].reduce((a, b) => a + b, 0) / 10, peak: Math.max(0, ...days[i].values()) } : null));
+}
+
 function part10(x: PartInput) {
   const h = x.header;
   const who = x.defaults.inCharge ?? "";
   const forBar = `For: SFG transfer in-charge ${who} | Hydra · forklift team`;
   const moves = plannedMoves(x.jobs, x.defaults.routes);
-  const routeRows = x.defaults.routes.map((r) => [r.from, r.to, r.handling, "", "", ""]);
+  const sfg = m2mByRoute(x.defaults.routes, x.live);
+  const routeRows = x.defaults.routes.map((r, i) => [r.from, r.to, r.handling, "", sfg[i] ? num(sfg[i].avg, 1) : "", sfg[i] ? String(sfg[i].peak) : ""]);
+  const sfgTotal = x.live ? num(sfg.reduce((a, s) => a + (s?.avg ?? 0), 0), 1) : "";
   const p1 = page(h, "SFG Transfer (Machine to Machine)", 1, 2, forBar, "SFG transfer – route summary", "FOR ACTION – SFG transfer in-charge",
     [["Drum moves", "Move as per page 2 · tick Done", who, "Daily"], ["Hydra / forklift", "Keep available as per route", who, "Daily"], ["In-charge name", "Assign", "MD", ""]],
-    table(["From", "To", "Handling", ">Planned drums / day (avg)", ">Last 10 days drums / day (SFG)", ">Peak day drums"], routeRows, 0, ["Total", "", "", "", "", ""]) +
-      sources([["Planned moves", "Production card job list: job on machine A feeds job on machine B (feed check)"], ["Drum length per stage", "SFG dashboard take-up drum length / RM Requirement sheet for FG"], ["Last 10 days", "SFG dashboard stock movement (M2M) · never Grid"], ["Handling", "Route rule MD 29-Nov-26 (fixed table)"]]),
+    table(["From", "To", "Handling", ">Planned drums / day (avg)", ">Last 10 days drums / day (SFG)", ">Peak day drums"], routeRows, 0, ["Total", "", "", "", sfgTotal, ""]) +
+      sources([["Planned moves", "Production card job list: job on machine A feeds job on machine B (feed check)"], ["Drum length per stage", "SFG dashboard take-up drum length / RM Requirement sheet for FG"], ["Last 10 days", `SFG dashboard stock movement (M2M) · never Grid${x.live ? ` · ${x.live.at}` : ""}`], ["Handling", "Route rule MD 29-Nov-26 (fixed table)"]]),
     `${period(h)} · drums = planned qty (m) ÷ drum length (m) per order`);
   const rows = moves.map((m) => [dmy(m.day), m.from, m.to, m.prodOrder, m.what, num(m.qty), m.drums === null ? "" : String(m.drums), m.handling, ""]);
   const p2 = page(h, "SFG Transfer (Machine to Machine)", 2, 2, forBar, "SFG transfer – date-wise drum moves", "FOR ACTION – SFG transfer in-charge",
@@ -109,19 +145,42 @@ function part10(x: PartInput) {
   return doc("SFG Transfer", [p1, p2]);
 }
 
+/** The card's machines, in card order (Part 11: every one is "Card plan Y"). */
+export const cardMachines = (jobs: PlanRow[]) => [...new Set(jobs.map((j) => j.machine))];
+
+/** Part 11 production per card machine on SFG's latest complete production day inside the card period (SFG gives days, not shifts). */
+export function producedOn(jobs: PlanRow[], live: Live | null | undefined, d0: string, end: string): { day: string | null; qty: Map<string, number>; seen: Set<string> } {
+  const qty = new Map<string, number>();
+  if (!live) return { day: null, qty, seen: new Set() };
+  // Card machines SFG keeps a Kharagpur godown for; the others print blank.
+  const godowns = new Set(live.rows.filter((r) => isKgp(r.godown)).map((r) => machineKey(r.godown)));
+  const seen = new Set(cardMachines(jobs).filter((m) => machineKey(m) && godowns.has(machineKey(m))));
+  const prod = live.rows.filter((r) => r.tn === "PROD" && (r.nature === "SM" || r.nature === "FG") && r.recd > 0 && isKgp(r.godown) && r.day >= d0 && r.day <= end && (!live.day || r.day < live.day));
+  const day = prod.reduce((a, r) => (r.day > a ? r.day : a), "") || null;
+  const keys = new Map([...seen].map((m) => [machineKey(m)!, m]));
+  for (const r of prod) {
+    const k = machineKey(r.godown);
+    const m = r.day === day && k ? keys.get(k) : undefined;
+    if (m) qty.set(m, (qty.get(m) ?? 0) + r.recd);
+  }
+  return { day, qty, seen };
+}
+
 function part11(x: PartInput) {
   const h = x.header;
   const forBar = "For: MD | Rule owners";
-  const p1 = page(h, "KGP Control Tower", 1, 2, forBar, "Control Tower –  · shift ", "FOR ACTION – rule owners",
+  const made = producedOn(x.jobs, x.live, h.d0, h.periodEnd ?? h.d0);
+  const p1 = page(h, "KGP Control Tower", 1, 2, forBar, `Control Tower – ${dmy(made.day)} · shift `, "FOR ACTION – rule owners",
     [["Open exceptions", "Fix within 4 h", "Rule owner", ""], ["Escalated", "Decide", "MD", ""]],
-    `<h3>Men and machines</h3>${table([">Attendance (punch)", ">Allocated to machines", ">Machines allocated", ">Machines produced", ">Men present · not on any machine"], [], 1)}` +
-      table(["Machine", "Card plan (Y/N)", ">Men planned", ">Men allocated (ERP)", "Produced in shift (SFG)", ">Qty produced", "Code"], [], 2) +
+    `<h3>Men and machines</h3>${table([">Attendance (punch)", ">Allocated to machines", ">Machines allocated", ">Machines produced", ">Men present · not on any machine"], [["", "", "", made.day ? String(made.qty.size) : "", ""]], 1)}` +
+      table(["Machine", "Card plan (Y/N)", ">Men planned", ">Men allocated (ERP)", "Produced in shift (SFG)", ">Qty produced", "Code"],
+        cardMachines(x.jobs).map((m) => [m, "Y", String(x.men?.[m] ?? ""), "", made.day && made.seen.has(m) ? (made.qty.has(m) ? "Y" : "N") : "", made.day && made.seen.has(m) ? num(made.qty.get(m) ?? 0, 2) : "", ""]), 2) +
       `<div class=sub>Code: OK · No production · Not on card · Men short · Men extra</div>`);
   const p2 = page(h, "KGP Control Tower", 2, 2, forBar, "Control Tower – rules and exception log", "FOR ACTION – rule owners",
     [["Exception log", "Close · action · reason", "Rule owner", "4 h from alert"]],
     table(["Rule", "Rule group", "Owner", ">Escalation h", ">Open today", ">Escalated"], x.defaults.controlRules.map((r) => [r.rule, r.group, r.owner, String(r.escalationH), "", ""])) +
       table(["Rule", "Date · time", "Man / machine / order", "Owner", "Alert time", "Escalation time", "Action taken", "Reason code", "Closed", "Escalated"], [], 2) +
-      sources([["Rules list", "Sheet KGP Control Tower – Rules List"], ["Exception log", "Sheet KGP Control Tower – Exception Log"], ["Attendance", "Punch data (not ERP)"], ["Allocation", "ERP labour allocation"], ["Production", "SFG dashboard"], ["Plan", "Current Production Card No. folder"]]));
+      sources([["Rules list", "Sheet KGP Control Tower – Rules List"], ["Exception log", "Sheet KGP Control Tower – Exception Log"], ["Attendance", "Punch data (not ERP)"], ["Allocation", "ERP labour allocation"], ["Production", `SFG dashboard stock movement (PROD) per machine godown${x.live ? ` · ${x.live.at}` : ""}`], ["Plan", "Current Production Card No. folder"]]));
   return doc("KGP Control Tower", [p1, p2]);
 }
 
@@ -148,7 +207,15 @@ function part13(x: PartInput) {
   const h = x.header;
   const lim = x.defaults.consumptionLimitPct;
   const mats = plannedKg(x.jobs);
-  const rows = mats.map(([m, kg]) => [m, "", num(kg, 0), "", "", "", "", "", "", ""]);
+  const codes = new Map<string, Set<string>>();
+  for (const b of x.tables?.bom ?? []) (codes.get(b.material) ?? codes.set(b.material, new Set()).get(b.material)!).add(b.materialCode);
+  const code = (m: string) => [...(codes.get(m) ?? [])].join(" · ");
+  // Consumed: SFG production issues (PROD) of the material's ERP items at Kharagpur godowns in the card period.
+  const used = new Map<string, number>();
+  if (x.live) for (const r of x.live.rows) if (r.tn === "PROD" && r.nature === "RM" && r.issued > 0 && isKgp(r.godown) && r.day >= h.d0 && r.day <= (h.periodEnd ?? h.d0)) used.set(r.item, (used.get(r.item) ?? 0) + r.issued);
+  const consumed = (m: string) => (x.live && codes.has(m) ? num([...codes.get(m)!].reduce((a, c) => a + (used.get(c) ?? 0), 0), 0) : "");
+  // kg / km BOM stays blank: the card's jobs carry a material in km, core km and MT alike, so one figure per material would mislead.
+  const rows = mats.map(([m, kg]) => [m, code(m), num(kg, 0), "", consumed(m), "", "", "", "", ""]);
   const total = mats.reduce((a, [, kg]) => a + kg, 0);
   const p1 = page(h, "Consumption", 1, 1, "For: Top management | Stores · Mukesh Sharma", `Raw material consumption – plan vs actual · ${period(h)}`, "FOR ACTION – Mukesh · RM store",
     [["Difference above limit", "Check · reason code", "Mukesh", ""], ["Issue vs consumption gap", "Reconcile", "RM store", ""]],
@@ -156,7 +223,7 @@ function part13(x: PartInput) {
       `<h3>Order-wise (materials with difference)</h3>` +
       table(["Production order", "Machine", "Material", ">Produced km", ">BOM kg", ">Actual kg", ">Difference kg", "Code"], [], 2) +
       `<div class=sub>Code: OK · Over · Under · No issue entry</div>` +
-      sources([["Planned", "Production card job list × ERP BOM"], ["Issued", "RM issue (daily issue plan Done)"], ["Consumed / produced", "SFG dashboard stock movement (PROD) · production entries"], ["Limit %", lim === null ? "" : `${lim} %`]]));
+      sources([["Planned · code", "Production card job list × ERP BOM"], ["Issued", "RM issue (daily issue plan Done)"], ["Consumed / produced", `SFG dashboard stock movement (PROD) · production entries${x.live ? ` · ${x.live.at}` : ""}`], ["Limit %", lim === null ? "" : `${lim} %`]]));
   return doc("Consumption", [p1]);
 }
 
@@ -203,15 +270,48 @@ function part14(x: PartInput) {
   return doc("Unapproved Orders List", [p1]);
 }
 
+export type FgMove = { day: string; machine: string; prodOrder: string; what: string; drums: number | null; drumSize: string; lengthM: number | null; handling: "Forklift" | "Hydra" | "" };
+
+/** Flange size of an RM-sheet drum in inch: "48×20×28×2.25 RDSO" → 48, "STEEL DRUM - 2500×1500×1400" (mm) → 98. */
+export function drumInch(size: string): number | null {
+  const n = Number(/(\d+(?:\.\d+)?)\s*[×x]/i.exec(size)?.[1]);
+  if (!n) return null;
+  return n > 200 ? Math.round(n / 25.4) : n;
+}
+
+/** Part 15: the card's jobs that make finished cable (outer sheath, ACSR on FG drums, AB cable laying) with the order's FG
+ *  drum from the RAW MATERIALS REQUIREMENT sheet: drums = qty ÷ drum length, handling by the drum size. */
+export function fgMoves(jobs: PlanRow[], drums: { prodOrder: string; drumSize: string; drumKm: number }[], maxInch: number): FgMove[] {
+  const drum = new Map(drums.map((d) => [d.prodOrder, d]));
+  return jobs
+    .filter((j) => /outer sheath|on FG drums|AB cable laying/i.test(j.jobSpec ?? j.job) && j.qty > 0)
+    .map((j) => {
+      const d = drum.get(j.prodOrder);
+      const inch = d ? drumInch(d.drumSize) : null;
+      return {
+        day: j.day, machine: j.machine, prodOrder: j.prodOrder, what: j.partyCable,
+        drums: d && d.drumKm > 0 ? Math.ceil(j.qty / d.drumKm - 1e-9) : null, drumSize: d?.drumSize ?? "",
+        lengthM: d && d.drumKm > 0 ? Math.round(d.drumKm * 1000) : null,
+        handling: inch === null ? "" : inch <= maxInch ? "Forklift" : "Hydra",
+      } satisfies FgMove;
+    })
+    .sort((a, b) => a.day.localeCompare(b.day) || a.machine.localeCompare(b.machine) || a.prodOrder.localeCompare(b.prodOrder));
+}
+
 function part15(x: PartInput) {
   const h = x.header;
   const who = x.defaults.inCharge ?? "";
   const max = x.defaults.fgForkliftMaxInch;
+  const moves = fgMoves(x.jobs, x.tables?.drums ?? [], max);
+  const count = (k: string) => (moves.length ? String(moves.filter((m) => m.handling === k).reduce((a, m) => a + (m.drums ?? 0), 0)) : "");
+  const noDrum = [...new Set(moves.filter((m) => !m.drumSize).map((m) => m.prodOrder))];
+  const rows = moves.map((m) => [dmy(m.day), m.machine, m.prodOrder, m.what, m.drums === null ? "" : `${m.drums} drum${m.drums === 1 ? "" : "s"}`, m.drumSize, m.lengthM === null ? "" : String(m.lengthM), m.handling, x.defaults.fgYard ?? "", ""]);
+  const drumsTotal = moves.reduce((a, m) => a + (m.drums ?? 0), 0);
   const p1 = page(h, "FG Transfer", 1, 1, `For: FG yard · SFG transfer in-charge ${who} | Dispatch`, `Finished goods transfer to FG yard · ${period(h)}`, "FOR ACTION – SFG transfer in-charge · FG yard",
-    [["FG drums", "Move to FG yard · tick Done", who, "Each date"], ["Drum not in RM sheet", "Fill drum size", "Samrat", ""]],
-    table(["Handling", "Rule", ">Drums"], [["Forklift", `Drum up to ${max} inch · Skip 8 ACSR 48 inch`, ""], ["Hydra", `Drum above ${max} inch`, ""]]) +
-      table(["Date", "From machine", "Production order", "Party · item", "Drum no.", "Drum size (RM sheet)", ">Length m", "Handling", "FG yard location", "Done"], [], 2, ["Total", "", "", "", "", "", "", "", "", ""]) +
-      sources([["Drums", "SFG dashboard FG production entry (last stage)"], ["Drum size", "RAW MATERIALS REQUIREMENT sheet only"], ["Handling", "Route rule MD 29-Nov-26"]]));
+    [["FG drums", "Move to FG yard · tick Done", who, "Each date"], ["Drum not in RM sheet", noDrum.length ? `Fill drum size · ${noDrum.join(", ")}` : "Fill drum size", "Samrat", ""]],
+    table(["Handling", "Rule", ">Drums"], [["Forklift", `Drum up to ${max} inch · Skip 8 ACSR 48 inch`, count("Forklift")], ["Hydra", `Drum above ${max} inch`, count("Hydra")]]) +
+      table(["Date", "From machine", "Production order", "Party · item", "Drum no.", "Drum size (RM sheet)", ">Length m", "Handling", "FG yard location", "Done"], rows, 2, ["Total", "", moves.length ? `${new Set(moves.map((m) => m.prodOrder)).size} orders` : "", "", drumsTotal ? `${drumsTotal} drums` : "", "", "", "", "", ""]) +
+      sources([["Drums", "Production card FG jobs (outer sheath · ACSR on FG drums · AB cable laying) ÷ drum length; SFG FG production entry (last stage) when connected"], ["Drum size", "RAW MATERIALS REQUIREMENT sheet only"], ["Handling", "Route rule MD 29-Nov-26"]]));
   return doc("FG Transfer", [p1]);
 }
 
