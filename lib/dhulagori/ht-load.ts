@@ -40,7 +40,7 @@ export async function loadHtPlan(now = new Date(), d0Of?: string): Promise<HtLoa
   const input = inp.value as unknown as HtInput;
   const key = JSON.stringify([inp.updatedAt, lots, orders, counts, d0, tr?.readAt]);
   if (memo?.key === key) return memo.value;
-  const value: HtLoad = { ...base, pulledAt: input.pulledAt, input, plan: planHt({ input, lots, orders, counts, d0, transfers, ongoing: true }) };
+  const value: HtLoad = { ...base, pulledAt: input.pulledAt, input, plan: planHt({ input, lots, orders, counts, d0, transfers }) };
   memo = { key, value };
   return value;
 }

@@ -71,12 +71,11 @@ export function notPlannedRows(plan: HtPlan) {
   return [...held, ...not];
 }
 
-/** To-confirm rows of the cards (card5_to_confirm): the MD's K points, the plan's own holds, Kharagpur core arrival. Men per shift: the cards ask per machine. */
+/** To-confirm rows of the cards (card5_to_confirm): the MD's K points, the plan's own holds. Men per shift: the cards ask per machine. */
 export function toConfirmRows(plan: HtPlan) {
   const out: { machine: string; orderRef: string; field: string; valueUsed: string; who: string }[] = HT_RULES.toConfirm.map(([code, text]) => ({ machine: "–", orderRef: code, field: String(text), valueUsed: "to confirm", who: "MD" }));
   for (const [code, hs] of Map.groupBy(plan.held.filter((h) => /^(Q|B6)/.test(h.code) && !h.text.startsWith("Waits for")), (h) => h.code))
     out.push({ machine: [...new Set(hs.map((h) => STAGE_LABEL[h.stage]))].join(" · "), orderRef: [...new Set(hs.map((h) => h.prodOrder))].join(", "), field: HOLD_TEXT[code]?.split(":")[0] ?? code, valueUsed: "not planned", who: "MD" });
-  out.push({ machine: "Kharagpur core (E2)", orderRef: "–", field: "Kharagpur curing (recipe hours) and drums per truck", valueUsed: "core not at Poly Park by challan feeds taping from the second plan day", who: "Puja" });
   return out.map((t, i) => ({ seq: i + 1, ...t }));
 }
 
@@ -111,7 +110,7 @@ export async function storePpCardIssue(db: Db, plan: HtPlan, input: HtInput, by:
         data: {
           version: `${ddMonYy(plan.d0)} / Rev ${rev}`, issueDate: day(plan.d0), rev, d0: day(plan.d0), periodEnd: day(periodEnd), cardNo, cardName: "Poly Park HT",
           s8PulledAt: plan.pulledAt, prevIssueId: last?.id ?? null, fingerprint, review: true, issuedBy: by, bottleneck: bottleneckOf(rows), halts, checks: undefined,
-          issueNote: `Poly Park HT plan (${HT_RULES.ruleset} v${HT_RULES.version}, ${HT_RULES.date}): orders under production first, then the MD-approved lots ${plan.lots.filter((l) => l.startsWith("PL")).join(", ") || "–"}.`,
+          issueNote: `Poly Park HT plan (${HT_RULES.ruleset} v${HT_RULES.version}, ${HT_RULES.date}): the MD-approved lots only, ${plan.lots.filter((l) => l.startsWith("PL")).join(", ") || "–"}.`,
           labourProblem: "Poly Park labour roster is not in the app yet – men per machine to confirm.",
           drumProblem: "Poly Park drum requirement is not built yet – it comes with the drum indent work (ERP stock of both locations).",
           frozen: JSON.parse(JSON.stringify(frozen)),

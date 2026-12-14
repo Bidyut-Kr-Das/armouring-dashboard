@@ -7,7 +7,6 @@ import { ServerTable } from "@/components/table/server-table";
 import { Button } from "@/components/ui/button";
 import type { SideItem } from "@/lib/nav";
 import { loadHtPlan } from "@/lib/dhulagori/ht-load";
-import { ONGOING_LOT } from "@/lib/dhulagori/ht-plan";
 import { HOLD_TEXT, HT_RULES, HT_RULESET } from "@/lib/dhulagori/ht-rules";
 
 // Poly Park (Dhulagarh) HT cable plan, conductor to outer sheath, by the MD's rules of 12-Dec-26 (section J). Read only:
@@ -31,8 +30,7 @@ export default async function HtPlanPage({ params, searchParams }: { params: Pro
   const p = d.plan;
   const count: Partial<Record<View, number>> = { plan: p?.rows.length, held: p ? p.held.length + p.notPlanned.length : undefined, routes: p?.orders.length };
   const views: SideItem[] = VIEWS.map((v) => ({ label: v.label, path: "/ht-plan", href: `/${plant}/ht-plan${v.key === "plan" ? "" : `?view=${v.key}`}`, current: v.key === view, count: count[v.key] }));
-  const under = p?.orders.filter((o) => o.lotNo === ONGOING_LOT).length ?? 0;
-  const realLots = p?.lots.filter((l) => l !== ONGOING_LOT).length ?? 0;
+  const realLots = p?.lots.length ?? 0;
   const lotsText = `lots approved by the MD only (A5): ${d.lots.approved} of ${d.lots.total}`;
 
   return (
@@ -56,9 +54,8 @@ export default async function HtPlanPage({ params, searchParams }: { params: Pro
           <p>{HT_RULESET}. Poly Park HT power cable orders, planned day by day from conductor to outer sheath on the MD&apos;s rule rates. A machine or rate the rules do not give is never guessed: the stage is not planned and is listed under To confirm.</p>
           <ul className="list-disc space-y-1 pl-5">
             <li>Stage balances and BOM: the SFG dashboard, read fresh by the Poly Park sync{d.pulledAt ? ` (data of ${d.pulledAt})` : " (not read yet)"}. Never Grid.</li>
-            <li>Under production first (Puja, 12-Dec-26): orders approved in ERP, already started at some stage and not finished, and in no lot or an MD-approved lot – {under} orders – run ahead of the lots (a started order in a lot the MD has not approved waits for that approval: To confirm, A5), the furthest stage first so they finish, then by production order. Their remaining stages flow on to outer sheath.</li>
             <li>
-              Then the lots: {lotsText}, in lot order; the armour size campaign first on the armouring machines (I2).{" "}
+              Lots: {lotsText}, in lot order; an order in no lot is not planned (MD, 14-Dec-26); an order whose outer sheath is complete is complete (A4); the armour size campaign first on the armouring machines (I2).{" "}
               {d.source.kind === "sheet"
                 ? `Lots: the Club & Run working sheet (A5), read ${d.source.readAt?.slice(0, 16).replace("T", " ")} UTC.`
                 : "Lots: the app's Club & Run, until the Club & Run working sheet (A5) has been read."}
@@ -83,13 +80,13 @@ export default async function HtPlanPage({ params, searchParams }: { params: Pro
           <p className="text-body">The Poly Park sync has not stored the HT input yet. Run it on the office LAN: npm run sync:polypark.</p>
         </Panel>
       )}
-      {p && realLots === 0 && under === 0 && view !== "rules" && (
+      {p && realLots === 0 && view !== "rules" && (
         <Panel title="No lot to plan">
           <p className="text-body">{`No lot is ticked "Approved by MD" (column K, A5) – ${d.lots.total} lots. Only the MD ticks a lot; the plan follows.`}</p>
         </Panel>
       )}
       {p && view === "plan" && (
-        <Panel title={`Plan · ${under} under production · ${realLots} lots · from ${p.d0}`} subtitle="Plan on a machine = km / rule rate per day. % of day = the share of the machine's day the line takes. Feed from = where the job's input comes from (J5).">
+        <Panel title={`Plan · ${realLots} lots · from ${p.d0}`} subtitle="Plan on a machine = km / rule rate per day. % of day = the share of the machine's day the line takes. Feed from = where the job's input comes from (J5).">
           <ServerTable name="dg-ht-plan" machineCode={DG} />
         </Panel>
       )}

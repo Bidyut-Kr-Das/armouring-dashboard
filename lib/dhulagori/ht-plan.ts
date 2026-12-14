@@ -14,8 +14,6 @@ import { conductorTaped, coresOf, HOLD, isOfItem, HOLD_TEXT, HT_RULES, HT_STAGES
 
 /** Settings key of the HT plan input, stored by the Poly Park sync from a fresh SFG read (A2). */
 export const PP_HT_INPUT = "pp_ht_input";
-/** The orders already under production, planned ahead of the lots (Puja, 12-Dec-26): shown as this "lot". */
-export const ONGOING_LOT = "Under production";
 
 /** A stage line of an order. `hod` = the SFG HOD of the line (E2 reads it for conductor and insulation). */
 export type HtLine = { stage: HtStage; item: string; net: number; done: number; unit: string; bom: string[]; hod?: string | null };
@@ -129,34 +127,23 @@ const EXT36 = "Extruder 36";
 export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[]; counts: Record<string, number>; d0: string; days?: number;
   /** Kharagpur HT core sent to Poly Park per core item (ERP STOCK TRANSFER); without it Kharagpur core is taken as available (J4). */
   transfers?: Record<string, CoreTransfer> | null;
-  /** Plan the orders already under production first, ahead of the lots (Puja, 12-Dec-26). */
-  ongoing?: boolean;
 }): HtPlan {
   const days = p.days ?? 120;
   const lots = new Map(p.lots.filter((l) => l.approvedByMd).map((l) => [l.lotNo, l]));
   const byNo = new Map(p.input.orders.map((o) => [o.prodOrder, o]));
+  // A5 (MD 14-Dec-26): only the orders of the MD-approved lots; an order in no lot, started or not, is not planned.
   const inLot = p.orders.filter((m) => m.lotNo && lots.has(m.lotNo));
-  // Under production (Puja, 12-Dec-26): approved in ERP, some stage done, outer sheath not complete, in no planned lot.
-  // They run first, the furthest stage first so that they finish, then by production order.
-  const reached = (o: HtOrderIn) => Math.max(-1, ...o.lines.filter((l) => l.done > 0).map((l) => HT_STAGES.indexOf(l.stage)));
+  // A4: outer sheath complete (under 1 % left) = the order is complete; no earlier stage is planned for it.
   const finished = (o: HtOrderIn) => o.lines.some((l) => l.stage === "FINISH" && l.net > 0 && l.net - l.done < LEFTOVER * l.net);
-  const taken = new Set(inLot.map((m) => m.prodOrder));
-  // A5 (MD 14-Dec-26, Puja chose strict): a started order in a lot the MD has not approved waits for that approval too.
-  const allLots = new Set(p.lots.map((l) => l.lotNo));
-  const waiting = new Map(p.orders.filter((m) => m.lotNo && allLots.has(m.lotNo) && !lots.has(m.lotNo)).map((m) => [m.prodOrder, m]));
-  const started = p.ongoing ? p.input.orders.filter((o) => o.approved && !taken.has(o.prodOrder) && reached(o) >= 0 && !finished(o)).sort((a, b) => reached(b) - reached(a) || (a.prodOrder < b.prodOrder ? -1 : 1)) : [];
-  const ongoing = started.filter((o) => !waiting.has(o.prodOrder));
-  const startedWaiting = started.filter((o) => waiting.has(o.prodOrder)).map((o) => waiting.get(o.prodOrder)!);
-  if (ongoing.length) lots.set(ONGOING_LOT, { lotNo: ONGOING_LOT, runOrder: -Infinity, approvedByMd: true });
-  const metas = [...ongoing.map((o, i) => ({ prodOrder: o.prodOrder, lotNo: ONGOING_LOT, runOrderInLot: i + 1 })), ...inLot]
+  const metas = [...inLot]
     .sort((a, b) => lots.get(a.lotNo!)!.runOrder - lots.get(b.lotNo!)!.runOrder || (a.runOrderInLot ?? 1e9) - (b.runOrderInLot ?? 1e9) || (a.prodOrder < b.prodOrder ? -1 : 1));
   const notPlanned: NotPlanned[] = metas.flatMap((m) => {
     const o = byNo.get(m.prodOrder);
     if (!o) return [{ ...m, code: HOLD.K6, text: `Not an open HT power cable order in SFG. ${HOLD_TEXT.K6}` }];
     return o.approved ? [] : [{ ...m, code: "A1", text: "Not approved in ERP: goes into no lot." }];
-  }).concat(startedWaiting.map((m) => ({ ...m, code: "A5", text: `Under production, but its lot ${m.lotNo} is not approved by the MD: planned once the MD approves the lot (A5).` })));
+  });
 
-  const os: O[] = metas.filter((m) => byNo.get(m.prodOrder)?.approved).map((meta) => {
+  const os: O[] = metas.filter((m) => byNo.get(m.prodOrder)?.approved && !finished(byNo.get(m.prodOrder)!)).map((meta) => {
     const inp = byNo.get(meta.prodOrder)!;
     const lines = new Map(inp.lines.map((l) => [l.stage, l]));
     const armBom = lines.get("ARMOURING")?.bom ?? [];

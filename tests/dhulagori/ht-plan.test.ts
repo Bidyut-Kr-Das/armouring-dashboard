@@ -190,23 +190,18 @@ describe("J: the plan", () => {
     const lots = [{ lotNo: "PL-1", runOrder: 1, approvedByMd: false }];
     expect(run([order("A", C11, 3)], lots).rows).toEqual([]);
   });
-  it("under production (Puja 12-Dec-26): started orders run first, furthest stage first; not started and finished ones wait for a lot", () => {
-    const ready = { CONDUCTOR: 2, INSULATION: 2, TAPING: 2, LAYING: 2, INNER: 2 };
-    const orders = [order("N", C11, 2), order("C", C11, 2, { CONDUCTOR: 1 }), order("A", C11, 2, ready), order("F", C11, 2, { ...ready, ARMOURING: 2, FINISH: 2 })];
-    const q = planHt({ input: { pulledAt: "x", orders }, lots: [], orders: [], counts: { [C11]: 30 }, d0: "2026-12-12", days: 60, ongoing: true });
-    expect(q.orders.map((o) => `${o.prodOrder} ${o.lotNo}`)).toEqual(["A Under production", "C Under production"]);
-    expect(q.rows.find((r) => r.stage === "ARMOURING")).toMatchObject({ prodOrder: "A", d: 0 });
-    expect(q.orders.every((o) => o.outerEnd)).toBe(true);
-    expect(planHt({ input: { pulledAt: "x", orders }, lots: [], orders: [], counts: {}, d0: "2026-12-12", days: 5 }).rows).toEqual([]);
-  });
-  it("A5 (MD 14-Dec-26): a started order in a lot the MD has not approved is not planned and is listed", () => {
-    const orders = [order("S", C11, 2, { CONDUCTOR: 1 }), order("T", C11, 2, { CONDUCTOR: 1 })];
+  it("A5 (MD 14-Dec-26): no order outside an approved lot is planned – started or not, in no lot or in an unapproved lot", () => {
+    const orders = [order("S", C11, 2, { CONDUCTOR: 1 }), order("T", C11, 2, { CONDUCTOR: 1 }), order("L", C11, 2)];
     const q = planHt({
-      input: { pulledAt: "x", orders }, lots: [{ lotNo: "PL-5", runOrder: 5, approvedByMd: false }], orders: [{ prodOrder: "S", lotNo: "PL-5", runOrderInLot: 1 }],
-      counts: { [C11]: 30 }, d0: "2026-12-12", days: 60, ongoing: true,
+      input: { pulledAt: "x", orders }, lots: [{ lotNo: "PL-5", runOrder: 5, approvedByMd: false }, { lotNo: "PL-1", runOrder: 1, approvedByMd: true }],
+      orders: [{ prodOrder: "S", lotNo: "PL-5", runOrderInLot: 1 }, { prodOrder: "L", lotNo: "PL-1", runOrderInLot: 1 }], counts: { [C11]: 30 }, d0: "2026-12-12", days: 60,
     });
-    expect(q.orders.map((o) => `${o.prodOrder} ${o.lotNo}`)).toEqual(["T Under production"]);
-    expect(q.notPlanned).toEqual([expect.objectContaining({ prodOrder: "S", lotNo: "PL-5", code: "A5" })]);
+    expect(q.orders.map((o) => `${o.prodOrder} ${o.lotNo}`)).toEqual(["L PL-1"]);
+    expect(new Set(q.rows.map((r) => r.prodOrder))).toEqual(new Set(["L"]));
+  });
+  it("A4: an order whose outer sheath is complete is complete – no earlier stage is planned for it", () => {
+    const done = order("D", C11, 2, { CONDUCTOR: 2, INSULATION: 1.5, TAPING: 1.5, LAYING: 2, INNER: 2, ARMOURING: 2, FINISH: 2 });
+    expect(run([done]).rows).toEqual([]);
   });
   it("lot order: an earlier lot's order gets the machine first", () => {
     const q = run([order("A", C11, 3), order("B", C11, 3)], [{ lotNo: "PL-1", runOrder: 2, approvedByMd: true }, { lotNo: "PL-2", runOrder: 1, approvedByMd: true }], (o) => (o.prodOrder === "A" ? "PL-1" : "PL-2"));
