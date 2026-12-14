@@ -75,6 +75,7 @@ function TrackerGroup({ g, T }: { g: NonNullable<KhgSection["groups"]>[number]; 
       <Panel id={`act-${id}`} title={`${g.title} – activities`} subtitle="Status, delay (from the plan dates), RAG, blocker, next action and the last meeting update">{T("khg-activities", g.key)}</Panel>
       <Panel id={`open-${id}`} title={`${g.title} – open for the next meeting`} subtitle="Open questions, and red / amber or blocked activities">{T("khg-open-points", g.key)}</Panel>
       <Panel id={`items-${id}`} title={`${g.title} – items required`} subtitle="Required, available and balance">{T("khg-items-required", g.key)}</Panel>
+      {g.key === "EXTRUDER" && <Panel id={`notes-${id}`} title={`${g.title} – discussion notes`} subtitle="Discussion Notes tab: every discussion point, newest first; a later note can supersede an earlier one">{T("khg-discussion-notes", g.key)}</Panel>}
       <Panel id={`mtg-${id}`} title={`${g.title} – meeting updates`} subtitle="Meeting Updates tab: every update from the review meetings, newest first">{T("khg-meeting-updates", g.key)}</Panel>
     </>
   );

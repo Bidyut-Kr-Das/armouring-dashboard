@@ -80,6 +80,7 @@ export type TrackerPlan = {
   items: Record<string, unknown>[];
   updates: Record<string, unknown>[];
   questions: Record<string, unknown>[];
+  notes: Record<string, unknown>[];
   lfEntries: Record<string, unknown>[];
   wallSegments: Record<string, unknown>[];
   wallQuotes: Record<string, unknown>[];
@@ -91,7 +92,7 @@ export type TrackerPlan = {
 
 /** One tracker sheet's tabs → rows for schema khg. */
 export function planTracker(sheetId: string, grids: Grid[], into?: TrackerPlan): TrackerPlan {
-  const p: TrackerPlan = into ?? { subjects: [], gates: [], activities: [], items: [], updates: [], questions: [], lfEntries: [], wallSegments: [], wallQuotes: [], cageWork: [], persons: [], wall: false, skipped: {} };
+  const p: TrackerPlan = into ?? { subjects: [], gates: [], activities: [], items: [], updates: [], questions: [], notes: [], lfEntries: [], wallSegments: [], wallQuotes: [], cageWork: [], persons: [], wall: false, skipped: {} };
   const skip = (why: string) => (p.skipped[why] = (p.skipped[why] ?? 0) + 1);
   const tab = (...names: string[]) => grids.find((g) => names.includes(g.tab.trim()))?.rows ?? null;
   const person = (n: string | null) => (n && !p.persons.includes(n) && p.persons.push(n), n);
@@ -209,11 +210,12 @@ export function planTracker(sheetId: string, grids: Grid[], into?: TrackerPlan):
       const item = c(r, "Item / Requirement", "Item / service");
       if (!item) return;
       const aid = c(r, "Linked Activity ID", "Related Activity ID", "Activity ID");
-      let iid = c(r, "Item No") ?? aid ?? `R${i + 1}`;
-      for (let n = 2; used.has(iid); n++) iid = `${c(r, "Item No") ?? aid ?? "R"}-${n}`;
+      const no = c(r, "Item No", "Item ID");
+      let iid = no ?? aid ?? `R${i + 1}`;
+      for (let n = 2; used.has(iid); n++) iid = `${no ?? aid ?? "R"}-${n}`;
       used.add(iid);
       const s = aid ? subjectOf(aid) : subj;
-      p.items.push({ subject_code: s, item_id: iid, activity_id: aid && ids.has(`${s}|${aid}`) ? aid : null, item, specification: c(r, "Specification"), unit: c(r, "Unit"), required_qty: numberOf(c(r, "Required Qty")), available_qty: numberOf(c(r, "Available Qty")), confirmed_rate: numberOf(c(r, "Confirmed Rate Rs")), required_by: dayOf(c(r, "Required By")), procurement_status: c(r, "Procurement Status"), expected_arrival: dayOf(c(r, "Expected Arrival")), responsible: c(r, "Responsible Person"), vendor: c(r, "Vendor / Agency", "Vendor / Source", "Contractor"), remarks: c(r, "Remarks") });
+      p.items.push({ subject_code: s, item_id: iid, activity_id: aid && ids.has(`${s}|${aid}`) ? aid : null, item, specification: c(r, "Specification", "Suggested type & specification (Claude – to confirm)"), available_actual: c(r, "Available / actual (filled by plant)"), unit: c(r, "Unit"), required_qty: numberOf(c(r, "Required Qty")), available_qty: numberOf(c(r, "Available Qty")), confirmed_rate: numberOf(c(r, "Confirmed Rate Rs")), required_by: dayOf(c(r, "Required By")), procurement_status: c(r, "Procurement Status"), expected_arrival: dayOf(c(r, "Expected Arrival")), responsible: c(r, "Responsible Person"), vendor: c(r, "Vendor / Agency", "Vendor / Source", "Contractor"), remarks: c(r, "Remarks") });
     });
   }
 
@@ -232,10 +234,26 @@ export function planTracker(sheetId: string, grids: Grid[], into?: TrackerPlan):
   if (qa) {
     const c = cols(qa[0]);
     for (const r of qa.slice(1)) {
-      const q = c(r, "Question – type here");
+      const q = c(r, "Question – type here", "Question");
       if (!q) continue;
       const aid = c(r, "Activity ID (optional)");
-      p.questions.push({ subject_code: aid ? subjectOf(aid) : subj, asked_on: dayOf(c(r, "Date Asked")), asked_by: c(r, "Asked By"), activity_id: aid, question: q, answer: join(c(r, "Answer (filled by Claude)"), c(r, "Follow-up Answer (filled by Claude)")), answered_on: dayOf(c(r, "Answered On")) });
+      p.questions.push({ subject_code: aid ? subjectOf(aid) : subj, asked_on: dayOf(c(r, "Date Asked")), asked_by: c(r, "Asked By"), activity_id: aid, question: q, answer: join(c(r, "Answer (filled by Claude)", "Answer (Claude)"), c(r, "Follow-up Answer (filled by Claude)", "Follow-up Answer (Claude)")), answered_on: dayOf(c(r, "Answered On")) });
+    }
+  }
+
+  // Extruder "Discussion Notes": every discussion point is logged (discussion_note).
+  const dn = tab("Discussion Notes");
+  if (dn) {
+    const c = cols(dn[0]);
+    for (const r of dn.slice(1)) {
+      const id = c(r, "Note ID"), date = dayOf(c(r, "Date")), what = c(r, "What was discussed / decided");
+      if (!id || !what) continue;
+      if (!date) {
+        skip("discussion note without a readable date");
+        continue;
+      }
+      const linked = (c(r, "Linked Activity / Item ID") ?? "").split(/[,;\s]+/).filter(Boolean);
+      p.notes.push({ subject_code: subj, note_id: id, note_date: date, topic: c(r, "Topic"), linked_ids: linked, discussed: what, decision_status: c(r, "Decision status"), owner: c(r, "Owner"), next_step: c(r, "Next step"), source: c(r, "Source"), supersedes: /supersedes\s+(D\d+)/i.exec(what)?.[1] ?? null });
     }
   }
 
@@ -266,7 +284,7 @@ export async function syncTrackers(db: PrismaClient, p: TrackerPlan, source: str
       await tx.$executeRawUnsafe(`ALTER TABLE khg.meeting_update DISABLE TRIGGER USER`);
       const subj = JSON.stringify(p.subjects);
       const inSubj = `subject_code IN (SELECT jsonb_array_elements_text($1::jsonb))`;
-      for (const t of ["meeting_update", "question_answer", "lf_daily_entry", "item_required", "activity", "gate"]) await tx.$executeRawUnsafe(`DELETE FROM khg.${t} WHERE ${inSubj}`, subj);
+      for (const t of ["discussion_note", "meeting_update", "question_answer", "lf_daily_entry", "item_required", "activity", "gate"]) await tx.$executeRawUnsafe(`DELETE FROM khg.${t} WHERE ${inSubj}`, subj);
       if (p.subjects.includes("CAGES")) await tx.$executeRawUnsafe(`DELETE FROM khg.cage_work`);
       if (p.wall) {
         await tx.$executeRawUnsafe(`DELETE FROM khg.wall_segment`);
@@ -283,8 +301,8 @@ export async function syncTrackers(db: PrismaClient, p: TrackerPlan, source: str
       );
       counts.items = await load(
         tx,
-        `INSERT INTO khg.item_required (subject_code, item_id, activity_id, item, specification, unit, required_qty, available_qty, confirmed_rate, required_by, procurement_status, expected_arrival, responsible, vendor, remarks)
-         SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(subject_code text, item_id text, activity_id text, item text, specification text, unit text, required_qty numeric, available_qty numeric, confirmed_rate numeric, required_by date, procurement_status text, expected_arrival date, responsible text, vendor text, remarks text)`,
+        `INSERT INTO khg.item_required (subject_code, item_id, activity_id, item, specification, available_actual, unit, required_qty, available_qty, confirmed_rate, required_by, procurement_status, expected_arrival, responsible, vendor, remarks)
+         SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(subject_code text, item_id text, activity_id text, item text, specification text, available_actual text, unit text, required_qty numeric, available_qty numeric, confirmed_rate numeric, required_by date, procurement_status text, expected_arrival date, responsible text, vendor text, remarks text)`,
         p.items,
       );
       counts.meetingUpdates = await load(
@@ -298,6 +316,14 @@ export async function syncTrackers(db: PrismaClient, p: TrackerPlan, source: str
         `INSERT INTO khg.question_answer (subject_code, asked_on, asked_by, activity_id, question, answer, answered_on)
          SELECT subject_code, coalesce(asked_on, current_date), asked_by, activity_id, question, answer, answered_on FROM jsonb_to_recordset($1::jsonb) AS x(subject_code text, asked_on date, asked_by text, activity_id text, question text, answer text, answered_on date)`,
         p.questions,
+      );
+      counts.discussionNotes = await load(
+        tx,
+        `INSERT INTO khg.discussion_note (subject_code, note_id, note_date, topic, linked_ids, discussed, decision_status, owner, next_step, source, supersedes)
+         SELECT subject_code, note_id, note_date, topic, ARRAY(SELECT jsonb_array_elements_text(coalesce(linked_ids, '[]'))), discussed, decision_status, owner, next_step, source, supersedes
+         FROM jsonb_to_recordset($1::jsonb) AS x(subject_code text, note_id text, note_date date, topic text, linked_ids jsonb, discussed text, decision_status text, owner text, next_step text, source text, supersedes text)
+         ON CONFLICT DO NOTHING`,
+        p.notes,
       );
       counts.lfDailyEntries = await load(
         tx,

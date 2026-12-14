@@ -156,6 +156,32 @@ export const KHG_SITE_TABLES = {
     tiebreak: Prisma.sql`"id" ASC`,
     defaultSize: 10,
   }),
+  "khg-discussion-notes": def({
+    name: "khg-discussion-notes",
+    title: "Discussion notes",
+    source: (s) => Prisma.sql`(
+      SELECT subject_code || '|' || note_id AS id, note_id AS note, ${day("note_date")} AS day, coalesce(topic, '') AS topic,
+             array_to_string(linked_ids, ', ') AS linked, discussed, coalesce(decision_status, '') AS decision, coalesce(owner, '') AS owner,
+             coalesce(next_step, '') AS "nextStep", coalesce(supersedes, '') AS supersedes, coalesce(source, '') AS source
+      FROM khg.discussion_note WHERE ${inSubjects(s)}) t`,
+    columns: [
+      { key: "id", label: "Id", kind: "text", hidden: true },
+      { key: "note", label: "Note", kind: "text" },
+      { key: "day", label: "Date", kind: "day" },
+      { key: "topic", label: "Topic", kind: "text", search: true },
+      { key: "linked", label: "Linked activity / item", kind: "text", search: true },
+      { key: "discussed", label: "Discussed / decided", kind: "text", search: true },
+      { key: "decision", label: "Decision status", kind: "text" },
+      { key: "owner", label: "Owner", kind: "text" },
+      { key: "nextStep", label: "Next step", kind: "text", search: true },
+      { key: "supersedes", label: "Supersedes", kind: "text" },
+      { key: "source", label: "Source", kind: "text" },
+    ],
+    defaultOrder: Prisma.sql`"day" DESC, "note" DESC`,
+    defaultSort: null,
+    tiebreak: Prisma.sql`"id" ASC`,
+    defaultSize: 10,
+  }),
   "khg-lf-entries": def({
     name: "khg-lf-entries",
     title: "Land filling – daily entries",

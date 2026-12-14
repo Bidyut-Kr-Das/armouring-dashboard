@@ -54,6 +54,19 @@ describe("KHG subject trackers – reading the sheets", () => {
   });
 });
 
+describe("Extruder tracker – discussion notes and items as its sheet names them", () => {
+  it("loads every discussion point with its links, and items by Item ID", () => {
+    const p = planTracker(TRACKER.extruder, [
+      { tab: "Tracker", rows: [["Sr No", "Activity ID", "Gate (auto)", "Activity / Milestone", "Status"], ["1", "G1-01", "", "Screw barrel", "In Progress"]] },
+      { tab: "Items Required", rows: [["Item ID", "Related Activity ID", "Gate (auto)", "Item / Requirement", "Suggested type & specification (Claude – to confirm)", "Available / actual (filled by plant)"], ["I01", "G1-01", "", "Screw barrel", "80 mm", "In stock"]] },
+      { tab: "Discussion Notes", rows: [["Note ID", "Date", "Topic", "Linked Activity / Item ID", "What was discussed / decided", "Decision status", "Owner", "Next step", "Source"], ["D15", "12-Dec-2026", "Sizes", "G1-01, I01", "80/150/80 confirmed; supersedes D12", "Decided", "Nikhilesh", "PI", "MD voice note"], ["D16", "", "x", "", "No date", "", "", "", ""]] },
+    ]);
+    expect(p.items).toEqual([expect.objectContaining({ subject_code: "EXTRUDER", item_id: "I01", activity_id: "G1-01", specification: "80 mm", available_actual: "In stock" })]);
+    expect(p.notes).toEqual([expect.objectContaining({ note_id: "D15", note_date: "2026-12-12", linked_ids: ["G1-01", "I01"], supersedes: "D12", owner: "Nikhilesh" })]);
+    expect(p.skipped).toEqual({ "discussion note without a readable date": 1 });
+  });
+});
+
 describe("Shed A, B, C full layout in the app", () => {
   it("draws every block and gate of the MD's Rev C2 drawing, with the points to decide and the revisions", () => {
     const html = renderToStaticMarkup(createElement(ShedPlan));
