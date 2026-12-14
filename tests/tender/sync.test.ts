@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeByDocket, tenderRecords, mapRow, type SsSheet } from "../../lib/tender/sync/smartsheet";
+import { mergeByDocket, refreshSummary, tenderRecords, mapRow, type SsSheet } from "../../lib/tender/sync/smartsheet";
 import { rowsToSnapshot } from "../../lib/tender/sync/gsheets";
 import { replaceErpTable, runLogisticsSync } from "../../lib/tender/sync/logistics";
 import { copySupplyHistory } from "../../lib/tender/sync/supply-history";
@@ -37,6 +37,19 @@ describe("Smartsheet → SmartsheetTender", () => {
     expect(m.record.docket_no).toBe("ENQ-1");
     expect(m.unmappedTitles).toEqual(["Unknown"]);
     expect(m.legacy).toEqual({ "Docket No (Debosmita Nath)": "ENQ-1", Unknown: "z" });
+  });
+});
+
+describe("Refresh data (enquiry list)", () => {
+  it("says what was saved, or why nothing was", () => {
+    expect(refreshSummary({ tender: { inserted: 2, updated: 40, skipped: 0, failed: 0 } })).toEqual({ success: true, text: "Refreshed from Smartsheet: 42 dockets read, 2 new." });
+    const sheet = { read: 5, skipped: 1, unmappedTitles: [], maxModified: null };
+    expect(refreshSummary({ tender: { inserted: 0, updated: 9, skipped: 0, failed: 0 }, enquiry: { a: { ...sheet, inserted: 1, updated: 3 }, b: { ...sheet, inserted: 2, updated: 0 } } }).text).toBe(
+      "Refreshed from Smartsheet: 9 dockets read, 0 new. Enquiry and item sheets: 3 new rows, 3 changed.");
+    expect(refreshSummary({ tender: { inserted: 0, updated: 40, skipped: 3, failed: 1 }, enquiryError: "HTTP 500" })).toEqual({
+      success: true, text: "Refreshed from Smartsheet: 40 dockets read, 0 new, 3 duplicate rows left out, 1 failed. The enquiry sheets were not refreshed: HTTP 500" });
+    expect(refreshSummary({ tender: { inserted: 0, updated: 0, skipped: 0, failed: 7 } })).toEqual({ success: false, text: "Not refreshed: all 7 rows failed to save." });
+    expect(refreshSummary({})).toEqual({ success: false, text: "Not refreshed: Smartsheet is not connected here, did not answer, or sent no docket." });
   });
 });
 

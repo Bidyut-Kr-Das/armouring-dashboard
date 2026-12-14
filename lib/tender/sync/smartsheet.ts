@@ -294,6 +294,20 @@ const globalForSync = globalThis as unknown as { tenderSmartsheetSync?: Promise<
 
 export interface SmartsheetRun { tender?: TenderUpsert; enquiry?: Record<string, SyncResult & { current?: number }>; enquiryError?: string; reconcile?: { retired: string[]; flagged: string[] } }
 
+/** What "Refresh data" on the enquiry list tells the user: the counts, or why nothing was refreshed (laser-tender app/page.tsx:465-472 only alerted on an error). */
+export function refreshSummary(run: SmartsheetRun): { success: boolean; text: string } {
+  const t = run.tender;
+  if (!t) return { success: false, text: "Not refreshed: Smartsheet is not connected here, did not answer, or sent no docket." };
+  if (t.failed > 0 && t.inserted + t.updated === 0) return { success: false, text: `Not refreshed: all ${t.failed} rows failed to save.` };
+  // The upsert rewrites every docket it reads, so "updated" there is not "changed": say how many were read and how many are new.
+  const counts = [`${t.inserted + t.updated} dockets read`, `${t.inserted} new`, ...(t.skipped ? [`${t.skipped} duplicate rows left out`] : []), ...(t.failed ? [`${t.failed} failed`] : [])];
+  // The enquiry and item sheets are read by modified date, so these are the rows that changed since the last run.
+  const sheets = Object.values(run.enquiry ?? {});
+  const sum = (k: "inserted" | "updated") => sheets.reduce((a, s) => a + s[k], 0);
+  const detail = run.enquiryError ? ` The enquiry sheets were not refreshed: ${run.enquiryError}` : sheets.length ? ` Enquiry and item sheets: ${sum("inserted")} new rows, ${sum("updated")} changed.` : "";
+  return { success: true, text: `Refreshed from Smartsheet: ${counts.join(", ")}.${detail}` };
+}
+
 /**
  * laser-tender lib/smartsheet-sync.ts:124 syncSmartsheetToDb. "SmartsheetTender" first (its counts decide the daily job), then the
  * enquiry tables and the late-duplicate check of mail enquiries, which never fail the run. Returns `tender` undefined when the

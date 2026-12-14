@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/panel";
 import { Field, Input, Select } from "@/components/ui/field";
-import { allocateTendersAction, editEnquiry } from "./actions";
+import { allocateTendersAction, editEnquiry, refreshEnquiriesAction } from "./actions";
 
 export type Editable = {
   docketNumber: string;
@@ -129,6 +129,32 @@ export function EditableFields({ row, options, canEdit }: { row: Editable; optio
         </p>
       )}
     </div>
+  );
+}
+
+/** laser-tender app/page.tsx:465-480,1186-1192 "Refresh Data": reads Smartsheet now; the counts or the reason stay beside the button, the list reloads. */
+export function RefreshButton() {
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  return (
+    <span className="flex items-center gap-2">
+      {msg && (
+        <span role={msg.ok ? "status" : "alert"} className={`max-w-md text-label ${msg.ok ? "text-ink-2" : "text-critical"}`}>
+          {msg.text}
+        </span>
+      )}
+      <Button
+        loading={pending}
+        onClick={() =>
+          start(async () => {
+            const r = await refreshEnquiriesAction().catch(() => ({ success: false, text: "Could not refresh. Try again." }));
+            setMsg({ ok: r.success, text: r.text });
+          })
+        }
+      >
+        {pending ? "Refreshing…" : "Refresh data"}
+      </Button>
+    </span>
   );
 }
 

@@ -7,7 +7,7 @@ import { TENDER_PAGES, tenderPage, type TenderStage } from "@/lib/tender/pages";
 import { requireFlowUser } from "../flow/_auth";
 import { FlowFrame } from "../flow/_frame";
 import { can } from "@/lib/access/roles";
-import { AllocateButton } from "./docket/_edit";
+import { AllocateButton, RefreshButton } from "./docket/_edit";
 import { db } from "@/lib/db";
 import { readPageSummaries, summaryKey } from "@/lib/tender/page-summary";
 import { LogisticsGate } from "../logistics/_gate";
@@ -25,7 +25,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   const user = await requireFlowUser(`/${stage}/${slug}`);
   if (page.roles && !page.roles.includes(user.role ?? "")) notFound(); // e.g. Asset: the roles that may view everything
   const status = (await searchParams).status;
-  // The enquiry list (laser-tender home): a row opens its docket page; "Allocate tender" for those who may edit enquiries.
+  // The enquiry list (laser-tender home): a row opens its docket page; "Refresh data" and "Allocate tender" for those who may edit enquiries.
   const enquiries = page.table === "tq-enquiries";
   const table = (
     <ServerTable
@@ -38,7 +38,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   );
   return (
     <FlowFrame>
-      <FlowPage title={page.label} subtitle={(await readPageSummaries(db))[summaryKey(page)] ?? page.summary} updated={(await deskFreshness(db, page.table)) || undefined} actions={enquiries && (can(user, "edit.enquiry") || can(user, "edit.tender")) ? <AllocateButton /> : undefined}>
+      <FlowPage title={page.label} subtitle={(await readPageSummaries(db))[summaryKey(page)] ?? page.summary} updated={(await deskFreshness(db, page.table)) || undefined} actions={enquiries && (can(user, "edit.enquiry") || can(user, "edit.tender")) ? <><RefreshButton /><AllocateButton /></> : undefined}>
         {stage === "logistics" ? <LogisticsGate>{table}</LogisticsGate> : table}
       </FlowPage>
     </FlowFrame>
