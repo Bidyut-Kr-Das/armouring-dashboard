@@ -139,8 +139,10 @@ export async function runTenderDaily(client: PrismaClient, opts: { allocate?: bo
     }
 
     // GTP page (lib/gtp/sync.ts; the old GTP app's "Sync" button): new dockets from the enquiry table just refreshed, and the
-    // GTP-named files on the Sales Enquiry rows. On its own, never part of `success`. Not in a dry run or a single-step run.
-    if (!only && !dryRun) {
+    // GTP-named files on the Sales Enquiry rows. On its own, never part of `success`. Not in a dry run. It also follows a
+    // smartsheet-only run: until the cut-over the office task runs the steps one by one (tools/tender-sync-task), and this
+    // step allocates and recosts nothing, so it is safe there.
+    if (!dryRun && (!only || only === "smartsheet")) {
       try {
         const [{ runGtpSync }, { fetchGtpAttachments }] = await Promise.all([import("../../gtp/sync.ts"), import("../../gtp/auto/sources.ts")]);
         result.gtp = await runGtpSync(db, fetchGtpAttachments);

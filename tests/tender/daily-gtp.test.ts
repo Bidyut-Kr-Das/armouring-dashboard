@@ -57,9 +57,13 @@ describe("tender daily job: the GTP step", () => {
     expect((await runTenderDaily({} as never)).error).toBeUndefined();
   });
 
-  it("is left out of a dry run and of a single-step run", async () => {
+  it("follows a smartsheet-only run (the office task runs the steps one by one), not a dry run or another single step", async () => {
     await runTenderDaily({} as never, { dryRun: true });
-    await runTenderDaily({} as never, { only: "gsheets" });
+    for (const only of ["gsheets", "supply", "logistics"] as const) await runTenderDaily({} as never, { only });
     expect(gtp.runGtpSync).not.toHaveBeenCalled();
+    gtp.runGtpSync.mockRejectedValue(new Error("no table"));
+    const r = await runTenderDaily({} as never, { only: "smartsheet" });
+    expect(gtp.runGtpSync).toHaveBeenCalledTimes(1);
+    expect([r.success, r.refresh.status, r.gtp?.status]).toEqual([true, "ok", "failed"]); // its failure is not the smartsheet step's
   });
 });
