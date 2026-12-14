@@ -37,3 +37,26 @@ export async function distTotals(db: DistDb): Promise<Totals> {
 export const retentionReceivable = (t: Totals) => t.retInterim + t.retFinal + t.retErection;
 /** Money received and not yet matched to bills. */
 export const unallocated = (t: Totals) => t.received - t.allocatedReceipts;
+
+export type BillDetail = {
+  billNo: string; projectId: string; project: string; state: string | null; client: string | null; billDate: string; partyBillNo: string | null; type: string; amount: number; allocated: number; balance: number;
+  stage: string; ownerUserId: string | null; owner: string | null; hodUserId: string | null; hod: string | null; nextDate: string | null; cn: number; dn: number; daysOpen: number;
+};
+
+/** One bill with its project, owner and the notes raised on it; null when there is no such bill. */
+export async function billDetail(db: DistDb, billNo: string): Promise<BillDetail | null> {
+  const rows = await db.$queryRaw<BillDetail[]>(Prisma.sql`
+    SELECT b.bill_no AS "billNo", b.project_id AS "projectId", p.name AS project, p.state, p.client, to_char(b.bill_date, 'YYYY-MM-DD') AS "billDate", b.party_bill_no AS "partyBillNo", b.type,
+           b.amount::float8 AS amount, b.allocated::float8 AS allocated, b.balance::float8 AS balance, b.followup_stage AS stage, b.owner_user_id AS "ownerUserId", coalesce(u.name, u.email) AS owner,
+           p.hod_user_id AS "hodUserId", coalesce(h.name, h.email) AS hod, to_char(b.next_action_date, 'YYYY-MM-DD') AS "nextDate", (${TODAY} - b.bill_date)::int AS "daysOpen",
+           coalesce((SELECT sum(amount) FROM dist_note n WHERE n.bill_no = b.bill_no AND n.kind IN ('CN', 'PV-CN')), 0)::float8 AS cn,
+           coalesce((SELECT sum(amount) FROM dist_note n WHERE n.bill_no = b.bill_no AND n.kind IN ('DN', 'PV-DN')), 0)::float8 AS dn
+    FROM dist_bill b JOIN dist_project p ON p.id = b.project_id LEFT JOIN users u ON u.id = b.owner_user_id LEFT JOIN users h ON h.id = p.hod_user_id
+    WHERE b.bill_no = ${billNo}`);
+  return rows[0] ?? null;
+}
+
+export type StageCount = { stage: string; bills: number; os: number };
+/** Open bills and their balance per follow-up stage (the board's strip). */
+export const stageCounts = (db: DistDb) =>
+  db.$queryRaw<StageCount[]>(Prisma.sql`SELECT followup_stage AS stage, count(*)::int AS bills, sum(balance)::float8 AS os FROM dist_bill WHERE balance > 0 GROUP BY 1`);

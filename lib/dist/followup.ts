@@ -31,3 +31,7 @@ export function checkContact(f: ContactForm, from: Stage, md: boolean): string |
   if (f.nextDate && !/^\d{4}-\d{2}-\d{2}$/.test(f.nextDate)) return "Give the next date as a date.";
   return checkMove(from, f.stageTo, md);
 }
+
+/** Who may log a contact and move the stage of a bill (guide section 6): the MD; the bill's follow-up owner; the HOD of its project. */
+export const mayFollow = (u: { id: string; md: boolean; follow: boolean }, bill: { ownerUserId: string | null; hodUserId: string | null }) =>
+  u.md || (u.follow && (bill.ownerUserId === u.id || bill.hodUserId === u.id));

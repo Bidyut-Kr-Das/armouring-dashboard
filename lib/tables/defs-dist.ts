@@ -206,6 +206,41 @@ export const DIST_TABLES = {
   ),
   // Price variation notes raised (page 12): PV debit and credit notes.
   "dist-pv-notes": def("dist-pv-notes", "PV notes raised", NOTE_COLUMNS, { key: "date", dir: "desc" }, "id", () => notes(q`n.kind IN ('PV-CN', 'PV-DN')`)),
+  // One bill's page (/dist/bill/<bill no>, scope key = the bill no): its follow-up log, allocation, notes and every change made on the website.
+  "dist-bill-log": def(
+    "dist-bill-log", "Follow-up log",
+    [{ key: "at", label: "When", kind: "time" }, date("day", "Day"), text("by", "By"), pick("mode", "Mode"), text("contactPerson", "Who was met or called"), text("note", "What was said"),
+      pick("stageFrom", "Stage from"), pick("stageTo", "Stage to"), text("nextAction", "Next action"), date("nextDate", "Next date"), int("id", "No")],
+    { key: "id", dir: "desc" }, "id", // the serial number is the order of writing; two writes can share a millisecond
+    ({ key }) => q`(
+      SELECT l.id::int AS id, l.at, ${day(q`l.at AT TIME ZONE 'Asia/Kolkata'`)} AS "day", coalesce(${person("u")}, l.by_user_id) AS "by", l.mode, l.contact_person AS "contactPerson", l.note,
+             l.stage_from AS "stageFrom", l.stage_to AS "stageTo", l.next_action AS "nextAction", ${day(q`l.next_date`)} AS "nextDate"
+      FROM dist_followup_log l LEFT JOIN users u ON u.id = l.by_user_id WHERE l.bill_no = ${key ?? ""}::text) t`,
+    10,
+  ),
+  "dist-bill-allocations": def(
+    "dist-bill-allocations", "Receipts allocated to this bill",
+    [date("date", "Receipt date"), text("refNo", "Ref no"), lakh("amount", "Allocated"), lakh("receipt", "Receipt"), text("id", "Allocation")],
+    { key: "date", dir: "desc" }, "id",
+    ({ key }) => q`(
+      SELECT a.id, ${day(q`r.date`)} AS "date", r.ref_no AS "refNo", ${L(q`a.amount`)} AS amount, ${L(q`r.amount`)} AS receipt
+      FROM dist_allocation a LEFT JOIN dist_receipt r ON r.id = a.receipt_id WHERE a.bill_no = ${key ?? ""}::text) t`,
+    5,
+  ),
+  "dist-bill-notes": def("dist-bill-notes", "Credit and debit notes on this bill", NOTE_COLUMNS, { key: "date", dir: "desc" }, "id", ({ key }) => notes(q`n.bill_no = ${key ?? ""}::text`), 5),
+  // Acceptance check 4: every write appears in dist_change with old and new value.
+  "dist-bill-changes": def(
+    "dist-bill-changes", "Changes made on the website",
+    [{ key: "at", label: "When", kind: "time" }, date("day", "Day"), text("by", "By"), pick("field", "What"), text("oldValue", "Old"), text("newValue", "New"), int("id", "No")],
+    { key: "id", dir: "desc" }, "id", // the serial number is the order of writing; two writes can share a millisecond
+    ({ key }) => q`(
+      SELECT c.id::int AS id, c.at, ${day(q`c.at AT TIME ZONE 'Asia/Kolkata'`)} AS "day", c."by", c.field,
+             CASE WHEN c.field = 'owner_user_id' THEN coalesce(${person("o")}, c.old_value) ELSE c.old_value END AS "oldValue",
+             CASE WHEN c.field = 'owner_user_id' THEN coalesce(${person("n")}, c.new_value) ELSE c.new_value END AS "newValue"
+      FROM dist_change c LEFT JOIN users o ON c.field = 'owner_user_id' AND o.id = c.old_value LEFT JOIN users n ON c.field = 'owner_user_id' AND n.id = c.new_value
+      WHERE c.tbl = 'dist_bill' AND c.key = ${key ?? ""}::text) t`,
+    5,
+  ),
   // Locations (page 15). Scope key "jmr" = JMR done but survey not done (DP-D-02), "nosup" = no HOD / supervisor (DP-D-03).
   "dist-locations": def(
     "dist-locations", "Locations",

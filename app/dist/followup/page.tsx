@@ -1,0 +1,95 @@
+import { connection } from "next/server";
+import { ServerTable } from "@/components/table/server-table";
+import { Badge, Panel, Stat } from "@/components/ui/panel";
+import { can, rolesWith } from "@/lib/access/roles";
+import { plantToday } from "@/lib/club/load";
+import { db } from "@/lib/db";
+import { stageCounts } from "@/lib/dist/data";
+import { STAGES } from "@/lib/dist/followup";
+import { distPage } from "@/lib/dist/pages";
+import { dueBills, reminderOn, reminders, REMINDER_SETTING } from "@/lib/dist/reminder";
+import { int } from "@/lib/format";
+import { AssignProject, ReminderSwitch } from "../_forms";
+import { DistFrame, distFresh, DistNotConnected, money, requireDistUser } from "../_shell";
+
+export const metadata = { title: "Bill follow-up – Distribution projects" };
+export const instant = false;
+
+const SOURCES = ["dist_project", "dist_bill"];
+
+/**
+ * Bill-wise follow-up board (guide section 2 /dist/followup, phase P1; Power BI page 1): open bills per stage, the
+ * signed-in owner's own bills, then every open bill. No bill without an owner: directors and the MD give a project's
+ * unowned bills to an owner here, or one bill at a time on the bill's page.
+ * shortcut: the stage strip and the table's stage filter stand in for a drag-and-drop Kanban; build that if the MD wants cards.
+ */
+export default async function DistFollowupPage() {
+  await connection();
+  const user = await requireDistUser("/dist/followup");
+  const page = distPage("followup")!;
+  const fresh = await distFresh(SOURCES);
+  if (!fresh.has(SOURCES))
+    return (
+      <DistFrame title={page.label} subtitle={page.summary} updated={fresh.updated}>
+        <DistNotConnected tables={fresh.missing(SOURCES)} />
+      </DistFrame>
+    );
+  const assign = can(user, "edit.distOwner");
+  const today = plantToday();
+  const [stages, owners, unowned, setting, due] = await Promise.all([
+    stageCounts(db),
+    assign ? db.user.findMany({ where: { role: { in: rolesWith("edit.distFollowup") } }, select: { id: true, name: true, email: true }, orderBy: { email: "asc" } }) : [],
+    assign ? db.distProject.findMany({ where: { bills: { some: { balance: { gt: 0 }, ownerUserId: null } } }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [],
+    db.setting.findUnique({ where: { key: REMINDER_SETTING } }),
+    dueBills(db, today),
+  ]);
+  const on = reminderOn(setting?.value);
+  const mails = reminders(due, today);
+  return (
+    <DistFrame
+      title={page.label}
+      subtitle={
+        <>
+          {page.summary} A stage moves one step at a time, and only with a follow-up entry (DP-A-06, DP-A-07); the stage list is as in the Power BI today (to confirm). All projects are shown; choose filters in the
+          table. From Power BI “Project Payment Followup”: {page.powerBi}.
+        </>
+      }
+      updated={fresh.updated}
+    >
+      <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-3 lg:grid-cols-5">
+        {STAGES.map((s) => {
+          const c = stages.find((x) => x.stage === s);
+          return <Stat key={s} label={s} value={int(c?.bills ?? 0)} note={c ? money(c.os) : undefined} tone={s === STAGES[0] && c ? "critical" : undefined} />;
+        })}
+      </div>
+      {can(user, "edit.distFollowup") && (
+        <Panel id="mine" title="Your bills" subtitle="Open bills you are the follow-up owner of">
+          <ServerTable name="dist-bills" machineCode="DIST" plant="kgp" scopeKey={user.id} />
+        </Panel>
+      )}
+      <Panel id="bills" title="Open bills" subtitle="Every bill with a balance, oldest first. Open a bill to log a contact and move its stage">
+        <ServerTable name="dist-bills" machineCode="DIST" plant="kgp" />
+      </Panel>
+      {assign && (
+        <Panel id="assign" title="Assign owners" subtitle="Gives every open bill of the project that has no owner to one owner. Owners are users with the Projects role (Admin → Users). One bill at a time: on the bill's page">
+          {unowned.length ? (
+            <AssignProject projects={unowned.map((p) => ({ id: p.id, label: p.name }))} owners={owners.map((o) => ({ id: o.id, label: o.name ?? o.email }))} />
+          ) : (
+            <p className="text-label text-ink-2">Every open bill has an owner.</p>
+          )}
+        </Panel>
+      )}
+      <Panel
+        id="reminder"
+        title="Daily reminder"
+        subtitle="Each morning an owner gets one mail listing his bills due today: next date today or past, or follow-up not started. It goes only while switched on here, through the scheduled job, and every mail is logged. WhatsApp reminders and escalation are to confirm."
+        aside={<Badge tone={on ? "good" : "neutral"}>{on ? "Switched on" : "Switched off"}</Badge>}
+      >
+        <p className="mb-3 text-label text-ink-2">
+          Due today: {int(due.length)} {due.length === 1 ? "bill" : "bills"} with {int(mails.length)} {mails.length === 1 ? "owner" : "owners"}. Bills without an owner get no reminder.
+        </p>
+        {can(user, "edit.settings") && <ReminderSwitch on={on} />}
+      </Panel>
+    </DistFrame>
+  );
+}
