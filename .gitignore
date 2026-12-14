@@ -65,3 +65,4 @@ __pycache__/
 
 # Business Flow hourly sync logs
 tools/flow-sync-task/logs/
+tools/tender-sync-task/logs/
