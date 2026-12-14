@@ -20,8 +20,6 @@ export interface GenerateGtpPdfOptions {
   orientation?: "portrait" | "landscape";
   titleBlockMode?: "standard" | "custom" | "none";
   titleBlockCustomRows?: { label: string; value: string }[];
-  /** Directory containing gtp_template.hbs / gtp_header.hbs / gtp_footer.hbs. Defaults to templates/gtp (changed: was the project root). */
-  templateDir?: string;
 }
 
 interface RenderableCell {
@@ -200,8 +198,9 @@ function buildTitleBlockRows(
   ];
 }
 
-function dataUri(relPath: string, mime: string): string {
-  const buf = fs.readFileSync(path.join(process.cwd(), relPath));
+// Changed: every read names templates/gtp itself. A path built from a variable made the build trace the whole project into the two GTP functions.
+function dataUri(name: string, mime: string): string {
+  const buf = fs.readFileSync(path.join(process.cwd(), "templates", "gtp", name));
   return `data:${mime};base64,${buf.toString("base64")}`;
 }
 
@@ -214,8 +213,7 @@ export async function generateGtpPdf(
   data: GTPDocumentData,
   options: GenerateGtpPdfOptions
 ): Promise<Buffer> {
-  const templateDir = options.templateDir ?? path.join(process.cwd(), "templates", "gtp");
-  const read = (name: string) => fs.readFileSync(path.join(templateDir, name), "utf-8");
+  const read = (name: string) => fs.readFileSync(path.join(process.cwd(), "templates", "gtp", name), "utf-8");
   const bodySource = read("gtp_template.hbs");
   const headerSource = read("gtp_header.hbs");
   const footerSource = read("gtp_footer.hbs");
@@ -228,9 +226,9 @@ export async function generateGtpPdf(
   const renderableTables = data.tables.map(toRenderableTable);
   const titleBlockRows = buildTitleBlockRows(data, options);
 
-  const logoBase64 = dataUri("templates/gtp/laser-logo.jpeg", "image/jpeg");
-  const signatureBase64 = dataUri("templates/gtp/puja-mam-signature.jpeg", "image/jpeg");
-  const footerDetailsBase64 = dataUri("templates/gtp/footer-company-details.jpeg", "image/jpeg");
+  const logoBase64 = dataUri("laser-logo.jpeg", "image/jpeg");
+  const signatureBase64 = dataUri("puja-mam-signature.jpeg", "image/jpeg");
+  const footerDetailsBase64 = dataUri("footer-company-details.jpeg", "image/jpeg");
 
   const FOOTER_BAR_W = 730;
   const FOOTER_BAR_H = 93;
