@@ -9,6 +9,13 @@ each app. These rules are binding on the code (server side, not only the UI).
 
 - **MD = Deepak Goel, login `deepak@laserpowerinfra.com`.** Role admin is shared by several logins, so every MD-only
   action is checked on the server by this email (one constant), never by `role === "admin"`.
+- **The MD check is made twice (Puja 14-Dec-26: "via n8n workflows connected"):** the website checks the signed-in
+  email before it writes any MD decision, and every connected n8n workflow that sends (cg-new-mail, cg-rfq-reminder,
+  cg-query-reply, cg-rfq-quotations, whatsapp-send) checks again that the approval came from
+  `deepak@laserpowerinfra.com` – the site sends `approvedBy` (the MD's email) and the action id with each call, and
+  the decision cell / change log row must show the same – and sends nothing otherwise. A decision typed straight into
+  the sheet by anyone else is not an MD approval. Changes to the n8n workflows are made only with Puja's OK, per
+  workflow; the GMD / Ceebuild workflows are never touched.
 - **MD-only actions:** Approve / Send / Redraft / Hold / No further reminder / Drop (Pending Items M, N, and L when
   sending), ticking the MD Checklist, the call-list Stop switch (CALLLIST Control), "Send approved now". The API
   refuses them for any other user.
@@ -24,7 +31,7 @@ each app. These rules are binding on the code (server side, not only the UI).
 - Only the MD sees "Send approved now": it lists exactly the Pending rows marked SEND by the MD, shows the channel
   (col L) and the draft, and needs the MD to type SEND. The server then calls the n8n webhooks
   (`cg-new-mail`, `cg-rfq-reminder`, `cg-query-reply`, `cg-rfq-quotations`, `whatsapp-send`) with header
-  `x-api-key`.
+  `x-api-key` and `approvedBy` = the MD's email; n8n refuses the call unless it is the MD's (section 1).
 - **Send is blocked (server side, nothing called) if:** the draft still has `[MD INPUT]`; the channel is not the
   MD's choice; Control "Call list switch" = Stopped; for WhatsApp: WhatsApp-live is not Yes, outside 10:00–18:59 IST,
   the vendor already got one today, the daily cap (20 → 50 → 100) is reached, or the vendor has replied.
