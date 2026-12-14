@@ -4,6 +4,7 @@
 // A page is listed once. Paths are under /<plant> unless `abs` (Business Flow and admin pages are company-wide).
 import type { PlantId } from "./plants.ts";
 import { tenderSide } from "./tender/pages.ts";
+import { KHG_SECTIONS } from "./khg-unit/sections.ts";
 
 /** Icon names the sidebar knows (components/dash/sidebar.tsx maps them to lucide icons). */
 export type IconName =
@@ -42,6 +43,8 @@ const CARDS_SIDE: SideItem[] = [
   { label: "Drum assembly", path: "/cards/drum-assembly", icon: "wrench" },
   { label: "Card 1 rules", path: "/cards/rules", icon: "book" },
 ];
+/** Cable mfg unit new (MD's Kharagpur expansion brief "Cable Manufacturing unit New", 14-Dec-26): one page per sub-head. */
+const KHG_UNIT_SIDE: SideItem[] = KHG_SECTIONS.map((x) => ({ label: x.label, path: `/khg-unit/${x.slug}`, icon: x.icon }));
 const CLUB_SIDE: SideItem[] = [
   { label: "Plan", path: "/club-run", icon: "calendar", exact: true },
   { label: "New orders", path: "/club-run/inbox", icon: "inbox" },
@@ -108,6 +111,7 @@ export const stages = (): Stage[] => [
       { label: "Material in", path: "/factory/material", icon: "inbox" },
       { label: "Steel to bobbin", path: "/factory/steel", icon: "cylinder" },
       { label: "Factory home", path: "/factory", icon: "home", exact: true },
+      { label: "Cable mfg unit new", path: "/khg-unit", icon: "factory", side: KHG_UNIT_SIDE },
     ],
   },
   // After production: inspection call, nomination, inspection report (user, 14-Dec-26).

@@ -1,0 +1,29 @@
+{
+  "_comment": "Read-only tools for the Club & Run chatbot. Each calls the Tenders-app link API with the user's own session. No write tool is exposed to the chatbot. Laser cable / conductor only.",
+  "tools": [
+    {
+      "name": "get_order_status",
+      "description": "Status of an order across tender and production: ordered, planned, produced and dispatched quantity, plan rows, contract schedule end, days late, flags. Use for any question about one order.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "identifier": { "type": "string", "description": "Docket no (ENQ-nnnnn-yy-yy), ERP contract no, client PO no or quotation no" }
+        },
+        "required": ["identifier"]
+      },
+      "http": { "method": "GET", "url": "{TENDERS_BASE_URL}/api/link/context?q={identifier}", "result_path": "orders" }
+    },
+    {
+      "name": "list_late_orders",
+      "description": "Orders that are past their contract schedule end and not fully dispatched, longest late first. Late orders can attract LD or change PV.",
+      "input_schema": { "type": "object", "properties": {} },
+      "http": { "method": "GET", "url": "{TENDERS_BASE_URL}/api/link/context?q=late", "result_path": "late" }
+    }
+  ],
+  "answer_rules": [
+    "Quote quantities and dates exactly as returned; never estimate a delivery date.",
+    "If state is no-plan say that no production plan is linked and suggest asking the planner to link it.",
+    "If a flag mentions LD or PV, state the flag and say the commercial effect has to be checked by the costing / PV team; do not calculate it.",
+    "Do not answer about GMD, Ceebuild or UIC orders from this data."
+  ]
+}
