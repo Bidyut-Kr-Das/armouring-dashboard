@@ -8,7 +8,7 @@ import { mayRead, sheetRows } from "../../lib/tables/handlers.ts";
 import { isWebLink } from "../../lib/tables/shared.ts";
 import { PGlite } from "@electric-sql/pglite";
 import type { Prisma } from "../../lib/generated/prisma/client.ts";
-import { defaultParams } from "../../lib/tables/params.ts";
+import { defaultParams, parseTableParams } from "../../lib/tables/params.ts";
 import { fetchFacet, fetchRows } from "../../lib/tables/query.ts";
 import { ON_OFFICE_SERVER, shownAttachment } from "../../lib/tender/attachment.ts";
 import { checkValue, EDIT_COLUMNS, readAssignedCounts, type EditField } from "../../lib/tender/enquiry-edit.ts";
@@ -158,6 +158,10 @@ describe("enquiry list against the database (PGlite)", () => {
     expect(await dockets("PRITIKANA")).toEqual(["ENQ-1", "ENQ-2"]);
     expect(await dockets("TASHMITA")).toEqual(["ENQ-2"]);
     expect(await dockets("")).toEqual(["ENQ-3", "ENQ-5"]);
+    // the page's "Unallocated" link (?allocatedTo= with nothing after it) reaches the table as the blank choice
+    expect(parseTableParams(def, new URLSearchParams("machine=FLOW&f.allocatedTo=")).filters).toEqual({ allocatedTo: [""] });
+    // "Draft costing" sits on the rows of those who may edit (app/enquiry/_desk.tsx): whoever may run a costing may edit enquiries too
+    for (const role of rolesWith("edit.settings")) expect(rolesWith("edit.enquiry").includes(role) || rolesWith("edit.tender").includes(role)).toBe(true);
     await pg.close();
   });
 });
