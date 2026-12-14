@@ -11,6 +11,7 @@ export const PERMISSIONS = [
   { key: "view.costing", label: "View costing", hint: "Cost sheets, GTP, drum and freight" },
   { key: "view.usage", label: "View usage log", hint: "Who signed in, viewed and changed what (/admin/usage)" },
   { key: "view.asset", label: "View asset", hint: "Car maintenance (Asset pages)" },
+  { key: "view.dist", label: "View Distribution Projects", hint: "EPC project bills, receipts, retention, contractors and site progress (/dist)" },
   { key: "edit.costing", label: "Edit costing", hint: "Enter and review cost sheets" },
   { key: "edit.gtp", label: "Edit GTP / CSD", hint: "GTP and CSD entry and review" },
   { key: "edit.drum", label: "Edit drum", hint: "Drum choice and drum cost" },
@@ -24,6 +25,8 @@ export const PERMISSIONS = [
   { key: "edit.settings", label: "Edit settings", hint: "Business settings and thresholds (settings table)" },
   { key: "edit.system", label: "Edit system", hint: "System set-up: sync schedules, technical switches" },
   { key: "edit.connections", label: "Edit data connections", hint: "Connect sources and start a sync" },
+  { key: "edit.distFollowup", label: "Follow up project bills", hint: "Log a contact and move the stage on own bills and own projects' bills (/dist)" },
+  { key: "edit.distOwner", label: "Assign bill owners", hint: "Set or change the follow-up owner of a project bill (/dist)" },
   { key: "edit.users", label: "Manage users", hint: "Users, roles and the admin pages" },
   { key: "approve", label: "Approve", hint: "The MD's approvals (lots, decisions)" },
 ] as const;
@@ -40,8 +43,9 @@ export const ROLE_DEFS: readonly RoleDef[] = [
     key: "director",
     label: "Director",
     who: "Deepak Goel (MD Sir), Devesh Goel, Akshat Goel",
-    description: "View everything, incl. comparatives and profit; no edit.",
-    permissions: ["view.all", "view.profit", "view.comparatives", "view.costing", "view.usage"],
+    description: "View everything, incl. comparatives and profit; no edit, except assigning the owner of a project bill.",
+    // Distribution Projects guide section 6 (MD mail 14-Dec-26): directors read all and change bill owners.
+    permissions: ["view.all", "view.profit", "view.comparatives", "view.costing", "view.usage", "view.dist", "edit.distOwner"],
   },
   { key: "costing", label: "Costing", who: "Touhid Alam", description: "Costing edit and review, GTP, drum, freight; fills the quotation no.", permissions: ["view.costing", "edit.costing", "edit.gtp", "edit.drum", "edit.freight", "edit.quotationNo"] },
   { key: "quotation", label: "Quotation status", who: "Pritikana Maity", description: "Quotation status and follow-up edit; costing view only.", permissions: ["view.costing", "edit.quotationStatus"] },
@@ -51,6 +55,11 @@ export const ROLE_DEFS: readonly RoleDef[] = [
   { key: "it", label: "IT", who: "Bidyut, Asmita, Minmoy, Mohanish", description: "System set-up and data connections; business data view only.", permissions: ["edit.system", "edit.connections"] },
   // laser-tender ASSET role (proxy.ts:1): car maintenance only; every other signed-in page and table is closed to it.
   { key: "asset", label: "Asset", who: "Car maintenance staff", description: "Car maintenance only (Asset pages); nothing else.", permissions: ["view.asset"] },
+  // Distribution Projects (guide section 6, MD mail 14-Dec-26). A HOD is the user named on a project, a follow-up owner the user named on a bill:
+  // both hold this role and write only on their own. shortcut: they read every project, until open point 7 (who sees which projects / states) is answered.
+  { key: "projects", label: "Projects", who: "Project HODs and bill follow-up owners", description: "Distribution Projects: view, and follow up own bills and own projects' bills.", permissions: ["view.dist", "edit.distFollowup"] },
+  { key: "accounts", label: "Accounts", who: "Accounts", description: "Distribution Projects: view all bills and receipts. Allocation, CN / DN and JV stay in ERP.", permissions: ["view.dist"] },
+  { key: "audit", label: "Audit", who: "Meghdut Bhattacharya (internal audit)", description: "Distribution Projects: view everything, read only.", permissions: ["view.dist"] },
   { key: "viewer", label: "Viewer", who: "Anyone else signed in", description: "Read only.", permissions: [] },
   // Before 10-Dec-26: what they may enter is their Factory rights (lib/factory/rights.ts); Club & Run and the assistant read the role itself.
   { key: "planner", label: "Planner", who: "", description: "Factory: drawings, order mails, offers. Assistant: planning questions.", permissions: [], legacy: true },

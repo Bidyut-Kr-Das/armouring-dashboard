@@ -16,6 +16,7 @@ import { COSTING_TABLES } from "./defs-costing.ts";
 import { PRICE_MOVE_TABLES } from "./defs-price-move.ts";
 import { ENQUIRY_WRITE_TABLES } from "./defs-enquiry-write.ts";
 import { MARKETING_TABLES } from "./defs-marketing.ts";
+import { DIST_TABLES } from "./defs-dist.ts";
 
 // The whitelist. Table names, column names and SQL sources reach the database only from this file;
 // request input is only ever matched against it and bound as values.
@@ -308,6 +309,7 @@ export const TABLES = {
   ...PRICE_MOVE_TABLES,
   ...ENQUIRY_WRITE_TABLES,
   ...MARKETING_TABLES,
+  ...DIST_TABLES,
 } satisfies Record<string, TableDef>;
 
 export type TableName = keyof typeof TABLES;

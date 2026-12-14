@@ -1,0 +1,71 @@
+import { connection } from "next/server";
+import { ServerTable } from "@/components/table/server-table";
+import { Badge, Panel, Stat } from "@/components/ui/panel";
+import { db } from "@/lib/db";
+import { distTotals, retentionReceivable, unallocated } from "@/lib/dist/data";
+import { balanceToBill, sharePct, TO_CONFIRM } from "@/lib/dist/formulas";
+import { int } from "@/lib/format";
+import { DistFrame, distFresh, DistNotConnected, money, requireDistUser } from "./_shell";
+
+export const metadata = { title: "Distribution projects" };
+export const instant = false;
+
+const SOURCES = ["dist_project", "dist_bill", "dist_retention", "dist_receipt", "dist_allocation"];
+const tiles = "grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-3 lg:grid-cols-6";
+
+/**
+ * Distribution Projects overview (guide section 2, /dist; Power BI pages 1 and 17): the headline tiles, then outstanding
+ * by state, by category and by project. Actual OS and Net investment are "to confirm" (guide section 4): the review's
+ * own figures do not follow the proposed formulas (tests/dist/formulas.test.ts), so no figure is put in their place.
+ */
+export default async function DistOverviewPage() {
+  await connection();
+  await requireDistUser("/dist");
+  const fresh = await distFresh(SOURCES);
+  const ok = fresh.has(SOURCES);
+  const t = ok ? await distTotals(db) : null;
+  const yetPct = t ? sharePct(t.yetToDoOs, t.billWiseOs) : null;
+  return (
+    <DistFrame
+      title="Distribution projects"
+      subtitle="EPC power distribution projects: billing, payment follow-up, retention, contractor payments and site progress, from the ERP / Power BI extract. ERP is the master: the website adds only the follow-up, the owners, the log and the flags. All projects are shown; choose filters in the tables."
+      updated={fresh.updated}
+    >
+      {t ? (
+        <>
+          <div className={tiles}>
+            <Stat label="Actual OS" value={TO_CONFIRM} note="Formula to confirm: bill-wise OS + retention − unallocated, with or without the advance with client" />
+            <Stat label="Bill-wise OS" value={money(t.billWiseOs)} note={`${int(t.openBills)} open bills`} />
+            <Stat label="Retention receivable" value={money(retentionReceivable(t))} note={`Interim ${money(t.retInterim)} · Final ${money(t.retFinal)} · Erection-final ${money(t.retErection)}`} />
+            <Stat label="Net investment" value={TO_CONFIRM} note="Formula to confirm (MD)" />
+            <Stat label="Received, last 30 days" value={money(t.received30)} note={`Today ${money(t.receivedToday)} · this month ${money(t.receivedMonth)}`} />
+            <Stat label="Open red flags" value={int(t.openFlags)} tone={t.openFlags ? "critical" : undefined} />
+          </div>
+          <div className={tiles}>
+            <Stat label="Follow-up yet to do" value={int(t.yetToDo)} tone={t.yetToDo ? "critical" : undefined} note={`${money(t.yetToDoOs)}${yetPct === null ? "" : ` · ${Math.round(yetPct)}% of bill-wise OS`}`} />
+            <Stat label="Open bills with no owner" value={int(t.noOwner)} tone={t.noOwner ? "critical" : undefined} note="DP-A-01: every open bill has an owner" />
+            <Stat label="Balance to bill" value={money(balanceToBill(t.loa, t.billed))} note={`LOA ${money(t.loa)} − billed ${money(t.billed)}`} />
+            <Stat label="Unallocated balance" value={money(unallocated(t))} note="Received, not yet matched to bills" />
+            <Stat label="Deduction JVs" value={money(t.jvP + t.jvNp)} note={`P JV ${money(t.jvP)} · NP JV ${money(t.jvNp)}`} />
+            <Stat label="Paid to contractors" value={money(t.paidContractors)} note="Life to date" />
+          </div>
+        </>
+      ) : (
+        <DistNotConnected tables={fresh.missing(SOURCES)} />
+      )}
+      {ok && (
+        <>
+          <Panel id="by-state" title="Outstanding by state">
+            <ServerTable name="dist-os-by" machineCode="DIST" plant="kgp" scopeKey="state" />
+          </Panel>
+          <Panel id="by-category" title="Outstanding by category">
+            <ServerTable name="dist-os-by" machineCode="DIST" plant="kgp" scopeKey="category" />
+          </Panel>
+          <Panel id="projects" title="Projects" subtitle="Biggest bill-wise outstanding first" aside={<Badge tone="warning">Advance with client: not in the extract yet</Badge>}>
+            <ServerTable name="dist-projects" machineCode="DIST" plant="kgp" />
+          </Panel>
+        </>
+      )}
+    </DistFrame>
+  );
+}

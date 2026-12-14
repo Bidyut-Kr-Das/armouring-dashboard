@@ -12,9 +12,9 @@ describe("roles and permissions (draft)", () => {
     for (const p of ALL) expect(can(u("admin"), p)).toBe(true);
   });
 
-  it("directors view everything, profit and comparatives, and the usage log, but change nothing", () => {
+  it("directors view everything, profit and comparatives, and the usage log, but change nothing except a project bill's owner (Distribution Projects guide section 6, MD 14-Dec-26)", () => {
     for (const p of ["view.all", "view.profit", "view.comparatives", "view.costing", "view.usage"] as Permission[]) expect(can(u("director"), p)).toBe(true);
-    expect(permissionsOf("director").filter((p) => p.startsWith("edit.") || p === "approve")).toEqual([]);
+    expect(permissionsOf("director").filter((p) => p.startsWith("edit.") || p === "approve")).toEqual(["edit.distOwner"]);
   });
 
   it("each business role has its key permissions and not the admin's", () => {

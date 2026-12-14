@@ -6,6 +6,7 @@ import type { PlantId } from "./plants.ts";
 import { tenderSide } from "./tender/pages.ts";
 import { marketingSide } from "./marketing/pages.ts";
 import { KHG_SECTIONS } from "./khg-unit/sections.ts";
+import { DIST_SIDE } from "./dist/pages.ts";
 
 /** Icon names the sidebar knows (components/dash/sidebar.tsx maps them to lucide icons). */
 export type IconName =
@@ -129,6 +130,8 @@ export const stages = (plant: PlantId): Stage[] => [
 export const SIDE_TABS: SubTab[] = [
   { label: "Flow overview", path: "/flow", abs: true, side: FLOW_SIDE },
   { label: "Asset", path: "/asset", abs: true, side: tenderSide("asset") },
+  // EPC projects: the Invoice → Payment follow-up end of the flow (MD mail 14-Dec-26; docs/distribution-projects).
+  { label: "Distribution projects", path: "/dist", abs: true, side: DIST_SIDE },
   { label: "Connectors", path: "/connectors" },
 ];
 

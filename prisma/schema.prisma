@@ -19,7 +19,7 @@ model User {
   email        String    @unique // stored lowercased
   name         String?
   passwordHash String?   @map("password_hash") // null for Google-only accounts
-  role         String    @default("viewer") // CHECK: lib/access/roles.ts – admin | director | costing | quotation | technical | tender | enquiry | it | viewer, and plant | planner | operator | inspection (admin = MD's rights on Club & Run)
+  role         String    @default("viewer") // CHECK: lib/access/roles.ts – admin | director | costing | quotation | technical | tender | enquiry | it | asset | projects | accounts | audit | viewer, and plant | planner | operator | inspection (admin = MD's rights on Club & Run)
   machine      String? // operator / inspection: the one machine the assistant answers for (c5_machine.machine)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
   lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
@@ -3061,4 +3061,297 @@ model MktAction {
   updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz
 
   @@map("mkt_action")
+}
+
+// ── Distribution Projects (MD mail 14-Dec-26; docs/distribution-projects/03-Developer-Guide.md section 3) ──────────
+// EPC projects: billing, payment follow-up, retention, contractor payments, site progress. Source tables come from the
+// ERP / Power BI extract (lib/dist/import.ts; "id" is the extract's own key); fields marked "app" are the website's and
+// are never written by an import. Read and written through SQL in lib/dist (so the tests run on PGlite).
+
+model DistProject {
+  id        String   @id
+  name      String
+  state     String?
+  category  String?
+  client    String?
+  loaValue  Decimal? @map("loa_value") @db.Decimal(18, 2)
+  status    String?
+  hodUserId String?  @map("hod_user_id") // app
+  syncedAt  DateTime @default(now()) @map("synced_at") @db.Timestamptz
+  bills     DistBill[]
+
+  @@map("dist_project")
+}
+
+model DistLocation {
+  id               String  @id
+  projectId        String  @map("project_id")
+  locCode          String  @map("loc_code")
+  village          String?
+  surveyDone       Boolean @default(false) @map("survey_done")
+  jmrDone          Boolean @default(false) @map("jmr_done")
+  physicallyClosed Boolean @default(false) @map("physically_closed")
+  supervisor       String? // as the source names him
+  supervisorUserId String? @map("supervisor_user_id") // app
+
+  @@index([projectId])
+  @@map("dist_location")
+}
+
+model DistBoqItem {
+  id        String   @id
+  projectId String   @map("project_id")
+  itemCode  String   @map("item_code")
+  item      String?
+  boqQty    Float    @map("boq_qty")
+  unit      String?
+  saleRate  Decimal? @map("sale_rate") @db.Decimal(18, 4) // null = rate missing
+
+  @@index([projectId, itemCode], map: "dist_boq_item_project_item_idx")
+  @@map("dist_boq_item")
+}
+
+model DistPoLine {
+  id         String    @id
+  projectId  String    @map("project_id")
+  itemCode   String    @map("item_code")
+  orderedQty Float     @map("ordered_qty")
+  poNo       String?   @map("po_no")
+  poDate     DateTime? @map("po_date") @db.Date
+
+  @@index([projectId, itemCode], map: "dist_po_line_project_item_idx")
+  @@map("dist_po_line")
+}
+
+model DistIssue {
+  id         String    @id
+  projectId  String    @map("project_id")
+  itemCode   String    @map("item_code")
+  issuedQty  Float     @map("issued_qty")
+  issueValue Decimal?  @map("issue_value") @db.Decimal(18, 2)
+  date       DateTime? @db.Date
+
+  @@index([projectId, itemCode], map: "dist_issue_project_item_idx")
+  @@map("dist_issue")
+}
+
+model DistConsumption {
+  id           String    @id
+  projectId    String    @map("project_id")
+  contractorId String?   @map("contractor_id")
+  itemCode     String    @map("item_code")
+  consumedQty  Float     @map("consumed_qty")
+  date         DateTime? @db.Date
+
+  @@index([projectId, itemCode], map: "dist_consumption_project_item_idx")
+  @@index([contractorId], map: "dist_consumption_contractor_idx")
+  @@map("dist_consumption")
+}
+
+/// type: Supply | Erection | RA | PV | Final. followupStage: lib/dist/followup.ts STAGES (CHECK in the migration).
+model DistBill {
+  billNo         String    @id @map("bill_no")
+  projectId      String    @map("project_id")
+  project        DistProject @relation(fields: [projectId], references: [id])
+  billDate       DateTime  @map("bill_date") @db.Date
+  partyBillNo    String?   @map("party_bill_no")
+  type           String
+  amount         Decimal   @db.Decimal(18, 2)
+  allocated      Decimal   @default(0) @db.Decimal(18, 2)
+  balance        Decimal   @db.Decimal(18, 2)
+  followupStage  String    @default("Followup Yet To Do") @map("followup_stage") // app
+  ownerUserId    String?   @map("owner_user_id") // app
+  nextActionDate DateTime? @map("next_action_date") @db.Date // app
+  lastContactAt  DateTime? @map("last_contact_at") @db.Timestamptz // app
+  log            DistFollowupLog[]
+
+  @@index([projectId])
+  @@index([ownerUserId])
+  @@map("dist_bill")
+}
+
+/// mode: visit | call | mail | letter.
+model DistFollowupLog {
+  id            BigInt    @id @default(autoincrement())
+  billNo        String    @map("bill_no")
+  bill          DistBill  @relation(fields: [billNo], references: [billNo])
+  at            DateTime  @default(now()) @db.Timestamptz
+  byUserId      String    @map("by_user_id")
+  contactPerson String?   @map("contact_person")
+  mode          String
+  note          String
+  stageFrom     String    @map("stage_from")
+  stageTo       String    @map("stage_to")
+  nextAction    String?   @map("next_action")
+  nextDate      DateTime? @map("next_date") @db.Date
+
+  @@index([billNo, at])
+  @@map("dist_followup_log")
+}
+
+model DistReceipt {
+  id        String   @id
+  projectId String?  @map("project_id")
+  client    String?
+  date      DateTime @db.Date
+  amount    Decimal  @db.Decimal(18, 2)
+  refNo     String?  @map("ref_no")
+
+  @@index([date])
+  @@map("dist_receipt")
+}
+
+model DistAllocation {
+  id        String  @id
+  receiptId String  @map("receipt_id")
+  billNo    String  @map("bill_no")
+  amount    Decimal @db.Decimal(18, 2)
+
+  @@index([billNo])
+  @@index([receiptId])
+  @@map("dist_allocation")
+}
+
+/// kind: CN | DN | PV-CN | PV-DN.
+model DistNote {
+  id     String    @id
+  billNo String    @map("bill_no")
+  kind   String
+  amount Decimal   @db.Decimal(18, 2)
+  date   DateTime? @db.Date
+
+  @@index([billNo])
+  @@map("dist_note")
+}
+
+/// kind: P JV | NP JV.
+model DistJv {
+  id        String    @id
+  projectId String    @map("project_id")
+  kind      String
+  amount    Decimal   @db.Decimal(18, 2)
+  date      DateTime? @db.Date
+
+  @@map("dist_jv")
+}
+
+/// kind: Interim | Final | Erection-Final.
+model DistRetention {
+  id            String    @id
+  billNo        String    @map("bill_no")
+  kind          String
+  amount        Decimal   @db.Decimal(18, 2)
+  claimableFrom DateTime? @map("claimable_from") @db.Date
+  claimedOn     DateTime? @map("claimed_on") @db.Date
+  releasedOn    DateTime? @map("released_on") @db.Date
+
+  @@index([billNo])
+  @@map("dist_retention")
+}
+
+model DistContractor {
+  id           String  @id
+  name         String
+  withMaterial Boolean @default(true) @map("with_material")
+
+  @@map("dist_contractor")
+}
+
+model DistContractorBill {
+  id           String    @id
+  contractorId String    @map("contractor_id")
+  projectId    String    @map("project_id")
+  billNo       String?   @map("bill_no")
+  date         DateTime? @db.Date
+  itemCode     String?   @map("item_code")
+  qty          Float?
+  amount       Decimal   @db.Decimal(18, 2)
+
+  @@index([contractorId, projectId], map: "dist_contractor_bill_contractor_project_idx")
+  @@map("dist_contractor_bill")
+}
+
+model DistContractorPayment {
+  id           String    @id
+  contractorId String    @map("contractor_id")
+  projectId    String    @map("project_id")
+  date         DateTime? @db.Date
+  amount       Decimal   @db.Decimal(18, 2)
+  onHold       Boolean   @default(false) @map("on_hold") // app (phase P3)
+  holdReason   String?   @map("hold_reason") // app
+
+  @@index([contractorId, projectId], map: "dist_contractor_payment_contractor_project_idx")
+  @@map("dist_contractor_payment")
+}
+
+/// status: running | closed.
+model DistFundAllocation {
+  id        String  @id
+  adviceNo  String  @map("advice_no")
+  projectId String  @map("project_id")
+  amount    Decimal @db.Decimal(18, 2)
+  status    String
+
+  @@map("dist_fund_allocation")
+}
+
+/// status: open | done | waived. One live (not done) flag per rule and thing: partial unique index in the migration.
+model DistFlag {
+  id          BigInt    @id @default(autoincrement())
+  ruleCode    String    @map("rule_code")
+  projectId   String?   @map("project_id")
+  refKey      String    @map("ref_key")
+  message     String
+  raisedAt    DateTime  @default(now()) @map("raised_at") @db.Timestamptz
+  ownerUserId String?   @map("owner_user_id")
+  status      String    @default("open")
+  closedBy    String?   @map("closed_by")
+  closedAt    DateTime? @map("closed_at") @db.Timestamptz
+
+  @@map("dist_flag")
+}
+
+/// status: proposed | approved | replaced | off. A changed rule is a new row; the old one points to it (replacedBy).
+model DistRule {
+  id         Int       @id @default(autoincrement())
+  code       String
+  topic      String
+  rule       String
+  condition  Json
+  onFail     String    @map("on_fail")
+  givenOn    DateTime  @map("given_on") @db.Date
+  status     String    @default("proposed")
+  replacedBy Int?      @map("replaced_by")
+  next       DistRule? @relation("DistRuleReplaced", fields: [replacedBy], references: [id])
+  previous   DistRule[] @relation("DistRuleReplaced")
+
+  @@index([code])
+  @@map("dist_rule")
+}
+
+model DistChange {
+  id       BigInt   @id @default(autoincrement())
+  at       DateTime @default(now()) @db.Timestamptz
+  by       String
+  tbl      String
+  key      String
+  field    String
+  oldValue String?  @map("old_value")
+  newValue String?  @map("new_value")
+
+  @@index([tbl, key])
+  @@map("dist_change")
+}
+
+model DistSyncRun {
+  id     Int      @id @default(autoincrement())
+  source String
+  tbl    String
+  at     DateTime @default(now()) @db.Timestamptz
+  rows   Int      @default(0)
+  ok     Boolean
+  note   String?
+
+  @@index([tbl, id])
+  @@map("dist_sync_run")
 }
