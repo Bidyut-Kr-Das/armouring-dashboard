@@ -61,6 +61,21 @@ describe("the rules table", () => {
   });
 });
 
+describe("contractor payment control (phase P3)", () => {
+  const c1 = async () => (await rows("dist-contractors")).find((r) => r.contractor === "Contractor One")!;
+  it("a contractor billed above ERP consumption reads Ask the MD until the MD waives the flag; a payment after the flag shows", async () => {
+    expect((await rows("dist-contractors")).map((r) => [r.contractor, r.payCheck])).toEqual([["Contractor Two", "No gap"], ["Contractor One", "Billed above ERP consumption – not flagged yet"]]);
+    await approve("DP-B-01");
+    await runFlags(db);
+    expect(await c1()).toMatchObject({ payCheck: "Ask the MD before paying (DP-B-01)", approvedBy: null, paidAfterFlag: null }); // CP1 was paid on 02-Oct-26, before the flag
+    await db.pg.exec(`INSERT INTO dist_contractor_payment (id, contractor_id, project_id, date, amount) VALUES ('CP9', 'C1', 'P1', (now() AT TIME ZONE 'Asia/Kolkata')::date + 1, 500000)`);
+    expect(await c1()).toMatchObject({ payCheck: "Ask the MD before paying (DP-B-01)", paidAfterFlag: 5 }); // Rs 5 lakh released past the flag without the MD
+    const [{ id }] = (await rows("dist-flags", "open")) as { id: number }[];
+    await flagAct(db, { id, act: "waive", text: "Measured at site", who: "md@example.com" });
+    expect(await c1()).toMatchObject({ payCheck: "MD approved", approvedBy: "md@example.com", paidAfterFlag: null });
+  });
+});
+
 describe("flags", () => {
   it("nothing is flagged until the MD approves a rule", async () => {
     expect(await runFlags(db)).toEqual({ rules: 0, failing: 0, raised: 0, closed: 0 });

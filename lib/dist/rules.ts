@@ -13,7 +13,8 @@ export type Condition = { days?: number | null; proposedDays?: number; enforced?
 export type Rule = { id: number; code: string; topic: string; rule: string; condition: Condition; onFail: string; status: string };
 export const RULE_STATUSES = ["proposed", "approved", "off"] as const;
 
-const ITEM_GAPS = q`(SELECT contractor_id, project_id, item_code, sum(billed) AS billed, sum(consumed) AS consumed
+/** Contractor bill quantity against ERP consumption, per contractor, project and item (DP-B-01). */
+export const ITEM_GAPS = q`(SELECT contractor_id, project_id, item_code, sum(billed) AS billed, sum(consumed) AS consumed
   FROM (SELECT contractor_id, project_id, item_code, qty AS billed, 0 AS consumed FROM dist_contractor_bill WHERE item_code IS NOT NULL AND qty IS NOT NULL
         UNION ALL SELECT contractor_id, project_id, item_code, 0, consumed_qty FROM dist_consumption WHERE contractor_id IS NOT NULL) x GROUP BY 1, 2, 3)`;
 const PAID = q`(SELECT contractor_id, project_id, sum(billed) AS billed, sum(paid) AS paid

@@ -4,6 +4,7 @@
 // SQL over the dist_* tables, so tests/dist/tables.test.ts runs every source on PGlite against the migration.
 import { Prisma } from "../generated/prisma/client.ts";
 import { rolesWith } from "../access/roles.ts";
+import { ITEM_GAPS } from "../dist/rules.ts";
 import type { ColumnDef, SqlTableDef } from "./defs.ts";
 import type { PageSize, Tone } from "./shared.ts";
 
@@ -165,17 +166,28 @@ export const DIST_TABLES = {
     () => q`(SELECT f.id, f.advice_no AS "adviceNo", coalesce(p.name, f.project_id) AS project, ${L(q`f.amount`)} AS amount, f.status FROM dist_fund_allocation f LEFT JOIN dist_project p ON p.id = f.project_id) t`,
   ),
   // Contractor-wise (pages 8, 9, 11): bills, paid, outstanding, excess paid, fund requirement (0 for one paid beyond his bills, DP-B-02).
+  // Phase P3, "pay only for what ERP says was consumed": a contractor billed above ERP consumption reads "Ask the MD before paying"
+  // until the MD waives his DP-B-01 flag (the MD's yes, logged); "Paid after the flag" is what ERP shows paid on a later day while the
+  // flag was open – the phase's own check ("no payment released past a DP-B-01 flag without MD").
+  // shortcut: the website cannot stop a payment (ERP releases it) and sets no hold by itself – open point 6; use dist_contractor_payment.on_hold when that is decided.
   "dist-contractors": def(
     "dist-contractors", "Contractors by project",
     [text("contractor", "Contractor"), yes("withMaterial", "Material", ["With material", "Without material"]), text("project", "Project"), lakh("billed", "Bills received"), lakh("paid", "Paid"),
-      lakh("os", "Outstanding"), lakh("excessPaid", "Paid above bills"), lakh("fundReq", "Fund requirement"), text("id", "Key", { hidden: true })],
+      lakh("os", "Outstanding"), lakh("excessPaid", "Paid above bills"), lakh("fundReq", "Fund requirement"),
+      pick("payCheck", "Before paying", { "Ask the MD before paying (DP-B-01)": "critical", "Billed above ERP consumption – not flagged yet": "warning", "MD approved": "good" }), text("approvedBy", "MD approval by"),
+      lakh("paidAfterFlag", "Paid after the flag"), text("id", "Key", { hidden: true })],
     { key: "excessPaid", dir: "desc" }, "id",
     () => q`(
       SELECT k.contractor_id || '|' || k.project_id AS id, coalesce(c.name, k.contractor_id) AS contractor, c.with_material AS "withMaterial", coalesce(p.name, k.project_id) AS project,
-             ${L(q`k.billed`)} AS billed, ${L(q`k.paid`)} AS paid, ${L(q`k.billed - k.paid`)} AS os, ${L(q`GREATEST(k.paid - k.billed, 0)`)} AS "excessPaid", ${L(q`GREATEST(k.billed - k.paid, 0)`)} AS "fundReq"
+             ${L(q`k.billed`)} AS billed, ${L(q`k.paid`)} AS paid, ${L(q`k.billed - k.paid`)} AS os, ${L(q`GREATEST(k.paid - k.billed, 0)`)} AS "excessPaid", ${L(q`GREATEST(k.billed - k.paid, 0)`)} AS "fundReq",
+             CASE WHEN f.status = 'open' THEN 'Ask the MD before paying (DP-B-01)' WHEN f.status = 'waived' THEN 'MD approved' WHEN g.contractor_id IS NOT NULL THEN 'Billed above ERP consumption – not flagged yet' ELSE 'No gap' END AS "payCheck",
+             CASE WHEN f.status = 'waived' THEN f.closed_by END AS "approvedBy",
+             CASE WHEN f.status = 'open' THEN ${L(q`(SELECT sum(y.amount) FROM dist_contractor_payment y WHERE y.contractor_id = k.contractor_id AND y.project_id = k.project_id AND y.date > (f.raised_at AT TIME ZONE 'Asia/Kolkata')::date)`)} END AS "paidAfterFlag"
       FROM (SELECT contractor_id, project_id, sum(billed) AS billed, sum(paid) AS paid
             FROM (SELECT contractor_id, project_id, amount AS billed, 0 AS paid FROM dist_contractor_bill UNION ALL SELECT contractor_id, project_id, 0, amount FROM dist_contractor_payment) x GROUP BY 1, 2) k
-      LEFT JOIN dist_contractor c ON c.id = k.contractor_id LEFT JOIN dist_project p ON p.id = k.project_id) t`,
+      LEFT JOIN dist_contractor c ON c.id = k.contractor_id LEFT JOIN dist_project p ON p.id = k.project_id
+      LEFT JOIN (SELECT DISTINCT contractor_id, project_id FROM ${ITEM_GAPS} i WHERE billed > consumed) g ON g.contractor_id = k.contractor_id AND g.project_id = k.project_id
+      LEFT JOIN dist_flag f ON f.rule_code = 'DP-B-01' AND f.ref_key = k.contractor_id || '|' || k.project_id AND f.status <> 'done') t`,
   ),
   // Contractor bill quantity against ERP consumption, item-wise (page 16; DP-B-01).
   "dist-contractor-items": def(

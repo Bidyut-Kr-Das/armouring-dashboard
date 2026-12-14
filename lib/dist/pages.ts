@@ -51,14 +51,15 @@ export const DIST_PAGES: DistPage[] = [
   },
   {
     slug: "contractors", label: "Contractors", icon: "users", powerBi: "8 Contractor Wise, 9 Without Materials Issued Contractor, 11 Total Paid to Contractor, 16 Contractor Bill Consumption vs ERP, 18 Contractor SRN vs RA Sale",
-    summary: "Per contractor and project: bills received, paid, outstanding and fund requirement. A contractor paid beyond his bills has no fund requirement (DP-B-02). Bill quantity is set against ERP consumption item by item (DP-B-01): pay only for what ERP says was consumed.",
+    summary: "Per contractor and project: bills received, paid, outstanding and fund requirement. A contractor paid beyond his bills has no fund requirement (DP-B-02). Bill quantity is set against ERP consumption item by item (DP-B-01): pay only for what ERP says was consumed. “Before paying” says when the MD must be asked; the MD's yes is his waiver of the contractor's DP-B-01 flag (Red flags), with the reason, logged.",
     panels: [
       { table: "dist-contractors", title: "Contractors by project", subtitle: "Most paid above bills first. Filter Material for the without-material contractors", sources: ["dist_contractor", "dist_contractor_bill", "dist_contractor_payment"] },
       { table: "dist-contractor-items", title: "Contractor bill vs ERP consumption", subtitle: "Biggest gap first", sources: ["dist_contractor_bill", "dist_consumption"] },
     ],
     gaps: [
       "Contractor SRN vs RA sale (Power BI page 18): the data model has no SRN or RA sale table.",
-      "Payment hold (phase P3): whether the website may hold a contractor payment, or only flag it, is open point 6. Nothing is held from here.",
+      "Payment hold: whether the website may put a hold on a contractor payment, or only flag it, is open point 6 – to confirm. Payments are released in ERP, so the website holds nothing by itself: it says “Ask the MD before paying” and shows what was paid after the flag.",
+      "“Before paying” needs rule DP-B-01 approved (Rules) and the rule check run; until then a gap reads “not flagged yet”.",
     ],
   },
   {
