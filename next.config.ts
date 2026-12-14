@@ -7,7 +7,8 @@ const nextConfig: NextConfig = {
   // Opening the dev server from this machine's LAN address keeps hot reload working.
   allowedDevOrigins: ["192.168.1.200", "192.168.1.123"],
   // @sparticuz/chromium finds its compressed browser at run time, so the trace misses it and the card PDF fails on Vercel.
-  outputFileTracingIncludes: { "/[plant]/cards/pdf": ["./node_modules/@sparticuz/chromium/bin/**"], "/[plant]/cards/zip": ["./node_modules/@sparticuz/chromium/bin/**"] },
+  // Keys use * for the plant: Turbopack reads "[plant]" as a character class, so "/[plant]/cards/pdf" never matched (14-Dec-26).
+  outputFileTracingIncludes: { "/*/cards/pdf": ["./node_modules/@sparticuz/chromium/bin/**"], "/*/cards/zip": ["./node_modules/@sparticuz/chromium/bin/**"] },
   // Club & Run is the dashboard now; the old machine dashboard is retired and its URLs land there.
   async redirects() {
     return [
