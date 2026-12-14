@@ -3,12 +3,13 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 import type { FlowChainData } from "@/components/flow/data-shapes";
-import { DocsLink, LanLink } from "@/components/flow/lan-link";
+import { DeskLink, DocsLink, LanLink } from "@/components/flow/lan-link";
 import { FlowPage } from "@/components/flow/page";
 import { syncHeader } from "@/components/flow/sync-strip";
 import { Empty } from "@/components/ui/feedback";
 import { Badge, Panel } from "@/components/ui/panel";
 import { flowChain } from "@/lib/flow/data";
+import { deskLinks } from "@/lib/flow/types";
 import { int } from "@/lib/format";
 import { rupees } from "@/lib/sales/offer-plan";
 import { requireFlowUser } from "../../_auth";
@@ -92,7 +93,8 @@ export default async function FlowChainPage({ params }: { params: Promise<{ key:
               <Doc
                 key={e.docketNo}
                 title={e.docketNo}
-                lan={<LanLink app="terminal" number={e.docketNo} />}
+                // a mail enquiry has no docket yet (MAIL-…): it waits on the Enquiry mails page
+                lan={e.source === "mail" ? <DeskLink href={deskLinks.enquiryMails} label="Open Enquiry mails" /> : <DeskLink href={deskLinks.enquiry(e.docketNo)} label="Open enquiry" />}
                 facts={[
                   ["Date", t(e.enquiryDate)],
                   ["Party", t(e.party)],
@@ -111,7 +113,7 @@ export default async function FlowChainPage({ params }: { params: Promise<{ key:
               <Doc
                 key={no}
                 title={no}
-                lan={<LanLink app="terminal" number={no} />}
+                lan={<DeskLink href={deskLinks.quotations} label="Open Quotation history" number={no} />}
                 facts={[
                   ["Date", t(lines[0].quotationDate)],
                   ["Client", t(lines[0].client)],
@@ -132,7 +134,7 @@ export default async function FlowChainPage({ params }: { params: Promise<{ key:
               <Doc
                 key={no}
                 title={no}
-                lan={<LanLink app="terminal" number={no} />}
+                lan={<DeskLink href={deskLinks.salesContract} label="Open Sales contract" number={no} />}
                 facts={[
                   ["Date", t(lines[0].contractDate)],
                   ["LOI / PO no.", t(lines[0].partyOrderNo)],

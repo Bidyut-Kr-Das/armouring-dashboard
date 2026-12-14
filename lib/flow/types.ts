@@ -7,7 +7,6 @@
 
 /** Office-LAN apps. Links open their list pages (exact page links later); they work on the office network only. */
 export const LAN_LINKS = {
-  terminal: { url: "http://192.168.1.190:4173/", name: "LASERPOWER ENQUIRY terminal" },
   tenders: { url: "http://192.168.1.190:3126/v2/tenders", name: "Tender Executive Dashboard" },
   // Laser Power & Infra document map on the office file server (Puja, 10-Dec-26: documents stay on the office server only;
   // never copied to the cloud). `${url}chain/<key>` lists the documents of that number (contract, quotation, tender…).
@@ -17,6 +16,21 @@ export const LAN_LINKS = {
 export const lanTenderKit = (ref: string) => `${LAN_LINKS.docs.url}tender/${encodeURIComponent(ref)}`;
 export const lanTenderForms = (ref: string) => `${LAN_LINKS.docs.url}tender/${encodeURIComponent(ref)}/forms`;
 export const lanBidPack = (ref: string) => `${LAN_LINKS.docs.url}tender/${encodeURIComponent(ref)}/pack`;
+/**
+ * The pages of the LASERPOWER ENQUIRY terminal (laser-tender) are this app's own since the merge of 11-Dec-26
+ * (lib/tender/pages.ts): same site, any network. Nothing links to the old terminal (office LAN :4173) any more.
+ * No page here, so no link: the costing attachment download (/api/costing/download) and the Contract Execution report tabs.
+ */
+export const deskLinks = {
+  enquiries: "/enquiry/enquiries",
+  enquiry: (docket: string) => `/enquiry/docket/${encodeURIComponent(docket)}`,
+  enquiryEdit: (docket: string) => `/enquiry/edit/${encodeURIComponent(docket)}`,
+  costing: (docket: string) => `/quotation/costing/${encodeURIComponent(docket)}`,
+  enquiryMails: "/enquiry/mails",
+  quotations: "/quotation/history",
+  salesContract: "/contract/sales-contract",
+  report: (tab: "erp-tenders" | "erp-quotations" | "erp-contracts") => `/contract/${tab}`,
+} as const;
 export const LAN_TOOLTIP = "Opens on the office network only (LAN)";
 
 /** "Last synced" turns red when older than this (agreed 09-Dec-26: 1 hour). */

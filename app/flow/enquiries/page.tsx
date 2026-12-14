@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import type { FlowList } from "@/components/flow/data-shapes";
-import { LanLink } from "@/components/flow/lan-link";
+import { DeskLink } from "@/components/flow/lan-link";
+import { deskLinks } from "@/lib/flow/types";
 import { FlowPage, LinkSwitch } from "@/components/flow/page";
 import { inPeriod, one, periodOf, periodOptions, periodStart } from "@/components/flow/period";
 import { syncHeader } from "@/components/flow/sync-strip";
@@ -71,7 +72,6 @@ export default async function FlowEnquiriesPage({ searchParams }: { searchParams
   const shown = views.find((v) => v.current)?.label ?? "All enquiries";
 
   const [table, waitingTable] = await Promise.all([flowProps("flow-enquiries", { period }, initialFilters), flowProps("flow-enquiries-waiting", { period })]);
-  const lan = { app: "terminal", numberKey: "docketNo" } as const;
   const sync = syncHeader(["enquiries"], data.lastSynced);
   const missing = flowNotConnected("enquiries", data.lastSynced);
 
@@ -84,7 +84,7 @@ export default async function FlowEnquiriesPage({ searchParams }: { searchParams
         actions={
           <>
             <LinkSwitch label="Period" options={periodOptions(PATH, sp)} current={period} />
-            <LanLink app="terminal" />
+            <DeskLink href={deskLinks.enquiries} label="Open Enquiries" />
             <FlowViewSwitch />
           </>
         }
@@ -101,15 +101,16 @@ export default async function FlowEnquiriesPage({ searchParams }: { searchParams
           subtitle="Doubtful enquiry mails are not counted here; they wait for a person below."
           aside={<span className="num text-label text-ink-2">{int(withQuotation)} of {int(enquiries.length)} with a quotation</span>}
         >
-          <FlowTable props={{ ...table, rowLink: { path: "/enquiry/docket", key: "docketNo" } }} chain={{ docketNo: "docketNo", quotationNo: "quotationNo", contractNo: "contractNo" }} lan={lan} />
+          <FlowTable props={{ ...table, rowLink: { path: "/enquiry/docket", key: "docketNo" } }} chain={{ docketNo: "docketNo", quotationNo: "quotationNo", contractNo: "contractNo" }} />
         </Panel>
 
         <Panel
           id="waiting"
           title={`Waiting for a person (${int(waiting.length)})`}
-          subtitle="Enquiry mails the terminal was not sure about: they look like an old enquiry, or not a cable or conductor enquiry. A person decides in the terminal's Enquiry mails page."
+          subtitle="Enquiry mails the terminal was not sure about: they look like an old enquiry, or not a cable or conductor enquiry. A person decides on the Enquiry mails page."
+          aside={<DeskLink href={deskLinks.enquiryMails} label="Open Enquiry mails" />}
         >
-          {waiting.length ? <FlowTable props={waitingTable} lan={lan} /> : <Empty>No enquiry mails are waiting for a person.</Empty>}
+          {waiting.length ? <FlowTable props={waitingTable} /> : <Empty>No enquiry mails are waiting for a person.</Empty>}
         </Panel>
         </>
         )}

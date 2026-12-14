@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import type { FlowList } from "@/components/flow/data-shapes";
-import { LanLink } from "@/components/flow/lan-link";
+import { DeskLink } from "@/components/flow/lan-link";
+import { deskLinks } from "@/lib/flow/types";
 import { FlowPage, LinkSwitch } from "@/components/flow/page";
 import { inPeriod, one, periodOf, periodOptions, periodStart, sum } from "@/components/flow/period";
 import { syncHeader } from "@/components/flow/sync-strip";
@@ -42,7 +43,7 @@ export default async function FlowQuotationsPage({ searchParams }: { searchParam
         actions={
           <>
             <LinkSwitch label="Period" options={periodOptions("/flow/quotations", sp)} current={period} />
-            <LanLink app="terminal" />
+            <DeskLink href={deskLinks.quotations} label="Open Quotation history" />
             <FlowViewSwitch />
           </>
         }
@@ -54,7 +55,7 @@ export default async function FlowQuotationsPage({ searchParams }: { searchParam
           <Stat label="No contract yet" value={int(numbers.size - toContract.size)} />
         </div>
         <Panel id="quotations" title="Quotation lines">
-          <FlowTable props={table} chain={{ quotationNo: "quotationNo", tenderVrno: "tenderVrno", contractNo: "contractNo" }} lan={{ app: "terminal", numberKey: "quotationNo", docsKey: "quotationNo" }} />
+          <FlowTable props={table} chain={{ quotationNo: "quotationNo", tenderVrno: "tenderVrno", contractNo: "contractNo" }} lan={{ docsKey: "quotationNo" }} />
         </Panel>
         <Panel
           id="costing-check"

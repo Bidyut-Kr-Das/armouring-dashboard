@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import type { ContractRow, FlowList } from "@/components/flow/data-shapes";
-import { LanLink } from "@/components/flow/lan-link";
+import { DeskLink } from "@/components/flow/lan-link";
+import { deskLinks } from "@/lib/flow/types";
 import { FlowPage, LinkSwitch } from "@/components/flow/page";
 import { inPeriod, one, periodOf, periodOptions, periodStart, sum } from "@/components/flow/period";
 import { syncHeader } from "@/components/flow/sync-strip";
@@ -45,7 +46,7 @@ export default async function FlowContractsPage({ searchParams }: { searchParams
         actions={
           <>
             <LinkSwitch label="Period" options={periodOptions("/flow/contracts", sp)} current={period} />
-            <LanLink app="terminal" />
+            <DeskLink href={deskLinks.salesContract} label="Open Sales contract" />
             <FlowViewSwitch />
           </>
         }
@@ -61,7 +62,7 @@ export default async function FlowContractsPage({ searchParams }: { searchParams
           title="Contract lines"
           subtitle="Quantities in the line's unit. Mails: mails mapped to the order; opens the chain with the mail trail. MC → production order opens the plant's own chain for open lines."
         >
-          <FlowTable props={table} chain={{ contractNo: "contractNo", mails: "contractNo", quotationNo: "quotationNo", tenderVrno: "tenderVrno" }} lan={{ app: "terminal", numberKey: "contractNo", docsKey: "contractNo" }} />
+          <FlowTable props={table} chain={{ contractNo: "contractNo", mails: "contractNo", quotationNo: "quotationNo", tenderVrno: "tenderVrno" }} lan={{ docsKey: "contractNo" }} />
         </Panel>
       </FlowPage>
     </FlowFrame>

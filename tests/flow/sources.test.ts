@@ -5,7 +5,9 @@ import { diffContractLines, parseContractExecution, parseMcList, parsePendingDoc
 import { parsePowerBiHome, parsePowerBiTva } from "../../lib/flow/sources/powerbi.ts";
 import { contractCosts, parseQuotedCosts } from "../../lib/flow/sources/contract-cost.ts";
 import { mergeTenders, parseDashboardTender, parseEmd, parseExecutiveTenders, refKey } from "../../lib/flow/sources/tender-dashboard.ts";
-import { docketKey, terminalLinks } from "../../lib/flow/sources/terminal.ts";
+import { docketKey } from "../../lib/flow/sources/terminal.ts";
+import { deskLinks, LAN_LINKS } from "../../lib/flow/types.ts";
+import { tenderPage, type TenderStage } from "../../lib/tender/pages.ts";
 import { employeeLookup, parseEmployees } from "../../lib/flow/sources/employees.ts";
 
 void readSheetTab; // fetcher: exercised by the LAN probe, not here
@@ -166,9 +168,16 @@ describe("terminal links and dockets", () => {
     for (const v of ["ENQ-20799-25-26", "ENQ-20799", "ENQ 20799", "enq20799", "20799"]) expect(docketKey(v)).toBe("ENQ-20799");
     expect(docketKey("-")).toBeNull();
   });
-  it("builds per-docket page links", () => {
-    expect(terminalLinks.costing("ENQ-20799-25-26")).toBe("http://192.168.1.190:4173/costing/ENQ-20799-25-26");
-    expect(terminalLinks.report("erp-contracts")).toBe("http://192.168.1.190:4173/reports?tab=erp-contracts");
+  it("links to this app's own pages, never to the old terminal", () => {
+    expect(deskLinks.enquiry("ENQ-20799-25-26")).toBe("/enquiry/docket/ENQ-20799-25-26");
+    expect(deskLinks.enquiryEdit("PENDING-3")).toBe("/enquiry/edit/PENDING-3");
+    expect(deskLinks.costing("ENQ 20799/25")).toBe("/quotation/costing/ENQ%2020799%2F25");
+    // every list link is a page of the merged desks (lib/tender/pages.ts)
+    for (const path of [deskLinks.enquiries, deskLinks.enquiryMails, deskLinks.quotations, deskLinks.salesContract, ...(["erp-tenders", "erp-quotations", "erp-contracts"] as const).map(deskLinks.report)]) {
+      const [, stage, slug] = path.split("/");
+      expect(tenderPage(stage as TenderStage, slug), path).not.toBeNull();
+    }
+    expect(JSON.stringify(LAN_LINKS)).not.toContain(":4173");
   });
 });
 

@@ -1,7 +1,23 @@
+import Link from "next/link";
 import { LAN_LINKS, LAN_TOOLTIP } from "@/lib/flow/types";
 
-const LABEL = { terminal: "Open in terminal", tenders: "Open in tender dashboard" } as const;
+const LABEL = { tenders: "Open in tender dashboard" } as const;
 type ListApp = keyof typeof LABEL;
+
+/**
+ * A way into this app's own desk page (lib/flow/types.ts deskLinks; the terminal's pages were merged in, 11-Dec-26): same tab,
+ * any network. A list page shows the row's number beside the link, to search there.
+ */
+export function DeskLink({ href, label, number }: { href: string; label: string; number?: string | null }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <Link href={href} className="font-medium text-primary hover:underline">
+        {label}
+      </Link>
+      {number && <span className="num text-caption text-ink-2">{number}</span>}
+    </span>
+  );
+}
 
 /**
  * A row's way into the office-LAN app it came from. For now it opens the app's list page (user's choice, 09-Dec-26), so

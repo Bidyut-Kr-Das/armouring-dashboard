@@ -6,8 +6,8 @@ import { ServerDataTable, type ServerDataTableProps } from "@/components/table/s
 import { DocsLink, LanLink, TenderKitLink } from "@/components/flow/lan-link";
 import type { Row } from "@/lib/tables/shared";
 
-/** A row's way into the office LAN app it came from; docsKey / kitKey: row fields for the office-server documents and tender kit. */
-export type Lan = { app: "terminal" | "tenders"; numberKey: string; docsKey?: string; kitKey?: string };
+/** app + numberKey: a row's way into the office LAN app it came from; docsKey / kitKey: row fields for the office-server documents and tender kit. */
+export type Lan = { app?: "tenders"; numberKey?: string; docsKey?: string; kitKey?: string };
 
 const str = (v: Row[string] | undefined) => (v === null || v === undefined || v === "" ? null : String(v));
 const link = "font-medium text-accent-ink hover:underline";
@@ -71,7 +71,7 @@ export function FlowTable({
     header: "Office network (LAN)",
     cell: (r: Row) => (
       <span className="flex flex-col gap-0.5">
-        <LanLink app={lan.app} number={str(r[lan.numberKey])} />
+        {lan.app && <LanLink app={lan.app} number={lan.numberKey ? str(r[lan.numberKey]) : null} />}
         {lan.docsKey && str(r[lan.docsKey]) && <DocsLink chainKey={str(r[lan.docsKey])!} />}
         {lan.kitKey && str(r[lan.kitKey]) && <TenderKitLink tender={str(r[lan.kitKey])!} />}
       </span>
