@@ -69,7 +69,7 @@ async function insertRow(db: Db, kind: SheetKind, vals: [string, unknown][], fix
   const names = [...set.map(([k]) => k), 'master'];
   const exprs = [...set.map((_, i) => `$${i + 1}`), `'dashboard'`];
   for (const c of stamps(kind, 'CREATED')) { names.push(c.db_column); exprs.push(c.system_column!.endsWith('_BY') ? `$${set.length}` : 'now()'); }
-  if (kind === 'sales_enquiry') { names.push('docket_no'); exprs.push('next_pending_docket_no()'); } // Smartsheet issues the real docket via the mirror
+  if (kind === 'sales_enquiry') { names.push('docket_no'); exprs.push('next_pending_docket_no()'); } // laser-tender: Smartsheet issues the real docket via the mirror – not ported, the PENDING number stays
   const r = await db.query(`INSERT INTO ${table} (${names.join(', ')}) VALUES (${exprs.join(', ')}) RETURNING ${pk}::text AS pk`, set.map(([, v]) => v));
   await audit(db, actor, 'INSERT', table, r.rows[0].pk, Object.fromEntries(vals.map(([k, v]) => [k, { old: null, new: v }])));
   return r.rows[0].pk;

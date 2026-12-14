@@ -17,7 +17,7 @@ export const TENDER_PAGES: TenderPage[] = [
     summary: "Control view of all enquiries: party, docket, quotation and contract numbers, allocation, status and raw material rates." },
   // its own page app/enquiry/new (form + list; laser-tender app/enquiries/new); edit at /enquiry/edit/<docket>
   { slug: "new", table: "tq-enquiries-new", label: "New enquiry", group: "Enquiry", stage: "enquiry", icon: "file-text",
-    summary: "Add an enquiry in the dashboard (temporary PENDING docket until Smartsheet issues the real one), and the enquiries created here." },
+    summary: "Add an enquiry in the dashboard (it keeps a temporary PENDING docket; sending it to Smartsheet is not switched on), and the enquiries created here." },
   { slug: "mails", table: "tq-enquiry-mails", label: "Enquiry mails", group: "Enquiry", stage: "enquiry", icon: "mail",
     summary: "Enquiry mails as they arrive: which became a new enquiry, which belong to an existing one, and which need a person to decide." },
   { slug: "items", table: "tq-items", label: "Item wise breakup", group: "Enquiry", stage: "enquiry", icon: "layers",

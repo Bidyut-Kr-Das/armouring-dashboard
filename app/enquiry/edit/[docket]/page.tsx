@@ -52,7 +52,7 @@ export default async function EditEnquiryPage({ params, searchParams }: { params
   );
 
   const enquiry = await getForEdit(sql, "sales_enquiry", docket);
-  if (!enquiry) return shell(<Notice>Enquiry {docket} was not found. A temporary PENDING number stops working once Smartsheet has issued the real docket number.</Notice>);
+  if (!enquiry) return shell(<Notice>Enquiry {docket} was not found.</Notice>);
   const itemRow: Row | null = item && item !== "new" ? await getForEdit(sql, "item_list", item) : null;
   // laser-tender edit/page.tsx:44-48: mails read for this docket, and where its autofilled values came from
   const [mails, src] = await Promise.all([
@@ -75,7 +75,7 @@ export default async function EditEnquiryPage({ params, searchParams }: { params
 
   return shell(
     <>
-      {docket.startsWith("PENDING-") && <Notice>Temporary docket number. Smartsheet issues the real one at the next mirror run; this page then moves to the new number.</Notice>}
+      {docket.startsWith("PENDING-") && <Notice>Temporary docket number. The enquiry keeps it: sending enquiries made here to Smartsheet, which issues the real number, is not switched on.</Notice>}
       {fromMail && (
         <Notice>Created automatically from the enquiry mail. Each filled field says where its value came from; fields marked &quot;please check&quot; were read with low confidence or could not be found.</Notice>
       )}

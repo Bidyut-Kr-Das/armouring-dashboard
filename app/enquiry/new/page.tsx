@@ -29,10 +29,10 @@ export default async function NewEnquiryPage() {
       <FlowPage title="New enquiry" subtitle="Enquiries created in the dashboard, and the form to add one.">
         <NewEnquiriesTable props={created} />
         <Panel title="Add an enquiry">
-          {/* laser-tender app/enquiries/new/page.tsx:33-36 */}
+          {/* laser-tender app/enquiries/new/page.tsx:33-36, reworded: the mirror to Smartsheet (its sync/mirror_to_smartsheet.ts) is not ported */}
           <p className="mb-4 text-label text-ink-2">
-            The enquiry is saved with a temporary docket number (PENDING-n). Smartsheet issues the real docket number when the row is mirrored; it then replaces the temporary one
-            everywhere.
+            The enquiry is saved with a temporary docket number (PENDING-n) and keeps it. Sending enquiries made here to Smartsheet, which issues the real docket number, is not
+            switched on.
           </p>
           {mayWrite ? <EnquiryForm fields={fields} options={options} target={{ op: "createEnquiry" }} submitLabel="Create enquiry" /> : <p className="text-label text-ink-2">{NO_ENQUIRY_WRITE}</p>}
         </Panel>
