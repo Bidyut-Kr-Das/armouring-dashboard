@@ -17,6 +17,21 @@ Database (Prisma + Neon) is not set up yet.
 
 ## Data sources
 
+### Pending sheet access (checked 14-Dec-26, docs/khg-sheet-map.md)
+
+The app reads Google Sheets with one service account (env `GOOGLE_SERVICE_ACCOUNT_EMAIL` / `GOOGLE_SERVICE_ACCOUNT_KEY`,
+read-only scope). These sheets still answer 403 to it:
+
+| Sheet | Id | Needed for |
+|---|---|---|
+| Land Filling and Landscaping Tracker | 1U_iSHSeLGB8F7cBdZ1k80p_9jenkPCBv91ea55My64o | Cable mfg unit new › Land filling (today: the rows of a one-off read) |
+| Lintu shed civil comparison | 1TWv282SHUIrbRtLKLhG3CMEzEt14qGH4bKHFCWTU2lI | Cable mfg unit new › Lintu shed |
+| Lintu shed PEB BOQ | 1chnAnSd2vqUUJlolHmkQkEu3INlDRmTPrXd6pNu1T2Q | Cable mfg unit new › Lintu shed |
+
+To give access: the sheet's owner opens it › Share › adds the service account's email (the value of
+`GOOGLE_SERVICE_ACCOUNT_EMAIL`) as **Viewer**, with "Notify people" off. Editor is needed only once the KHG apps
+write back (branch khg-apps-live, not live). Then re-read the headers into docs/khg-sheet-map.md and run `npm run khg:sync`.
+
 Every source a card or page plans from, with the date it was taken in and its approval (MD rule: no data source
 without MD approval written here).
 
@@ -45,8 +60,9 @@ without MD approval written here).
 | SFG Data API – date_wise_rm_rate (RM rate by date) and oracle_f0e2d745 (EMP_MASTER: code, name, department, designation only) | Business Flow: Order P&L "RM cost at bill-date rates" (MC-stage BOM × rate on the bill date); quotation staff code → name for "held by" | 10-Dec-26 | Confirmed by Puja; MD approval pending |
 | LASER MFG SALE BILL, Google Sheet 1tXiJC9AZNiAAoL8mM_KxKuzrFqzuk-n3n16abJbaam0 (all invoice lines of the year), and CLAUDE COSTINGS 108aUfQhqlXK1c7Lb9Gea7d4UqW2INuACfZv2186Onus (ITEM COSTING) | Business Flow Order P&L for the financial year: revenue and freight per invoice line; quoted RM cost per km for the quoted margin | 10-Dec-26 | Confirmed by Puja; MD approval pending |
 | MD brief "Cable Manufacturing unit New" (`docs/Cable-Manufacturing-unit-New.md`, 14-Dec-26) and the MD's KHG website database script `tools/khg-db/khg-website-db.sh` (developer handover mail of 14-Dec-26) – applied as migration `20261214140000_khg_schema` (schema `khg` in this app's database) | Cable mfg unit new tab: the brief's text and the KHG website tables | 14-Dec-26 | Confirmed by Puja; MD approval pending |
-| Capital Goods Vendor Master, Google Sheet 1P3jGiGkRa4I_MLQy1l4OEd8cq5tOSa3tdZywUzscdD0 – every vendor tab, Mail Log, App – RFQ Vendors / Quotations / Vendor Contacts / Pending Items / MD Checklist / Requirement Site / Call Log / Alerts, Extruder Service Engineers (read only through the service account; `npm run khg:sync` replaces the loaded rows, nothing is written back or sent). Not shared with the service account yet: Vendor Call List and the subject trackers (next row) | Cable mfg unit new: purchase module (pending, MD checklist, requirements, items, offers, compare, quotations, mails, vendors), call list, vendors and mails per subject | 14-Dec-26 | Confirmed by Puja; MD approval pending |
+| Capital Goods Vendor Master, Google Sheet 1P3jGiGkRa4I_MLQy1l4OEd8cq5tOSa3tdZywUzscdD0 – every vendor tab, Mail Log, App – RFQ Vendors / Quotations / Vendor Contacts / Pending Items / MD Checklist / Requirement Site / Call Log / Alerts, Extruder Service Engineers (read only through the service account; `npm run khg:sync` replaces the loaded rows, nothing is written back or sent). The Vendor Call List and the subject trackers are in the next row; headers of every tab: docs/khg-sheet-map.md | Cable mfg unit new: purchase module (pending, MD checklist, requirements, items, offers, compare, quotations, mails, vendors), call list, vendors and mails per subject | 14-Dec-26 | Confirmed by Puja; MD approval pending |
 | KHG subject trackers (Developer Guide 3.3): Kharagpur Expansion – Capacity Enhancement (1Z4slaGeYNXHO0glHS5lZZvkIzJuZLKemWgB5myIfvPo), CCV Line Building (1fH7tO6RNUlNsraVkMd5z3sPUEh-LzeY8e6n9QQYLDN8), Land Filling and Landscaping (1U_iSHSeLGB8F7cBdZ1k80p_9jenkPCBv91ea55My64o), KHG – Boundary Wall Assessment (1NgEAbIgtXvXDNQ4e_A6eegPMLV5Ryb3gT8ZscOz8FoQ), Drum Storage Cage (1gdGL6EyRxwMEH_vsffEFro1eByzE4yZP82EWYyXzI34), Extruder Assembly (1RJXMlI7NsO7Out5jFXDyEMMPJdDrGHeXm0ETG6DIkPI) – gates, activities, items, meeting updates, Q&A, land filling daily entries, wall quotations and survey, cage work into schema khg (lib/khg/trackers.ts, as the MD's sheet_map), read only. Shared with the service account on 14-Dec-26 (Expansion, Building, Extruder, Boundary Wall, Drum Cage, and the Vendor Call List); Land Filling not yet – it keeps the rows of a read made through Puja's Google account that day (`npm run khg:sync -- --from <dir>`; the sync log says so). Shared as Viewer with the service account, `npm run khg:sync` refreshes them | Cable mfg unit new: Shed A/B/C layout, Cranes, Lintu shed, Land filling, Drum storage cages, Extruder assembly | 14-Dec-26 | Confirmed by Puja; MD approval pending |
+| Lintu shed civil comparison (1TWv282SHUIrbRtLKLhG3CMEzEt14qGH4bKHFCWTU2lI) and Lintu shed PEB BOQ (1chnAnSd2vqUUJlolHmkQkEu3INlDRmTPrXd6pNu1T2Q), Google Sheets – named in Puja's KHG apps brief (Task 2) of 14-Dec-26; not shared with the service account yet (see "Pending sheet access" below) | Cable mfg unit new: Lintu shed | 14-Dec-26 | Confirmed by Puja; MD approval pending |
 | Shed A, B, C full layout Rev C2 (13-Dec-2026), the MD's working drawing – its block, gate, open-point and revision data copied as is into `lib/khg-unit/shed-layout.ts` | Cable mfg unit new → Shed A/B/C layout: the drawing, points to decide, all blocks, revisions | 14-Dec-26 | Confirmed by Puja; MD approval pending |
 
 **Poly Park cards (12-Dec-26, Puja):** every Kharagpur card type and the Club & Run pages are shown for Poly Park at `/dhulagori/cards` and `/dhulagori/club-run`, on the same templates. `lib/dhulagori/cards.ts` writes the HT plan as a card issue in the dhulagori schema; its machines, sections and rates are in `prisma/data/polypark_cards_v5_rules.json` (Kharagpur card rule format). The sheet's lots are copied into the Poly Park Club & Run tables. A new version comes from the cards' "New version" button, `npm run cards:polypark`, or each `npm run sync:polypark`. Labour and drum cards say what is missing until the Poly Park roster and drum requirement exist.
