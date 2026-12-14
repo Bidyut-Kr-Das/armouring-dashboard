@@ -2893,3 +2893,172 @@ model DpChange {
   @@index([tbl, key])
   @@map("dp_changes")
 }
+
+// ── Marketing module (MD mail 14-Dec-26, docs/marketing/03-Developer-Guide.md §3) ──────────────────────────────
+// Migrations 2026121413…_marketing*. Lists are String + CHECK in the migration. The module reads and writes these
+// tables with plain SQL (lib/marketing), so the models only keep the schema in step with the migrations.
+
+/// §3.1 Tender with its extraction (§3.2), submission and result (§3.10). tender_ref default: TND-<year>-<running no.>.
+model MktTender {
+  id                 BigInt    @id @default(autoincrement())
+  tenderRef          String    @unique @default(dbgenerated("((('TND-'::text || to_char((now() AT TIME ZONE 'Asia/Kolkata'::text), 'YYYY'::text)) || '-'::text) || lpad((nextval('mkt_tender_ref_seq'::regclass))::text, 4, '0'::text))")) @map("tender_ref")
+  source             String
+  sourceId           String?   @map("source_id")
+  nitNo              String?   @map("nit_no")
+  clientName         String?   @map("client_name")
+  clientId           String?   @map("client_id")
+  company            String?
+  tenderType         String?   @map("tender_type")
+  workDescription    String?   @map("work_description")
+  productGroup       String?   @map("product_group")
+  quantity           Decimal?  @db.Decimal
+  unit               String?
+  country            String    @default("India")
+  funding            String?
+  exportFit          String?   @map("export_fit")
+  lastSubmissionDate DateTime? @map("last_submission_date") @db.Date
+  openingDate        DateTime? @map("opening_date") @db.Date
+  tenderFee          Decimal?  @map("tender_fee") @db.Decimal
+  emdAmount          Decimal?  @map("emd_amount") @db.Decimal
+  estimatedCost      Decimal?  @map("estimated_cost") @db.Decimal
+  currency           String    @default("INR")
+  bidValidityDays    Int?      @map("bid_validity_days")
+  contractPeriodDays Int?      @map("contract_period_days")
+  priceType          String?   @map("price_type")
+  documentLink       String?   @map("document_link")
+  costingAttached    Boolean?  @map("costing_attached")
+  stage              String    @default("New")
+  fitResult          String    @default("Not checked") @map("fit_result")
+  owner              String?
+  extraction         Json?
+  submittedOn        DateTime? @map("submitted_on") @db.Date
+  emdMode            String?   @map("emd_mode")
+  emdRef             String?   @map("emd_ref")
+  submissionMailId   String?   @map("submission_mail_id")
+  snapshot           Json? // R4: the row as submitted; never written again
+  result             String    @default("Awaiting")
+  resultDate         DateTime? @map("result_date") @db.Date
+  ourPrice           Decimal?  @map("our_price") @db.Decimal
+  l1Price            Decimal?  @map("l1_price") @db.Decimal
+  orderReceived      Boolean   @default(false) @map("order_received")
+  docketNo           String?   @map("docket_no")
+  contractRef        String?   @map("contract_ref")
+  createdBy          String?   @map("created_by")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy          String?   @map("updated_by")
+  updatedAt          DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+
+  decisions    MktBidDecision[]
+  certificates MktTenderCert[]
+
+  @@index([lastSubmissionDate], map: "mkt_tender_last_date_idx")
+  @@index([stage], map: "mkt_tender_stage_idx")
+  @@map("mkt_tender")
+}
+
+/// §3.8 Bid / No bid proposal and the approver's decision (R9).
+model MktBidDecision {
+  id         BigInt    @id @default(autoincrement())
+  tenderId   BigInt    @map("tender_id")
+  tender     MktTender @relation(fields: [tenderId], references: [id], onDelete: Cascade)
+  proposal   String
+  reason     String
+  proposedBy String    @map("proposed_by")
+  proposedOn DateTime  @default(now()) @map("proposed_on") @db.Timestamptz
+  decision   String?
+  decidedBy  String?   @map("decided_by")
+  decidedOn  DateTime? @map("decided_on") @db.Timestamptz
+  note       String?
+
+  @@index([tenderId], map: "mkt_bid_decision_tender_idx")
+  @@map("mkt_bid_decision")
+}
+
+/// §3.5, R7: source and verification of a performance certificate (performance_certificates.id; no relation: that table is replaced whole by its sync).
+model MktCertVerification {
+  certificateId      String    @id @map("certificate_id")
+  issuerName         String?   @map("issuer_name")
+  issuerDesignation  String?   @map("issuer_designation")
+  receivedVia        String?   @map("received_via")
+  sourceMailId       String?   @map("source_mail_id")
+  verificationStatus String    @default("Received") @map("verification_status")
+  verifiedBy         String?   @map("verified_by")
+  verifiedOn         DateTime? @map("verified_on") @db.Date
+  verificationMethod String?   @map("verification_method")
+  updatedBy          String?   @map("updated_by")
+  updatedAt          DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@map("mkt_cert_verification")
+}
+
+/// Certificates going with a bid (R7: only verified ones).
+model MktTenderCert {
+  tenderId      BigInt    @map("tender_id")
+  tender        MktTender @relation(fields: [tenderId], references: [id], onDelete: Cascade)
+  certificateId String    @map("certificate_id")
+  attachedBy    String?   @map("attached_by")
+  attachedAt    DateTime  @default(now()) @map("attached_at") @db.Timestamptz
+
+  @@id([tenderId, certificateId])
+  @@map("mkt_tender_cert")
+}
+
+/// §3.6 Certificate collection drive: one request per past supply (customer + PO + item schedule).
+model MktCertRequest {
+  id              BigInt    @id @default(autoincrement())
+  partyName       String    @map("party_name")
+  partyRefNo      String    @default("") @map("party_ref_no")
+  itemSchedule    String    @default("") @map("item_schedule")
+  customerContact String?   @map("customer_contact")
+  requestedOn     DateTime? @map("requested_on") @db.Date
+  requestMailId   String?   @map("request_mail_id")
+  reminderCount   Int       @default(0) @map("reminder_count")
+  lastReminderOn  DateTime? @map("last_reminder_on") @db.Date
+  status          String    @default("To request")
+  owner           String?
+  createdBy       String?   @map("created_by")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy       String?   @map("updated_by")
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@unique([partyName, partyRefNo, itemSchedule])
+  @@map("mkt_cert_request")
+}
+
+/// §3.14 Export repeat buyers (watchlist).
+model MktExportBuyer {
+  id               BigInt   @id @default(autoincrement())
+  country          String
+  utility          String
+  lastPurchase     String?  @map("last_purchase")
+  lastTenderStatus String?  @map("last_tender_status")
+  note             String?
+  link             String?
+  registerStatus   String?  @map("register_status")
+  createdBy        String?  @map("created_by")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy        String?  @map("updated_by")
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@map("mkt_export_buyer")
+}
+
+/// §3.15 Management Action Tracker.
+model MktAction {
+  id             BigInt    @id @default(autoincrement())
+  area           String
+  action         String
+  owner          String?
+  amountOrCount  String?   @map("amount_or_count")
+  ageTrigger     String?   @map("age_trigger")
+  nextAction     String?   @map("next_action")
+  dueDate        DateTime? @map("due_date") @db.Date
+  status         String    @default("Pending")
+  managementNote String?   @map("management_note")
+  createdBy      String?   @map("created_by")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy      String?   @map("updated_by")
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@map("mkt_action")
+}

@@ -4,6 +4,7 @@
 // A page is listed once. Paths are under /<plant> unless `abs` (Business Flow and admin pages are company-wide).
 import type { PlantId } from "./plants.ts";
 import { tenderSide } from "./tender/pages.ts";
+import { marketingSide } from "./marketing/pages.ts";
 import { KHG_SECTIONS } from "./khg-unit/sections.ts";
 
 /** Icon names the sidebar knows (components/dash/sidebar.tsx maps them to lucide icons). */
@@ -79,6 +80,8 @@ const flow = (label: string, path: string): SubTab => ({ label, path, abs: true,
 
 /** The stages for one plant: the same for every plant (user, 12-Dec-26) except Cable mfg unit new, Kharagpur only (user, 14-Dec-26); a plant's extra pages (lib/plants.ts) are hidden, reachable by URL. */
 export const stages = (plant: PlantId): Stage[] => [
+  // Before an enquiry: tender to bid (MD mail 14-Dec-26, Marketing module; Developer Guide §2: placed before Enquiry).
+  { key: "marketing", label: "0 Marketing", subs: [{ label: "Marketing desk", path: "/marketing", abs: true, icon: "file-text", side: marketingSide() }, flow("Tender flow", "/flow/tenders")] },
   { key: "enquiry", label: "1 Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" }] },
   { key: "quotation", label: "2 Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" }] },
   {
