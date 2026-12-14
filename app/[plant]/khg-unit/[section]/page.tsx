@@ -2,11 +2,15 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Panel } from "@/components/ui/panel";
 import { ServerTable } from "@/components/table/server-table";
-import { khgStatus, type KhgStatus } from "@/lib/khg/status";
+import { khgStatus, type KhgLoad, type KhgStatus } from "@/lib/khg/status";
 import { sectionOf } from "@/lib/khg-unit/data";
 import { KHG_SECTIONS, tabsKey, type KhgSection } from "@/lib/khg-unit/sections";
 import { plantOf } from "@/lib/plant-request";
 import type { KHG_TABLES } from "@/lib/tables/defs-khg";
+import { ShedPlan } from "@/components/khg/shed-plan";
+import { OPEN, REVS } from "@/lib/khg-unit/shed-layout";
+
+type KhgTable = keyof typeof KHG_TABLES;
 import { KhgShell, SubjectPanel } from "../_shell";
 
 // Cable mfg unit new – one sub-head (Puja, 14-Dec-26): its section of the MD's brief "Cable Manufacturing unit New"
@@ -22,24 +26,42 @@ export async function generateMetadata({ params }: { params: Promise<{ section: 
 
 const when = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 
-/** Where this page's data comes from: the last load, what was skipped, and the trackers not shared with the app yet. */
+const skippedText = (l: KhgLoad) => {
+  const e = Object.entries(l.skipped);
+  return e.length ? ` Not loaded: ${e.map(([why, n]) => `${n} × ${why}`).join("; ")}.` : "";
+};
+
+/** Where this page's data comes from: the last loads, what was skipped, and the trackers not shared with the app yet. */
 function Sources({ x, st }: { x: KhgSection; st: KhgStatus | null }) {
   const notShared = (x.trackers ?? []).filter((t) => !t.shared);
-  const skipped = Object.entries(st?.skipped ?? {});
+  const vm = st?.vendorMaster, tr = st?.trackers;
   return (
     <Panel id="sources" title="Data sources" subtitle="Read only from the sheets; the sheets stay the source of truth">
       <ul className="space-y-1 text-label">
-        <li>
-          {st?.loadedAt ? `Capital Goods Vendor Master loaded ${when(st.loadedAt)} IST (npm run khg:sync).` : "Not loaded yet: run npm run khg:sync."}
-          {skipped.length > 0 && ` Not loaded: ${skipped.map(([why, n]) => `${n} × ${why}`).join("; ")}.`}
-        </li>
+        <li>{vm ? `Capital Goods Vendor Master loaded ${when(vm.at)} IST (npm run khg:sync).${skippedText(vm)}` : "Capital Goods Vendor Master not loaded yet: run npm run khg:sync."}</li>
+        {x.groups && <li>{tr ? `${tr.source} – loaded ${when(tr.at)} IST.${skippedText(tr)}` : "Subject trackers not loaded yet."}</li>}
         {notShared.map((t) => (
           <li key={t.sheetId} className="text-warning">
-            {t.name}: not shared with the app&apos;s Google service account yet, so its rows are not loaded. Shared as Viewer, it loads with the next sync.
+            {t.name}: not shared with the app&apos;s Google service account yet, so npm run khg:sync cannot refresh it. Shared as Viewer, it loads with every sync.
           </li>
         ))}
       </ul>
     </Panel>
+  );
+}
+
+/** One subject tracker group: gates, activities, open points, items required, meeting updates. */
+function TrackerGroup({ g, T }: { g: NonNullable<KhgSection["groups"]>[number]; T: (name: KhgTable, key?: string) => React.ReactNode }) {
+  const id = g.key.replace(/[^a-z]/gi, "-").toLowerCase();
+  if (g.activitiesOnly) return <Panel id={`act-${id}`} title={g.title} subtitle="Activities, with status, delay and the last meeting update">{T("khg-activities", g.key)}</Panel>;
+  return (
+    <>
+      <Panel id={`gates-${id}`} title={`${g.title} – gates`} subtitle="Activities per gate: completed, overdue, red; Closed when every activity is complete">{T("khg-gates", g.key)}</Panel>
+      <Panel id={`act-${id}`} title={`${g.title} – activities`} subtitle="Status, delay (from the plan dates), RAG, blocker, next action and the last meeting update">{T("khg-activities", g.key)}</Panel>
+      <Panel id={`open-${id}`} title={`${g.title} – open for the next meeting`} subtitle="Open questions, and red / amber or blocked activities">{T("khg-open-points", g.key)}</Panel>
+      <Panel id={`items-${id}`} title={`${g.title} – items required`} subtitle="Required, available and balance">{T("khg-items-required", g.key)}</Panel>
+      <Panel id={`mtg-${id}`} title={`${g.title} – meeting updates`} subtitle="Meeting Updates tab: every update from the review meetings, newest first">{T("khg-meeting-updates", g.key)}</Panel>
+    </>
   );
 }
 
@@ -52,10 +74,39 @@ export default async function KhgUnitSection({ params }: { params: Promise<{ pla
   if (!x || !s || plant !== "kgp") notFound(); // Kharagpur only (user, 14-Dec-26)
   const st = await khgStatus();
   const key = tabsKey(x);
-  const T = (name: keyof typeof KHG_TABLES, scoped = false) => <ServerTable name={name} machineCode="KGP" scopeKey={scoped && key ? key : undefined} />;
+  const T = (name: KhgTable, scope?: string) => <ServerTable name={name} machineCode="KGP" scopeKey={scope || undefined} />;
   return (
     <KhgShell plant={plant} title={x.label}>
       <SubjectPanel s={s} />
+      {x.layout && (
+        <>
+          <Panel id="drawing" title={`Shed A, B, C full layout – ${REVS[REVS.length - 1][0]}`} subtitle="The MD's working drawing, to scale in metres: tap a block for its size and notes. Draft for discussion; not sent to anyone">
+            <ShedPlan />
+          </Panel>
+          <Panel id="decide" title="Points to decide on this drawing">
+            <ol className="list-decimal space-y-1 pl-5 text-md">{OPEN.map((o) => <li key={o}>{o}</li>)}</ol>
+          </Panel>
+          <Panel id="blocks" title="All blocks" subtitle="Sizes are typical estimates (length × width, metres) until vendor drawings come">{T("khg-shed-blocks")}</Panel>
+          <Panel id="revisions" title="Revisions">
+            <ul className="space-y-1 text-md">{[...REVS].reverse().map(([r, t]) => <li key={r + t}><b>{r}</b>: {t}</li>)}</ul>
+          </Panel>
+        </>
+      )}
+      {x.cages && (
+        <>
+          <Panel id="cages" title="Cages A, B, C, M" subtitle="Handed over, ready for handover or in progress; the holder answers for damage repairs">{T("khg-cage-status")}</Panel>
+          <Panel id="cage-work" title="Cage work" subtitle="Cage Work tab: every stage of every cage">{T("khg-cage-work")}</Panel>
+        </>
+      )}
+      {x.landfill && (
+        <>
+          <Panel id="lf-entries" title="Land filling – daily entries" subtitle="One row per vehicle / bill: quantity, rate, freight and amount">{T("khg-lf-entries")}</Panel>
+          <Panel id="lf-cost" title="Spent against the requirement estimate" subtitle="Daily entries against Requirements (quantity × confirmed rate)">{T("khg-lf-cost")}</Panel>
+          <Panel id="wall-quotes" title="Boundary wall (Sun City side) – quotations" subtitle="KHG – Boundary Wall Assessment: per metre, lowest first">{T("khg-wall-quotations")}</Panel>
+          <Panel id="wall-segments" title="Boundary wall – segment survey" subtitle="Segment Survey tab (blank in the sheet so far)">{T("khg-wall-segments")}</Panel>
+        </>
+      )}
+      {x.groups?.map((g) => <TrackerGroup key={g.key} g={g} T={T} />)}
       {x.purchase && (
         <>
           <Panel id="pending" title="Pending items" subtitle="App – Pending Items. Needs the MD = open with no decision yet. Approve is not send: nothing is sent from here">{T("khg-pending")}</Panel>
@@ -71,8 +122,8 @@ export default async function KhgUnitSection({ params }: { params: Promise<{ pla
       )}
       {x.tabs && (
         <>
-          <Panel id="vendors" title="Vendors" subtitle={x.tabs.join(" · ")}>{T("khg-vendors", true)}</Panel>
-          <Panel id="mails" title="Mails to these vendors" subtitle="Mail Log rows of the vendors above">{T("khg-mails", true)}</Panel>
+          <Panel id="vendors" title="Vendors" subtitle={x.tabs.join(" · ")}>{T("khg-vendors", key)}</Panel>
+          <Panel id="mails" title="Mails to these vendors" subtitle="Mail Log rows of the vendors above">{T("khg-mails", key)}</Panel>
         </>
       )}
       {x.engineers && <Panel id="engineers" title="Extruder service engineers" subtitle="Individuals: no contact without MD approval">{T("khg-engineers")}</Panel>}

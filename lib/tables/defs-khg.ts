@@ -4,6 +4,7 @@
 // Tables scoped by vendor tab take `scope.key` = tab names joined by "|" (blank = every tab).
 import { Prisma } from "../generated/prisma/client.ts";
 import type { ColumnDef, SqlTableDef, TableScope } from "./defs.ts";
+import { KHG_LAYOUT_TABLES, KHG_SITE_TABLES } from "./defs-khg-sites.ts";
 
 const ROLES = ["admin", "director"] as const;
 const def = (d: Omit<SqlTableDef, "roles">): SqlTableDef => ({ ...d, roles: ROLES });
@@ -347,7 +348,9 @@ export const KHG_TABLES = {
     tiebreak: Prisma.sql`"id" DESC`,
     defaultSize: 25,
   }),
-} satisfies Record<string, SqlTableDef>;
+  ...KHG_SITE_TABLES,
+  ...KHG_LAYOUT_TABLES,
+};
 
 export const KHG_TABLE_NAMES = Object.keys(KHG_TABLES) as (keyof typeof KHG_TABLES)[];
 export type { ColumnDef };
