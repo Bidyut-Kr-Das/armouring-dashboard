@@ -51,7 +51,7 @@ export const keyOf = (header: string) =>
  * A page straight from one synced Google Sheet tab (sheet_snapshot), as laser-tender's snap(): its headers as columns,
  * in sheet order (`newestFirst`: highest row first, for appended form responses). `labels` renames a header on the page.
  */
-function snap(name: string, title: string, sheet: string, tab: string, headers: string[], o: { newestFirst?: boolean; labels?: (h: string) => string; roles?: readonly string[] } = {}): SqlTableDef {
+function snap(name: string, title: string, sheet: string, tab: string, headers: string[], o: { newestFirst?: boolean; labels?: (h: string) => string; roles?: readonly string[]; /** headers holding a web link */ links?: readonly string[] } = {}): SqlTableDef {
   const keys = headers.map(keyOf);
   if (new Set(keys).size !== keys.length) throw new Error(`${name}: two headers give the same key`);
   const cols = headers.map((h, i) => Prisma.sql`data->>${h} AS ${Prisma.raw(`"${keys[i]}"`)}`);
@@ -59,7 +59,7 @@ function snap(name: string, title: string, sheet: string, tab: string, headers: 
     name,
     title,
     source: () => Prisma.sql`(SELECT row_no AS "rowNo", ${Prisma.join(cols)} FROM sheet_snapshot WHERE sheet_key = ${sheet} AND tab_name = ${tab}) t`,
-    columns: [hidden("rowNo"), ...headers.map((h, i) => text(keys[i], o.labels ? o.labels(h) : h))],
+    columns: [hidden("rowNo"), ...headers.map((h, i) => text(keys[i], o.labels ? o.labels(h) : h, o.links?.includes(h) ? { link: true } : {}))],
     defaultOrder: Prisma.raw(`"rowNo" ${o.newestFirst ? "DESC" : "ASC"}`),
     defaultSort: null,
     tiebreak: Prisma.sql`"rowNo" ASC`,
@@ -209,7 +209,7 @@ export const TENDER_TABLES = {
       text("tenderPurchase", "Tender / Purchase / Budgetary / Laser Tender", { search: false }),
       text("itemName", "Item Name"),
       text("tenderQty", "Tender Qty", { search: false }),
-      text("attachment", "Attachment", { search: false }),
+      text("attachment", "Attachment", { search: false, link: true }),
       text("priceBasis", "Price Basis", { search: false }),
       text("rawMaterials", "Raw Materials / Rate (₹/kg)", { search: false }),
     ],
@@ -354,9 +354,9 @@ export const TENDER_TABLES = {
   // shortcut: the certificate number does not open the PDF yet (laser-tender serves it from the office file server, app/api/type-test/file); add that route when the files move.
   "tq-type-test": snap("tq-type-test", "Type test", "TYPE_TEST_LEDGER", "TTR JIST", TYPE_TEST_COLS),
   "tq-approved-gtp": snap("tq-approved-gtp", "Pre-approved GTP", "PRE_APPROVED_GTP", "Pree approved GTP", ["ITEM CODE", "Item Name", "Utility", "STATE", "Country",
-    "Project schem", "APPROVAL STATUS", "STATUS", "Attachment Type", "Contract Number", "GTP ATTACHMENT", "Timestamp"], { newestFirst: true }),
+    "Project schem", "APPROVAL STATUS", "STATUS", "Attachment Type", "Contract Number", "GTP ATTACHMENT", "Timestamp"], { newestFirst: true, links: ["GTP ATTACHMENT"] }),
   "tq-mail-documents": snap("tq-mail-documents", "Mail documents", "MAIL_DOCUMENTS", "→ Asmita Mallick", ["Mail date", "Company", "Type", "Status", "File name", "Client",
-    "Mail subject", "Docket no.", "PO no.", "App", "Drive link", "Mail link"]),
+    "Mail subject", "Docket no.", "PO no.", "App", "Drive link", "Mail link"], { links: ["Drive link", "Mail link"] }),
   // Touhid's link: the newest row for the same docket in the costing upload form (COST_UPLOAD); without one, the text from Claude's sheet.
   "tq-costing-sheets": def({
     name: "tq-costing-sheets",
@@ -374,8 +374,8 @@ export const TENDER_TABLES = {
           ORDER BY 1, row_no DESC) u ON u.docket = upper(btrim(c.data->>'ENQ Docket No'))
       WHERE c.sheet_key = 'CLAUDE_COSTINGS' AND c.tab_name = 'CLAUDE COSTING SHEETS' AND coalesce(c.data->>'ENQ Docket No', '') <> '') t`,
     columns: [hidden("rowNo"), text("docket", "Docket"), text("party", "Party"), text("utility", "Utility"), text("quotationNo", "Quotation no."),
-      text("itemsCosted", "Items costed", { search: false }), text("claudeSheet", "Claude costing sheet", { search: false }),
-      text("touhidSheet", "Touhid costing sheet", { search: false }), text("touhidApproval", "Touhid approval"), text("reviewStatus", "Review status")],
+      text("itemsCosted", "Items costed", { search: false }), text("claudeSheet", "Claude costing sheet", { search: false, link: true }),
+      text("touhidSheet", "Touhid costing sheet", { search: false, link: true }), text("touhidApproval", "Touhid approval"), text("reviewStatus", "Review status")],
     defaultOrder: Prisma.sql`"rowNo" DESC`,
     defaultSort: null,
     tiebreak: Prisma.sql`"rowNo" DESC`,
@@ -412,7 +412,7 @@ export const TENDER_TABLES = {
              p."partyReferenceNo" AS "partyReferenceNo", o.serial AS "duplicateOf",
              (SELECT nullif(count(DISTINCT s."saleBillNumber"), 0) FROM "_CertSupplyHistory" l JOIN "SupplyHistory" s ON s.id = l."B" WHERE l."A" = p.id)::int AS "saleBills"
       FROM performance_certificates p LEFT JOIN performance_certificates o ON o.id = p."duplicateOfId") t`,
-    columns: [{ key: "serial", label: "Serial", kind: "number", format: "int" }, text("certificate", "Certificate"), text("certificateUrl", "Certificate file", { search: false }),
+    columns: [{ key: "serial", label: "Serial", kind: "number", format: "int" }, text("certificate", "Certificate"), text("certificateUrl", "Certificate file", { search: false, link: true }),
       text("party", "Party"), text("utilityOrClient", "Utility / client"), text("utilityNames", "Utility names"), text("itemSchedule", "Item schedule"),
       text("useNotUse", "Use / not use", { search: false }), dayCol("issueDate", "Issue date"), dayCol("signingDate", "Signing date"),
       text("partyReferenceNo", "Party reference no."), { key: "duplicateOf", label: "Duplicate of", kind: "number", format: "int" },

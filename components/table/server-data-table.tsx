@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ClientColumn } from "@/lib/tables/defs";
 import type { TableParams } from "@/lib/tables/params";
 import { clampPage, createLatest, createSync, debounce, tableUrl } from "@/lib/tables/client";
-import { BLANK, FACET_PAGE, PAGE_SIZES, type FacetOption, type Row, type Tone } from "@/lib/tables/shared";
+import { BLANK, FACET_PAGE, isWebLink, PAGE_SIZES, type FacetOption, type Row, type Tone } from "@/lib/tables/shared";
 import { int, km, shortDay, time } from "@/lib/format";
 import { Stat } from "@/components/ui/panel";
 import { DataTable } from "./data-table";
@@ -51,11 +51,22 @@ export function ToneBadge({ tone, children }: { tone: Tone; children: ReactNode 
   return <span className={cn("inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium", TONES[tone])}>{children}</span>;
 }
 
-/** A column's own cell, with its link or badge when the column has `href` or `tones`. */
+/** A column's own cell, with its link or badge when the column has `href`, `link` or `tones`. */
 function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; plant: string }) {
   const value = row[column.key];
   const cell = <Cell column={column} value={value} />;
   if (value === null || value === undefined || value === "") return cell;
+  // laser-tender app/reports/page.tsx:95-99: a cell that is only a web link opens in a new tab.
+  if (column.link && isWebLink(value))
+    return (
+      <a href={value.trim()} target="_blank" rel="noopener noreferrer" title={value} className="whitespace-nowrap font-medium text-accent-ink hover:underline">
+        Open<span aria-hidden> ↗</span>
+        <span className="sr-only">
+          {" "}
+          {column.label} (new tab)
+        </span>
+      </a>
+    );
   if (column.tones) return <ToneBadge tone={column.tones[String(value)] ?? "neutral"}>{cell}</ToneBadge>;
   const target = column.hrefKey ? row[column.hrefKey] : value;
   if (column.href && target !== null && target !== undefined && target !== "")

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { TABLES, withColumns } from "../../lib/tables/defs.ts";
+import { clientColumns, TABLES, withColumns } from "../../lib/tables/defs.ts";
 import { keyOf, TENDER_TABLES } from "../../lib/tables/defs-tender.ts";
 import { TENDER_PAGES, TENDER_STAGES, tenderSide } from "../../lib/tender/pages.ts";
 import { cleanSummary } from "../../lib/tender/page-summary.ts";
 import { rolesWith } from "../../lib/access/roles.ts";
 import { mayRead, sheetRows } from "../../lib/tables/handlers.ts";
+import { isWebLink } from "../../lib/tables/shared.ts";
 
 const ASSET = [...new Set([...rolesWith("view.asset"), ...rolesWith("view.all")])];
 
@@ -83,6 +84,19 @@ describe("contract, logistics and asset desks (laser-tender merge, part 2)", () 
       ["=A1", 2.5, "Open"],
       ["", "", "Done"],
     ]);
+  });
+
+  it("web links: only a whole http(s) address is a link; the link columns are marked and reach the browser; the export keeps the address", () => {
+    for (const v of ["https://drive.google.com/file/d/abc/view", "http://example.com/a?b=1", "  HTTPS://EXAMPLE.COM/x "]) expect(isWebLink(v)).toBe(true);
+    for (const v of ["javascript:alert(1)", "ftp://example.com/a", "ENC1.aa.bb.cc", "see https://example.com", "https://example.com and more", "https://", "Z:\\COSTING\\a.xlsx", "", null, 5])
+      expect(isWebLink(v)).toBe(false);
+    const links = (name: keyof typeof TENDER_TABLES) => clientColumns(TENDER_TABLES[name]).filter((c) => c.link).map((c) => c.label);
+    expect(links("tq-approved-gtp")).toEqual(["GTP ATTACHMENT"]);
+    expect(links("tq-mail-documents")).toEqual(["Drive link", "Mail link"]);
+    expect(links("tq-costing-sheets")).toEqual(["Claude costing sheet", "Touhid costing sheet"]);
+    expect(links("tq-performance")).toEqual(["Certificate file"]);
+    expect(links("tq-enquiries")).toEqual(["Attachment"]);
+    expect(sheetRows([{ key: "u", label: "Drive link", kind: "text", link: true }], [{ u: "https://example.com/a" }])[1]).toEqual(["https://example.com/a"]);
   });
 
   it("adds the columns a definition finds when served (car tabs: headers the sheet added later)", async () => {

@@ -39,6 +39,7 @@ import { ENQUIRY_WRITE_TABLES } from "./defs-enquiry-write.ts";
 // MORE (column fields, ServerTable props):
 //   - Link:   { key: "prodOrder", ..., href: "/factory/orders" }  -> /<plant>/factory/orders/<value>. `hrefKey: "id"` links
 //             by another column's value; give that column `hidden: true` if it is not to be shown (it is still fetched).
+//   - Web link: { key: "driveLink", ..., link: true } -> an http(s) value shows as "Open" (new tab); the export keeps the address.
 //   - Tones:  { key: "status", ..., tones: { Late: "critical", "Due soon": "warning", Done: "good" } } -> badge per value.
 //   - Scope:  <ServerTable name="order-drums" machineCode="KGP" scopeKey={prodOrder} /> -> `scope.key` in source/rows,
 //             always bound: source: ({ key }) => Prisma.sql`(... WHERE prod_order = ${key}) t`. `machine` stays the plant.
@@ -77,6 +78,8 @@ export type ColumnDef = {
   href?: string;
   /** With `href`: link by this column's value instead of the cell's own (e.g. an id behind a readable label). */
   hrefKey?: string;
+  /** The value is a web address: an http(s) value shows as "Open" and opens in a new tab; any other value stays plain text. */
+  link?: boolean;
   /** The cell is a status word: its badge tone by value. Status is always a word, never colour alone. */
   tones?: Readonly<Record<string, Tone>>;
   /** Fetched and usable by `hrefKey` or a custom cell, but not shown and not in the column picker. */
@@ -309,6 +312,6 @@ export type TableName = keyof typeof TABLES;
 export const isTableName = (s: string): s is TableName => Object.hasOwn(TABLES, s);
 
 /** What the browser needs to draw the table. No SQL crosses to the client. */
-export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "words" | "edit" | "search" | "href" | "hrefKey" | "tones" | "hidden">;
+export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "words" | "edit" | "search" | "href" | "hrefKey" | "link" | "tones" | "hidden">;
 export const clientColumns = (def: TableDef): ClientColumn[] =>
-  def.columns.map(({ key, label, kind, format, words, edit, search, href, hrefKey, tones, hidden }) => ({ key, label, kind, format, words, edit, search, href, hrefKey, tones, hidden }));
+  def.columns.map(({ key, label, kind, format, words, edit, search, href, hrefKey, link, tones, hidden }) => ({ key, label, kind, format, words, edit, search, href, hrefKey, link, tones, hidden }));

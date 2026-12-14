@@ -9,6 +9,17 @@ export const BLANK = "";
 /** Filter choices sent per request; "Show more" asks for the next lot. */
 export const FACET_PAGE = 50;
 
+/** A value that is one web address (http or https) and nothing else. Only these are ever shown as a link (laser-tender app/reports/page.tsx:12 isLink). */
+export function isWebLink(v: unknown): v is string {
+  if (typeof v !== "string" || !/^https?:\/\/\S+$/i.test(v.trim())) return false;
+  try {
+    new URL(v.trim());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** One table row as it crosses to the browser. */
 export type Row = Record<string, string | number | boolean | null>;
 export type FacetOption = { value: string; count: number };
