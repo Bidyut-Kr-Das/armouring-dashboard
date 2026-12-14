@@ -13,10 +13,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const issue = q.get("issue") ?? "";
   const v5 = /^v5-([1-8])$/.exec(card)?.[1]; // one of the 8 cards (guides v1, 26-Nov-26)
   const part = /^p-(1[0-5])$/.exec(card)?.[1]; // Parts 10–15 (MD 12-Dec-26)
-  if ((!CARDS.has(card) && !v5 && !part) || !/^\d*$/.test(issue)) return new Response("Unknown card", { status: 400 });
+  const pva = card === "pva"; // Plan vs Actual of one date (MD 12-Dec-26, PROVISIONAL)
+  const date = q.get("date") ?? "";
+  if ((!CARDS.has(card) && !v5 && !part && !pva) || !/^\d*$/.test(issue) || (pva && !/^\d{4}-\d{2}-\d{2}$/.test(date))) return new Response("Unknown card", { status: 400 });
   const name = (q.get("name") ?? `KGP_${card}`).replace(/[^\w.-]/g, "_");
   // Card 1 prints its template HTML itself (guide v4, 5.4); the other cards print their page.
-  const url = part
+  const url = pva
+    ? new URL(`/${plant}/cards/plan-actual/card?${new URLSearchParams({ date })}`, req.url)
+    : part
     ? new URL(`/${plant}/cards/production/part?${new URLSearchParams({ part, ...(issue ? { issue } : {}) })}`, req.url)
     : v5
     ? new URL(`/${plant}/cards/production/v5?${new URLSearchParams({ card: v5, ...(issue ? { issue } : {}), ...Object.fromEntries([...q].filter(([k]) => k === "view" || k === "machine")) })}`, req.url)

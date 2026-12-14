@@ -29,11 +29,11 @@ export type PartInput = {
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const dmy = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}-${MON[+d.slice(5, 7) - 1]}-${d.slice(2, 4)}` : "");
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-const num = (n: number | null | undefined, dp = 2) => (n === null || n === undefined || !Number.isFinite(n) ? "" : n.toFixed(dp));
+export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+export const num = (n: number | null | undefined, dp = 2) => (n === null || n === undefined || !Number.isFinite(n) ? "" : n.toFixed(dp));
 
 // The templates' own style sheet (identical in the six templates), plus the watermark of the other cards.
-const CSS = `@page{size:A4 landscape;margin:9mm}*{box-sizing:border-box}body{font-family:Roboto,Arial,sans-serif;color:#1b2430;font-size:11.5px;margin:0;background:#fff}
+export const CSS = `@page{size:A4 landscape;margin:9mm}*{box-sizing:border-box}body{font-family:Roboto,Arial,sans-serif;color:#1b2430;font-size:11.5px;margin:0;background:#fff}
 .page{position:relative;padding:4px 2px 10px}.pb{break-before:page;page-break-before:always}
 .wm{position:absolute;top:42%;left:0;right:0;text-align:center;font-size:54px;font-weight:900;color:rgba(28,58,107,.07);transform:rotate(-12deg);pointer-events:none;z-index:0}
 .topl{display:flex;justify-content:space-between;border-bottom:2px solid #1c3a6b;padding-bottom:4px;margin-bottom:6px;font-size:11px;color:#1c3a6b;font-weight:700}

@@ -6,7 +6,7 @@ import { logUsage } from "@/lib/access/usage-log";
 import { canEditAccess, setAccess } from "@/lib/cards/parts/access";
 import { db } from "@/lib/db";
 
-export type AccessFormValue = { email: string; name: string; parts: string[]; note: string };
+export type AccessFormValue = { email: string; name: string; parts: string[]; pvaMachines: string[]; note: string };
 
 /** The MD (or the admin) gives a person his / her parts; no parts = removed from the list. Logged with the date. */
 export async function saveAccess(f: AccessFormValue): Promise<string | null> {
@@ -17,7 +17,7 @@ export async function saveAccess(f: AccessFormValue): Promise<string | null> {
   const by = user!.email ?? user!.name ?? "unknown";
   const r = await setAccess(db, { ...f, email }, by);
   if (!r.changed) return "Nothing changed.";
-  await logUsage(user, { kind: "edit", screen: "/cards/folder", what: `card access ${email}`, field: "parts", new: f.parts });
+  await logUsage(user, { kind: "edit", screen: "/cards/folder", what: `card access ${email}`, field: "parts", new: { parts: f.parts, pvaMachines: f.pvaMachines } });
   revalidatePath("/[plant]/cards/folder", "page");
   return null;
 }

@@ -27,6 +27,7 @@ export const PARTS: readonly PartDef[] = [
   { key: "13", no: 13, name: "Part 13 – Consumption", forWho: "Top management · stores · Mukesh Sharma", built: true },
   { key: "14", no: 14, name: "Part 14 – Unapproved Orders List", forWho: "MD", built: true },
   { key: "15", no: 15, name: "Part 15 – FG Transfer", forWho: "FG yard · SFG transfer in-charge · dispatch", built: true },
+  { key: "pva", no: 16, name: "Plan vs Actual (PROVISIONAL)", forWho: "Shift supervisors | Section heads · Mukesh Sharma · Kamlesh Sharma · MD", built: true },
 ];
 export const PART3_TITLE = "Part 3 – Raw Material";
 export const PART_KEYS = PARTS.map((p) => p.key);

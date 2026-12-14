@@ -10,6 +10,9 @@ import { cardTitle } from "@/lib/cards/data";
 import { ddMonYy } from "@/lib/cards/calendar";
 import { accessRow, canEditAccess, partsFor } from "@/lib/cards/parts/access";
 import { PART3_TITLE, PARTS, partFile, type PartDef } from "@/lib/cards/parts/defaults";
+import { istDay } from "@/lib/cards/pva/logic";
+import { daysFrom } from "@/lib/cards/pva/load";
+import { pvaFile } from "@/lib/cards/pva/render";
 import { buildModel } from "@/lib/cards/v5/model";
 import { machineCards, no2File } from "@/lib/cards/v5/no2";
 import { card5File, PART3 } from "@/lib/cards/v5/render";
@@ -71,6 +74,13 @@ export default async function ProductionCardsFolder({ params, searchParams }: { 
   const links = (p: PartDef): { head?: Link; groups?: { title: string; links: Link[] }[] } => {
     if (!data || !issue) return {};
     const cn = issue.cardNo;
+    if (p.key === "pva") {
+      // One file per date of the running card, up to today, newest first (MD 12-Dec-26).
+      const today = istDay();
+      const last = issue.periodEnd && issue.periodEnd < today ? issue.periodEnd : today;
+      const dates = issue.d0 <= last ? daysFrom(issue.d0, last).reverse() : [];
+      return { groups: [{ title: `Plan vs Actual – one file per date (entry: Production → Plan vs Actual)`, links: dates.map((d) => ({ label: pvaFile(cn, d), view: `/${plant}/cards/plan-actual/card?${q({ date: d })}`, pdf: `/${plant}/cards/pdf?${q({ card: "pva", date: d, name: pvaFile(cn, d) })}` })) }] };
+    }
     if (p.no <= 2) return { head: { label: p.name, view: v5(p.no), pdf: pdf(`v5-${p.no}`, card5File(p.no, data)) } };
     if (p.key === "3.issue") return { head: { label: p.name, view: v5(3), pdf: pdf("v5-3", card5File(3, data)) } };
     if (p.key === "3.supply" || p.key === "3.drum") {

@@ -35,6 +35,8 @@ model CardAccess {
   email     String   @id // lowercased
   name      String
   parts     String[] @default([])
+  /// Plan vs Actual: machines this person enters reasons for ("*" = all, section head).
+  pvaMachines String[] @default([]) @map("pva_machines")
   note      String   @default("")
   updatedBy String   @map("updated_by")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
@@ -47,11 +49,47 @@ model CardAccessLog {
   email    String
   oldParts String[] @default([]) @map("old_parts")
   newParts String[] @default([]) @map("new_parts")
+  oldMachines String[] @default([]) @map("old_machines")
+  newMachines String[] @default([]) @map("new_machines")
   by       String
   at       DateTime @default(now()) @db.Timestamptz
 
   @@index([email, at])
   @@map("card_access_log")
+}
+
+/// Plan vs Actual (MD 12-Dec-26, PROVISIONAL): a supervisor's reason for a planned line not met.
+model PvaReason {
+  id        Int      @id @default(autoincrement())
+  plant     String
+  day       String
+  shift     String
+  machine   String
+  prodOrder String   @map("prod_order")
+  stage     String
+  reason    String
+  remark    String   @default("")
+  enteredBy String   @map("entered_by")
+  enteredAt DateTime @default(now()) @map("entered_at") @db.Timestamptz
+
+  @@unique([plant, day, machine, prodOrder, stage], map: "pva_reasons_line_key")
+  @@map("pva_reasons")
+}
+
+/// Plan vs Actual entry reopened after the limit (section head / MD), logged.
+model PvaReopen {
+  id      Int      @id @default(autoincrement())
+  plant   String
+  day     String
+  shift   String
+  machine String
+  until   DateTime @db.Timestamptz
+  by      String
+  note    String   @default("")
+  at      DateTime @default(now()) @db.Timestamptz
+
+  @@index([plant, day], map: "pva_reopens_day_idx")
+  @@map("pva_reopens")
 }
 
 // ── Operational (md §4, §7.5, §8) ───────────────────────────────────────

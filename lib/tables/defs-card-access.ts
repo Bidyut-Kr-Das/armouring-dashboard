@@ -5,6 +5,7 @@ import { PARTS } from "../cards/parts/defaults.ts";
 
 const ROLES = ["admin", "director"] as const;
 const label = (keys: string[]) => (keys.includes("*") ? "All parts" : keys.map((k) => PARTS.find((p) => p.key === k)?.name.replace(/^Part (\d+) – .*$/, "Part $1") ?? k).join(" · "));
+const mlabel = (xs: string[]) => (xs.includes("*") ? "All machines" : xs.join(", ") || "–");
 const def = (name: string, title: string, columns: ColumnDef[], defaultSort: RowsTableDef["defaultSort"], rows: () => Promise<Row[]>): RowsTableDef => ({ name, title, columns, defaultSort, defaultSize: 25, roles: ROLES, rows });
 
 export const CARD_ACCESS_TABLES = {
@@ -15,6 +16,7 @@ export const CARD_ACCESS_TABLES = {
       { key: "name", label: "Name", kind: "text", search: true },
       { key: "email", label: "Email ID (login)", kind: "text", search: true },
       { key: "parts", label: "Parts", kind: "text", search: true },
+      { key: "machines", label: "Plan vs Actual machines", kind: "text", search: true },
       { key: "note", label: "Note", kind: "text" },
       { key: "updatedBy", label: "Changed by", kind: "text" },
       { key: "updatedAt", label: "Changed on", kind: "time" },
@@ -22,7 +24,7 @@ export const CARD_ACCESS_TABLES = {
     { key: "name", dir: "asc" },
     async () => {
       const { db } = await import("../db.ts");
-      return (await db.cardAccess.findMany()).map((r) => ({ name: r.name, email: r.email, parts: label(r.parts), note: r.note, updatedBy: r.updatedBy, updatedAt: r.updatedAt.toISOString() }));
+      return (await db.cardAccess.findMany()).map((r) => ({ name: r.name, email: r.email, parts: label(r.parts), machines: mlabel(r.pvaMachines), note: r.note, updatedBy: r.updatedBy, updatedAt: r.updatedAt.toISOString() }));
     },
   ),
   "card-access-log": def(
@@ -38,7 +40,7 @@ export const CARD_ACCESS_TABLES = {
     { key: "at", dir: "desc" },
     async () => {
       const { db } = await import("../db.ts");
-      return (await db.cardAccessLog.findMany({ orderBy: { at: "desc" }, take: 2000 })).map((r) => ({ at: r.at.toISOString(), email: r.email, before: r.oldParts.length ? label(r.oldParts) : "–", after: r.newParts.length ? label(r.newParts) : "Removed", by: r.by }));
+      return (await db.cardAccessLog.findMany({ orderBy: { at: "desc" }, take: 2000 })).map((r) => ({ at: r.at.toISOString(), email: r.email, before: r.oldParts.length || r.oldMachines.length ? `${label(r.oldParts)}${r.oldMachines.length ? ` · machines ${mlabel(r.oldMachines)}` : ""}` : "–", after: r.newParts.length || r.newMachines.length ? `${label(r.newParts)}${r.newMachines.length ? ` · machines ${mlabel(r.newMachines)}` : ""}` : "Removed", by: r.by }));
     },
   ),
 };
