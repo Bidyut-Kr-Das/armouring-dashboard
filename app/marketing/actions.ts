@@ -11,7 +11,7 @@ import { db } from "@/lib/db";
 import { REGISTERS } from "@/lib/marketing/registers";
 import { istToday } from "@/lib/marketing/rules";
 import { issueQrReport, runQrCheck, saveRegister } from "@/lib/marketing/qr-write";
-import { attachCertificate, createCertRequests, decideBid, proposeBid, saveRules, transition } from "@/lib/marketing/write";
+import { attachCertificate, createCertRequests, createEnquiryFromTender, decideBid, proposeBid, saveRules, transition } from "@/lib/marketing/write";
 import { prismaDb, type Db } from "@/lib/tender/sql";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -46,7 +46,13 @@ export async function saveRecordAction(f: FormData) {
 }
 
 export async function transitionAction(f: FormData) {
-  await run(backOf(f), "edit.tender", (d, actor, today) => transition(d, text(f, "id"), text(f, "to"), { note: text(f, "note"), mailId: text(f, "mailId") }, actor, today));
+  await run(backOf(f), "edit.tender", (d, actor, today) => transition(d, text(f, "id"), text(f, "to"), { note: text(f, "note"), mailId: text(f, "mailId"), contractRef: text(f, "contractRef") }, actor, today));
+}
+
+/** Guide §9: the bid-approved tender becomes an enquiry of the Enquiry desk ("edit.tender" also passes that desk's own rule). */
+export async function createEnquiryAction(f: FormData) {
+  const back = backOf(f);
+  await run(back, "edit.tender", async (d, actor) => `${back}?ok=${encodeURIComponent(`Enquiry ${await createEnquiryFromTender(d, text(f, "id"), actor)} created`)}`);
 }
 
 export async function proposeBidAction(f: FormData) {

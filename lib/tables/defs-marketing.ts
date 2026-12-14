@@ -304,4 +304,91 @@ export const MARKETING_TABLES = {
     defaultSort: { key: "reviewedOn", dir: "desc" },
     tiebreak: Prisma.sql`"id" ASC`,
   }),
+
+  // ── Phase 3 (migration 20261214200000_marketing_bg_emd) ──
+  // §5.5: refund application due = more than bg_refund_days after expiry and not released. "Locked" = not released.
+  "mkt-bg": def({
+    name: "mkt-bg",
+    title: "Bank guarantees",
+    source: (scope) => Prisma.sql`(
+      SELECT b.id::text AS "id", b.bg_no AS "bgNo", b.bank AS "bank", b.amount::float8 AS "amount", b.beneficiary AS "beneficiary", b.purpose AS "purpose", t.tender_ref AS "tenderRef",
+             b.contract_ref AS "contractRef", ${day("b.issue_date")} AS "issueDate", to_char(b.issue_date, 'YYYY') AS "year", ${day("b.expiry_date")} AS "expiryDate",
+             b.hard_copy_received AS "hardCopy", ${day("b.refund_applied_on")} AS "refundAppliedOn", ${day("b.released_on")} AS "releasedOn",
+             CASE WHEN b.released_on IS NOT NULL THEN 'Released' WHEN b.expiry_date < ${today(scope)} THEN 'Expired, not released' ELSE 'Live' END AS "state",
+             coalesce(b.released_on IS NULL AND ${today(scope)} - b.expiry_date > ${rule("bg_refund_days")}, false) AS "refundDue",
+             b.owner AS "owner", b.status AS "status"
+      FROM mkt_bg b LEFT JOIN mkt_tender t ON t.id = b.tender_id) t`,
+    columns: [hiddenId, text("bgNo", "BG no."), text("bank", "Bank"), num("amount", "Amount"), text("beneficiary", "Beneficiary"), text("purpose", "Purpose", { search: false }),
+      text("tenderRef", "Tender ref"), text("contractRef", "Contract ref"), text("year", "Year", { search: false }), dayCol("issueDate", "Issued"), dayCol("expiryDate", "Expiry"),
+      text("state", "State", { search: false, tones: { Released: "good", "Expired, not released": "critical", Live: "neutral" } }),
+      { key: "refundDue", label: "Refund application due", kind: "bool" }, { key: "hardCopy", label: "Hard copy back", kind: "bool" }, dayCol("refundAppliedOn", "Refund applied"),
+      dayCol("releasedOn", "Released"), text("owner", "Owner"), text("status", "Status")],
+    defaultOrder: Prisma.sql`"refundDue" DESC, "expiryDate" ASC NULLS LAST`,
+    defaultSort: null,
+    tiebreak: Prisma.sql`"id" ASC`,
+    stats: [
+      { label: "BGs", sql: Prisma.sql`count(*)` },
+      { label: "Amount", sql: Prisma.sql`coalesce(sum("amount"), 0)` },
+      { label: "Amount not released", sql: Prisma.sql`coalesce(sum("amount") FILTER (WHERE "releasedOn" IS NULL), 0)` },
+      { label: "Refund application due", sql: Prisma.sql`count(*) FILTER (WHERE "refundDue")` },
+    ],
+  }),
+  "mkt-emd": def({
+    name: "mkt-emd",
+    title: "EMD",
+    source: () => Prisma.sql`(
+      SELECT e.id::text AS "id", t.tender_ref AS "tenderRef", coalesce(e.beneficiary, t.client_name) AS "beneficiary", e.mode AS "mode", e.amount::float8 AS "amount",
+             ${day("e.paid_on")} AS "paidOn", to_char(e.paid_on, 'YYYY') AS "year", ${day("e.refund_due_on")} AS "refundDueOn", ${day("e.refunded_on")} AS "refundedOn",
+             CASE WHEN e.refunded_on IS NOT NULL THEN 'Refunded' WHEN e.written_off_in_erp THEN 'Written off in ERP' ELSE 'Locked' END AS "state",
+             e.recovery_status AS "recoveryStatus", e.owner AS "owner"
+      FROM mkt_emd e LEFT JOIN mkt_tender t ON t.id = e.tender_id) t`,
+    columns: [hiddenId, text("tenderRef", "Tender ref"), text("beneficiary", "Paid to"), text("mode", "Mode", { search: false }), num("amount", "Amount"), text("year", "Year", { search: false }),
+      dayCol("paidOn", "Paid on"), dayCol("refundDueOn", "Refund due"), dayCol("refundedOn", "Refunded"),
+      text("state", "State", { search: false, tones: { Refunded: "good", "Written off in ERP": "critical", Locked: "warning" } }), text("recoveryStatus", "Recovery status"), text("owner", "Owner")],
+    defaultOrder: Prisma.sql`"paidOn" ASC NULLS LAST`,
+    defaultSort: { key: "paidOn", dir: "asc" },
+    tiebreak: Prisma.sql`"id" ASC`,
+    stats: [
+      { label: "EMDs", sql: Prisma.sql`count(*)` },
+      { label: "Amount", sql: Prisma.sql`coalesce(sum("amount"), 0)` },
+      { label: "Amount not refunded", sql: Prisma.sql`coalesce(sum("amount") FILTER (WHERE "refundedOn" IS NULL), 0)` },
+    ],
+  }),
+  // §5.6: renewal due from reg_renewal_days before valid_until.
+  "mkt-registrations": def({
+    name: "mkt-registrations",
+    title: "Registrations",
+    source: (scope) => Prisma.sql`(
+      SELECT id::text AS "id", utility_name AS "utility", registration_type AS "type", products AS "products", reg_no AS "regNo", ${day("valid_from")} AS "validFrom",
+             ${day("valid_until")} AS "validUntil", valid_until - ${today(scope)} AS "daysLeft",
+             CASE WHEN valid_until IS NULL THEN NULL WHEN valid_until < ${today(scope)} THEN 'Expired' WHEN valid_until - ${rule("reg_renewal_days")}::int <= ${today(scope)} THEN 'Renewal due' ELSE 'Valid' END AS "state",
+             renewal_owner AS "renewalOwner", file AS "file"
+      FROM mkt_registration) t`,
+    columns: [hiddenId, text("utility", "Utility"), text("type", "Type", { search: false }), text("products", "Products"), text("regNo", "Registration no."), dayCol("validFrom", "Valid from"),
+      dayCol("validUntil", "Valid until"), num("daysLeft", "Days left", "int"), text("state", "State", { search: false, tones: { Expired: "critical", "Renewal due": "warning", Valid: "good" } }),
+      text("renewalOwner", "Renewal owner"), text("file", "File", { search: false, link: true })],
+    defaultOrder: Prisma.sql`"validUntil" ASC NULLS LAST`,
+    defaultSort: { key: "validUntil", dir: "asc" },
+    tiebreak: Prisma.sql`"id" ASC`,
+  }),
+  // §5.7: flag when |quoted − standard| ÷ standard is above cost_variance_pct, for drum or inspection cost. No standard
+  // (empty or 0) = no percentage and no flag: there is nothing to compare with.
+  "mkt-costing": def({
+    name: "mkt-costing",
+    title: "Costing check",
+    source: (scope) => Prisma.sql`(
+      SELECT x.*, round(x."dv", 2)::float8 AS "drumVariancePct", round(x."iv", 2)::float8 AS "inspectionVariancePct", coalesce(x."dv" > ${rule("cost_variance_pct")} OR x."iv" > ${rule("cost_variance_pct")}, false) AS "varianceFlag"
+      FROM (SELECT c.id::text AS "id", t.tender_ref AS "tenderRef", c.drum_cost_quoted::float8 AS "drumQuoted", c.drum_cost_standard::float8 AS "drumStandard",
+                   abs(c.drum_cost_quoted - c.drum_cost_standard) / nullif(c.drum_cost_standard, 0) * 100 AS "dv",
+                   c.inspection_cost_quoted::float8 AS "inspectionQuoted", c.inspection_cost_standard::float8 AS "inspectionStandard",
+                   abs(c.inspection_cost_quoted - c.inspection_cost_standard) / nullif(c.inspection_cost_standard, 0) * 100 AS "iv",
+                   c.blocked_price_hit AS "blockedHit", c.blocked_items AS "blockedItems"
+            FROM mkt_costing_check c JOIN mkt_tender t ON t.id = c.tender_id WHERE ${ofTender(scope, "c.tender_id")}) x) t`,
+    columns: [hiddenId, text("tenderRef", "Tender ref"), num("drumQuoted", "Drum cost quoted"), num("drumStandard", "Drum cost standard"), num("drumVariancePct", "Drum variance %"),
+      num("inspectionQuoted", "Inspection cost quoted"), num("inspectionStandard", "Inspection cost standard"), num("inspectionVariancePct", "Inspection variance %"),
+      { key: "varianceFlag", label: "Variance above the rule", kind: "bool" }, { key: "blockedHit", label: "Blocked price", kind: "bool" }, text("blockedItems", "Blocked items")],
+    defaultOrder: Prisma.sql`"tenderRef" DESC`,
+    defaultSort: null,
+    tiebreak: Prisma.sql`"id" ASC`,
+  }),
 } satisfies Record<string, SqlTableDef>;

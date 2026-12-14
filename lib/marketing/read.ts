@@ -2,7 +2,7 @@
 import type { Db } from "../tender/sql.ts";
 import type { Values } from "./registers.ts";
 import type { MarketingRules } from "./rules.ts";
-import { CLOSED_STAGES, PRE_BID_STAGES } from "./stages.ts";
+import { CLOSED_STAGES, PRE_BID_STAGES, STAGES } from "./stages.ts";
 
 /**
  * Is the table there? The migrations are written but applied by the owner, so until then a page shows a notice
@@ -38,6 +38,26 @@ export async function homeFigures(db: Db, today: string, rules: MarketingRules):
     )
   ).rows;
   return { open: t.open, closing: t.closing, decisionsWaiting: d.n, l1Pending: t.l1, supplies: s.total, suppliesVerified: s.verified };
+}
+
+/**
+ * §10 home tile "money locked in BG / EMD": BGs not released plus EMDs not refunded (an EMD written off in ERP is
+ * still not back, so it counts). Amounts are added as typed: the registers hold rupees.
+ * shortcut: "locked" is this build's reading (the pack gives no definition), change the two filters when the MD defines it.
+ */
+export async function lockedMoney(db: Db): Promise<{ bg: number; emd: number }> {
+  return (
+    await db.query(
+      `SELECT (SELECT coalesce(sum(amount), 0)::float8 FROM mkt_bg WHERE released_on IS NULL) AS bg,
+              (SELECT coalesce(sum(amount), 0)::float8 FROM mkt_emd WHERE refunded_on IS NULL) AS emd`,
+    )
+  ).rows[0];
+}
+
+/** /flow (§9): the tenders at each stage of the Marketing flow, in the flow's own order. */
+export async function stageCounts(db: Db): Promise<{ stage: string; n: number }[]> {
+  const rows = (await db.query("SELECT stage, count(*)::int AS n FROM mkt_tender GROUP BY stage")).rows as { stage: string; n: number }[];
+  return STAGES.flatMap((s) => rows.filter((r) => r.stage === s));
 }
 
 export type WaitingDecision = { id: string; proposal: string; reason: string; proposedBy: string; held: boolean; note: string | null; tenderId: string; tenderRef: string; client: string | null; work: string | null; emd: number | null; currency: string; fit: string; lastDate: string | null; waiting: number };

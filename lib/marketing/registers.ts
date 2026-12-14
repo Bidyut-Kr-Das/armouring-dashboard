@@ -241,6 +241,82 @@ export const REGISTERS: Record<string, Register> = {
     fields: [TENDER_ID, sel("price_type", "Price type", PRICE_TYPES, { required: true }), sel("viable", "Viable or not", ["Viable", "Not viable"], { required: true }), t("reason", "Reason", { type: "long", required: true })],
     derive: (_next, _old, actor, today) => ({ reviewed_by: actor, reviewed_on: today }),
   },
+  // §3.12. The tender is optional: older BGs and EMDs belong to tenders that are not in the list.
+  bg: {
+    key: "bg",
+    table: "mkt_bg",
+    title: "Bank guarantee",
+    back: "/marketing/bg-emd",
+    fields: [
+      t("bg_no", "BG no.", { required: true }),
+      t("bank", "Bank"),
+      t("amount", "Amount", { type: "number" }),
+      t("beneficiary", "Beneficiary"),
+      sel("purpose", "Purpose", ["Project", "Manufacturing", "Bid"]),
+      { ...TENDER_ID, label: "Tender (internal id, if in the list)", required: false },
+      t("contract_ref", "Contract ref"),
+      t("issue_date", "Issue date", { type: "date" }),
+      t("expiry_date", "Expiry date", { type: "date" }),
+      t("hard_copy_received", "Hard copy received back", { type: "bool" }),
+      t("refund_applied_on", "Refund applied on", { type: "date" }),
+      t("released_on", "Released on", { type: "date" }),
+      t("owner", "Owner"),
+      t("status", "Status"),
+    ],
+  },
+  emd: {
+    key: "emd",
+    table: "mkt_emd",
+    title: "EMD",
+    back: "/marketing/bg-emd",
+    fields: [
+      { ...TENDER_ID, label: "Tender (internal id, if in the list)", required: false },
+      t("beneficiary", "Paid to (client)"),
+      sel("mode", "Mode", EMD_MODES),
+      t("amount", "Amount", { type: "number" }),
+      t("paid_on", "Paid on", { type: "date" }),
+      t("refund_due_on", "Refund due on", { type: "date" }),
+      t("refunded_on", "Refunded on", { type: "date" }),
+      t("written_off_in_erp", "Written off in ERP", { type: "bool" }),
+      t("recovery_status", "Recovery status"),
+      t("owner", "Owner"),
+    ],
+  },
+  // §3.13
+  registration: {
+    key: "registration",
+    table: "mkt_registration",
+    title: "Registration",
+    back: "/marketing/registrations",
+    fields: [
+      t("utility_name", "Utility", { required: true }),
+      sel("registration_type", "Type", ["Vendor", "Enlistment", "Empanelment", "Renewal"]),
+      t("products", "Products"),
+      t("reg_no", "Registration no."),
+      t("valid_from", "Valid from", { type: "date" }),
+      t("valid_until", "Valid until", { type: "date" }),
+      t("renewal_owner", "Renewal owner"),
+      t("file", "File link"),
+    ],
+  },
+  // §3.9: one per tender. shortcut: the standard drum and inspection costs are typed, the pack names no source for
+  // them; read them from the costing module once the MD says which figure is the standard.
+  costing: {
+    key: "costing",
+    table: "mkt_costing_check",
+    title: "Costing check",
+    back: "/marketing/tenders",
+    parent: true,
+    fields: [
+      TENDER_ID,
+      t("drum_cost_quoted", "Drum cost quoted", { type: "number" }),
+      t("drum_cost_standard", "Drum cost standard", { type: "number" }),
+      t("inspection_cost_quoted", "Inspection cost quoted", { type: "number" }),
+      t("inspection_cost_standard", "Inspection cost standard", { type: "number" }),
+      t("blocked_price_hit", "An item is at a blocked price", { type: "bool" }),
+      t("blocked_items", "Blocked items", { type: "long" }),
+    ],
+  },
 };
 
 const CAST: Record<FieldType, string> = { text: "text", long: "text", select: "text", number: "numeric", int: "int", date: "date", bool: "boolean", json: "jsonb" };

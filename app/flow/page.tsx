@@ -10,6 +10,9 @@ import { Badge } from "@/components/ui/panel";
 import { flowHome, flowProfit, flowTenders } from "@/lib/flow/data";
 import type { TenderRow } from "@/lib/flow/types";
 import { int, km } from "@/lib/format";
+import { db } from "@/lib/db";
+import { ready, stageCounts } from "@/lib/marketing/read";
+import { prismaDb } from "@/lib/tender/sql";
 import { rupees } from "@/lib/sales/offer-plan";
 import { flowNotConnected } from "@/lib/not-connected";
 import type { FlowSource } from "@/lib/flow/types";
@@ -30,6 +33,9 @@ export default async function FlowHomePage() {
   const fy = fyOf();
   const [home, profit, tenders]: [FlowHomeData, FlowProfitData, FlowList<TenderRow>] = await Promise.all([flowHome(), flowProfit({ fy, by: "contract" }), flowTenders()]);
   const statuses = [...home.lastSynced, ...profit.lastSynced, ...tenders.lastSynced];
+  // Shown only once the marketing tables are in the database (their migration is applied by the owner).
+  const mkt = prismaDb(db);
+  const marketing = (await ready(mkt, "mkt_tender")) ? await stageCounts(mkt) : null;
 
   const fyTenders = tenders.rows.filter((t) => inFy(t.vrDate ?? t.deadline, fy));
   const won = fyTenders.filter((t) => t.won === true).length;
@@ -46,6 +52,18 @@ export default async function FlowHomePage() {
         updated={sync.updated}
         actions={<FlowViewSwitch />}
       >
+        {/* MD mail 14-Dec-26, Marketing Developer Guide §9: the Marketing stages are the first block of the business flow. */}
+        {marketing && (
+          <section aria-label="Marketing, before the enquiry">
+            <Link href="/marketing/tenders" className="flex flex-wrap items-center gap-2 rounded-panel border border-line-2 bg-surface p-4 hover:border-(--brand-blue)">
+              <span className="text-title">Marketing</span>
+              <span className="text-label text-ink-2">tender to bid, before the enquiry:</span>
+              {marketing.length === 0 && <span className="text-label text-ink-2">no tender yet</span>}
+              {marketing.map((s) => <Badge key={s.stage} tone="neutral">{s.stage} {int(s.n)}</Badge>)}
+            </Link>
+          </section>
+        )}
+
         {/* The stage line */}
         <section aria-label="Stages 0 to 3">
           <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

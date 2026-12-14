@@ -12,11 +12,12 @@ import { readRow, ready } from "@/lib/marketing/read";
 import { REGISTERS, type Values } from "@/lib/marketing/registers";
 import { daysLeft, dueBand, istToday } from "@/lib/marketing/rules";
 import { DECISION_STAGES, gmailLink, PRE_BID_STAGES, TRANSITIONS, type Stage } from "@/lib/marketing/stages";
-import { readRules } from "@/lib/marketing/write";
+import { NotConnected } from "@/components/ui/not-connected";
+import { ENQUIRY_STAGES, readRules } from "@/lib/marketing/write";
 import { prismaDb } from "@/lib/tender/sql";
 import { requireFlowUser } from "../../../flow/_auth";
 import { FlowFrame } from "../../../flow/_frame";
-import { attachCertificateAction, issueQrReportAction, proposeBidAction, runQrCheckAction, transitionAction } from "../../actions";
+import { attachCertificateAction, createEnquiryAction, issueQrReportAction, proposeBidAction, runQrCheckAction, transitionAction } from "../../actions";
 import { MarketingTable, Notice, one, type Search } from "../../_parts";
 
 export const metadata = { title: "Marketing · Tender" };
@@ -42,7 +43,7 @@ function Facts({ rows }: { rows: [string, unknown][] }) {
 /**
  * One tender (Developer Guide §10): summary with the AI extraction, the stage and its allowed moves (§4), the bid
  * proposal, the certificates going with the bid (R7), submission and result with the frozen snapshot beside the
- * current figures (R4), and the history with the mails that moved it (R6, R8). QR lines with the check and the issued reports, and the viability review. Costing checks: phase 3.
+ * current figures (R4), and the history with the mails that moved it (R6, R8). QR lines with the check and the issued reports, the costing check, the hand-over to enquiry and contract (§9), and the viability review.
  */
 export default async function TenderPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Search }) {
   await connection();
@@ -71,6 +72,9 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
   // Phase 2 tables come with their own migration: without it the page shows phase 1 only.
   const qr = await ready(d, "mkt_qr_line");
   const missing = qr ? missingDocuments((await d.query("SELECT match_status, gap_note, requirement_text FROM mkt_qr_line WHERE tender_id = $1::bigint ORDER BY id", [id])).rows) : [];
+  // Phase 3 likewise (migration 20261214200000_marketing_bg_emd).
+  const costing = await ready(d, "mkt_costing_check");
+  const hasCosting = costing && (await d.query("SELECT 1 FROM mkt_costing_check WHERE tender_id = $1::bigint", [id])).rows.length > 0;
   const back = <input type="hidden" name="back" value={path} />;
   const tid = <input type="hidden" name="id" value={id} />;
 
@@ -106,6 +110,7 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
                 <Field label="Move to"><Select name="to" required>{moves.map((s) => <option key={s}>{s}</option>)}</Select></Field>
                 <Field label="Note"><Input name="note" className="sm:w-72" /></Field>
                 <Field label="Mail (Gmail id)"><Input name="mailId" className="sm:w-48" /></Field>
+                {moves.includes("Contract") && <Field label="ERP sales contract no. *"><Input name="contractRef" required className="sm:w-48" /></Field>}
                 <button type="submit" className={buttonClass("primary")}>Move</button>
               </form>
             )}
@@ -164,6 +169,34 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
               {moved.length ? "Changed since submission: " + moved.map((f) => `${f.label}: submitted ${show(snap[f.name])}, current ${show(t[f.name])}`).join("; ") + "." : "Nothing has changed since submission."}
             </p>
           )}
+        </Panel>
+
+        {/* Costing checks (guide §3.9, §5.7). */}
+        {costing && (
+          <MarketingTable panel={{ table: "mkt-costing", edit: "costing", add: may && !hasCosting ? { register: "costing", label: "Add costing check", preset: { tender_id: id } } : undefined,
+            note: `Drum and inspection cost quoted against the standard: flagged when the difference is above ${rules.cost_variance_pct}% of the standard. The standards are typed here.` }} scopeKey={id}>
+            <div className="mb-3">
+              <NotConnected message="Blocked prices are not checked automatically.">The master sheet of the 4 prices that are not to be quoted has not been given, so a blocked price is ticked by hand on the costing check and nothing is stopped.</NotConnected>
+            </div>
+          </MarketingTable>
+        )}
+
+        {/* Hand-over (guide §9): the enquiry made from this tender and the ERP contract it became, same tender ref. */}
+        <Panel id="handover" title="Enquiry and contract" subtitle="A bid-approved tender becomes an enquiry with the same tender ref. The ERP sales contract no. is noted when the tender moves to Contract.">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-panel border border-line-2 bg-surface p-5 text-body">
+            {t.docket_no ? (
+              <span>Enquiry: <Link href={`/enquiry/docket/${encodeURIComponent(String(t.docket_no))}`} className="font-medium text-accent-ink hover:underline">{String(t.docket_no)}</Link></span>
+            ) : may && ENQUIRY_STAGES.includes(stage) ? (
+              <form action={createEnquiryAction}>{tid}{back}<button type="submit" className={buttonClass()}>Create enquiry from this tender</button></form>
+            ) : (
+              <span className="text-ink-2">Enquiry: none yet{ENQUIRY_STAGES.includes(stage) ? "" : " (after the bid is approved)"}</span>
+            )}
+            {t.contract_ref ? (
+              <span>Sales contract: <Link href="/contract/sales-contract" className="font-medium text-accent-ink hover:underline">{String(t.contract_ref)}</Link></span>
+            ) : (
+              <span className="text-ink-2">Sales contract: none yet (made in ERP after the order)</span>
+            )}
+          </div>
         </Panel>
 
         {qr && (

@@ -3560,3 +3560,89 @@ model GtpSmartsheetFile {
   @@index([docketNumber])
   @@map("gtp_smartsheet_file")
 }
+
+// Marketing phase 3 (migration 20261214200000_marketing_bg_emd).
+
+/// §3.12 bank guarantee register; refund application due by the rule bg_refund_days.
+model MktBg {
+  id               BigInt    @id @default(autoincrement())
+  bgNo             String    @map("bg_no")
+  bank             String?
+  amount           Decimal?  @db.Decimal
+  beneficiary      String?
+  purpose          String?
+  tenderId         BigInt?   @map("tender_id")
+  contractRef      String?   @map("contract_ref")
+  issueDate        DateTime? @map("issue_date") @db.Date
+  expiryDate       DateTime? @map("expiry_date") @db.Date
+  hardCopyReceived Boolean   @default(false) @map("hard_copy_received")
+  refundAppliedOn  DateTime? @map("refund_applied_on") @db.Date
+  releasedOn       DateTime? @map("released_on") @db.Date
+  owner            String?
+  status           String?
+  createdBy        String?   @map("created_by")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy        String?   @map("updated_by")
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@index([expiryDate], map: "mkt_bg_expiry_idx")
+  @@map("mkt_bg")
+}
+
+/// §3.12 EMD register.
+model MktEmd {
+  id              BigInt    @id @default(autoincrement())
+  tenderId        BigInt?   @map("tender_id")
+  beneficiary     String?
+  mode            String?
+  amount          Decimal?  @db.Decimal
+  paidOn          DateTime? @map("paid_on") @db.Date
+  refundDueOn     DateTime? @map("refund_due_on") @db.Date
+  refundedOn      DateTime? @map("refunded_on") @db.Date
+  writtenOffInErp Boolean   @default(false) @map("written_off_in_erp")
+  recoveryStatus  String?   @map("recovery_status")
+  owner           String?
+  createdBy       String?   @map("created_by")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy       String?   @map("updated_by")
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@map("mkt_emd")
+}
+
+/// §3.13 vendor registration / enlistment / empanelment with validity.
+model MktRegistration {
+  id               BigInt    @id @default(autoincrement())
+  utilityName      String    @map("utility_name")
+  registrationType String?   @map("registration_type")
+  products         String?
+  regNo            String?   @map("reg_no")
+  validFrom        DateTime? @map("valid_from") @db.Date
+  validUntil       DateTime? @map("valid_until") @db.Date
+  renewalOwner     String?   @map("renewal_owner")
+  file             String?
+  createdBy        String?   @map("created_by")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy        String?   @map("updated_by")
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@map("mkt_registration")
+}
+
+/// §3.9 costing check of a tender: drum and inspection cost quoted against standard, blocked-price note.
+model MktCostingCheck {
+  id                     BigInt   @id @default(autoincrement())
+  tenderId               BigInt   @unique @map("tender_id")
+  drumCostQuoted         Decimal? @map("drum_cost_quoted") @db.Decimal
+  drumCostStandard       Decimal? @map("drum_cost_standard") @db.Decimal
+  inspectionCostQuoted   Decimal? @map("inspection_cost_quoted") @db.Decimal
+  inspectionCostStandard Decimal? @map("inspection_cost_standard") @db.Decimal
+  blockedPriceHit        Boolean  @default(false) @map("blocked_price_hit")
+  blockedItems           String?  @map("blocked_items")
+  createdBy              String?  @map("created_by")
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedBy              String?  @map("updated_by")
+  updatedAt              DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@map("mkt_costing_check")
+}

@@ -19,6 +19,7 @@ export type MarketingPage = { slug: string; label: string; icon: IconName; summa
 
 const M1 = "20261214130000_marketing";
 const M2 = "20261214170000_marketing_qr";
+const M3 = "20261214200000_marketing_bg_emd";
 
 export const MARKETING_PAGES: MarketingPage[] = [
   { slug: "tenders", label: "Tenders", icon: "file-text", needs: "mkt_tender", migration: M1,
@@ -61,6 +62,16 @@ export const MARKETING_PAGES: MarketingPage[] = [
       { table: "mkt-l1-pending", rowPath: "/marketing/tenders" },
       { table: "mkt-viability-pending", rowPath: "/marketing/tenders" },
     ] },
+  // Phase 3
+  { slug: "bg-emd", label: "BG and EMD", icon: "layers", needs: "mkt_bg", migration: M3,
+    summary: "Bank guarantees and EMDs: what is still locked, BGs due for a refund application, and what has come back. Filter by owner, year or status on the columns.",
+    panels: [
+      { table: "mkt-bg", edit: "bg", add: { register: "bg", label: "Add BG" } },
+      { table: "mkt-emd", edit: "emd", add: { register: "emd", label: "Add EMD" } },
+    ] },
+  { slug: "registrations", label: "Registrations", icon: "book", needs: "mkt_registration", migration: M3,
+    summary: "Vendor registrations, enlistments and empanelments with their validity. Renewal shows as due the set number of days before expiry.",
+    panels: [{ table: "mkt-registrations", edit: "registration", add: { register: "registration", label: "Add registration" } }] },
 ];
 
 export const marketingPage = (slug: string) => MARKETING_PAGES.find((p) => p.slug === slug) ?? null;

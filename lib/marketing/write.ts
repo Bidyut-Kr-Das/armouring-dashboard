@@ -1,6 +1,7 @@
 // Every write of the Marketing module (docs/marketing/03-Developer-Guide.md; MD mail 14-Dec-26). Plain SQL over the
 // `Db` of lib/tender/sql.ts, so the same code runs on Prisma (the app) and on PGlite (tests/marketing).
 // R8: each write and its audit_log row (who, when, old and new value) are one transaction.
+import { createEnquiry } from "../tender/enquiry-write.ts";
 import { inTransaction, type Db } from "../tender/sql.ts";
 import { castOf, coerceField, REGISTERS, type Register, type Values } from "./registers.ts";
 import { MARKETING_RULES_KEY, rulesFrom, RULE_DEFS, type MarketingRules } from "./rules.ts";
@@ -88,7 +89,7 @@ export async function tenderOf(db: Db, id: string) {
 }
 
 /** Sets the stage and writes its audit row (§4: each transition is audited and can carry a mail id, R6). */
-async function setStage(db: Db, t: Values & { stage: Stage }, to: Stage, o: { note?: string | null; mailId?: string | null }, actor: string, today: string) {
+async function setStage(db: Db, t: Values & { stage: Stage }, to: Stage, o: MoveNote, actor: string, today: string) {
   // R4: "Submitted" keeps the row as it stood when the bid went in. Later edits change the row; the snapshot is never
   // written again. L1, Cancelled and Order received also set the result fields they mean.
   await db.query(
@@ -99,20 +100,54 @@ async function setStage(db: Db, t: Values & { stage: Stage }, to: Stage, o: { no
        result = CASE $2::text WHEN 'L1' THEN 'L1' WHEN 'Cancelled' THEN 'Cancelled' ELSE result END,
        result_date = CASE WHEN $2::text = 'L1' THEN coalesce(result_date, $4::date) ELSE result_date END,
        order_received = order_received OR $2::text = 'Order received',
+       contract_ref = coalesce($6::text, contract_ref),
        stage = $2::text, updated_by = $3, updated_at = now()
      WHERE id = $1::bigint`,
-    [t.id, to, actor, today, o.mailId || null],
+    [t.id, to, actor, today, o.mailId || null, o.contractRef || null],
   );
-  await audit(db, actor, "TRANSITION", "mkt_tender", t.id, { stage: { old: t.stage, new: to }, note: o.note || null, mail_id: o.mailId || null });
+  await audit(db, actor, "TRANSITION", "mkt_tender", t.id, { stage: { old: t.stage, new: to }, note: o.note || null, mail_id: o.mailId || null, ...(o.contractRef ? { contract_ref: { old: t.contract_ref ?? null, new: o.contractRef } } : {}) });
 }
 
-/** One allowed move of §4. The bid decision's stages are reached only through proposeBid / decideBid. */
-export async function transition(db: Db, id: string, to: string, o: { note?: string | null; mailId?: string | null }, actor: string, today: string) {
+type MoveNote = { note?: string | null; mailId?: string | null; contractRef?: string | null };
+
+/**
+ * One allowed move of §4. The bid decision's stages are reached only through proposeBid / decideBid.
+ * §9: the move to "Contract" stores the ERP sales contract no. on the tender (the link back). The contract itself is
+ * made in ERP, which stays master (R2): nothing is created from here.
+ */
+export async function transition(db: Db, id: string, to: string, o: MoveNote, actor: string, today: string) {
   return inTransaction(db, async () => {
     const t = await tenderOf(db, id);
     if (!isStage(to) || !canMove(t.stage, to)) throw new Error(`A tender at "${t.stage}" cannot move to "${to}"`);
     if (DECISION_STAGES.includes(to)) throw new Error(`"${to}" is set by the bid proposal and its approval`);
-    await setStage(db, t, to, o, actor, today);
+    const contractRef = to === "Contract" ? (o.contractRef ?? "").trim() : "";
+    if (to === "Contract" && !contractRef) throw new Error("The ERP sales contract no. is needed to move to Contract");
+    await setStage(db, t, to, { ...o, contractRef }, actor, today);
+  });
+}
+
+/** §9: the stages from which a tender can become an enquiry (bid approved, and not closed). */
+export const ENQUIRY_STAGES: readonly Stage[] = ["Bid approved", "Costing", "Submitted", "Price opened", "L1", "Order received"];
+
+/**
+ * §9 / §13.6 Tender → Enquiry: one enquiry per tender, carrying the same tender_ref ("TENDER DOCKET NO (MKT)"), the
+ * client, the NIT no. and the last date. The docket goes back on the tender. Item lines are not made: an enquiry item
+ * needs an ERP item, which a tender does not have (the tender's work and quantity go in the subject line).
+ * shortcut: no item lines and no enquiry category (a picklist of the Enquiry desk) are filled, add them when the tender sync gives item lines with ERP items.
+ */
+export async function createEnquiryFromTender(db: Db, id: string, actor: string): Promise<string> {
+  return inTransaction(db, async () => {
+    const t = await tenderOf(db, id);
+    if (t.docket_no) throw new Error(`This tender already has enquiry ${t.docket_no}`);
+    if (!ENQUIRY_STAGES.includes(t.stage)) throw new Error(`A tender at "${t.stage}" cannot become an enquiry: the bid must be approved first`);
+    const { docketNo } = await createEnquiry(
+      db,
+      { tender_docket_no_mkt: t.tender_ref, party_name: t.client_name, enquiry_tender_no: t.nit_no, due_date: t.last_submission_date, email_subject: [t.work_description, t.quantity != null ? `${t.quantity} ${t.unit ?? ""}`.trim() : null].filter(Boolean).join(" · ") || null },
+      actor,
+    );
+    await db.query("UPDATE mkt_tender SET docket_no = $2, updated_by = $3, updated_at = now() WHERE id = $1::bigint", [t.id, docketNo, actor]);
+    await audit(db, actor, "UPDATE", "mkt_tender", t.id, { docket_no: { old: null, new: docketNo } });
+    return docketNo;
   });
 }
 

@@ -7,7 +7,7 @@ import { NotConnected } from "@/components/ui/not-connected";
 import { Badge, Panel, Stat } from "@/components/ui/panel";
 import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
-import { homeFigures, nextDecision, NOT_READY, ready } from "@/lib/marketing/read";
+import { homeFigures, lockedMoney, nextDecision, NOT_READY, ready } from "@/lib/marketing/read";
 import { istToday } from "@/lib/marketing/rules";
 import { readRules } from "@/lib/marketing/write";
 import { int } from "@/lib/format";
@@ -38,7 +38,8 @@ export default async function MarketingHome({ searchParams }: { searchParams: Se
       </FlowFrame>
     );
   const rules = await readRules(d);
-  const [f, waiting] = await Promise.all([homeFigures(d, istToday(), rules), nextDecision(d)]);
+  // The registers come with their own migration (20261214200000_marketing_bg_emd): without it the tile shows no figure.
+  const [f, waiting, locked] = await Promise.all([homeFigures(d, istToday(), rules), nextDecision(d), ready(d, "mkt_emd").then((ok) => (ok ? lockedMoney(d) : null))]);
   return (
     <FlowFrame>
       <FlowPage title="Marketing" subtitle="Tender to contract: what happens before an enquiry. Find, read, qualify, decide, price, submit, follow up.">
@@ -48,8 +49,7 @@ export default async function MarketingHome({ searchParams }: { searchParams: Se
           <Stat label={`Closing in ${rules.days_left_red} days`} value={int(f.closing)} tone={f.closing ? "critical" : undefined} />
           <Stat label="Bid decisions waiting" value={int(f.decisionsWaiting)} tone={f.decisionsWaiting ? "warning" : undefined} />
           <Stat label="L1, order pending" value={int(f.l1Pending)} />
-          {/* shortcut: the BG and EMD registers are phase 3 of the guide; the tile shows no figure until they exist. */}
-          <Stat label="Money locked in BG / EMD" value="–" note="BG and EMD registers: phase 3" />
+          <Stat label="Money locked in BG / EMD" value={locked ? int(locked.bg + locked.emd) : "–"} note={locked ? `BG not released ${int(locked.bg)}, EMD not refunded ${int(locked.emd)}` : "BG and EMD registers are not in the database yet"} />
           <Stat label="Certificate drive" value={f.supplies ? `${Math.round((f.suppliesVerified / f.supplies) * 100)}%` : "–"} note={`${int(f.suppliesVerified)} of ${int(f.supplies)} past supplies have a verified certificate`} />
         </div>
 
