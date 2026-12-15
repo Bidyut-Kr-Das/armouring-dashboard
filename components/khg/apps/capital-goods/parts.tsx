@@ -1,7 +1,10 @@
 "use client";
 
 import { createContext, useContext, useState, type CSSProperties, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { CSC, CSN, GMAIL, OFF_TITLE, SITES, ZS, repParts, type CStat, type ItemRow, type Zone } from "@/lib/khg/apps/capital-goods";
+import { offTitle, useKhgPerms } from "../perms";
+import { saveSite } from "./actions-vendor";
 
 /** A CSS custom property on an element (the tiles take their colour from --tc / --ic). */
 export const cssVar = (name: "--tc" | "--ic", value: string, more?: CSSProperties) => ({ [name]: value, ...more }) as CSSProperties;
@@ -14,31 +17,58 @@ export function SiteProvider({ sites, children }: { sites: Record<string, string
   return <SiteCtx.Provider value={{ sites, editing, setEditing }}>{children}</SiteCtx.Provider>;
 }
 
-/** "📍 Plant / site" of a requirement, with its editor. Saving writes the sheet, so Save is switched off in this pass. */
+/** "📍 Plant / site" of a requirement, with its editor. Save writes App – Requirement Site (one row per requirement). */
 export function SiteLine({ k }: { k: string }) {
   const { sites, editing, setEditing } = useContext(SiteCtx);
   const v = sites[k] || "";
+  const off = offTitle(useKhgPerms());
+  const router = useRouter();
+  const [sel, setSel] = useState<string | null>(null);
+  const [tx, setTx] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const close = () => {
+    setSel(null);
+    setTx(null);
+    setErr("");
+    setEditing("");
+  };
   if (editing === k) {
     const other = v && !SITES.includes(v);
     return (
       <div className="pdef site" style={{ margin: "4px 0 8px", display: "grid", gap: 6 }}>
         <b>📍 Which plant / site is this requirement for?</b>
-        <select defaultValue={other ? "Other" : v} aria-label="Plant / site">
+        <select value={sel ?? (other ? "Other" : v)} onChange={(e) => setSel(e.target.value)} aria-label="Plant / site">
           {["", ...SITES, "Other"].map((o) => (
             <option key={o} value={o}>
               {o || "– choose –"}
             </option>
           ))}
         </select>
-        <input placeholder="Other site / more detail (optional)" defaultValue={other ? v : ""} aria-label="Other site / more detail" />
+        <input placeholder="Other site / more detail (optional)" value={tx ?? (other ? v : "")} onChange={(e) => setTx(e.target.value)} aria-label="Other site / more detail" />
         <span>
-          <button className="btn" type="button" disabled title={OFF_TITLE}>
-            Save
+          <button
+            className="btn"
+            type="button"
+            disabled={!!off || busy}
+            title={off}
+            onClick={async () => {
+              setBusy(true);
+              setErr("");
+              const r = await saveSite({ actionId: crypto.randomUUID(), name: k, sel: sel ?? (other ? "Other" : v), text: tx ?? (other ? v : ""), shown: v }).catch(() => null);
+              setBusy(false);
+              if (!r || !r.ok) return setErr(r?.reason === "stale" || r?.message.startsWith("Changed by someone else") ? r.message : `⚠️ Could not save the plant / site – try again${r ? ` (${r.message})` : ""}`);
+              router.refresh();
+              close();
+            }}
+          >
+            {busy ? "Saving…" : "Save"}
           </button>{" "}
-          <button className="btn g" type="button" onClick={() => setEditing("")}>
+          <button className="btn g" type="button" onClick={close}>
             Cancel
           </button>
         </span>
+        {err && <span className="state err">{err}</span>}
       </div>
     );
   }

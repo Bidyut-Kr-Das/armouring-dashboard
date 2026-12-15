@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { GMAIL, OFF_TITLE, RFQ, ST, cls, filterVendors, isThread, lakh, pline, qst, toIso, type Vendor } from "@/lib/khg/apps/capital-goods";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { GMAIL, RFQ, ST, cls, filterVendors, isThread, lakh, pline, qst, toIso, type Vendor } from "@/lib/khg/apps/capital-goods";
+import { offTitle, useKhgPerms } from "../perms";
+import { saveVendor } from "./actions-vendor";
 import { RegionBadge, Rep } from "./parts";
 
 export type VendorFilter = { q: string; fr: string; fs: string };
@@ -92,7 +95,8 @@ export function Vendors({ vendors, f, setF, onOpen }: { vendors: Vendor[]; f: Ve
 
 /**
  * The vendor sheet (bottom dialog): contact, item-wise prices, quotation files, the reply, and our status / offer /
- * terms as stored. "Save to sheet" writes App – RFQ Vendors, so it is switched off and the fields are read only.
+ * terms. "Save to sheet" writes App – RFQ Vendors (the row of the Gmail thread id) for a reader who may write; for
+ * anyone else the fields are read only and the button is off.
  */
 export function VendorDialog({ v, onClose, onHome }: { v: Vendor | null; onClose: () => void; onHome: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -103,10 +107,39 @@ export function VendorDialog({ v, onClose, onHome }: { v: Vendor | null; onClose
     if (!v && d.open) d.close();
   }, [v]);
   const hasT = !!v && isThread(v.key);
+  const perms = useKhgPerms();
+  const off = offTitle(perms);
+  const router = useRouter();
+  const form = useRef<HTMLFormElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ t: string; err?: boolean; for: string }>({ t: "", for: "" });
+  const id = v ? `${v.key}|${v.rfq}` : "";
+  async function save() {
+    if (!v || !form.current || off || busy) return;
+    const f = new FormData(form.current);
+    const g = (n: string) => String(f.get(n) ?? "");
+    setBusy(true);
+    setMsg({ t: "Saving…", for: id });
+    let r: Awaited<ReturnType<typeof saveVendor>>;
+    try {
+      r = await saveVendor({
+        actionId: crypto.randomUUID(),
+        shown: { key: v.key, rfq: v.rfq, name: v.name, st: v.st, price: v.price, next: v.next, rem: v.rem, remind: v.remind, del: v.del, pay: v.pay },
+        input: { st: g("st"), price: g("price"), next: g("next"), rem: g("rem"), remind: g("remind"), del: g("del"), pay: g("pay") },
+      });
+    } catch {
+      r = { ok: false, reason: "failed", message: "sheet error" };
+    }
+    setBusy(false);
+    if (!r.ok) return setMsg({ t: r.reason === "stale" || r.message.startsWith("Changed by someone else") ? r.message : `Not saved: ${r.message.replace(/\.$/, "")}. Try again.`, err: true, for: id });
+    setMsg({ t: "", for: "" });
+    router.refresh();
+    onClose();
+  }
   return (
     <dialog ref={ref} onClose={onClose}>
       {v && (
-        <form method="dialog" key={`${v.key}|${v.rfq}`} onSubmit={(e) => e.preventDefault()}>
+        <form ref={form} method="dialog" key={id} onSubmit={(e) => e.preventDefault()}>
           <h2>{v.name}</h2>
           <p className="sub">
             {v.rfq} · sent {v.sent} · {v.to}
@@ -162,29 +195,29 @@ export function VendorDialog({ v, onClose, onHome }: { v: Vendor | null; onClose
           </div>
           <div className="reply">{v.reply || "No reply yet (Mail Log is checked daily at 10:00)."}</div>
           <label htmlFor="d-st">Our status</label>
-          <select id="d-st" defaultValue={v.st} disabled title={OFF_TITLE}>
+          <select id="d-st" name="st" defaultValue={v.st} disabled={!!off || busy} title={off}>
             {(ST.includes(v.st) ? ST : [v.st, ...ST]).map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>
           <label htmlFor="d-price">Offer price (Rs, ex-GST)</label>
-          <input id="d-price" inputMode="decimal" autoComplete="off" defaultValue={v.price} readOnly title={OFF_TITLE} />
+          <input id="d-price" name="price" inputMode="decimal" autoComplete="off" defaultValue={v.price} readOnly={!!off} title={off} />
           <label htmlFor="d-del">Delivery period</label>
-          <input id="d-del" autoComplete="off" defaultValue={v.del} readOnly title={OFF_TITLE} />
+          <input id="d-del" name="del" autoComplete="off" defaultValue={v.del} readOnly={!!off} title={off} />
           <label htmlFor="d-pay">Payment terms</label>
-          <input id="d-pay" autoComplete="off" defaultValue={v.pay} readOnly title={OFF_TITLE} />
+          <input id="d-pay" name="pay" autoComplete="off" defaultValue={v.pay} readOnly={!!off} title={off} />
           <label htmlFor="d-remind">Last reminder sent (date)</label>
-          <input id="d-remind" type="date" defaultValue={toIso(v.remind)} readOnly title={OFF_TITLE} />
+          <input id="d-remind" name="remind" type="date" defaultValue={toIso(v.remind)} readOnly={!!off} title={off} />
           <p className="sub" style={{ fontSize: 13, margin: "4px 0 0" }}>
             Only records the date. Nothing is sent to the vendor from here.
           </p>
           <label htmlFor="d-next">Next action</label>
-          <input id="d-next" autoComplete="off" defaultValue={v.next} readOnly title={OFF_TITLE} />
+          <input id="d-next" name="next" autoComplete="off" defaultValue={v.next} readOnly={!!off} title={off} />
           <label htmlFor="d-rem">Remarks</label>
-          <textarea id="d-rem" defaultValue={v.rem} readOnly title={OFF_TITLE} />
-          <p className="state" />
+          <textarea id="d-rem" name="rem" defaultValue={v.rem} readOnly={!!off} title={off} />
+          <p className={msg.for === id && msg.err ? "state err" : "state"}>{msg.for === id ? msg.t : ""}</p>
           <div className="row">
-            <button className="btn" type="button" disabled title={OFF_TITLE}>
+            <button className="btn" type="button" disabled={!!off || busy} title={off} onClick={save}>
               Save to sheet
             </button>
             <button className="btn g" type="button" onClick={onClose}>

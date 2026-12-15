@@ -8,8 +8,8 @@ import { loadCapitalGoods } from "./load";
 import "./style.css";
 
 // Capital goods purchase (Cable mfg unit new): the claude.ai app of the same name, inside the dashboard with its own
-// look (docs/khg-apps-rules.md sections 6 and 7). Read only in this pass: every write / approve / send control is shown
-// as in the app but switched off, and the AI vendor search is hidden.
+// look (docs/khg-apps-rules.md sections 6 and 7). Its decision, status, vendor, site and switch controls write the sheet
+// (actions-pending.ts, actions-vendor.ts); the send controls are still switched off and the AI vendor search is hidden.
 // The app's own font, on the wrapper only: Geist 400 / 500 / 700, as its Google Fonts link asked for.
 const geist = Geist({
   variable: "--font-khg-capital",
