@@ -1,4 +1,4 @@
-import { after } from "next/server";
+import { after, connection } from "next/server";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { latestRun, runAuto, startAutoRun, viewBlock } from "@/lib/gtp/desk";
@@ -16,6 +16,7 @@ const broken = (error: unknown) => {
 };
 
 export async function GET(request: Request) {
+  await connection(); // per request: never run at build (it reads the session and the request)
   const no = viewBlock((await auth())?.user);
   if (no) return out(no);
   const recordId = new URL(request.url).searchParams.get("recordId");

@@ -2,7 +2,7 @@
 
 import { changed } from "@/lib/cached";
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { cardEditUser } from "@/lib/cards/edit-guard";
 import { actionDb, actionPlant } from "@/lib/plant-request";
 import { buildCards } from "@/lib/cards/load";
 import { SFG_PICK_DAYS } from "@/lib/cards/snapshot";
@@ -12,9 +12,9 @@ import { raiseAllAutoIndents } from "@/lib/drum-purchase/auto";
 
 /** Syncs every source table and stores a new version of the cards from that data. Returns the reason when it cannot. */
 export async function regenerateCards(_prev: string | null, input: { note?: string; name?: string; sfgAt?: string | null }): Promise<string | null> {
+  const user = await cardEditUser("Sign in to make a new version of the cards.");
+  if (typeof user === "string") return user; // signed out, or the view-only "cards" role
   const db = await actionDb();
-  const user = (await auth())?.user;
-  if (!user) return "Sign in to make a new version of the cards.";
   const plant = await actionPlant();
   // Poly Park: the cards come from its HT plan (Puja, 12-Dec-26), on the same templates as Kharagpur.
   if (plant === "dhulagori") {
@@ -47,6 +47,8 @@ export async function regenerateCards(_prev: string | null, input: { note?: stri
 
 /** The issue is confirmed: its pages stop printing the review mark. */
 export async function confirmIssue(id: number) {
+  const user = await cardEditUser("Sign in to confirm the issue.");
+  if (typeof user === "string") throw new Error(user); // signed out, or the view-only "cards" role
   const db = await actionDb();
   if (PLANTS[await actionPlant()].status === "demo") throw new Error("Demo plant: cards are not issued.");
   if (!Number.isInteger(id)) return;

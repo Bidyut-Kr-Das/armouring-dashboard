@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { asker } from "@/lib/assistant/ask";
+import { VIEW_ONLY, viewOnly } from "@/lib/access/roles";
 import { plantToday } from "@/lib/club/load";
 import { checkAudio, transcribe, vocabulary, VOICE_PER_DAY, VoiceError } from "@/lib/assistant/voice";
 
@@ -9,6 +10,7 @@ import { checkAudio, transcribe, vocabulary, VOICE_PER_DAY, VoiceError } from "@
 export async function POST(req: Request) {
   const user = await asker();
   if (!user) return Response.json({ reply: "Sign in to use voice." }, { status: 401 });
+  if (viewOnly(user)) return Response.json({ reply: VIEW_ONLY }, { status: 403 });
   const key = process.env.OPENAI_API_KEY;
   if (!key) return Response.json({ reply: "Voice is not set up: OPENAI_API_KEY is missing." }, { status: 503 });
   const used = await db.assistantLog.count({ where: { userId: user.id, matched: "dictation", at: { gte: new Date(`${plantToday()}T00:00:00+05:30`) } } });

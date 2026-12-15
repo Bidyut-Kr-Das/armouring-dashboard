@@ -52,3 +52,28 @@ describe("HT plan → card rows", () => {
     expect(istText("2026-12-12T13:20:00.000Z")).toBe("12-Dec-26 18:50");
   });
 });
+
+describe("card rules v2 (MD corrections 14-Dec-26)", () => {
+  const rates = PP_R2.rates.map((r) => `${r.machine} | ${r.condition} | ${r.value}`);
+  it("taping: no rate row for No-2 three tapes, No-3 three tapes, No-2 copper + water swellable, No-2 copper + semiconductive", () => {
+    for (const gone of ["Taping No-2 | Three tapes", "Taping No-3 | Three tapes", "Taping No-2 | Copper + water swellable", "Taping No-2 | Copper + semiconductive"]) expect(rates.some((r) => r.startsWith(gone))).toBe(false);
+    // F5: the same rate on every machine allowed for the item – the card's taping rows are the rules' rows.
+    const rule = HT_RULES.taping.rates.map(([m, c, v]) => `${m} | ${HT_RULES.taping.classes[c as keyof typeof HT_RULES.taping.classes]} | ${v}`).sort();
+    expect(rates.filter((r) => r.startsWith("Taping")).sort()).toEqual(rule);
+  });
+  it("Armouring No-6 and Multistrand 6 at 15, wire and strip; No-1 / No-4 unchanged", () => {
+    expect(rates.filter((r) => /^(Armouring No-6|Multistrand 6) /.test(r)).map((r) => r.split(" | ")[2])).toEqual(["15", "15", "15", "15"]);
+    expect(rates.filter((r) => /^Armouring No-[14] /.test(r)).map((r) => r.split(" | ")[2])).toEqual(["5", "5", "7", "7"]);
+  });
+  it("Ext 36: inner 6, outer up to 185 sq mm moved = 4", () => {
+    expect(rates).toContain("Extruder 36 | Inner sheath, any size – only on a day with no outer load (H5) | 6");
+    expect(rates).toContain("Extruder 36 | Outer sheath up to 185 sq mm moved to Ext 36 (H3, e.g. 33 kV 3 core) | 4");
+  });
+  it("no Sioplas 3 / 4 (KGP) line and no consignee question on the card", () => {
+    expect(PP_R2.machines.some((m) => /\(KGP\)/.test(m.machine))).toBe(false);
+    expect(rates.some((r) => /\(KGP\)/.test(r))).toBe(false);
+    expect(JSON.stringify(PP_R2.toConfirm)).not.toMatch(/consignee/i);
+    expect(PP_R2.toConfirm.map((t) => t.orderRef)).toEqual(HT_RULES.toConfirm.map(([c]) => c));
+    expect(toConfirmRows(plan([])).some((t) => /consignee|K1\b/.test(`${t.orderRef} ${t.field}`))).toBe(false);
+  });
+});

@@ -18,6 +18,7 @@ export function SettingsSheet({
   label = "Settings",
   icon = <Settings2 className="size-3.5" aria-hidden />,
   size,
+  wide,
   disabled,
   children,
 }: {
@@ -26,6 +27,8 @@ export function SettingsSheet({
   /** The opening button's icon, size and state: for a sheet that is a form of one table row (GTP title block, GTP mail). */
   icon?: ReactNode;
   size?: "sm" | "md";
+  /** Nearly the whole window instead of a narrow column: for a sheet that shows documents side by side (GTP preview). */
+  wide?: boolean;
   disabled?: boolean;
   children: ReactNode;
 }) {
@@ -67,7 +70,7 @@ export function SettingsSheet({
               />
               <motion.section
                 key="sheet"
-                className="dlg fixed inset-y-0 right-0 flex w-[min(32rem,100vw)] flex-col"
+                className={`dlg fixed inset-y-0 right-0 flex flex-col ${wide ? "w-[min(110rem,100vw)]" : "w-[min(32rem,100vw)]"}`}
                 style={{ transition: "none" }}
                 initial={reduce ? { opacity: 0 } : { x: "100%" }}
                 animate={reduce ? { opacity: 1 } : { x: 0 }}

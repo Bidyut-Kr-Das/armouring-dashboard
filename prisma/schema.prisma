@@ -19,7 +19,7 @@ model User {
   email        String    @unique // stored lowercased
   name         String?
   passwordHash String?   @map("password_hash") // null for Google-only accounts
-  role         String    @default("viewer") // CHECK: lib/access/roles.ts – admin | director | costing | quotation | technical | tender | enquiry | it | asset | projects | accounts | audit | viewer, and plant | planner | operator | inspection (admin = MD's rights on Club & Run)
+  role         String    @default("viewer") // CHECK: lib/access/roles.ts – admin | director | costing | quotation | technical | tender | enquiry | it | asset | projects | accounts | audit | cards | user | viewer, and plant | planner | operator | inspection (admin = MD's rights on Club & Run)
   machine      String? // operator / inspection: the one machine the assistant answers for (c5_machine.machine)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
   lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
@@ -2573,7 +2573,7 @@ model SyncLog {
   @@map("sync_log")
 }
 
-// People tenders are allocated to; phone (digits with country code) is for laser-tender's WhatsApp status reminder (not ported).
+// People tenders are allocated to; phone (digits with country code) is for the WhatsApp enquiry follow-up (lib/tender/allocation-reminder.ts).
 model TenderAssignee {
   name  String  @id
   phone String?
@@ -3490,6 +3490,7 @@ model GtpDocket {
   attachments          GtpAttachment[]
   mails                GtpMail[]
   autoGtpRuns          GtpAutoRun[]
+  compares             GtpCompare[]
 
   @@index([utility])
   @@index([partyName])
@@ -3549,6 +3550,23 @@ model GtpAutoRun {
 
   @@index([recordId, createdAt])
   @@map("gtp_auto_run")
+}
+
+/// Compare on the GTP page (migration 20261214210000_gtp_compare): one row per click; the newest of a docket is shown.
+model GtpCompare {
+  id        String    @id @default(cuid())
+  recordId  String
+  fileId    String // Smartsheet attachment id of the Real GTP file; no relation: that list is rewritten by every refresh
+  fileName  String
+  runId     String // the gtp_auto_run whose draft was compared
+  summary   Json
+  rows      Json
+  createdBy String?
+  createdAt DateTime  @default(now())
+  record    GtpDocket @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@index([recordId, createdAt])
+  @@map("gtp_compare")
 }
 
 /// source SmartsheetGtp: GTP-named files on Sales Enquiry rows in Smartsheet (id = Smartsheet attachment id). Rewritten by every refresh.

@@ -9,6 +9,8 @@ import { ServerDataTable, ToneBadge, type ServerDataTableProps } from "@/compone
 import { Button, cn, Dash, FIELD, IconButton, Spinner } from "@/components/table/ui";
 import type { Row } from "@/lib/tables/shared";
 import { addGtpFiles, dropGtpFile, saveGtpField, saveGtpTitleBlock } from "./actions";
+import { CompareSheet } from "./_compare";
+import { PreviewSheet, type AutoTable } from "./_preview";
 
 // The cells of the gtp-dockets table that are buttons (laser-gtp-generation components/data-table/data-table-row.tsx,
 // auto-gtp-cell.tsx, review-cell.tsx and its two dialogs), on the shared table. A reader without the edit.gtp right
@@ -438,7 +440,7 @@ function ReviewCell({ row, d, mayWrite, sender, refresh }: { row: Row; d: Docket
 }
 
 // ---------------------------------------------------------------- the table
-export function GtpTable({ props, mayWrite, sender }: { props: ServerDataTableProps; mayWrite: boolean; sender: string }) {
+export function GtpTable({ props, auto, compare, mayWrite, sender }: { props: ServerDataTableProps; auto: AutoTable; compare: AutoTable; mayWrite: boolean; sender: string }) {
   const router = useRouter();
   const [refresh] = useState(() => () => router.refresh());
   const [picks, setPicks] = useState<Record<string, Pick>>({});
@@ -466,20 +468,31 @@ export function GtpTable({ props, mayWrite, sender }: { props: ServerDataTablePr
         excelFiles: cell((r, d) => <FilesCell d={d} mayWrite={mayWrite} refresh={refresh} />),
         autoGtp: cell((r, d) => <AutoCell row={r} d={d} mayWrite={mayWrite} refresh={refresh} />),
         // GTP-named files on the docket's Smartsheet row at the last daily refresh; some are the client's blank format, not a filled GTP.
-        realGtps: (r) => {
+        // The Preview button is for every reader, with or without the edit.gtp right: it only reads. It opens the Real GTP beside the AUTO GTP.
+        realGtps: cell((r, d) => {
           const files = list<FileRef>(r.realFiles);
-          return files.length ? (
-            <span className="flex max-h-20 max-w-48 flex-col gap-0.5 overflow-y-auto">
-              {files.map((f) => (
-                <a key={f.id} href={`/api/gtp/real?id=${encodeURIComponent(f.id)}`} target="_blank" rel="noopener noreferrer" title={f.name} className={cn(link, "truncate text-xs")}>
-                  {f.name}
-                </a>
-              ))}
-            </span>
-          ) : (
-            <Dash />
+          if (!files.length && !d.hasDraft) return <Dash />;
+          return (
+            <div className="flex flex-col items-start gap-1">
+              {files.length > 0 && (
+                <span className="flex max-h-20 max-w-48 flex-col gap-0.5 overflow-y-auto">
+                  {files.map((f) => (
+                    <a key={f.id} href={`/api/gtp/real?id=${encodeURIComponent(f.id)}`} target="_blank" rel="noopener noreferrer" title={f.name} className={cn(link, "truncate text-xs")}>
+                      {f.name}
+                    </a>
+                  ))}
+                </span>
+              )}
+              <PreviewSheet recordId={d.id} docket={d.docket} files={files} hasDraft={d.hasDraft} auto={auto} />
+            </div>
           );
-        },
+        }),
+        // Compare is for every reader too: it opens the docket's last stored comparison; running one needs the edit.gtp right (checked on the server).
+        compare: cell((r, d) => {
+          const files = list<FileRef>(r.realFiles);
+          if (!files.length || !d.hasDraft) return <span className={muted}>{files.length ? "No AUTO GTP draft yet" : "No Real GTP file"}</span>;
+          return <CompareSheet recordId={d.id} docket={d.docket} files={files} mayWrite={mayWrite} table={compare} />;
+        }),
         orientation: cell((r, d) =>
           mayWrite ? (
             <select className={cn(FIELD, "h-7 w-auto px-1.5 text-xs")} aria-label={`Page orientation of the GTP of ${d.docket}`} value={d.orientation} onChange={(e) => pick(d.id)({ orientation: e.target.value as Orientation })}>

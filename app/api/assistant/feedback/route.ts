@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VIEW_ONLY, viewOnly } from "@/lib/access/roles";
 import { asker } from "@/lib/assistant/ask";
 import { roleOf } from "@/lib/assistant/questions";
 import { db } from "@/lib/db";
@@ -31,6 +32,7 @@ const Body = z.object({
 export async function POST(req: Request) {
   const user = await asker();
   if (!user) return Response.json({ reply: "Sign in to send feedback." }, { status: 401 });
+  if (viewOnly(user)) return Response.json({ reply: VIEW_ONLY }, { status: 403 });
   const body = Body.safeParse(await req.json().catch(() => null));
   if (!body.success) return Response.json({ reply: "Write what happened (at least a few words)." }, { status: 400 });
   const { search, expected, actual, ...rest } = body.data;

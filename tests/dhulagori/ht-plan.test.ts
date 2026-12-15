@@ -42,12 +42,12 @@ describe("A7, C, D: conductor", () => {
 });
 
 describe("E: HT insulation", () => {
-  it("E3 + E4: lines and rates by kV and size", () => {
-    expect(ms(item(C(300, 33)), "INSULATION")).toEqual(["CCV Line 6", "Sioplas 4 (KGP) 6"]);
-    expect(ms(item(C(150, 33)), "INSULATION")).toEqual(["Sioplas 4 (KGP) 6"]);
-    expect(ms(item(C(400)), "INSULATION")).toEqual(["Sioplas 4 (KGP) 10", "CCV Line 8"]);
-    expect(ms(item(C(185)), "INSULATION")).toEqual(["Sioplass-01 15", "Sioplas 3 (KGP) 12"]);
-    expect(ms(item(C(240)), "INSULATION")).toEqual(["Sioplass-01 12", "Sioplas 3 (KGP) 12"]);
+  it("E3 + E4 (MD 14-Dec-26): Poly Park lines only – Sioplas 3 / 4 (KGP) are no choice; Kharagpur core only through the HOD rule", () => {
+    expect(ms(item(C(300, 33)), "INSULATION")).toEqual(["CCV Line 6"]);
+    expect(ms(item(C(400)), "INSULATION")).toEqual(["CCV Line 8"]);
+    expect(ms(item(C(185)), "INSULATION")).toEqual(["Sioplass-01 15"]);
+    expect(ms(item(C(240)), "INSULATION")).toEqual(["Sioplass-01 12"]);
+    for (const c of [C(150, 33), C(630, 33), C(630)]) expect(routeOf(item(c), "INSULATION")).toMatchObject({ choices: [], hold: { code: "E2" } });
   });
 });
 
@@ -116,7 +116,9 @@ describe("B3, B4, I1: armouring machine and rate", () => {
   it("machines by armour and count", () => {
     expect(armouringRoute(strip, 48).choices.map((c) => `${c.machine} ${c.rate}`)).toEqual(["Armouring No-1 7"]);
     expect(armouringRoute(parseArmour("STEEL WIRE 3.15 MM"), 40).choices.map((c) => `${c.machine} ${c.rate}`)).toEqual(["Armouring No-4 5"]);
-    expect(armouringRoute({ kind: "wire", aluminium: true, size: "2.5" }, 12).choices.map((c) => c.machine)).toEqual(["Armouring No-6", "Multistrand 6"]);
+    // I1 (MD 14-Dec-26): Armouring No-6 and Multistrand 6 at 15 km/day, wire and strip.
+    expect(armouringRoute({ kind: "wire", aluminium: true, size: "2.5" }, 12).choices.map((c) => `${c.machine} ${c.rate}`)).toEqual(["Armouring No-6 15", "Multistrand 6 15"]);
+    expect(armouringRoute({ kind: "strip", aluminium: true, size: "4*0.80" }, 12).choices.map((c) => `${c.machine} ${c.rate}`)).toEqual(["Armouring No-6 15", "Multistrand 6 15"]);
     expect(armouringRoute(strip, null).hold?.code).toBe("Q5");
   });
 });
@@ -161,13 +163,12 @@ describe("J: the plan", () => {
     for (const [, rs] of Map.groupBy(p.rows, (r) => `${r.machine}|${r.d}`)) expect(rs.reduce((s, r) => s + r.share, 0)).toBeLessThanOrEqual(1.002);
     for (const r of p.rows.filter((r) => r.rate)) expect(r.share).toBeCloseTo(r.qty / r.rate!, 2);
   });
-  it("J1: the second choice only on a day the first is full; J4: Kharagpur-line core is taken as available", () => {
+  it("J1: the second choice only on a day the first is full; E3: never a Kharagpur line, the core waits for Sioplass-01", () => {
     const big = run([order("A", C11, 6), order("B", C11, 4)]);
-    expect(big.rows.some((r) => r.machine === "Sioplas 3 (KGP)")).toBe(true);
-    for (const r of big.rows.filter((r) => r.machine === "Sioplas 3 (KGP)")) {
-      const first = big.rows.filter((x) => x.machine === "Sioplass-01" && x.d === r.d).reduce((s, x) => s + x.share, 0);
-      expect(first).toBeGreaterThan(0.99);
-      expect(r.labels).toContain("Kharagpur line · K1 to confirm");
+    expect(big.rows.some((r) => /\(KGP\)/.test(r.machine))).toBe(false);
+    for (const [, rs] of Map.groupBy(big.rows.filter((r) => r.stage === "CONDUCTOR"), (r) => r.d)) {
+      const ms_ = rs.map((r) => r.machine);
+      if (ms_.includes("Skip (12+7)-4")) expect(rs.filter((r) => r.machine === "Skip (12+7)-3").reduce((s, r) => s + r.share, 0)).toBeGreaterThan(0.99);
     }
     expect(big.orders.every((o) => o.outerEnd)).toBe(true);
   });
@@ -185,19 +186,22 @@ describe("J: the plan", () => {
     expect(projectOf("N926Y-00014 (KESCO - RDSS - KANPUR)")).toBe("KESCO - RDSS - KANPUR");
     expect(projectOf("PO 123")).toBeNull();
   });
-  it("A5: only lots ticked Approved by MD, unless the MD said to include others", () => {
+  it("A5 (MD 14-Dec-26): only lots approved by the MD; there is no switch to plan others", () => {
     const lots = [{ lotNo: "PL-1", runOrder: 1, approvedByMd: false }];
     expect(run([order("A", C11, 3)], lots).rows).toEqual([]);
-    expect(planHt({ input: { pulledAt: "x", orders: [order("A", C11, 3)] }, lots, orders: [{ prodOrder: "A", lotNo: "PL-1", runOrderInLot: 1 }], counts: { [C11]: 30 }, allLots: true, d0: "2026-12-12", days: 60 }).rows.length).toBeGreaterThan(0);
   });
-  it("under production (Puja 12-Dec-26): started orders run first, furthest stage first; not started and finished ones wait for a lot", () => {
-    const ready = { CONDUCTOR: 2, INSULATION: 2, TAPING: 2, LAYING: 2, INNER: 2 };
-    const orders = [order("N", C11, 2), order("C", C11, 2, { CONDUCTOR: 1 }), order("A", C11, 2, ready), order("F", C11, 2, { ...ready, ARMOURING: 2, FINISH: 2 })];
-    const q = planHt({ input: { pulledAt: "x", orders }, lots: [], orders: [], counts: { [C11]: 30 }, d0: "2026-12-12", days: 60, ongoing: true });
-    expect(q.orders.map((o) => `${o.prodOrder} ${o.lotNo}`)).toEqual(["A Under production", "C Under production"]);
-    expect(q.rows.find((r) => r.stage === "ARMOURING")).toMatchObject({ prodOrder: "A", d: 0 });
-    expect(q.orders.every((o) => o.outerEnd)).toBe(true);
-    expect(planHt({ input: { pulledAt: "x", orders }, lots: [], orders: [], counts: {}, d0: "2026-12-12", days: 5 }).rows).toEqual([]);
+  it("A5 (MD 14-Dec-26): no order outside an approved lot is planned – started or not, in no lot or in an unapproved lot", () => {
+    const orders = [order("S", C11, 2, { CONDUCTOR: 1 }), order("T", C11, 2, { CONDUCTOR: 1 }), order("L", C11, 2)];
+    const q = planHt({
+      input: { pulledAt: "x", orders }, lots: [{ lotNo: "PL-5", runOrder: 5, approvedByMd: false }, { lotNo: "PL-1", runOrder: 1, approvedByMd: true }],
+      orders: [{ prodOrder: "S", lotNo: "PL-5", runOrderInLot: 1 }, { prodOrder: "L", lotNo: "PL-1", runOrderInLot: 1 }], counts: { [C11]: 30 }, d0: "2026-12-12", days: 60,
+    });
+    expect(q.orders.map((o) => `${o.prodOrder} ${o.lotNo}`)).toEqual(["L PL-1"]);
+    expect(new Set(q.rows.map((r) => r.prodOrder))).toEqual(new Set(["L"]));
+  });
+  it("A4: an order whose outer sheath is complete is complete – no earlier stage is planned for it", () => {
+    const done = order("D", C11, 2, { CONDUCTOR: 2, INSULATION: 1.5, TAPING: 1.5, LAYING: 2, INNER: 2, ARMOURING: 2, FINISH: 2 });
+    expect(run([done]).rows).toEqual([]);
   });
   it("lot order: an earlier lot's order gets the machine first", () => {
     const q = run([order("A", C11, 3), order("B", C11, 3)], [{ lotNo: "PL-1", runOrder: 2, approvedByMd: true }, { lotNo: "PL-2", runOrder: 1, approvedByMd: true }], (o) => (o.prodOrder === "A" ? "PL-1" : "PL-2"));
@@ -210,9 +214,11 @@ describe("J: the plan", () => {
     expect(arm.map((r) => r.prodOrder).filter((x, i, a) => x !== a[i - 1])).toEqual(["A", "B", "W"]);
     expect(arm.filter((r) => r.labels.some((l) => l.startsWith("Size change"))).map((r) => r.prodOrder)).toEqual(["W"]);
   });
-  it("E4: Sioplas 4 (KGP) halts a day on a change between 33 kV and 11 kV", () => {
-    const q = run([order("A", C(150, 33), 2, { CONDUCTOR: 2 }), order("B", C(630), 2, { CONDUCTOR: 2 })]);
-    expect(q.rows.some((r) => r.machine === "Sioplas 4 (KGP)" && r.labels.includes("Halt · kV change (E4)"))).toBe(true);
+  it("E3 (MD 14-Dec-26): core made only on Sioplas 4 (KGP), with no Kharagpur HOD, is not planned (E2) and the later stages wait", () => {
+    const q = run([order("A", C(150, 33), 2, { CONDUCTOR: 2 })]);
+    expect(q.rows.some((r) => /\(KGP\)/.test(r.machine) || r.stage === "INSULATION")).toBe(false);
+    expect(q.held.find((h) => h.stage === "INSULATION")).toMatchObject({ code: "E2", left: 6, unit: "core km" });
+    expect(q.held.find((h) => h.stage === "TAPING")!.text).toMatch(/^Waits for Insulation/);
   });
   it("E2 + J4: Kharagpur HOD up to core – conductor and insulation not planned, taping starts on core taken as available", () => {
     const q = run([order("K", C11, 2, {}, { hod: "MUKESH SHARMA" })]);
@@ -244,16 +250,12 @@ describe("J: the plan", () => {
     expect(change.map((r) => r.share)).toEqual([0.5]);
     expect(change[0].labels[0]).toContain("K2");
   });
-  it("curing (Puja 12-Dec-26): Sioplass-01 core goes to taping only after 1 day of curing; Kharagpur curing to confirm", () => {
+  it("no curing day before taping (MD 14-Dec-26): Sioplass-01 core goes to taping the next day (J2)", () => {
     const q = run([order("A", C11, 1, { CONDUCTOR: 1 })]);
     const ins = q.rows.find((r) => r.stage === "INSULATION")!;
     const tap = q.rows.find((r) => r.stage === "TAPING")!;
-    expect(ins).toMatchObject({ machine: "Sioplass-01", d: 0 });
-    expect(ins.labels).toContain("Curing 1 day before taping");
-    expect(tap.d).toBe(2);
-    expect(tap.feed).toBe("Insulation · Sioplass-01 · 2026-12-12 · cured 1 day");
-    const big = run([order("A", C11, 6), order("B", C11, 4)]);
-    for (const r of big.rows.filter((r) => r.machine === "Sioplas 3 (KGP)")) expect(r.labels.some((l) => l.startsWith("Kharagpur curing (recipe hours)"))).toBe(true);
+    expect(ins).toMatchObject({ machine: "Sioplass-01", d: 0, labels: [] });
+    expect(tap).toMatchObject({ d: 1, feed: "Insulation · Sioplass-01 · 2026-12-12" });
   });
   it("J5: every line says where its input comes from", () => {
     expect(p.rows.every((r) => r.feed.length > 1)).toBe(true);

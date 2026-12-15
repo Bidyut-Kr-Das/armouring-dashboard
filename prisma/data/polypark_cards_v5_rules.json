@@ -1,6 +1,6 @@
 {
-  "version": "pp-cards-v1",
-  "date": "2026-12-12",
+  "version": "pp-cards-v2",
+  "date": "2026-12-14",
   "note_for_devs": "Poly Park (Dhulagori) machines in the Kharagpur card rule format (lib/cards/v5/rules.ts), for the Poly Park card issue made from the HT plan (lib/dhulagori/cards.ts). Rates from the MD's HT rules (prisma/data/polypark_ht_rules.json). Names, shifts and men not given yet: to confirm.",
   "sections": [
     {
@@ -169,24 +169,6 @@
     {
       "seq": 12,
       "machine": "Sioplass Line 2",
-      "group": "Sioplas",
-      "section": "Sioplas",
-      "shift": "to confirm",
-      "feedFromIfNoJobs": [],
-      "inspection": "Sioplas (HT insulation)"
-    },
-    {
-      "seq": 13,
-      "machine": "Sioplas 3 (KGP)",
-      "group": "Sioplas",
-      "section": "Sioplas",
-      "shift": "to confirm",
-      "feedFromIfNoJobs": [],
-      "inspection": "Sioplas (HT insulation)"
-    },
-    {
-      "seq": 14,
-      "machine": "Sioplas 4 (KGP)",
       "group": "Sioplas",
       "section": "Sioplas",
       "shift": "to confirm",
@@ -459,34 +441,6 @@
       "unit": "core km/day"
     },
     {
-      "machine": "Sioplas 4 (KGP)",
-      "seq": 1,
-      "condition": "33 kV",
-      "value": "6",
-      "unit": "core km/day"
-    },
-    {
-      "machine": "Sioplas 4 (KGP)",
-      "seq": 2,
-      "condition": "11 kV",
-      "value": "10",
-      "unit": "core km/day"
-    },
-    {
-      "machine": "Sioplas 3 (KGP)",
-      "seq": 1,
-      "condition": "Covered conductor",
-      "value": "25",
-      "unit": "core km/day"
-    },
-    {
-      "machine": "Sioplas 3 (KGP)",
-      "seq": 2,
-      "condition": "11 kV, below 400 sq mm",
-      "value": "12",
-      "unit": "core km/day"
-    },
-    {
       "machine": "Taping No-1",
       "seq": 1,
       "condition": "Three tapes (copper + water swellable + polyester), one pass",
@@ -494,28 +448,7 @@
       "unit": "core km/day"
     },
     {
-      "machine": "Taping No-2",
-      "seq": 1,
-      "condition": "Three tapes (copper + water swellable + polyester), one pass",
-      "value": "6",
-      "unit": "core km/day"
-    },
-    {
-      "machine": "Taping No-3",
-      "seq": 1,
-      "condition": "Three tapes (copper + water swellable + polyester), one pass",
-      "value": "6",
-      "unit": "core km/day"
-    },
-    {
       "machine": "Taping No-1",
-      "seq": 2,
-      "condition": "Copper + water swellable",
-      "value": "6",
-      "unit": "core km/day"
-    },
-    {
-      "machine": "Taping No-2",
       "seq": 2,
       "condition": "Copper + water swellable",
       "value": "6",
@@ -530,13 +463,6 @@
     },
     {
       "machine": "Taping No-1",
-      "seq": 3,
-      "condition": "Copper + semiconductive",
-      "value": "12",
-      "unit": "core km/day"
-    },
-    {
-      "machine": "Taping No-2",
       "seq": 3,
       "condition": "Copper + semiconductive",
       "value": "12",
@@ -678,7 +604,7 @@
     {
       "machine": "Extruder 36",
       "seq": 2,
-      "condition": "GI wire armoured cable, any size (STEEL WIRE in BOM = GI wire, H5)",
+      "condition": "GI wire armoured cable, any size (STEEL WIRE in BOM = GI wire, H7)",
       "value": "4",
       "unit": "cable km/day"
     },
@@ -686,6 +612,27 @@
       "machine": "Extruder 59",
       "seq": 3,
       "condition": "Outer sheath up to 185 sq mm",
+      "value": "4",
+      "unit": "cable km/day"
+    },
+    {
+      "machine": "Extruder 59",
+      "seq": 4,
+      "condition": "Inner sheath up to 185 sq mm, after Ext 60 (H5)",
+      "value": "6",
+      "unit": "cable km/day"
+    },
+    {
+      "machine": "Extruder 36",
+      "seq": 3,
+      "condition": "Inner sheath, any size – only on a day with no outer load (H5)",
+      "value": "6",
+      "unit": "cable km/day"
+    },
+    {
+      "machine": "Extruder 36",
+      "seq": 4,
+      "condition": "Outer sheath up to 185 sq mm moved to Ext 36 (H3, e.g. 33 kV 3 core)",
       "value": "4",
       "unit": "cable km/day"
     },
@@ -714,14 +661,14 @@
       "machine": "Armouring No-6",
       "seq": 1,
       "condition": "Wire armouring",
-      "value": "5",
+      "value": "15",
       "unit": "cable km/day"
     },
     {
       "machine": "Multistrand 6",
       "seq": 1,
       "condition": "Wire armouring",
-      "value": "5",
+      "value": "15",
       "unit": "cable km/day"
     },
     {
@@ -742,14 +689,14 @@
       "machine": "Armouring No-6",
       "seq": 2,
       "condition": "Strip armouring",
-      "value": "7",
+      "value": "15",
       "unit": "cable km/day"
     },
     {
       "machine": "Multistrand 6",
       "seq": 2,
       "condition": "Strip armouring",
-      "value": "7",
+      "value": "15",
       "unit": "cable km/day"
     }
   ],
@@ -863,12 +810,16 @@
       "label": "Aluminium armour size from IS (B6)"
     },
     {
-      "code": "K1",
-      "label": "K1 – consignee field to confirm"
+      "code": "E2",
+      "label": "Kharagpur core only through the HOD rule (E2)"
     },
     {
-      "code": "K7",
-      "label": "K7 – LT / AB rules parked by the MD"
+      "code": "K6",
+      "label": "K6 – LT / AB rules parked by the MD"
+    },
+    {
+      "code": "A5",
+      "label": "Under production – lot not approved by the MD (A5)"
     },
     {
       "code": "A1",
@@ -880,55 +831,39 @@
     {
       "seq": 1,
       "machine": "–",
-      "orderRef": "K1",
-      "field": "B8: ERP field that holds the consignee (SFG has only PARTYREFNO, e.g. \"N926Y-00014 (KESCO - RDSS - KANPUR)\").",
+      "orderRef": "K2",
+      "field": "E5e: change time on Sioplass-01 and Sioplass Line 2 (CCV given as 10–12 hours).",
       "valueUsed": "to confirm",
       "who": "MD"
     },
     {
       "seq": 2,
       "machine": "–",
-      "orderRef": "K2",
-      "field": "E2/E3: is the plant of the core decided only by the HOD in SFG (so the Poly Park plan never puts a job on Sioplas 3 / 4 KGP by itself)?",
+      "orderRef": "K3",
+      "field": "E5f: \"armouring needs first\" – currently taken as lot order of the sheet.",
       "valueUsed": "to confirm",
       "who": "MD"
     },
     {
       "seq": 3,
       "machine": "–",
-      "orderRef": "K3",
-      "field": "E5e: change time on Sioplass-01 and Sioplass Line 2 (CCV given as 10–12 hours).",
+      "orderRef": "K4",
+      "field": "H3: how to recognise pressure inner sheath (not in BOM).",
       "valueUsed": "to confirm",
       "who": "MD"
     },
     {
       "seq": 4,
       "machine": "–",
-      "orderRef": "K4",
-      "field": "E5f: \"armouring needs first\" – currently taken as lot order of the sheet.",
+      "orderRef": "K5",
+      "field": "Kharagpur core arrival dates at Poly Park.",
       "valueUsed": "to confirm",
       "who": "MD"
     },
     {
       "seq": 5,
       "machine": "–",
-      "orderRef": "K5",
-      "field": "H3: how to recognise pressure inner sheath (not in BOM).",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 6,
-      "machine": "–",
       "orderRef": "K6",
-      "field": "Kharagpur core arrival dates at Poly Park.",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 7,
-      "machine": "–",
-      "orderRef": "K7",
       "field": "LT / AB cable rules (insulation Extruder 24, 40, 23; PVC 3, 48, 58; AB laying SKIP 1600, DT-7) – parked by the MD.",
       "valueUsed": "to confirm",
       "who": "MD"

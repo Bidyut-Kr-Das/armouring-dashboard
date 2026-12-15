@@ -373,6 +373,26 @@ export function DataTable<Row>({
     return () => observer.disconnect();
   }, []);
 
+  // The rows scroll inside the table and the page itself does not (user, 14-Dec-26): the scroll area ends where the window ends,
+  // less what the page shows above and below it. A page with more under the table than fits (several tables) keeps the 70vh cap.
+  const [fitHeight, setFitHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const main = el.closest("main");
+    const fit = () => {
+      const box = el.getBoundingClientRect();
+      const below = main ? main.getBoundingClientRect().bottom - box.bottom : 24;
+      const room = Math.floor(window.innerHeight - (box.top + window.scrollY) - below);
+      setFitHeight(room >= 240 ? room : null);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(main ?? document.body);
+    window.addEventListener("resize", fit);
+    return () => (observer.disconnect(), window.removeEventListener("resize", fit));
+  }, []);
+
   const pinnedWidths = visible
     .filter((c) => c.frozen)
     .map(widthOf)
@@ -467,6 +487,7 @@ export function DataTable<Row>({
             const next = e.currentTarget.scrollLeft > 0;
             if (next !== scrolledX) setScrolledX(next);
           }}
+          style={fitHeight ? { maxHeight: fitHeight } : undefined}
           className="group/dt max-h-[70vh] overflow-auto overscroll-contain"
         >
           <table

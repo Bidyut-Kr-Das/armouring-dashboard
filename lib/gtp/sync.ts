@@ -4,6 +4,7 @@
 // dockets come from that table (same sheet, same four fields). Only the attachment list is still asked from Smartsheet.
 import { inTransaction, type Db } from "../tender/sql.ts";
 import config from "../tender/sync/sheets.config.json" with { type: "json" };
+import { gtpEnv } from "./env.ts";
 
 /** Sales Enquiry 3: the sheet the tender sync fills `enquiry` from (enquiry.source_sheet_id). */
 export const SALES_ENQUIRY_SHEET = config.smartsheet.find((s) => s.kind === "sales_enquiry")!.sheetId;
@@ -63,7 +64,7 @@ export interface GtpSyncResult { status: "ok" | "partial" | "failed"; reason?: s
 export async function runGtpSync(db: Db, listFiles: () => Promise<GtpAttachment[]>): Promise<GtpSyncResult> {
   const dockets = await syncDockets(db, SALES_ENQUIRY_SHEET);
   try {
-    if (process.env.SMARTSHEET_SHEET_ID?.trim() !== SALES_ENQUIRY_SHEET) throw new Error(`SMARTSHEET_SHEET_ID is not the Sales Enquiry sheet (${SALES_ENQUIRY_SHEET})`);
+    if (gtpEnv("SMARTSHEET_SHEET_ID") !== SALES_ENQUIRY_SHEET) throw new Error(`GTP_SMARTSHEET_SHEET_ID is not the Sales Enquiry sheet (${SALES_ENQUIRY_SHEET})`);
     return { status: "ok", ...dockets, realGtps: await replaceRealGtps(db, SALES_ENQUIRY_SHEET, await listFiles()) };
   } catch (err) {
     return { status: "partial", ...dockets, reason: `Dockets synced, but the Smartsheet GTP list was not refreshed: ${err instanceof Error ? err.message : String(err)}` };

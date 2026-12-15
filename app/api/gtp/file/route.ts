@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { fileOf } from "@/lib/gtp/desk";
@@ -7,6 +8,7 @@ import { prismaDb } from "@/lib/tender/sql";
 // GET /api/gtp/file?id=<attachment id>: one Excel file of a docket, for signed-in users. A file uploaded here comes from
 // the private store; a row copied from the old app still points at its Google Drive link and is sent there.
 export async function GET(request: Request) {
+  await connection(); // per request: never run at build (it reads the session and the request)
   try {
     const file = await fileOf(prismaDb(db), (await auth())?.user, new URL(request.url).searchParams.get("id") ?? "");
     if (!file.ok) return Response.json({ error: file.error }, { status: file.status });

@@ -5,7 +5,7 @@
 // "approve" right. Indents are raised by the system from the plan, never by hand (Puja 12-Dec-26: lib/drum-purchase/auto.ts);
 // plan-backed ones need one click, an imported one above the plan needs a reason.
 import { auth } from "@/auth";
-import { can } from "@/lib/access/roles";
+import { can, viewOnly } from "@/lib/access/roles";
 import { changed } from "@/lib/cached";
 import { dbFor } from "@/lib/db";
 import { loadBoard, dpSettings } from "@/lib/drum-purchase/data";
@@ -22,7 +22,8 @@ const log = (by: string, tbl: string, key: string, field: string, oldValue: unkn
 
 async function mayApprove() {
   const me = await who();
-  if (!me) return null;
+  // The view-only cards login never approves, even if its address were put on the approvers list.
+  if (!me || viewOnly(me.user)) return null;
   const s = await dpSettings();
   return can(me.user, "approve") || s.approvers.map((a) => a.toLowerCase()).includes(me.email.toLowerCase()) ? me : null;
 }

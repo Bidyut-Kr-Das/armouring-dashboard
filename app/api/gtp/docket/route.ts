@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { enquiryMailRows, mailFiles } from "@/lib/gtp/enquiry-mails";
@@ -18,6 +19,7 @@ function authorized(req: Request) {
 }
 
 export async function GET(request: Request) {
+  await connection(); // per request: never run at build (it reads the session and the request)
   if (!authorized(request)) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
   const docket = (new URL(request.url).searchParams.get("docket") ?? "").trim();

@@ -22,7 +22,9 @@ try {
   Set-Location $repo
   $failed = 0
   # "costing" = the costing sheet refresh (step 1 of laser-tender's nightly costing job): its own job, so it runs both ways.
-  $runs = if ($Whole) { @(), @("costing") } else { @("smartsheet"), @("gsheets"), @("supply"), @("logistics"), @("costing") }
+  # "laser" = what laser-tender's own database holds and we lack (edits on tender rows, costing results, its ERP copy); before
+  # "logistics", so our own ERP read wins when it works. Not with -Whole: after the cut-over people edit here.
+  $runs = if ($Whole) { @(), @("costing") } else { @("smartsheet"), @("gsheets"), @("supply"), @("laser"), @("logistics"), @("costing") }
   foreach ($stepArgs in $runs) {
     $name = if ($stepArgs.Count) { $stepArgs[0] } else { "whole job" }
     Add-Content -Encoding utf8 $log "=== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') START $name"
