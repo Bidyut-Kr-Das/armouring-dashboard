@@ -381,7 +381,7 @@ export function ServerDataTable({
       ...columns.filter((c) => !c.hidden).map((c, i): DataTableColumn<Row> => ({
         id: c.key,
         header: c.label,
-        width: c.wrap ? 360 : Math.max(WIDTH[c.kind], Math.min(260, 24 + c.label.length * 8)),
+        width: c.width ?? (c.wrap ? 360 : Math.max(WIDTH[c.kind], Math.min(260, 24 + c.label.length * 8))),
         wrap: c.wrap,
         rangeOf: c.rangeOf ? { id: c.rangeOf, label: columns.find((x) => x.key === c.rangeOf)?.label ?? c.rangeOf } : undefined,
         align: c.kind === "number" ? "right" : undefined,

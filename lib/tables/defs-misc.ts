@@ -419,12 +419,47 @@ export const MISC_TABLES = {
     tiebreak: Prisma.sql`"name" ASC`,
     defaultSize: 25,
   }),
+  // Developer panel (/dev/access, user 15-Dec-26): one row per person; the row opens their sheet with everything it needs
+  // (grants as "page:r|w" pairs), so the sheet shows at once. Read by developers only (lib/access/pages.ts tablePages).
+  "dev-access": sqlDef({
+    name: "dev-access",
+    title: "People",
+    roles: ["developer"],
+    source: () => Prisma.sql`(
+      SELECT u.id, coalesce(u.name, u.email) AS name, u.email, u.image, u.role::text AS role, u.last_login_at AS "lastLoginAt",
+             CASE WHEN u.last_login_at IS NULL THEN 'Not signed in yet'
+                  WHEN u.password_hash IS NOT NULL AND u.last_provider = 'google' THEN 'Google and password'
+                  WHEN u.last_provider = 'google' OR u.password_hash IS NULL THEN 'Google'
+                  ELSE 'Password' END AS "signIn",
+             u.password_hash IS NOT NULL AS "hasPassword",
+             CASE WHEN u.role = 'developer' THEN -1 ELSE (SELECT count(*) FROM page_access p WHERE p.user_id = u.id) END::int AS pages,
+             (SELECT count(*) FROM page_access p WHERE p.user_id = u.id AND p.write)::int AS writes,
+             (SELECT string_agg(p.page || ':' || CASE WHEN p.write THEN 'w' ELSE 'r' END, ',') FROM page_access p WHERE p.user_id = u.id) AS grants
+      FROM users u) t`,
+    columns: [
+      { key: "id", label: "Id", kind: "text", hidden: true },
+      { key: "image", label: "Picture", kind: "text", hidden: true },
+      { key: "grants", label: "Grants", kind: "text", hidden: true },
+      { key: "writes", label: "Can change", kind: "number", hidden: true },
+      { key: "hasPassword", label: "Has password", kind: "bool", hidden: true },
+      { key: "name", label: "Person", kind: "text", search: true, width: 260 },
+      { key: "email", label: "Email", kind: "text", search: true, width: 240 },
+      { key: "role", label: "Role", kind: "text", width: 210 },
+      { key: "signIn", label: "Signs in with", kind: "text", width: 210 },
+      { key: "pages", label: "Pages", kind: "number", width: 230 },
+      { key: "lastLoginAt", label: "Last sign-in", kind: "time", width: 150 },
+    ],
+    defaultOrder: Prisma.sql`"lastLoginAt" DESC NULLS LAST`,
+    defaultSort: { key: "lastLoginAt", dir: "desc" },
+    tiebreak: Prisma.sql`"id" ASC`,
+    defaultSize: 50,
+  }),
   "admin-users": sqlDef({
     name: "admin-users",
     title: "Users",
     roles: ["admin"],
     source: () => Prisma.sql`(
-      SELECT id, coalesce(name, email) AS name, email, last_login_at AS "lastLoginAt", role, machine,
+      SELECT id, coalesce(name, email) AS name, email, last_login_at AS "lastLoginAt", role::text AS role,
              array_to_string(factory_rights, ',') AS "factoryRights", factory_custom AS "factoryCustom"
       FROM users) t`,
     columns: [
@@ -434,7 +469,6 @@ export const MISC_TABLES = {
       { key: "email", label: "Email", kind: "text", search: true },
       { key: "lastLoginAt", label: "Last sign-in", kind: "time" },
       { key: "role", label: "Role", kind: "text" },
-      { key: "machine", label: "Machine", kind: "text" },
       { key: "factoryCustom", label: "Factory rights", kind: "bool", words: ["Own list", "Same as role"] },
     ],
     defaultOrder: Prisma.sql`"email" ASC`,

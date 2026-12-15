@@ -1,11 +1,12 @@
 import type { DefaultSession } from "next-auth";
+import type { Grants } from "@/lib/access/pages";
 
 declare module "next-auth" {
   interface User {
     role?: string;
   }
   interface Session {
-    user: { id: string; role: string; factoryRights: string[] | null } & DefaultSession["user"];
+    user: { id: string; role: string; factoryRights: string[] | null; pages: Grants } & DefaultSession["user"];
   }
 }
 
@@ -14,5 +15,6 @@ declare module "@auth/core/jwt" {
   interface JWT {
     role?: string;
     factoryRights?: string[] | null;
+    pages?: Grants;
   }
 }

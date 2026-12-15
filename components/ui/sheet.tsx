@@ -9,6 +9,64 @@ import { Button, IconButton } from "@/components/table/ui";
 const SPRING = { type: "spring", bounce: 0, duration: 0.35 } as const;
 
 /**
+ * A side sheet the page opens and closes itself (`open`, `onClose`): e.g. a table row's detail. Native <dialog>: focus
+ * stays inside, Escape and the scrim close it. Enters from the right and leaves the same way; reduced motion fades.
+ * `bare`: the children scroll their own body, e.g. to keep a Save bar under it.
+ */
+export function Sheet({ open, onClose, title, header, bare, wide, width = "32rem", children }: { open: boolean; onClose: () => void; title: string; header?: ReactNode; /** The children lay out and scroll the body themselves (e.g. a form with its own Save bar). */ bare?: boolean; wide?: boolean; /** Column width when not `wide`. */ width?: string; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    if (open && !ref.current?.open) ref.current?.showModal();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault(); // Escape: animate out first, then close
+        onClose();
+      }}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-transparent p-0 backdrop:bg-transparent"
+    >
+      <AnimatePresence onExitComplete={() => ref.current?.close()}>
+        {open && (
+          <>
+            <motion.div
+              key="scrim"
+              aria-hidden
+              className="scrim pointer-events-none fixed inset-0"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduce ? 0.15 : 0.25 }}
+            />
+            <motion.section
+              key="sheet"
+              className="dlg fixed inset-y-0 right-0 flex flex-col"
+              style={{ transition: "none", width: `min(${wide ? "110rem" : width}, 100vw)` }}
+              initial={reduce ? { opacity: 0 } : { x: "100%" }}
+              animate={reduce ? { opacity: 1 } : { x: 0 }}
+              exit={reduce ? { opacity: 0 } : { x: "100%" }}
+              transition={reduce ? { duration: 0.15 } : SPRING}
+            >
+              <header className="flex shrink-0 items-start gap-2 border-b px-5 py-4">
+                <div className="min-w-0 flex-1">{header ?? <h2 className="text-lg font-semibold">{title}</h2>}</div>
+                <IconButton label="Close" onClick={onClose}>
+                  <X className="size-4" />
+                </IconButton>
+              </header>
+              <div className={bare ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 space-y-6 overflow-y-auto p-5"}>{children}</div>
+            </motion.section>
+          </>
+        )}
+      </AnimatePresence>
+    </dialog>
+  );
+}
+
+/**
  * A side sheet for a page's setup (rules, contacts): the page shows its work, setup is one button away
  * (user, 10-Dec-26). Native <dialog>: focus stays inside, Escape and the scrim close it. Enters from the right and
  * leaves the same way (spatial consistency); reduced motion fades instead.
@@ -33,62 +91,15 @@ export function SettingsSheet({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDialogElement>(null);
-  const reduce = useReducedMotion();
-
-  useEffect(() => {
-    if (open && !ref.current?.open) ref.current?.showModal();
-  }, [open]);
-
   return (
     <>
       <Button size={size} disabled={disabled} onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open}>
         {icon}
         {label}
       </Button>
-      <dialog
-        ref={ref}
-        aria-label={title}
-        onCancel={(e) => {
-          e.preventDefault(); // Escape: animate out first, then close
-          setOpen(false);
-        }}
-        onClick={(e) => e.target === e.currentTarget && setOpen(false)}
-        className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none bg-transparent p-0 backdrop:bg-transparent"
-      >
-        <AnimatePresence onExitComplete={() => ref.current?.close()}>
-          {open && (
-            <>
-              <motion.div
-                key="scrim"
-                aria-hidden
-                className="scrim pointer-events-none fixed inset-0"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: reduce ? 0.15 : 0.25 }}
-              />
-              <motion.section
-                key="sheet"
-                className={`dlg fixed inset-y-0 right-0 flex flex-col ${wide ? "w-[min(110rem,100vw)]" : "w-[min(32rem,100vw)]"}`}
-                style={{ transition: "none" }}
-                initial={reduce ? { opacity: 0 } : { x: "100%" }}
-                animate={reduce ? { opacity: 1 } : { x: 0 }}
-                exit={reduce ? { opacity: 0 } : { x: "100%" }}
-                transition={reduce ? { duration: 0.15 } : SPRING}
-              >
-                <header className="flex h-14 shrink-0 items-center gap-2 border-b px-5">
-                  <h2 className="flex-1 text-lg font-semibold">{title}</h2>
-                  <IconButton label="Close" onClick={() => setOpen(false)}>
-                    <X className="size-4" />
-                  </IconButton>
-                </header>
-                <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-5">{children}</div>
-              </motion.section>
-            </>
-          )}
-        </AnimatePresence>
-      </dialog>
+      <Sheet open={open} onClose={() => setOpen(false)} title={title} wide={wide}>
+        {children}
+      </Sheet>
     </>
   );
 }

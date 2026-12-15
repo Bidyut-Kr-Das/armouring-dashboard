@@ -154,11 +154,23 @@ export function locate(plant: PlantId, pathname: string): { stage: Stage | null;
 /** The right-end tab a path belongs to, when no stage holds it (/flow/enquiries is stage 1, /flow/profit the overview). */
 export const sideTabOf = (plant: PlantId, pathname: string) => (locate(plant, pathname).stage ? null : SIDE_TABS.find((t) => matches(plant, pathname, t)) ?? null);
 
+/** May the reader open this page (lib/access/pages.ts: a page's key is its path)? The nav shows only those. */
+export type MayOpen = (key: string) => boolean;
+const ALL: MayOpen = () => true;
+
+/** The stages the reader may open: each keeps the pages they may open; a stage with none is left out. */
+export const visibleStages = (plant: PlantId, may: MayOpen = ALL) =>
+  stages(plant).flatMap((s) => {
+    const subs = s.subs.filter((t) => may(t.path));
+    return subs.length ? [{ ...s, subs }] : [];
+  });
+export const visibleSideTabs = (may: MayOpen = ALL) => SIDE_TABS.filter((t) => may(t.path));
+
 /** The sidebar for a path: the stage's sub-processes with their sub-tabs under them, or null (no sidebar drawn). */
-export function sideFor(plant: PlantId, pathname: string): SideItem[] | null {
-  if (pathname.startsWith("/admin")) return ADMIN_SIDE;
+export function sideFor(plant: PlantId, pathname: string, may: MayOpen = ALL): SideItem[] | null {
+  if (pathname.startsWith("/admin")) return ADMIN_SIDE.filter((i) => may(i.path));
   const { stage } = locate(plant, pathname);
-  if (stage) return stage.subs.map(({ side, ...s }) => ({ ...s, children: side }));
+  if (stage) return stage.subs.filter((t) => may(t.path)).map(({ side, ...s }) => ({ ...s, children: side }));
   return sideTabOf(plant, pathname)?.side ?? null;
 }
 

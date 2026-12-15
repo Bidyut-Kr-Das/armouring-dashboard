@@ -14,12 +14,12 @@ export const instant = false;
  * so a crafted link can never send people to another site.
  */
 function safeReturnPath(callbackUrl?: string) {
-  if (!callbackUrl) return "/club-run";
+  if (!callbackUrl) return "/";
   try {
     const u = new URL(callbackUrl, "http://local");
-    return u.pathname.startsWith("/") && !u.pathname.startsWith("//") ? u.pathname + u.search : "/club-run";
+    return u.pathname.startsWith("/") && !u.pathname.startsWith("//") ? u.pathname + u.search : "/";
   } catch {
-    return "/club-run";
+    return "/";
   }
 }
 

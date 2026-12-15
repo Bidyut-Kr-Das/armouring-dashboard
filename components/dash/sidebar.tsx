@@ -10,6 +10,8 @@ import {
 import { locate, pathOf, samePageOn, sideActive, sideFor, withExtra, type IconName, type SideExtra, type SideItem } from "@/lib/nav";
 import { PLANTS, type PlantId } from "@/lib/plants";
 import { cn } from "@/components/table/ui";
+import type { Grants } from "@/lib/access/pages";
+import { mayOpen } from "./may-open";
 
 const ICONS: Record<IconName, LucideIcon> = {
   factory: Factory, users: Users, cylinder: Cylinder, wrench: Wrench, book: BookOpen, calendar: CalendarDays, inbox: Inbox,
@@ -36,11 +38,12 @@ function setCollapsed(c: boolean) {
 export type { SideExtra } from "@/lib/nav";
 
 /** The sidebar's entries for the page shown, with the page's additions; `own` (a page's views) go under its entry. */
-function useItems(plant: PlantId, extra: SideExtra, own?: SideItem[]) {
+function useItems(plant: PlantId, extra: SideExtra, own: SideItem[] | undefined, pages: Grants | null | undefined) {
   const pathname = usePathname();
+  const { may } = mayOpen(pages);
   const search = useSearchParams();
   const on = (i: SideItem) => i.current ?? sideActive(plant, pathname, search, i);
-  let items = withExtra(sideFor(plant, pathname), extra);
+  let items = withExtra(sideFor(plant, pathname, may), extra);
   if (own?.length) {
     // The views hang under the deepest entry shown: the sub-tab when the sub-process has sub-tabs, else the sub-process.
     const top = items?.find((i) => on(i) || i.children?.some(on));
@@ -60,7 +63,7 @@ const holds = (on: (i: SideItem) => boolean, i: SideItem): boolean => on(i) || !
  * sub-processes with their sub-tabs under them; icons, collapsible to an icon rail (Ctrl+B). Anything deeper is a tab row
  * on the page (PageTabs). The page moves right by the sidebar's width (globals.css, body:has(#side-nav)).
  */
-export function Sidebar({ plant, query = "", extra = {}, items: own }: { plant: PlantId; query?: string; extra?: SideExtra; items?: SideItem[] }) {
+export function Sidebar({ plant, query = "", extra = {}, items: own, pages }: { plant: PlantId; query?: string; extra?: SideExtra; items?: SideItem[]; pages?: Grants | null }) {
   const collapsed = useCollapsed();
   // Ctrl+B / Cmd+B collapses and expands, as in the tender dashboard.
   useEffect(() => {
@@ -73,7 +76,7 @@ export function Sidebar({ plant, query = "", extra = {}, items: own }: { plant: 
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
-  const { items, on } = useItems(plant, extra, own);
+  const { items, on } = useItems(plant, extra, own, pages);
   if (!items) return null;
   const href = linkOf(plant, query);
   return (
@@ -109,8 +112,8 @@ export function Sidebar({ plant, query = "", extra = {}, items: own }: { plant: 
 const linkOf = (plant: PlantId, query: string) => (i: SideItem) => i.href ?? `${pathOf(plant, i)}${i.path.startsWith("/cards") ? query : ""}`;
 
 /** Level 3: the shown sub-tab's own pages as a tab row on the page, and a second row for the shown tab's own pages. */
-export function PageTabs({ plant, query = "", extra = {}, items: own }: { plant: PlantId; query?: string; extra?: SideExtra; items?: SideItem[] }) {
-  const { items, on } = useItems(plant, extra, own);
+export function PageTabs({ plant, query = "", extra = {}, items: own, pages }: { plant: PlantId; query?: string; extra?: SideExtra; items?: SideItem[]; pages?: Grants | null }) {
+  const { items, on } = useItems(plant, extra, own, pages);
   const href = linkOf(plant, query);
   const rows: SideItem[][] = [];
   let level = items?.find((i) => holds(on, i))?.children?.find((i) => holds(on, i))?.children;
