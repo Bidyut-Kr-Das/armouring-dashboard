@@ -26,7 +26,7 @@ export const deskLinks = {
   enquiry: (docket: string) => `/enquiry/docket/${encodeURIComponent(docket)}`,
   enquiryEdit: (docket: string) => `/enquiry/edit/${encodeURIComponent(docket)}`,
   costing: (docket: string) => `/quotation/costing/${encodeURIComponent(docket)}`,
-  enquiryMails: "/enquiry/mails",
+  enquiryMails: "/enquiry/enquiries?tab=mails",
   quotations: "/quotation/history",
   salesContract: "/contract/sales-contract",
   report: (tab: "erp-tenders" | "erp-quotations" | "erp-contracts") => `/contract/${tab}`,

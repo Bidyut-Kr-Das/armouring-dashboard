@@ -15,9 +15,9 @@ export type TenderPage = { slug: string; table: string; label: string; group: st
 export const TENDER_PAGES: TenderPage[] = [
   { slug: "enquiries", table: "tq-enquiries", label: "Enquiries", group: "Enquiry", stage: "enquiry", icon: "home",
     summary: "Control view of all enquiries: party, docket, quotation and contract numbers, allocation, status and raw material rates." },
-  // its own page app/enquiry/new (form + list; laser-tender app/enquiries/new); edit at /enquiry/edit/<docket>
-  { slug: "new", table: "tq-enquiries-new", label: "New enquiry", group: "Enquiry", stage: "enquiry", icon: "file-text",
-    summary: "Add an enquiry in the dashboard (the app issues the docket ENQ-n-yy-yy-A), and the enquiries created here." },
+  // the list of app-made enquiries; the form is the "New enquiry" dialog (app/enquiry/_desk.tsx); edit at /enquiry/edit/<docket>
+  { slug: "new", table: "tq-enquiries-new", label: "Created in app", group: "Enquiry", stage: "enquiry", icon: "file-text",
+    summary: "Enquiries created in the dashboard (the app issues the docket ENQ-n-yy-yy-A); add one with New enquiry." },
   { slug: "mails", table: "tq-enquiry-mails", label: "Enquiry mails", group: "Enquiry", stage: "enquiry", icon: "mail",
     summary: "Enquiry mails as they arrive: which became a new enquiry, which belong to an existing one, and which need a person to decide." },
   { slug: "items", table: "tq-items", label: "Item wise breakup", group: "Enquiry", stage: "enquiry", icon: "layers",
@@ -110,7 +110,9 @@ export const tenderPage = (stage: TenderStage, slug: string) => TENDER_PAGES.fin
 
 /** The sidebar of one stage's desk: its pages, grouped as in laser-tender. */
 export function tenderSide(stage: TenderStage, role?: string | null): SideItem[] {
-  const pages = TENDER_PAGES.filter((p) => p.stage === stage && (role === undefined || !p.roles || (!!role && p.roles.includes(role))));
+  const all = TENDER_PAGES.filter((p) => p.stage === stage && (role === undefined || !p.roles || (!!role && p.roles.includes(role))));
+  // The enquiry desk is one page, Enquiries; its other pages are its inner tabs (?tab=<slug>), linked by docket (user, 15-Dec-26).
+  const pages = stage === "enquiry" ? all.slice(0, 1) : all;
   const groups = [...new Set(pages.map((p) => p.group))];
   const item = (p: TenderPage): SideItem => ({ label: p.label, path: `/${stage}/${p.slug}`, icon: p.icon, abs: true });
   // The stage's own group is listed flat; every other group is one entry (opening its first page) with its pages under it.

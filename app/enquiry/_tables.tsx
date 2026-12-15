@@ -8,13 +8,12 @@ import { Input } from "@/components/ui/field";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import type { Row } from "@/lib/tables/shared";
 import { deskLinks } from "@/lib/flow/types";
-import { editHref } from "./_access";
 import { checkMailNowAction, createFromMailAction, ignoreMailAction, linkMailAction, type MailActionResponse } from "./actions";
 import { editEnquiry } from "./docket/actions";
 
 const link = "font-medium text-accent-ink hover:underline";
 const str = (v: Row[string] | undefined) => (v === null || v === undefined ? "" : String(v));
-const DocketLink = ({ docket }: { docket: string }) => (docket ? <Link href={editHref(docket)} className={link}>{docket}</Link> : <>–</>);
+const DocketLink = ({ docket }: { docket: string }) => (docket ? <Link href={deskLinks.enquiry(docket)} className={link}>{docket}</Link> : <>–</>);
 
 /**
  * The enquiry list with laser-tender's edits in its rows (app/page.tsx:1652-1960): Allocated To from the assignee names – permanent
