@@ -5,8 +5,8 @@ import { withNotifier } from "@/lib/tender/notify";
 import { prismaDb } from "@/lib/tender/sql";
 
 // Enquiry follow-up on WhatsApp (user, 15-Dec-26; replaces laser-tender app/api/scheduler/allocation-reminder), for the office
-// scheduler with Authorization: Bearer JOB_SECRET. Each allocated person gets ONE enquiry with an editable field still empty, Purchase first,
-// with a link to its form (/enquiry/followup/<token>). Scheduled every 20 minutes, 9 am to 7 pm: the same docket goes again until every field
+// scheduler with Authorization: Bearer JOB_SECRET. Each allocated person gets ONE enquiry whose Status is empty, Purchase first,
+// with a link to its form (/enquiry/followup/<token>). Scheduled every 20 minutes, 9 am to 7 pm: the same docket goes again until its Status
 // is filled on the form (saved straight to the dashboard), and only then the next one.
 //   GET  /api/jobs/enquiry-followup   the messages that would go now – nothing is sent.
 //   POST /api/jobs/enquiry-followup   sends them through RabbitMQ (RABBITMQ_URL) to the notification-service.

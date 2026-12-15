@@ -3,7 +3,7 @@
 // office LAN (its lib/tenderQueue.ts, app/api/scheduler/allocation-reminder). That weekly list is not sent from here: nothing counts
 // runs or is scheduled (sendAllocationReminders and nextRun are not ported).
 // Below it, the follow-up that replaces it here (user, 15-Dec-26): one enquiry per person at a time, Purchase first, with a link to a
-// form; sent through the same queue (lib/tender/notify.ts) by /api/jobs/enquiry-followup, every 20 minutes until every field is filled.
+// form; sent through the same queue (lib/tender/notify.ts) by /api/jobs/enquiry-followup, every 20 minutes until the Status is filled.
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { classifyTenderPurchase } from "./allocation.ts";
 import type { Db } from "./sql.ts";
@@ -11,15 +11,15 @@ import type { Db } from "./sql.ts";
 export interface PendingDocket { docket: string; week: string | null; weekLabel: string | null }
 
 // laser-tender lib/allocationReminder.ts:11-25. Status and Allocated To are app-owned (SmartsheetTender); the enquiry date comes from `enquiry`, as on the list.
-// `missing`: the editable fields still empty, for the follow-up (Lost / Still Scope is not asked once a contract exists: the form shows Awarded).
+// `missing`: the follow-up's fields still empty: Status, Reverse Auction, Lost / Still Scope (not asked once a contract exists: the form shows
+// Awarded). Contact No, Email Id and Email Subject Line are not theirs to fill (user, 15-Dec-26).
 const empty = (col: string, label: string) => `CASE WHEN NULLIF(btrim(t.${col}), '') IS NULL THEN '${label}' END`;
-const pendingSql = (where: string) => `
+const PENDING_SQL = `
   WITH p AS (
     SELECT t."docketNumber" AS docket, t."allocatedTo" AS allocated, NULLIF(btrim(t."partyName"), '') AS party,
            COALESCE(NULLIF(btrim(e.enquiry_category), ''), NULLIF(btrim(t."tenderPurchase"), '')) AS category,
            NULLIF(btrim(t.status), '') IS NULL AS no_status,
-           array_to_string(ARRAY[${empty("status", "Status")}, ${empty('"contactNo"', "Contact No")}, ${empty('"emailId"', "Email Id")},
-             ${empty('"emailSubjectLine"', "Email Subject Line")}, ${empty('"reverseAuctionApplicable"', "Reverse Auction")},
+           array_to_string(ARRAY[${empty("status", "Status")}, ${empty('"reverseAuctionApplicable"', "Reverse Auction")},
              CASE WHEN NULLIF(btrim(t."contractNo"), '') IS NULL THEN ${empty('"LostStillScope"', "Lost / Still Scope")} END], ', ') AS missing,
            COALESCE(e.enquiry_date, CASE WHEN t."enquiryDate" ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN t."enquiryDate"::date END) AS d
       FROM "SmartsheetTender" t
@@ -30,9 +30,7 @@ const pendingSql = (where: string) => `
   SELECT docket, allocated, party, category, missing, to_char(d, 'YYYY-MM-DD') AS date, to_char(d, 'DD Mon YYYY') AS "dateLabel",
          to_char(date_trunc('week', d), 'YYYY-MM-DD') AS week,
          to_char(date_trunc('week', d), 'DD Mon YYYY') AS "weekLabel"
-    FROM p WHERE ${where}`;
-const PENDING_SQL = pendingSql("no_status");
-const FOLLOWUP_SQL = pendingSql("missing <> ''");
+    FROM p WHERE no_status`;
 
 /** laser-tender lib/allocationReminder.ts:28. Pending dockets per person (upper-cased name). "A, B" in Allocated To counts for both. */
 export async function readPendingByPerson(db: Db): Promise<Map<string, PendingDocket[]>> {
@@ -78,17 +76,20 @@ export function toWhatsAppNumber(phone: string | null): string | null {
 
 // ── Follow-up, one enquiry at a time (user, 15-Dec-26) ──────────────────────────────────────────────────────────────────
 
+/** The fields the follow-up form offers and asks for. */
+export const FOLLOWUP_FIELDS = ["status", "reverseAuction", "lostStillScope"] as const;
+
 export interface Followup { name: string; docket: string; category: string | null; party: string | null; dateLabel: string | null; missing: string; more: number }
 
 /**
- * Per allocated person, the one enquiry to ask about now: of those with any editable field still empty (`missing`), Purchase
- * first, then the oldest enquiry date (no date last), then docket. Filling every field drops it, so the next run asks about the
- * next one: no state kept.
+ * Per allocated person, the one enquiry to ask about now: of those whose Status is empty (user, 15-Dec-26: only those are due),
+ * Purchase first, then the oldest enquiry date (no date last), then docket. `missing` names what the message asks for. Filling
+ * the Status drops it, so the next run asks about the next one: no state kept.
  */
 export async function readFollowups(db: Db): Promise<Followup[]> {
   type Row = Omit<Followup, "name" | "more"> & { allocated: string; date: string | null };
   const byPerson = new Map<string, Row[]>();
-  for (const r of (await db.query(FOLLOWUP_SQL)).rows as Row[]) {
+  for (const r of (await db.query(PENDING_SQL)).rows as Row[]) {
     for (const name of r.allocated.split(",").map((n) => n.trim().toUpperCase()).filter(Boolean)) {
       if (!byPerson.has(name)) byPerson.set(name, []);
       byPerson.get(name)!.push(r);

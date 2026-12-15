@@ -28,7 +28,7 @@ export default async function FollowupPage({ params }: { params: Promise<{ token
       ) : (
         <FlowPage
           title={who.t.partyName || "Enquiry follow-up"}
-          subtitle={<>Hi {who.name}, please fill every field of docket {who.docket}.</>}
+          subtitle={<>Hi {who.name}, please fill the Status, Reverse Auction and Lost / Still Scope of docket {who.docket}.</>}
           actions={
             <span className="flex flex-wrap items-center gap-1.5">
               <Badge tone="neutral">{who.docket}</Badge>
@@ -36,7 +36,7 @@ export default async function FollowupPage({ params }: { params: Promise<{ token
             </span>
           }
         >
-          <Panel title="Follow-up" subtitle="Saved when you leave a field or tap a button. Once every field is filled, the next message brings your next docket; until then this one comes again.">
+          <Panel title="Follow-up" subtitle="Saved when you leave a field or tap a button. Once the Status is filled, the next message brings your next docket; until then this one comes again.">
             <EditableFields
               row={{
                 docketNumber: who.docket,

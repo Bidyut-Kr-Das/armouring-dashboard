@@ -35,7 +35,7 @@ function Toggle({ value, options, disabled, onPick }: { value: string | null; op
   );
 }
 
-/** `save`: the WhatsApp follow-up form's own action (app/enquiry/followup); with it Allocated To is left out. */
+/** `save`: the WhatsApp follow-up form's own action (app/enquiry/followup); with it only Status, Reverse Auction and Lost / Still Scope are shown. */
 export function EditableFields({ row, options, canEdit, save: saveWith }: { row: Editable; options: string[]; canEdit: boolean; save?: typeof editEnquiry }) {
   const [saved, setSaved] = useState(row);
   const [draft, setDraft] = useState(row);
@@ -103,10 +103,10 @@ export function EditableFields({ row, options, canEdit, save: saveWith }: { row:
           ))}
         </Select>
       </Field>}
-      {text("contactNo", "Contact No", false)}
+      {!saveWith && text("contactNo", "Contact No", false)}
       {text("status", "Status", true)}
-      {text("emailSubjectLine", "Email Subject Line", true)}
-      {text("emailId", "Email Id", false)}
+      {!saveWith && text("emailSubjectLine", "Email Subject Line", true)}
+      {!saveWith && text("emailId", "Email Id", false)}
       <div className="flex flex-col gap-1.5 text-label font-medium text-ink-2">
         Reverse Auction{saving("reverseAuction")}
         <Toggle value={saved.reverseAuction} options={["yes", "no"]} disabled={off || busy === "reverseAuction"} onPick={(v) => save("reverseAuction", v)} />
