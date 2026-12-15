@@ -33,6 +33,8 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   // The enquiry list (laser-tender home): a row opens its docket page; "Refresh data" and "Allocate tender" for those who may edit enquiries.
   const enquiries = page.table === "tq-enquiries";
   const mayEdit = enquiries && (can(user, "edit.enquiry") || can(user, "edit.tender"));
+  // The editable cells of the list: also the "user" role (Puja, 15-Dec-26); viewer stays read only.
+  const mayEditRows = mayEdit || (enquiries && can(user, "edit.enquiryRows"));
   const options: TableOptions = {
     name: page.table as TableName,
     machineCode: "FLOW",
@@ -41,9 +43,9 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
     initialFilters: typeof status === "string" && status ? { status: [status] } : enquiries && typeof allocatedTo === "string" ? { allocatedTo: [allocatedTo] } : undefined,
     rowLink: enquiries ? { path: "/enquiry/docket", key: "docketNumber" } : undefined,
   };
-  // Those who may edit enquiries edit in the rows, as in laser-tender's list; everyone else reads the same table.
+  // Those who may edit edit in the rows, as in laser-tender's list; everyone else reads the same table.
   // "Draft costing" on the rows needs the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts): the admin, who may also edit.
-  const table = mayEdit ? <EnquiriesTable props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} /> : <ServerTable {...options} />;
+  const table = mayEditRows ? <EnquiriesTable props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} /> : <ServerTable {...options} />;
   return (
     <FlowFrame>
       <FlowPage title={page.label} subtitle={(await readPageSummaries(db))[summaryKey(page)] ?? page.summary} updated={(await deskFreshness(db, page.table)) || undefined} actions={mayEdit ? <><RefreshButton /><AllocateButton /></> : undefined}>

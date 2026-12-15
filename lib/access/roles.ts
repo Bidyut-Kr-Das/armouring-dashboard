@@ -21,6 +21,7 @@ export const PERMISSIONS = [
   { key: "edit.itemProposal", label: "Edit item proposal", hint: "Technical item proposal" },
   { key: "edit.tender", label: "Edit tenders", hint: "Tender quotations update" },
   { key: "edit.enquiry", label: "Enter enquiries", hint: "Enquiry entry" },
+  { key: "edit.enquiryRows", label: "Edit enquiry list cells", hint: "The editable cells of the Enquiries list (Allocated To, Status, Email, Subject, Contact, Reverse Auction, Lost / Still Scope)" },
   { key: "edit.marketingInput", label: "Edit marketing inputs", hint: "The marketing-input columns only" },
   { key: "edit.settings", label: "Edit settings", hint: "Business settings and thresholds (settings table)" },
   { key: "edit.system", label: "Edit system", hint: "System set-up: sync schedules, technical switches" },
@@ -63,6 +64,8 @@ export const ROLE_DEFS: readonly RoleDef[] = [
   { key: "audit", label: "Audit", who: "Meghdut Bhattacharya (internal audit)", description: "Distribution Projects: view everything; change nothing except an audit remark on a flag.", permissions: ["view.dist", "edit.distAudit"] },
   // Puja 14-Dec-26: view and download the Kharagpur and Poly Park production cards only; every card action refuses it (lib/cards/edit-guard.ts).
   { key: "cards", label: "Cards (view only)", who: "Jayanta Ghosh (Poly Park)", description: "Kharagpur and Poly Park production cards: view and download only; no edit, nothing else.", permissions: [] },
+  // Puja 15-Dec-26: a normal user, not admin and not viewer; set in the database for now.
+  { key: "user", label: "User", who: "Normal signed-in staff", description: "Edits the editable cells of the Enquiries list; the rest view only.", permissions: ["edit.enquiryRows"] },
   { key: "viewer", label: "Viewer", who: "Anyone else signed in", description: "Read only.", permissions: [] },
   // Before 10-Dec-26: what they may enter is their Factory rights (lib/factory/rights.ts); Club & Run and the assistant read the role itself.
   { key: "planner", label: "Planner", who: "", description: "Factory: drawings, order mails, offers. Assistant: planning questions.", permissions: [], legacy: true },

@@ -16,6 +16,12 @@ async function editor(): Promise<string | null> {
   if (!user || !(can(user, "edit.enquiry") || can(user, "edit.tender"))) return null;
   return user.email ?? user.id;
 }
+/** The row edits of the enquiry list: also the "user" role (Puja, 15-Dec-26); viewer stays read only. */
+async function rowEditor(): Promise<string | null> {
+  const user = (await auth())?.user;
+  if (!user || !(can(user, "edit.enquiryRows") || can(user, "edit.enquiry") || can(user, "edit.tender"))) return null;
+  return user.email ?? user.id;
+}
 const DENIED: EditResult = { success: false, error: "You can view this, but not change it: it needs an enquiry or tender role (ask the admin)." };
 const fail = (err: unknown): EditResult => ({ success: false, error: err instanceof Error ? err.message : "Unexpected error" });
 
@@ -24,7 +30,7 @@ const fail = (err: unknown): EditResult => ({ success: false, error: err instanc
  * goes to the same person (laser-tender app/page.tsx:334-358 calls batchUpdateAllocatedTo right after).
  */
 export async function editEnquiry(docketNumber: string, field: string, value: string | null): Promise<EditResult> {
-  const actor = await editor();
+  const actor = await rowEditor();
   if (!actor) return DENIED;
   if (typeof docketNumber !== "string" || !docketNumber.trim() || !isEditField(field)) return { success: false, error: "Invalid request" };
   try {
