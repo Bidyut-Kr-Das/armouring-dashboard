@@ -4,7 +4,7 @@ import { DownloadButton } from "@/components/ui/download";
 import { cachedCards5, cachedSupply } from "@/lib/cached";
 import { buildModel } from "@/lib/cards/v5/model";
 import { machineCards, no2File } from "@/lib/cards/v5/no2";
-import { CARDS5, card5File, PART3 } from "@/lib/cards/v5/render";
+import { cardsFor, card5File, PART3, shownNo } from "@/lib/cards/v5/render";
 import { PARTS, partFile } from "@/lib/cards/parts/defaults";
 import { rmjList } from "@/lib/cards/v5/supply3";
 import { CardShell, pickIssue } from "../_parts";
@@ -23,7 +23,8 @@ export default async function ProductionCardsPage({ params, searchParams }: Page
   if (!picked) return <CardShell plant={plant} active="/production" picked={null} />;
   const sp = await searchParams;
   const part = PARTS.find((p) => p.no >= 10 && p.no <= 15 && p.no === Number(sp.card));
-  const card = CARDS5.find((c) => c.no === Number(sp.card)) ?? (part ? { no: part.no, label: part.name } : CARDS5[0]);
+  const tabs = cardsFor(plant);
+  const card = tabs.find((c) => c.no === Number(sp.card)) ?? (part ? { no: part.no, label: part.name } : tabs[0]);
   const issueQ = picked.issue.id !== picked.issues[0].id ? `issue=${picked.issue.id}&` : "";
   const data = await cachedCards5(plant, picked.issue.id);
   // Cards 4–8 (Card No. 2 layout): section head, one machine card per working machine, inspection.
@@ -53,8 +54,8 @@ export default async function ProductionCardsPage({ params, searchParams }: Page
           ...rmj.map((x) => page(`Justification: ${x.name}`, { view: "rmj", machine: x.key }, view === "rmj" && machine === x.key)),
         ]
       : [];
-  const cards: SideItem[] = CARDS5.map((c) => ({
-    label: `${c.no}. ${c.label}`,
+  const cards: SideItem[] = tabs.map((c) => ({
+    label: `${c.shown ?? c.no}. ${c.label}`,
     path: "/cards/production",
     href: `/${plant}/cards/production?${issueQ}card=${c.no}`,
     current: c.no === card.no && !pages.length,
@@ -64,7 +65,7 @@ export default async function ProductionCardsPage({ params, searchParams }: Page
   const toolbar = data && (
     <>
       <DownloadButton href={`/${plant}/cards/pdf?${new URLSearchParams({ card: part ? `p-${part.no}` : `v5-${card.no}`, issue: String(picked.issue.id), name: fileName, ...viewQ })}`} name={`${fileName}.pdf`}>
-        Download card {card.no} PDF
+        Download card {part ? card.no : shownNo(plant, card.no)} PDF
       </DownloadButton>
       {/* Every card of the issue, as the Drive folders of Card No. 2 (app/cards/zip); takes a minute or two. */}
       <DownloadButton href={`/${plant}/cards/zip?issue=${picked.issue.id}`} name={`${PLANTS[plant].code}_Production_Cards.zip`}>

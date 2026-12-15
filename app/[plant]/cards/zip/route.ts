@@ -2,7 +2,7 @@ import { cachedCards5, cachedIssues, cachedSupply } from "@/lib/cached";
 import { attachment, printPdf, zip } from "@/lib/cards/pdf";
 import { buildModel } from "@/lib/cards/v5/model";
 import { machineCards, no2File } from "@/lib/cards/v5/no2";
-import { CARDS5, card5File, PART3 } from "@/lib/cards/v5/render";
+import { cardsFor, card5File, PART3 } from "@/lib/cards/v5/render";
 import { rmjList } from "@/lib/cards/v5/supply3";
 import { plantOf } from "@/lib/plant-request";
 
@@ -20,10 +20,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const m = buildModel(data);
   const rmj = rmjList(m, await cachedSupply(plant, data.issue.id));
   const page = (q: Record<string, string>) => new URL(`/${plant}/cards/production/v5?${new URLSearchParams({ issue: String(data.issue.id), ...q })}`, req.url).href;
-  const files = CARDS5.flatMap((c) => {
+  const files = cardsFor(plant).flatMap((c) => {
     const s = data.r2.sections.find((x) => x.cardNo === c.no);
     // ASCII hyphen, not Drive's en dash: older Windows unzip garbles non-ASCII folder names.
-    const part = `Part ${c.no} - ${s?.title ?? ("folder" in c ? c.folder : c.fileKey)}`;
+    const part = `Part ${c.shown ?? c.no} - ${s?.title ?? c.folder ?? c.fileKey}`;
     const head = { name: `${part}/${s ? "1 For process head/" : ""}${card5File(c.no, data, plant)}.pdf`, url: page({ card: String(c.no) }) };
     // Part 3 as the issued Card No. 3 folder: issue card, drum assembly, supply plan, then the justifications in their own folder.
     if (c.no === 3)

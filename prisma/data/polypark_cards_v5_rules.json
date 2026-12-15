@@ -1,6 +1,6 @@
 {
-  "version": "pp-cards-v2",
-  "date": "2026-12-14",
+  "version": "pp-cards-v3",
+  "date": "2026-12-15",
   "note_for_devs": "Poly Park (Dhulagori) machines in the Kharagpur card rule format (lib/cards/v5/rules.ts), for the Poly Park card issue made from the HT plan (lib/dhulagori/cards.ts). Rates from the MD's HT rules (prisma/data/polypark_ht_rules.json). Names, shifts and men not given yet: to confirm.",
   "sections": [
     {
@@ -32,17 +32,28 @@
       "seq": 3,
       "section": "Sioplas",
       "groups": [
-        "Sioplas",
-        "Taping"
+        "Sioplas"
       ],
       "cardNo": 6,
       "fileKey": "Sioplas",
-      "title": "HT Insulation & Taping",
+      "title": "HT Insulation",
       "head": "HT insulation head",
       "supervisors": "Shift supervisors · Poly Park – to confirm"
     },
     {
       "seq": 4,
+      "section": "Taping",
+      "groups": [
+        "Taping"
+      ],
+      "cardNo": 61,
+      "fileKey": "Taping",
+      "title": "HT Taping",
+      "head": "Taping head",
+      "supervisors": "Shift supervisors · Poly Park – to confirm"
+    },
+    {
+      "seq": 5,
       "section": "Laying",
       "groups": [
         "Laying"
@@ -54,7 +65,7 @@
       "supervisors": "Shift supervisors · Poly Park – to confirm"
     },
     {
-      "seq": 5,
+      "seq": 6,
       "section": "Armouring",
       "groups": [
         "Armouring"
@@ -179,7 +190,7 @@
       "seq": 15,
       "machine": "Taping No-1",
       "group": "Taping",
-      "section": "Sioplas",
+      "section": "Taping",
       "shift": "to confirm",
       "feedFromIfNoJobs": [],
       "inspection": null
@@ -188,7 +199,7 @@
       "seq": 16,
       "machine": "Taping No-2",
       "group": "Taping",
-      "section": "Sioplas",
+      "section": "Taping",
       "shift": "to confirm",
       "feedFromIfNoJobs": [],
       "inspection": null
@@ -197,7 +208,7 @@
       "seq": 17,
       "machine": "Taping No-3",
       "group": "Taping",
-      "section": "Sioplas",
+      "section": "Taping",
       "shift": "to confirm",
       "feedFromIfNoJobs": [],
       "inspection": null
@@ -987,5 +998,6 @@
     "Laying": "Poly Park – to confirm",
     "Armouring": "Poly Park – to confirm",
     "Conductor": "Poly Park – to confirm"
-  }
+  },
+  "note_taping": "MD approved, 15-Dec-26: taping is its own card (6A \"HT Taping\"), not on the Sioplas card. The Sioplas card is \"HT Insulation\". Internal card number 61, shown as 6A."
 }

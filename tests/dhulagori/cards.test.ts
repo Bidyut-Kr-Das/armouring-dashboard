@@ -15,8 +15,8 @@ const plan = (rows: HtRow[], extra: Partial<HtPlan> = {}): HtPlan => ({
 const input: HtInput = { pulledAt: "12-Dec-26 18:21", orders: [{ prodOrder: "P126Y-00001", mcNo: "N926Y-00014", party: "KESCO", cable: CABLE, approved: true, lines: [] }] };
 
 describe("Poly Park card rule set (Kharagpur card format)", () => {
-  it("has cards 4–8, and every machine sits in one of their sections", () => {
-    expect(PP_R2.sections.map((s) => s.cardNo)).toEqual([4, 5, 6, 7, 8]);
+  it("has cards 4–8 and 6A (61, taping – MD 15-Dec-26), and every machine sits in one of their sections", () => {
+    expect(PP_R2.sections.map((s) => s.cardNo)).toEqual([4, 5, 6, 61, 7, 8]);
     const sections = new Set(PP_R2.sections.map((s) => s.section));
     for (const m of PP_R2.machines) expect(sections.has(m.section), m.machine).toBe(true);
     expect(PP_R2.label.get("format:plant")).toBe("Poly Park");

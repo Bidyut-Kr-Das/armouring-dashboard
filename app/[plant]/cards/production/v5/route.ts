@@ -1,5 +1,5 @@
 import { cachedCards5, cachedDrums, cachedIssues, cachedSupply } from "@/lib/cached";
-import { renderCard5 } from "@/lib/cards/v5/render";
+import { cardsFor, renderCard5 } from "@/lib/cards/v5/render";
 import { plantOf } from "@/lib/plant-request";
 
 // One of the 8 cards (guides v1, 26-Nov-26) as its template HTML: shown in the production page frame, printed by app/cards/pdf.
@@ -9,7 +9,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const plant = await plantOf(params);
   const q = new URL(req.url).searchParams;
   const no = Number(q.get("card"));
-  if (!Number.isInteger(no) || no < 1 || no > 8) return new Response("Card must be 1 to 8", { status: 400 });
+  if (!cardsFor(plant).some((c) => c.no === no)) return new Response("No such card", { status: 400 });
   const asked = q.get("issue");
   const issues = await cachedIssues(plant, );
   const issue = asked ? issues.find((i) => String(i.id) === asked) : issues[0];

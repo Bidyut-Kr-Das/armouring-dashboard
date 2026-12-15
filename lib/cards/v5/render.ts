@@ -27,6 +27,19 @@ export const CARDS5 = [
   { no: 8, label: "Armouring", fileKey: "Armouring" },
 ] as const;
 
+/** One card on the production page: CARDS5, plus `shown` = the number printed for it when it is not its own `no`. */
+export type CardTab = { no: number; label: string; fileKey: string; folder?: string; shown?: string };
+/**
+ * The cards of a plant. Poly Park (MD, 15-Dec-26): taping is its own card, "6A. HT Taping" (card 61 inside the app), after
+ * the HT insulation card; it is no longer printed on the Sioplas card. Kharagpur keeps the 8 cards.
+ */
+export function cardsFor(plant: PlantId): CardTab[] {
+  if (plant !== "dhulagori") return [...CARDS5];
+  return [...CARDS5.slice(0, 6).map((c) => (c.no === 6 ? { ...c, label: "HT Insulation" } : c)), { no: 61, label: "HT Taping", fileKey: "Taping", shown: "6A" }, ...CARDS5.slice(6)];
+}
+/** The number printed for a card: "6A" for the Poly Park taping card, else its own number. */
+export const shownNo = (plant: PlantId, no: number) => cardsFor(plant).find((c) => c.no === no)?.shown ?? String(no);
+
 /** Cards 4–8 (Card No. 2 layout): `view` "machine" = the machine card of `machine`, "insp" = the inspection card, else the section-head card. */
 export function renderCard5(data: Card5Data, no: number, view?: string | null, machine?: string | null, extra: { drums?: DrumInput; supply?: SupplyInput } = {}): string {
   const m = buildModel(data);
@@ -50,5 +63,5 @@ const ddMon = (d: string) => `${+d.slice(8)}${MON[+d.slice(5, 7) - 1]}`;
 export function card5File(no: number, data: Pick<Card5Data, "issue" | "r2">, plant: PlantId) {
   const key = data.r2.sections.find((s) => s.cardNo === no)?.fileKey ?? CARDS5.find((c) => c.no === no)?.fileKey ?? `Card${no}`;
   const { cardNo, d0, periodEnd } = data.issue;
-  return `${no}_${PLANTS[plant].code}_${key}_Card_No${cardNo ?? "–"}_${ddMon(d0)}-${ddMon(periodEnd ?? d0)}`;
+  return `${shownNo(plant, no)}_${PLANTS[plant].code}_${key}_Card_No${cardNo ?? "–"}_${ddMon(d0)}-${ddMon(periodEnd ?? d0)}`;
 }

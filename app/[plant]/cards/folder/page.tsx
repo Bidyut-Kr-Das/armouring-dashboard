@@ -90,7 +90,7 @@ export default async function ProductionCardsFolder({ params, searchParams }: { 
       return { head: { label: p.name, view: v5(3, { view: x.view }), pdf: pdf("v5-3", x.file(cn, plant), { view: x.view }) } };
     }
     if (p.key === "3.rmj") return { groups: [{ title: p.name, links: rmj.map((r) => ({ label: r.key, view: v5(3, { view: "rmj", machine: r.key }), pdf: pdf("v5-3", r.key, { view: "rmj", machine: r.key }) })) }] };
-    if (p.no <= 8 && m)
+    if ((p.no <= 8 || p.no === 61) && m)
       return {
         groups: [
           { title: "1 For process head", links: [{ label: card5File(p.no, data, plant), view: v5(p.no), pdf: pdf(`v5-${p.no}`, card5File(p.no, data, plant)) }] },
@@ -111,7 +111,8 @@ export default async function ProductionCardsFolder({ params, searchParams }: { 
       </DownloadButton>
     </li>
   );
-  const shown = PARTS.filter((p) => allowed.has(p.key));
+  // Poly Park (MD 15-Dec-26): "Part 6A – HT Taping" is its own card after Part 6, open to whoever has Part 6.
+  const shown = PARTS.filter((p) => allowed.has(p.key)).flatMap((p) => (plant === "dhulagori" && p.key === "6" ? [{ ...p, name: "Part 6 – HT Insulation" }, { ...p, key: "6A", no: 61, name: "Part 6A – HT Taping" }] : [p]));
   const withdrawn = (i: (typeof issues)[number]) => i.checks?.withdrawn ?? null;
   const entry = (i: (typeof issues)[number]) => `KHG – ${cardTitle(i)} · ${ddMonYy(i.issueDate)} · Rev ${i.rev}`;
 

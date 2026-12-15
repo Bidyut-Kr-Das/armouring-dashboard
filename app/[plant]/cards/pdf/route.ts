@@ -1,3 +1,4 @@
+import { cardsFor } from "@/lib/cards/v5/render";
 import { PLANTS } from "@/lib/plants";
 import { attachment, printPdf } from "@/lib/cards/pdf";
 import { plantOf } from "@/lib/plant-request";
@@ -12,7 +13,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const q = new URL(req.url).searchParams;
   const card = q.get("card") ?? "";
   const issue = q.get("issue") ?? "";
-  const v5 = /^v5-([1-8])$/.exec(card)?.[1]; // one of the 8 cards (guides v1, 26-Nov-26)
+  // One of the 8 cards (guides v1, 26-Nov-26); Poly Park also has 61 = "6A. HT Taping" (MD 15-Dec-26).
+  const v5 = /^v5-(\d+)$/.exec(card)?.[1] && cardsFor(plant).some((c) => `v5-${c.no}` === card) ? card.slice(3) : undefined;
   const part = /^p-(1[0-5])$/.exec(card)?.[1]; // Parts 10–15 (MD 12-Dec-26)
   const pva = card === "pva"; // Plan vs Actual of one date (MD 12-Dec-26, PROVISIONAL)
   const date = q.get("date") ?? "";
