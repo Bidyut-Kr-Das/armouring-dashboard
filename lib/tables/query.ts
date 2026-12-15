@@ -65,6 +65,9 @@ export function buildOrderBy(def: SqlTableDef, p: TableParams): Prisma.Sql {
 }
 
 /** One page of rows and the total that match. */
+/** A bigint column (e.g. enquiry_item.id): JSON cannot carry it, so /api/tables failed with 500 ("Could not load the item lines"). */
+export const bigintValue = (v: bigint): number | string => (Number.isSafeInteger(Number(v)) ? Number(v) : v.toString());
+
 export async function fetchRows(def: TableDef, p: TableParams, env: QueryEnv): Promise<{ rows: Row[]; total: number; stats?: { label: string; value: number; note?: string }[] }> {
   if (isRowsDef(def)) return memoryPage(def, await def.rows({ machine: p.machine, since: env.since, key: p.key }), p);
   const source = def.source({ machine: p.machine, since: env.since, key: p.key });
@@ -80,7 +83,7 @@ export async function fetchRows(def: TableDef, p: TableParams, env: QueryEnv): P
   const n = counted.n;
   return {
     ...(def.stats ? { stats: def.stats.map((st, i) => ({ label: st.label, value: Number(counted[`s${i}`] ?? 0), ...(st.note && { note: st.note }) })) } : {}),
-    rows: rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : (v as Row[string])]))),
+    rows: rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : typeof v === "bigint" ? bigintValue(v) : (v as Row[string])]))),
     total: n,
   };
 }
