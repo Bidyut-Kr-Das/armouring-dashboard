@@ -39,8 +39,8 @@ async function load(): Promise<CallListData> {
 }
 
 /**
- * Vendor call list – the purchase team's daily call list, as in reference/khg-apps/call-list.html. Read only in this
- * pass: saving a call result is shown but switched off.
+ * Vendor call list – the purchase team's daily call list, as in reference/khg-apps/call-list.html. "Save result"
+ * writes the Call Log (components/khg/apps/call-list/actions.ts, rule L9); nothing is sent.
  */
 export default async function App() {
   const [data, perms] = await Promise.all([load(), khgPerms()]);
