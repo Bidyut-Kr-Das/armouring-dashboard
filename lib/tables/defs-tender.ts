@@ -198,7 +198,7 @@ export const TENDER_TABLES = {
       WHERE e.deleted_at IS NULL) t`,
     columns: [
       dayCol("enquiryDate", "Enquiry Date"),
-      text("partyName", "Party Name"),
+      text("partyName", "Party Name", { copy: true }),
       text("docketNumber", "Docket Number", { copy: true }),
       text("utility", "Location / Utility"),
       text("quotationNumber", "Quotation Number", { copy: true }),
@@ -208,7 +208,7 @@ export const TENDER_TABLES = {
       text("accountHolder", "Account Holder"),
       // laser-tender app/page.tsx:1652-1960: the list's own edits (lib/tender/enquiry-edit.ts EDIT_COLUMNS); the page gives the names.
       text("allocatedTo", "Allocated To", { edit: [], array: true }),
-      text("status", "Status", { editText: true }),
+      text("status", "Status", { editText: "multiline" }),
       text("emailId", "Email Id", { editText: true }),
       text("emailSubjectLine", "Email Subject Line", { editText: true }),
       text("contactNo", "Contact No", { editText: true }),
@@ -272,7 +272,7 @@ export const TENDER_TABLES = {
              coalesce(nullif(btrim(i.quotation_no), ''), e.quotation_no) AS "quotationNo"
       FROM enquiry_item i LEFT JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
       WHERE i.deleted_at IS NULL) t`,
-    columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party"), text("utility", "Utility"), text("partyItemName", "Party item name"),
+    columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party", { copy: true }), text("utility", "Utility"), text("partyItemName", "Party item name"),
       text("proposedErpItem", "Proposed ERP item"), num("qty", "Qty"), text("unit", "Unit", { search: false }), text("quotationNo", "Quotation no.", { copy: true })],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
@@ -286,7 +286,7 @@ export const TENDER_TABLES = {
              i.remarks_of_proposer AS "remarksOfProposer", i.comment_of_md_no_erp_code AS "commentOfMd", i.qty::float8 AS "qty", i.unit
       FROM enquiry_item i LEFT JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
       WHERE i.deleted_at IS NULL AND (coalesce(btrim(i.propose_erp_item), '') = '' OR i.propose_erp_item ILIKE '%NO ERP CODE%')) t`,
-    columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party"), text("partyItemName", "Party item name"), text("proposedErpItem", "Proposed ERP item"),
+    columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party", { copy: true }), text("partyItemName", "Party item name"), text("proposedErpItem", "Proposed ERP item"),
       text("remarksOfProposer", "Remarks of proposer"), text("commentOfMd", "Comment of MD Sir"), num("qty", "Qty"), text("unit", "Unit", { search: false })],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
@@ -299,7 +299,7 @@ export const TENDER_TABLES = {
       SELECT quotation_no AS "quotationNo", ${ymd("quotation_date")} AS "quotationDate", docket_no AS "docket", party_name AS "party", utility,
              account_holder AS "accountHolder"
       FROM enquiry WHERE deleted_at IS NULL AND coalesce(btrim(quotation_no), '') <> '') t`,
-    columns: [text("quotationNo", "Quotation no.", { copy: true }), dayCol("quotationDate", "Quotation date"), text("docket", "Docket", { copy: true }), text("party", "Party"),
+    columns: [text("quotationNo", "Quotation no.", { copy: true }), dayCol("quotationDate", "Quotation date"), text("docket", "Docket", { copy: true }), text("party", "Party", { copy: true }),
       text("utility", "Utility"), text("accountHolder", "Account holder")],
     defaultOrder: Prisma.sql`"quotationDate" DESC NULLS LAST`,
     defaultSort: { key: "quotationDate", dir: "desc" },
@@ -390,7 +390,7 @@ export const TENDER_TABLES = {
             AND btrim(coalesce(data->>'Upload Costing Sheet', '')) <> ''
           ORDER BY 1, row_no DESC) u ON u.docket = upper(btrim(c.data->>'ENQ Docket No'))
       WHERE c.sheet_key = 'CLAUDE_COSTINGS' AND c.tab_name = 'CLAUDE COSTING SHEETS' AND coalesce(c.data->>'ENQ Docket No', '') <> '') t`,
-    columns: [hidden("rowNo"), text("docket", "Docket", { copy: true }), text("party", "Party"), text("utility", "Utility"), text("quotationNo", "Quotation no.", { copy: true }),
+    columns: [hidden("rowNo"), text("docket", "Docket", { copy: true }), text("party", "Party", { copy: true }), text("utility", "Utility"), text("quotationNo", "Quotation no.", { copy: true }),
       text("itemsCosted", "Items costed", { search: false }), text("claudeSheet", "Claude costing sheet", { search: false, link: true }),
       text("touhidSheet", "Touhid costing sheet", { search: false, link: true }), text("touhidApproval", "Touhid approval"), text("reviewStatus", "Review status")],
     defaultOrder: Prisma.sql`"rowNo" DESC`,
@@ -410,7 +410,7 @@ export const TENDER_TABLES = {
               WHEN "saleBillDate" ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$' THEN ("saleBillDate"::timestamptz AT TIME ZONE 'Asia/Kolkata')::date END AS d
             FROM "SupplyHistory" WHERE fy ~ '^[0-9]{2}-[0-9]{2}$') s) t`,
     columns: [{ key: "id", label: "id", kind: "text", hidden: true }, text("fy", "FY", { search: false }), text("saleBillNo", "Sale bill no."), dayCol("saleBillDate", "Sale bill date"),
-      text("party", "Party"), text("utility", "Utility"), text("docket", "Docket", { copy: true }), text("itemCode", "Item code"), text("itemSchedule", "Item schedule"),
+      text("party", "Party", { copy: true }), text("utility", "Utility"), text("docket", "Docket", { copy: true }), text("itemCode", "Item code"), text("itemSchedule", "Item schedule"),
       text("itemName", "Item name"), num("invoiceQty", "Invoice qty"), text("lrNo", "LR no."), text("truckNo", "Truck no."), text("partyRefNo", "Party ref no."),
       text("partyRefDate", "Party ref date", { search: false }), text("contractNo", "Contract no."), text("quotationNo", "Quotation no.", { copy: true })],
     defaultOrder: Prisma.sql`"saleBillDate" DESC NULLS LAST`,
@@ -430,7 +430,7 @@ export const TENDER_TABLES = {
              (SELECT nullif(count(DISTINCT s."saleBillNumber"), 0) FROM "_CertSupplyHistory" l JOIN "SupplyHistory" s ON s.id = l."B" WHERE l."A" = p.id)::int AS "saleBills"
       FROM performance_certificates p LEFT JOIN performance_certificates o ON o.id = p."duplicateOfId") t`,
     columns: [{ key: "serial", label: "Serial", kind: "number", format: "int" }, text("certificate", "Certificate"), text("certificateUrl", "Certificate file", { search: false, link: true }),
-      text("party", "Party"), text("utilityOrClient", "Utility / client"), text("utilityNames", "Utility names"), text("itemSchedule", "Item schedule"),
+      text("party", "Party", { copy: true }), text("utilityOrClient", "Utility / client"), text("utilityNames", "Utility names"), text("itemSchedule", "Item schedule"),
       text("useNotUse", "Use / not use", { search: false }), dayCol("issueDate", "Issue date"), dayCol("signingDate", "Signing date"),
       text("partyReferenceNo", "Party reference no."), { key: "duplicateOf", label: "Duplicate of", kind: "number", format: "int" },
       { key: "saleBills", label: "Sale bills", kind: "number", format: "int" }],
@@ -456,7 +456,7 @@ export const TENDER_TABLES = {
     columns: [
       { key: "id", label: "id", kind: "text", hidden: true }, { key: "createdAt", label: "Added", kind: "time", hidden: true },
       text("contractNumber", "Contract No"), text("quotationNumber", "Quotation Number", { copy: true }), dayCol("contractDate", "Contract Date"),
-      text("customerName", "Customer Name"), text("partyOrderNo", "Party Order No"), dayCol("partyOrderDate", "Party Order Date"),
+      text("customerName", "Customer Name", { copy: true }), text("partyOrderNo", "Party Order No"), dayCol("partyOrderDate", "Party Order Date"),
       text("itemCode", "Item Code"), text("itemName", "Item Name"), text("priceBasis", "Price Basis", { search: false }), dayCol("deliveryDate", "Delivery Date"),
       text("contractQty", "Contract Qty", { search: false }), text("netContractQty", "Net Contract Qty", { search: false }), text("rate", "Rate", { search: false }),
       text("mfgClrnQty", "Mfg Clrn Qty", { search: false }), text("balanceContractQty", "Balance Contract Qty", { search: false }),
@@ -513,7 +513,7 @@ export const TENDER_TABLES = {
   // ── Logistics (laser-tender /logistics, Puja's guides 00, 01, 13): computed from the ERP copy and the truck sheet ──
   "tq-log-ready": logistics("tq-log-ready", "DIs not yet invoiced", "ready", [
     text("gap", "Gap", { tones: { "NO REQUISITION": "critical", "NO FO YET": "warning", "CHECK TERMS": "warning" } }), text("diNo", "DI no"), dayCol("diDate", "DI date"),
-    { key: "daysSinceDi", label: "Days since DI", kind: "number", format: "int" }, text("party", "Party"), text("item", "Item"), text("contract", "Contract"),
+    { key: "daysSinceDi", label: "Days since DI", kind: "number", format: "int" }, text("party", "Party", { copy: true }), text("item", "Item"), text("contract", "Contract"),
     text("freightBasis", "Freight basis", { search: false }), text("who", "Who books truck", { search: false, tones: BOOK_TONES }), text("source", "Decided from", { search: false }),
     text("reqNo", "Requisition"), text("requisitionBy", "Requisition by"), text("fo", "FO"), dayCol("truckNeeded", "Truck needed"), dayCol("bookBy", "Book by"),
     num("diQty", "DI qty"), num("balance", "Balance to invoice"), text("um", "UM", { search: false }),
@@ -522,25 +522,25 @@ export const TENDER_TABLES = {
     text("company", "Company"), text("reqNo", "REQ NO"), text("reqDateText", "Requirement date", { search: false }), text("urgency", "Urgency", { search: false }),
     text("loading", "Loading"), text("unloading", "Unloading"), text("trucks", "Trucks", { search: false }), text("truckType", "Truck type", { search: false }),
     text("weightMt", "Approx weight (MT)", { search: false }), text("items", "Items"), text("drums", "Drums", { search: false }), text("diNos", "ERP DI no"),
-    text("party", "Party"), text("requisitionBy", "Requisition by"),
+    text("party", "Party", { copy: true }), text("requisitionBy", "Requisition by"),
   ]),
   "tq-log-preplan": logistics("tq-log-preplan", "Inspected, DI not yet made (tentative)", "preplan", [
-    text("party", "Party"), text("item", "Item"), text("mc", "MC"), text("contract", "Contract"), dayCol("inspectionDate", "Inspection date"), num("balDiQty", "Balance DI qty"),
+    text("party", "Party", { copy: true }), text("item", "Item"), text("mc", "MC"), text("contract", "Contract"), dayCol("inspectionDate", "Inspection date"), num("balDiQty", "Balance DI qty"),
     text("um", "UM", { search: false }), text("lastDi", "Last DI"), text("diStatus", "DI status", { search: false }), text("freightBasis", "Freight basis", { search: false }),
     text("who", "Who books truck", { search: false, tones: BOOK_TONES }), text("source", "Decided from", { search: false }),
   ]),
   "tq-log-deadlines": logistics("tq-log-deadlines", "Open FOR contracts due from today: book the truck by", "deadlines", [
-    text("contract", "Contract"), text("party", "Party"), text("item", "Item"), num("balance", "Balance qty"), text("um", "UM", { search: false }), dayCol("due", "Next due date"),
+    text("contract", "Contract"), text("party", "Party", { copy: true }), text("item", "Item"), num("balance", "Balance qty"), text("um", "UM", { search: false }), dayCol("due", "Next due date"),
     dayCol("truckNeeded", "Truck needed"), dayCol("bookBy", "Book truck by"), { key: "daysLeft", label: "Days left", kind: "number", format: "int" },
     text("flag", "Flag", { search: false, tones: { OVERDUE: "critical", "BOOK NOW": "warning" } }),
   ]),
   "tq-log-overdue": logistics("tq-log-overdue", "Schedule overdue – verify (not treated as backlog until the Laser team checks them)", "overdue", [
-    text("party", "Customer"), text("contract", "Contract"), text("item", "Item"), num("balance", "Balance qty"), text("um", "UM", { search: false }), dayCol("due", "Scheduled date"),
+    text("party", "Customer", { copy: true }), text("contract", "Contract"), text("item", "Item"), num("balance", "Balance qty"), text("um", "UM", { search: false }), dayCol("due", "Scheduled date"),
     { key: "daysPast", label: "Days past schedule", kind: "number", format: "int" }, text("bucket", "Age", { search: false }), text("lastInvoice", "Last invoice", { search: false }),
     text("lastDi", "Last DI", { search: false }),
   ]),
   "tq-log-gaps": logistics("tq-log-gaps", "Gap list as saved each day, last 7 days", "gaps", [
-    dayCol("day", "Day"), text("gap", "Gap"), text("diNo", "DI no"), dayCol("diDate", "DI date"), text("party", "Party"), text("contract", "Contract"),
+    dayCol("day", "Day"), text("gap", "Gap"), text("diNo", "DI no"), dayCol("diDate", "DI date"), text("party", "Party", { copy: true }), text("contract", "Contract"),
     text("who", "Who books truck", { search: false }), text("reqNo", "Requisition"), text("requisitionBy", "Requisition by"), text("fo", "FO"), dayCol("bookBy", "Book by"),
   ]),
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
-import { Check, Loader2, type LucideIcon } from "lucide-react";
+import { Check, Loader2, Pencil, type LucideIcon } from "lucide-react";
 
 // The few primitives the table needs, after tender's components/v2/ui (button, field, overlay, page, cells).
 // Classes resolve through app/v3.css. Overlays use the native Popover API instead of @base-ui (not installed).
@@ -59,6 +59,15 @@ export function IconButton({
     >
       {children}
     </button>
+  );
+}
+
+/** The pencil beside an editable value: the value is only edited after this is clicked (user, 15-Dec-26). */
+export function EditPencil({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <IconButton label={`Edit ${label}`} size="sm" disabled={disabled} onClick={(e) => (e.stopPropagation(), onClick())}>
+      <Pencil className="size-3.5" aria-hidden />
+    </IconButton>
   );
 }
 

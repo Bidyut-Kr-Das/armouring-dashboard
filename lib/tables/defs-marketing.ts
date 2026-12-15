@@ -98,7 +98,7 @@ export const MARKETING_TABLES = {
              v.verification_method AS "method", v.received_via AS "receivedVia", v.issuer_name AS "issuer",
              CASE WHEN v.source_mail_id <> '' THEN ${GMAIL} || v.source_mail_id END AS "mail"
       FROM performance_certificates p LEFT JOIN mkt_cert_verification v ON v.certificate_id = p.id) t`,
-    columns: [hiddenId, num("serial", "Serial", "int"), text("certificate", "Certificate"), text("party", "Customer"), text("utilityOrClient", "Utility / client"),
+    columns: [hiddenId, num("serial", "Serial", "int"), text("certificate", "Certificate"), text("party", "Customer", { copy: true }), text("utilityOrClient", "Utility / client"),
       text("itemSchedule", "Product (item schedule)"), dayCol("issueDate", "Issue date"),
       text("status", "Verification", { search: false, tones: { Verified: "good", "Verification sent": "warning", Received: "neutral", Rejected: "critical" } }),
       text("verifiedBy", "Verified by"), dayCol("verifiedOn", "Verified on"), text("method", "How verified"), text("receivedVia", "Received via", { search: false }),
@@ -117,7 +117,7 @@ export const MARKETING_TABLES = {
              (status IN ('Requested', 'Reminder sent') AND coalesce(last_reminder_on, requested_on) + ${rule("certificate_reminder_days")}::int <= ${today(scope)}) AS "reminderDue",
              owner AS "owner", CASE WHEN request_mail_id <> '' THEN ${GMAIL} || request_mail_id END AS "mail"
       FROM mkt_cert_request) t`,
-    columns: [hiddenId, text("party", "Customer"), text("partyRefNo", "PO / party ref no."), text("itemSchedule", "Product (item schedule)"), text("contact", "Customer contact"),
+    columns: [hiddenId, text("party", "Customer", { copy: true }), text("partyRefNo", "PO / party ref no."), text("itemSchedule", "Product (item schedule)"), text("contact", "Customer contact"),
       text("status", "Status", { search: false, tones: { Received: "good", Requested: "accent", "Reminder sent": "warning", Refused: "critical", "Not reachable": "critical", "To request": "neutral" } }),
       dayCol("requestedOn", "Requested on"), num("reminders", "Reminders", "int"), dayCol("lastReminderOn", "Last reminder"),
       { key: "reminderDue", label: "Reminder due", kind: "bool" }, text("owner", "Owner"), text("mail", "Request mail", { search: false })],
@@ -166,7 +166,7 @@ export const MARKETING_TABLES = {
              ${day("v.verified_on")} AS "verifiedOn", c.attached_by AS "attachedBy", ${stamp("c.attached_at")} AS "attachedAt"
       FROM mkt_tender_cert c JOIN performance_certificates p ON p.id = c.certificate_id LEFT JOIN mkt_cert_verification v ON v.certificate_id = c.certificate_id
       WHERE c.tender_id::text = ${key ?? ""}) t`,
-    columns: [num("serial", "Serial", "int"), text("certificate", "Certificate"), text("party", "Customer"), text("itemSchedule", "Product (item schedule)"), text("verifiedBy", "Verified by"),
+    columns: [num("serial", "Serial", "int"), text("certificate", "Certificate"), text("party", "Customer", { copy: true }), text("itemSchedule", "Product (item schedule)"), text("verifiedBy", "Verified by"),
       dayCol("verifiedOn", "Verified on"), text("attachedBy", "Attached by"), { key: "attachedAt", label: "Attached", kind: "time" }],
     defaultOrder: Prisma.sql`"serial" ASC`,
     defaultSort: { key: "serial", dir: "asc" },

@@ -180,5 +180,6 @@ describe("page summaries (laser-tender lib/pageSummary.ts)", () => {
     // every fixed choice but the clearing one is a value the server check takes as it is
     for (const c of cols) for (const v of (c.edit ?? []).filter((v) => v !== CLEAR_EDIT)) expect(checkValue(c.key as EditField, v)).toEqual({ ok: true, value: v });
     expect(cols.filter((c) => c.editText).map((c) => c.key)).toEqual(["status", "emailId", "emailSubjectLine", "contactNo"]);
+    expect(cols.filter((c) => c.editText === "multiline").map((c) => c.key)).toEqual(["status"]);
   });
 });

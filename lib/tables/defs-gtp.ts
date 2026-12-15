@@ -20,7 +20,7 @@ export const GTP_TABLES = {
     columns: [
       text("docketNumber", "Docket Number", { copy: true }),
       text("utility", "Utility"),
-      text("partyName", "Party Name"),
+      text("partyName", "Party Name", { copy: true }),
       text("projectRefNo", "Project Ref No"),
       text("enquiryTenderNo", "Enquiry/Tender No"),
       text("loiNo", "Reference No/LOI No/PO No", { editText: true }),

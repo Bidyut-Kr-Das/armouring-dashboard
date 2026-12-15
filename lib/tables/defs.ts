@@ -41,7 +41,8 @@ import { GTP_TABLES } from "./defs-gtp.ts";
 // the search box. Formatting is `format`; nothing page-specific goes into the table component.
 //
 // MORE (column fields, ServerTable props):
-//   - Text edit: { key: "loiNo", ..., editText: true } -> with an EditSpec (as for `edit` dropdowns) the cell is typed into; Enter or leaving it saves.
+//   - Text edit: { key: "loiNo", ..., editText: true } -> with an EditSpec (as for `edit` dropdowns) its pencil opens a text box; Enter or leaving it saves.
+//             editText: "multiline" -> a text area (Enter = new line, Ctrl/Cmd+Enter or leaving it saves). Every edit opens by its pencil.
 //   - Link:   { key: "prodOrder", ..., href: "/factory/orders" }  -> /<plant>/factory/orders/<value>. `hrefKey: "id"` links
 //             by another column's value; give that column `hidden: true` if it is not to be shown (it is still fetched).
 //   - Web link: { key: "driveLink", ..., link: true } -> an http(s) value shows as "Open" (new tab); the export keeps the address.
@@ -81,8 +82,9 @@ export type ColumnDef = {
   words?: readonly [string, string];
   /** Editable by an admin through a dropdown of these values (a bool column: "true" / "false"). */
   edit?: readonly string[];
-  /** Editable as free text by a reader given an EditSpec (a text column): click, type, Enter or click away saves. */
-  editText?: boolean;
+  /** Editable as free text by a reader given an EditSpec (a text column): pencil, type, Enter or click away saves.
+   *  "multiline": a text area, Enter is a new line, Ctrl/Cmd+Enter or click away saves; the cell keeps the line breaks. */
+  editText?: boolean | "multiline";
   /** The cell links to `/<plant>${href}/<value>` (href without the plant, e.g. "/factory/orders"); an href without the leading
    *  slash is from the site root, no plant (e.g. "quotation/costing" -> /quotation/costing/<value>). */
   href?: string;

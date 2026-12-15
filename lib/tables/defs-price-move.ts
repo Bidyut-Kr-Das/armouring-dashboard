@@ -22,7 +22,7 @@ export const PRICE_MOVE_TABLES = {
   "tq-price-move": {
     name: "tq-price-move",
     title: "Quotations",
-    columns: [int("id", "No"), text("quotationNo", "Quotation no.", { copy: true }), text("party", "Party"), text("item", "Item"), num("qty", "Qty"), text("unit", "Unit", { search: false }),
+    columns: [int("id", "No"), text("quotationNo", "Quotation no.", { copy: true }), text("party", "Party", { copy: true }), text("item", "Item"), num("qty", "Qty"), text("unit", "Unit", { search: false }),
       text("basis", "Basis", { search: false }), text("accountHolder", "Account holder"), { key: "firstQuotation", label: "First quotation", kind: "day" }, int("rev", "Rev"),
       num("quotedRate", "Quoted rate"), { key: "validTill", label: "Valid till", kind: "day" }, num("baseAl", "Base Al price"), num("moveNow", "Move now %"),
       num("discountOffered", "Discount offered"), num("leftForNegotiation", "Left for negotiation"), text("triggerNow", "Trigger now")],

@@ -2,10 +2,11 @@
 
 // laser-tender components/TenderDetailSheet.tsx:156-276 "Editable Fields" (same autosave: blur / Enter, Escape restores)
 // and app/page.tsx:476-510 "Allocate tender".
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/panel";
 import { Field, Input, Select } from "@/components/ui/field";
+import { EditPencil } from "@/components/table/ui";
 import { allocateTendersAction, editEnquiry, refreshEnquiriesAction } from "./actions";
 
 export type Editable = {
@@ -35,6 +36,21 @@ function Toggle({ value, options, disabled, onPick }: { value: string | null; op
   );
 }
 
+/** A field shown read-only: its label with the pencil that opens it (user, 15-Dec-26), then the value or the open editor. */
+function Shown({ label, pencil, children }: { label: string; pencil?: () => void; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5 text-label font-medium text-ink-2">
+      <span className="flex items-center gap-1">
+        {label}
+        {pencil && <EditPencil label={label} onClick={pencil} />}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+const plain = (v: string | null) => (v ? <span className="whitespace-pre-wrap wrap-break-word font-normal text-body text-ink">{v}</span> : <span className="font-normal text-ink-3">–</span>);
+
 /** `save`: the WhatsApp follow-up form's own action (app/enquiry/followup); with it only Status, Reverse Auction and Lost / Still Scope are shown. */
 export function EditableFields({ row, options, canEdit, save: saveWith }: { row: Editable; options: string[]; canEdit: boolean; save?: typeof editEnquiry }) {
   const [saved, setSaved] = useState(row);
@@ -42,6 +58,8 @@ export function EditableFields({ row, options, canEdit, save: saveWith }: { row:
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // The one field opened by its pencil; the others are read-only.
+  const [open, setOpen] = useState<keyof Editable | null>(null);
 
   async function save(field: keyof Editable, value: string | null) {
     const before = saved[field];
@@ -62,6 +80,7 @@ export function EditableFields({ row, options, canEdit, save: saveWith }: { row:
   }
 
   const off = !canEdit;
+  const pencil = (f: keyof Editable) => (off || open === f ? undefined : () => setOpen(f));
   const saving = (f: string) => (busy === f ? " (saving…)" : "");
   const text = (field: "status" | "contactNo" | "emailId" | "emailSubjectLine", label: string, multi: boolean) => {
     const props = {
@@ -69,9 +88,10 @@ export function EditableFields({ row, options, canEdit, save: saveWith }: { row:
       disabled: off || busy === field,
       placeholder: "–",
       onChange: (e: { target: { value: string } }) => setDraft((d) => ({ ...d, [field]: e.target.value })),
-      onBlur: () => save(field, draft[field] || null),
+      autoFocus: true,
+      onBlur: () => (setOpen(null), save(field, draft[field] || null)),
       onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-        if (e.key === "Enter" && !multi) {
+        if (e.key === "Enter" && (!multi || e.ctrlKey || e.metaKey)) {
           e.preventDefault();
           e.currentTarget.blur();
         }
@@ -81,18 +101,27 @@ export function EditableFields({ row, options, canEdit, save: saveWith }: { row:
         }
       },
     };
+    if (open !== field) return <Shown label={`${label}${saving(field)}`} pencil={pencil(field)}>{plain(draft[field])}</Shown>;
     return <Field label={`${label}${saving(field)}`}>{multi ? <textarea {...props} rows={3} className={textarea} /> : <Input {...props} />}</Field>;
   };
   const awarded = !!row.contractNo && row.contractNo.trim() !== "";
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      {!saveWith && <Field label={`Allocated To${saving("allocatedTo")}`}>
+      {!saveWith && open !== "allocatedTo" && (
+        <Shown label={`Allocated To${saving("allocatedTo")}`} pencil={saved.allocatedTo ? undefined : pencil("allocatedTo")}>
+          {plain(saved.allocatedTo)}
+        </Shown>
+      )}
+      {!saveWith && open === "allocatedTo" && <Field label={`Allocated To${saving("allocatedTo")}`}>
         <Select
+          autoFocus
           value={saved.allocatedTo ?? ""}
           disabled={off || !!saved.allocatedTo || busy === "allocatedTo"}
           title={saved.allocatedTo ? "Assignment is permanent" : "Select an assignee"}
-          onChange={(e) => e.target.value && save("allocatedTo", e.target.value)}
+          onBlur={() => setOpen(null)}
+          onKeyDown={(e) => e.key === "Escape" && setOpen(null)}
+          onChange={(e) => e.target.value && (setOpen(null), save("allocatedTo", e.target.value))}
         >
           <option value="">Select assignee</option>
           {saved.allocatedTo && !options.includes(saved.allocatedTo) && <option value={saved.allocatedTo}>{saved.allocatedTo}</option>}
@@ -107,12 +136,10 @@ export function EditableFields({ row, options, canEdit, save: saveWith }: { row:
       {text("status", "Status", true)}
       {!saveWith && text("emailSubjectLine", "Email Subject Line", true)}
       {!saveWith && text("emailId", "Email Id", false)}
-      <div className="flex flex-col gap-1.5 text-label font-medium text-ink-2">
-        Reverse Auction{saving("reverseAuction")}
-        <Toggle value={saved.reverseAuction} options={["yes", "no"]} disabled={off || busy === "reverseAuction"} onPick={(v) => save("reverseAuction", v)} />
-      </div>
-      <div className="flex flex-col gap-1.5 text-label font-medium text-ink-2">
-        Lost / Still Scope{saving("lostStillScope")}
+      <Shown label={`Reverse Auction${saving("reverseAuction")}`} pencil={pencil("reverseAuction")}>
+        <Toggle value={saved.reverseAuction} options={["yes", "no"]} disabled={open !== "reverseAuction" || busy === "reverseAuction"} onPick={(v) => (setOpen(null), save("reverseAuction", v))} />
+      </Shown>
+      <Shown label={`Lost / Still Scope${saving("lostStillScope")}`} pencil={awarded ? undefined : pencil("lostStillScope")}>
         {awarded ? (
           <span className="flex flex-col gap-1">
             <span>
@@ -121,9 +148,9 @@ export function EditableFields({ row, options, canEdit, save: saveWith }: { row:
             <span className="font-normal text-caption">Contract exists – status is Awarded</span>
           </span>
         ) : (
-          <Toggle value={saved.lostStillScope} options={["Lost", "Still Scope"]} disabled={off || busy === "lostStillScope"} onPick={(v) => save("lostStillScope", v)} />
+          <Toggle value={saved.lostStillScope} options={["Lost", "Still Scope"]} disabled={open !== "lostStillScope" || busy === "lostStillScope"} onPick={(v) => (setOpen(null), save("lostStillScope", v))} />
         )}
-      </div>
+      </Shown>
       {(error || note || off) && (
         <p role={error ? "alert" : undefined} className={`sm:col-span-2 text-label ${error ? "text-critical" : "text-ink-2"}`}>
           {error ?? note ?? "View only: changing these needs an enquiry or tender role (ask the admin)."}
