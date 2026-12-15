@@ -5,6 +5,8 @@ import type { PrismaClient } from "../generated/prisma/client.ts";
 import { batchGet } from "../sheets/client.ts";
 import { HT_RULES } from "./ht-rules.ts";
 import type { PlanLot, PlanMeta } from "./ht-plan.ts";
+import { lotTotals } from "../club/club.ts";
+import { orderParts, splitOrders } from "./order-parts.ts";
 
 /** Settings key of the lots last read from the A5 sheet. */
 export const PP_HT_LOTS = "pp_ht_lots";
@@ -95,7 +97,18 @@ type ClubDb = Pick<PrismaClient, "kgpLot" | "kgpOrder" | "clubChange" | "$transa
  * already in the app (ERP-approved, from the SFG sync) are placed; app lots not on the sheet are left alone. Every
  * change is logged in club_changes.
  */
+/**
+ * B9 (MD, 15-Dec-26): the calculated lot columns (orders, balance to finish, conductor and insulation pending) with every
+ * order the sheet splits over lots counted part by part, each part in its own lot with its share. Poly Park only.
+ */
+export async function storePpLotTotals(db: Pick<PrismaClient, "kgpLot" | "kgpOrder">, sheetOrders: PlanMeta[]) {
+  const [orders, lots] = await Promise.all([db.kgpOrder.findMany(), db.kgpLot.findMany()]);
+  const split = splitOrders(orders, new Map(), orderParts(sheetOrders));
+  for (const u of lotTotals(lots, split.orders)) await db.kgpLot.update({ where: { lotNo: u.lotNo }, data: u.data });
+}
+
 export async function mirrorSheetLots(db: ClubDb, sheet: Pick<SheetLots, "lots" | "orders">, by = "sheet import") {
+  const allOrders = sheet.orders;
   const [lots, orders] = await Promise.all([db.kgpLot.findMany(), db.kgpOrder.findMany({ select: { prodOrder: true, lotNo: true, runOrderInLot: true } })]);
   // The app's Club & Run tables hold one lot per order: a split order (B9) is placed with its first part there; the HT
   // plan and the cards plan every part in its own lot.
@@ -126,6 +139,7 @@ export async function mirrorSheetLots(db: ClubDb, sheet: Pick<SheetLots, "lots" 
       if (was.lotNo !== o.lotNo) log.push({ by, tbl: "order", key: o.prodOrder, field: "lotNo", oldValue: was.lotNo, newValue: o.lotNo });
     }
     if (log.length) await tx.clubChange.createMany({ data: log });
+    await storePpLotTotals(tx, allOrders);
   });
   return { lots: sheet.lots.length, placed: sheet.orders.length - missing.length, changes: log.length, notInApp: missing };
 }
