@@ -116,11 +116,12 @@ for (const v of item.values) {
   if (v.sourceType === "TENDER") assert.ok(["standard", "core_id", "marking", "drum_length"].includes(v.param));
 }
 
-// Client copy: four columns, flagged and missing values blank. Internal draft: seven columns, everything.
+// Client copy: four columns, flagged and missing values blank. Internal draft: six columns, never a Status column (user, 15-Dec-26).
 const [client] = toTables([item], "client");
 const [internal] = toTables([item], "internal");
 assert.equal(client.rows[1].cells.length, 4);
-assert.equal(internal.rows[1].cells.length, 7);
+assert.equal(internal.rows[1].cells.length, 6);
+assert.ok(internal.rows.flatMap((r) => r.cells.map((c) => c.text)).every((t) => t !== "Status" && !/^(OK|FLAGGED|MISSING)(:|$)/.test(t)), "no status in the internal draft");
 const clientText = JSON.stringify(client);
 assert.ok(!clientText.includes("9870.00"), "flagged BOM weight is not in the client copy");
 assert.ok(!/FLAGGED|MISSING|SPEC_MASTER/.test(clientText), "no status or source in the client copy");

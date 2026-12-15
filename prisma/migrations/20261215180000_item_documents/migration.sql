@@ -1,7 +1,7 @@
 -- GTP, CSD and drum drawing (DD) per item line (Puja, 15-Dec-26).
 -- Each line says whether each document is required (blank = follow the docket's GTP / CSD / DD requirement). A document is made
 -- only when required, and only on a click. item_document keeps one row per click: what was asked, by whom, and the run that made it.
--- What Sunilji provided before (the GTP file attached to the Smartsheet row of the latest docket with the same ERP item) is read
+-- What Sunilji provided before (the Real GTP of the latest docket with the same ERP item, from the GTP sheet's Drive links) is read
 -- live from gtp_smartsheet_file; nothing is copied here.
 
 ALTER TABLE enquiry_item ADD COLUMN IF NOT EXISTS gtp_required text;

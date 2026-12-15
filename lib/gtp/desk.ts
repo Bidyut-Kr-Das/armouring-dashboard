@@ -3,6 +3,7 @@
 // every write asks for the `edit.gtp` right (the old app let any signed-in user write); a field edit takes loiNo and
 // project only (the old PATCH also took docketNumber and generationVersion); files are in private Blob, not Drive.
 // Plain SQL on a Db, and the document builder, the AI run and the mail sender are passed in, so tests need none of them.
+import { replaceRealGtpsFromSheet, type RealGtp } from "./real-sheet.ts";
 import { can, onlyPath } from "../access/roles.ts";
 import type { Db } from "../tender/sql.ts";
 import { GTP_RUN_STALE_MINUTES } from "../tables/defs-gtp.ts";
@@ -11,7 +12,8 @@ import type { GenerateResult, GtpSource } from "./generate-for-record.ts";
 import { gtpEnv } from "./env.ts";
 import { compareGtp, realGtpRows, type CompareSummary } from "./compare.ts";
 import type { ErpItem } from "./auto/sources.ts";
-import { docxBlocks, DOCX_MAX_BYTES } from "./preview.ts";
+import { docxBlocks, DOCX_MAX_BYTES, type DocxBlock } from "./preview.ts";
+import { readAnyGtp } from "./read-any.ts";
 import { isSheetFile, xlsxBlocks } from "./xlsx.ts";
 
 export type GtpUser = { email?: string | null; name?: string | null; role?: string | null } | null | undefined;
@@ -129,7 +131,15 @@ export async function fileOf(db: Db, user: GtpUser, attachmentId: string): Promi
   return r.rows.length ? { ok: true, ...r.rows[0] } : fail("File not found.", 404);
 }
 
-/** Only the GTP files the daily job listed may be opened from Smartsheet, not every attachment of the sheet. */
+/** Clears the Real GTP list and its comparisons, then lists the GTP sheet's Drive files (lib/gtp/real-sheet.ts). A write: edit.gtp. */
+export async function reloadReal(db: Db, user: GtpUser, read: () => Promise<RealGtp[]>): Promise<{ ok: true } | Fail> {
+  const no = writeBlock(user);
+  if (no) return no;
+  await replaceRealGtpsFromSheet(db, await read());
+  return { ok: true };
+}
+
+/** Only the Real GTP files listed from the GTP sheet (lib/gtp/real-sheet.ts) may be opened from Drive, not any Drive file. */
 export async function realGtpBlock(db: Db, user: GtpUser, id: string): Promise<Fail | null> {
   const file = await realGtpFile(db, user, id);
   return file.ok ? null : file;
@@ -139,7 +149,7 @@ export async function realGtpBlock(db: Db, user: GtpUser, id: string): Promise<F
 export async function realGtpFile(db: Db, user: GtpUser, id: string): Promise<{ ok: true; name: string } | Fail> {
   const no = viewBlock(user);
   if (no) return no;
-  if (!/^\d+$/.test(id)) return fail("Bad attachment id.");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return fail("Bad attachment id.");
   const r = await db.query(`SELECT "name" FROM gtp_smartsheet_file WHERE "id" = $1`, [id]);
   return r.rows.length ? { ok: true, name: String(r.rows[0].name ?? "") } : fail("Not a GTP file from the last refresh.", 404);
 }
@@ -147,9 +157,8 @@ export async function realGtpFile(db: Db, user: GtpUser, id: string): Promise<{ 
 // ---------------------------------------------------------------- compare: the Real GTP file against the AUTO GTP draft
 export const COMPARE_MIGRATION = "20261214210000_gtp_compare";
 export const COMPARE_NO_TABLE = `Comparisons cannot be kept yet: the gtp_compare table is not in this database. The migration ${COMPARE_MIGRATION} has to be applied first.`;
-// shortcut: a Word or an Excel file is read. A PDF needs its tables found from text positions, a scan OCR; add a reader to lib/gtp/compare.ts when such Real GTPs need comparing.
-export const COMPARE_ONLY_DOCX = "This file type cannot be compared yet: a Word (.docx) or Excel (.xlsx, .xls) file is read. Use Preview to compare it by eye.";
-export const canCompareFile = (name: string) => /\.docx$/i.test(name.trim()) || isSheetFile(name);
+// A Word or an Excel file is read by code; any other file (PDF, scan, picture, .doc …) by the AI (lib/gtp/read-any.ts), user 15-Dec-26.
+const isWordFile = (name: string) => /\.docx$/i.test(name.trim());
 
 /** The comparison shown for a docket: the newest one. `stale`: a newer draft has been made since. */
 export type GtpCompare = { id: string; fileId: string; fileName: string; summary: CompareSummary; createdAt: string; createdBy: string | null; stale: boolean };
@@ -173,26 +182,32 @@ export async function compareInfo(db: Db, user: GtpUser, recordId: unknown): Pro
  * Compares one Real GTP file of the docket with its newest finished draft and keeps the result. A write (it adds a row and
  * downloads a file), so it asks for the edit.gtp right. `load` reads the file from Smartsheet, or gives null when it is too large.
  */
-export async function runCompare(db: Db, user: GtpUser, body: Record<string, unknown>, load: (fileId: string, maxBytes: number) => Promise<Uint8Array | null>): Promise<{ ok: true; compare: GtpCompare } | Fail> {
+export async function runCompare(
+  db: Db,
+  user: GtpUser,
+  body: Record<string, unknown>,
+  load: (fileId: string, maxBytes: number) => Promise<Uint8Array | null>,
+  readAny: (name: string, bytes: Uint8Array) => Promise<DocxBlock[]> = readAnyGtp,
+): Promise<{ ok: true; compare: GtpCompare } | Fail> {
   const no = writeBlock(user);
   if (no) return no;
   const { recordId, fileId } = body;
-  if (!recordId || typeof recordId !== "string" || typeof fileId !== "string" || !/^\d+$/.test(fileId)) return fail("Missing recordId or fileId");
+  if (!recordId || typeof recordId !== "string" || typeof fileId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(fileId)) return fail("Missing recordId or fileId");
   if (!(await compareTable(db))) return fail(COMPARE_NO_TABLE, 503);
   // Only a file the daily job listed on this docket's own row.
   const file = (await db.query(`SELECT s."name" FROM gtp_smartsheet_file s JOIN gtp_docket d ON d."docketNumber" = s."docketNumber" WHERE s."id" = $1 AND d."id" = $2`, [fileId, recordId])).rows[0];
   if (!file) return fail("Not a Real GTP file of this docket from the last refresh.", 404);
   const name = String(file.name ?? "");
-  if (!canCompareFile(name)) return fail(COMPARE_ONLY_DOCX, 415);
   const run = (await db.query(`SELECT r."id", r."result" FROM gtp_auto_run r WHERE r."id" = (${NEWEST_DRAFT})`, [recordId])).rows[0];
   if (!run) return fail("This docket has no finished AUTO GTP draft yet. Run AUTO GTP first.", 409);
   const bytes = await load(fileId, DOCX_MAX_BYTES);
   if (!bytes) return fail("This file is too large to compare here.", 413);
   let real;
   try {
-    real = realGtpRows(isSheetFile(name) ? xlsxBlocks(bytes) : await docxBlocks(bytes));
-  } catch {
-    return fail(`This ${isSheetFile(name) ? "Excel" : "Word"} file could not be read.`, 422);
+    real = realGtpRows(isSheetFile(name) ? xlsxBlocks(bytes) : isWordFile(name) ? await docxBlocks(bytes) : await readAny(name, bytes));
+  } catch (e) {
+    if (isSheetFile(name) || isWordFile(name)) return fail(`This ${isSheetFile(name) ? "Excel" : "Word"} file could not be read.`, 422);
+    return fail(`This file could not be read.${e instanceof Error && e.message ? ` ${e.message}` : ""}`, 422);
   }
   if (!real.length) return fail("No GTP table was found in this file: it needs a table with a Description column and a Required, Offered or Guaranteed value column.", 422);
   const { rows, summary } = compareGtp(real, typeof run.result === "string" ? JSON.parse(run.result) : run.result);

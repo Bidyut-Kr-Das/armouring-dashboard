@@ -21,7 +21,21 @@ export const PP_LOT_KM = { wire: 20, strip: 30 };
 export const COUNT_MAX = 84;
 
 export type Armour = { kind: "strip" | "wire" | "tape"; aluminium: boolean; /** "4×0.6", "1.6"; null = the BOM names no size */ size: string | null };
-export type PpExtra = { series: "L" | "SP" | null; armour: Armour | null; armLeftKm: number; feedMissing: boolean; /** Armouring machine from the wire / strip count (C1–C3); null = count not filled */ machine: string | null };
+export type PpExtra = {
+  series: "L" | "SP" | null;
+  /** Normal ("General") or IS conductor, read from the conductor name in SFG (MD 15-Dec-26); null = the name says neither. */
+  grade: "General" | "IS" | null;
+  armour: Armour | null;
+  armLeftKm: number;
+  feedMissing: boolean;
+  /** Armouring machine from the wire / strip count (C1–C3); null = count not filled */ machine: string | null;
+};
+
+/** "400 SQ. MM. COMPACT CONDUCTOR - GENERAL (RDSS8)" -> General; "... - IS ..." -> IS (MD 15-Dec-26, PCR-D-03). */
+export function gradeOf(conductorItem: string | null | undefined): "General" | "IS" | null {
+  const s = (conductorItem ?? "").toUpperCase();
+  return /\bGENERAL\b/.test(s) ? "General" : /\bIS\b/.test(s) ? "IS" : null;
+}
 
 /** "STEEL STRIP 4*0.60 MM (N)" -> steel strip 4×0.6. The grade in brackets is not part of the size. */
 export function parseArmour(material: string | null): Armour | null {
@@ -37,7 +51,7 @@ const EPS = 1e-6;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** What the Poly Park checks need beyond the shared profile. */
-export function ppExtra(mcNo: string | null, p: Profile, count: number | null = null): PpExtra {
+export function ppExtra(mcNo: string | null, p: Profile, count: number | null = null, conductorItem: string | null = null): PpExtra {
   const arm = p.stages.ARMOURING;
   const armLeftKm = arm ? r2(Math.max(0, arm.net - arm.done)) : 0;
   // Feed of armouring = what the stage before has made and armouring has not yet taken.
@@ -45,6 +59,7 @@ export function ppExtra(mcNo: string | null, p: Profile, count: number | null = 
   const armour = parseArmour(p.armour);
   return {
     series: /^SP/i.test(mcNo ?? "") ? "SP" : /^L/i.test(mcNo ?? "") ? "L" : null,
+    grade: gradeOf(conductorItem),
     armour,
     armLeftKm,
     feedMissing: armLeftKm > EPS && (!prev || prev.done - (arm?.done ?? 0) <= EPS),
@@ -58,12 +73,15 @@ const show = (v: string | number | null | undefined) => (v === null || v === und
 export const PP_LOT_TOLERANCE = 0.2;
 
 /**
- * The Poly Park check table before an order joins a lot, by the MD's rules of 12-Dec-26 (section B). Lots are made on
- * armour size and armouring machine only (B1): kV, XLPE / PVC and LT / HT are no lot condition, so the 8-Dec-26 checks
- * on MC series, small / big cable, insulation, conductor started and feed are not made. Aluminium armour has its
- * machines (B4); its size and count come from the IS standard (B6), whose tables are not in the app yet.
+ * The Poly Park check table before an order joins a lot. Lots are made on armour size and armouring machine (B1); kV and
+ * XLPE / PVC are no lot condition. MD rules 15-Dec-26 (the developer's "these checks are not made" is removed):
+ * - HT and LT are never in one lot (SFG FG category "HT POWER CABLE …").
+ * - General and IS conductor are never in one lot (PCR-D-03), read from the conductor name in SFG, not from the MC series.
+ * - Conductor not started → no lot, unless a running lot makes the same conductor size (PCR-D-06).
+ * - Feed missing → not into a running lot; an order whose conductor is made can become ready while the lot runs: shown (PCR-J-01).
+ * Aluminium armour has its machines (B4); its size and count come from the IS standard (B6), whose tables are not in the app yet.
  */
-export function ppChecks(o: Profile, lot: Profile[]): Check[] {
+export function ppChecks(o: Profile, lot: Profile[], running = false): Check[] {
   const x = o.pp!;
   const first = lot.find((p) => p.pp?.armour) ?? lot[0];
   const same = (code: string, label: string, pick: (p: Profile) => string | null): Check => {
@@ -95,6 +113,27 @@ export function ppChecks(o: Profile, lot: Profile[]): Check[] {
     },
     // The machine is known once the MD has filled the wire / strip count (Strip-Wire Count tab); until then it is shown, not stopped.
     x.machine && (!first || first.pp?.machine) ? machine : { ...machine, ok: true, blocking: false, order: x.machine ?? "count not filled" },
+    same("HT / LT", "HT and LT never in one lot (SFG FG category; MD 15-Dec-26)", (p) => (p.category === "HT" ? "HT" : "LT")),
+    x.grade
+      ? same("PCR-D-03", "General / IS conductor: one per lot (conductor name in SFG; MD 15-Dec-26)", (p) => p.pp?.grade ?? null)
+      : { code: "PCR-D-03", label: "General / IS conductor: one per lot (conductor name in SFG; MD 15-Dec-26)", ok: false, order: "General / IS not in conductor name – to confirm", lot: first ? show(first.pp?.grade) : "new lot", blocking: true },
+    {
+      code: "PCR-D-06",
+      label: "Conductor started, or a running lot makes the same conductor size",
+      ok: o.conductorStarted || (running && lot.some((p) => p.conductorStarted && p.conductorSize !== null && p.conductorSize === o.conductorSize)),
+      order: o.conductorStarted ? "started" : `not started (${show(o.conductorSize)} sq mm)`,
+      lot: running ? "running" : "not running",
+      blocking: true,
+    },
+    {
+      code: "PCR-J-01",
+      label: "Feed for armouring (a running lot takes no order whose feed is missing)",
+      ok: !(running && x.feedMissing),
+      order: x.feedMissing ? (o.conductorStarted ? "feed coming – can be ready while the lot runs" : "feed missing") : "feed ready",
+      lot: running ? "running" : "not running",
+      // An order whose conductor is made can become ready while the lot's armouring runs: shown, not stopped (PCR-J-01).
+      blocking: !o.conductorStarted,
+    },
   ];
 }
 
@@ -114,3 +153,26 @@ export function machineFor(a: Armour, count: number): string | null {
 
 /** B1 (MD 12-Dec-26, replaces PCR-H-03 / H-04): lots are made on armour size and armouring machine, so a lot has one machine; two = null. */
 export const lotMachine = (machines: string[]) => (new Set(machines).size === 1 ? machines[0] : null);
+
+/** The checks that decide whether two whole lots may run as one: armour size, machine, lot km, HT / LT, General / IS. */
+const MERGE_CODES = new Set(["B1", "B1 machine", "B2", "HT / LT", "PCR-D-03"]);
+
+/**
+ * Rule 8 (MD, 15-Dec-26): small lots are merged when every rule allows. For each pair of lots not finished, the lots that
+ * could run as one – every order of one passes the merge checks against all the orders of both. Shown to the MD; the
+ * app does not merge (the MD's lot sheet does, A5). Returns, per lot, "PL-06 (21.07 km together)".
+ */
+export function ppMergeHints(lots: { lotNo: string; members: Profile[] }[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const open = lots.filter((l) => l.members.length && l.members.some((p) => p.pp && p.pp.armLeftKm > EPS));
+  for (const [i, a] of open.entries())
+    for (const b of open.slice(i + 1)) {
+      const all = [...a.members, ...b.members];
+      const ok = all.every((m) => ppChecks(m, all.filter((x) => x !== m)).every((c) => c.ok || !c.blocking || !MERGE_CODES.has(c.code)));
+      if (!ok) continue;
+      const km = r2(all.reduce((s, p) => s + (p.pp?.armLeftKm ?? 0), 0));
+      out.set(a.lotNo, [...(out.get(a.lotNo) ?? []), `${b.lotNo} (${km} km together)`]);
+      out.set(b.lotNo, [...(out.get(b.lotNo) ?? []), `${a.lotNo} (${km} km together)`]);
+    }
+  return out;
+}

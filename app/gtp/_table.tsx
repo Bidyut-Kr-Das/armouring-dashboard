@@ -467,7 +467,7 @@ export function GtpTable({ props, auto, compare, mayWrite, sender }: { props: Se
       cells={{
         excelFiles: cell((r, d) => <FilesCell d={d} mayWrite={mayWrite} refresh={refresh} />),
         autoGtp: cell((r, d) => <AutoCell row={r} d={d} mayWrite={mayWrite} refresh={refresh} />),
-        // GTP-named files on the docket's Smartsheet row at the last daily refresh; some are the client's blank format, not a filled GTP.
+        // The docket's Real GTP files: the Drive links of the GTP sheet (lib/gtp/real-sheet.ts), listed by the daily job or "Reload Real GTPs".
         // The Preview button is for every reader, with or without the edit.gtp right: it only reads. It opens the Real GTP beside the AUTO GTP.
         realGtps: cell((r, d) => {
           const files = list<FileRef>(r.realFiles);

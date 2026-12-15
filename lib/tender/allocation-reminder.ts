@@ -2,9 +2,9 @@
 // is still empty, one week (by enquiry date) per run. laser-tender sent it hourly on WhatsApp through the notification queue on the
 // office LAN (its lib/tenderQueue.ts, app/api/scheduler/allocation-reminder). That weekly list is not sent from here: nothing counts
 // runs or is scheduled (sendAllocationReminders and nextRun are not ported).
-// Below it, the follow-up that replaces it here (user, 15-Dec-26): one enquiry per person at a time, Purchase first, with a link to a
-// form; sent through the same queue (lib/tender/notify.ts) by /api/jobs/enquiry-followup, every 20 minutes until the Status is filled.
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+// Below it, the follow-up that replaces it here (user, 15-Dec-26): one enquiry per person at a time, Purchase first, answered by a
+// WhatsApp reply; sent through the same queue (lib/tender/notify.ts) by /api/jobs/enquiry-followup (asks and replies: ./followup.ts).
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { classifyTenderPurchase } from "./allocation.ts";
 import type { Db } from "./sql.ts";
 
@@ -83,10 +83,10 @@ export interface Followup { name: string; docket: string; category: string | nul
 
 /**
  * Per allocated person, the one enquiry to ask about now: of those whose Status is empty (user, 15-Dec-26: only those are due),
- * Purchase first, then the latest enquiry date (no date last; user, 15-Dec-26), then the higher docket. `missing` names what the message asks for. Filling
- * the Status drops it, so the next run asks about the next one: no state kept.
+ * Purchase first, then the latest enquiry date (no date last; user, 15-Dec-26), then the higher docket. `missing` names what the message asks for.
+ * `keep` (person -> docket): the docket already asked of that person, picked again while still pending (one at a time, user, 15-Dec-26).
  */
-export async function readFollowups(db: Db): Promise<Followup[]> {
+export async function readFollowups(db: Db, keep = new Map<string, string>()): Promise<Followup[]> {
   type Row = Omit<Followup, "name" | "more"> & { allocated: string; date: string | null };
   const byPerson = new Map<string, Row[]>();
   for (const r of (await db.query(PENDING_SQL)).rows as Row[]) {
@@ -97,15 +97,18 @@ export async function readFollowups(db: Db): Promise<Followup[]> {
   }
   const purchase = (r: Row) => (classifyTenderPurchase(r.category) === "purchase" ? 0 : 1);
   return [...byPerson].map(([name, rows]) => {
-    const [top] = rows.sort((a, b) => purchase(a) - purchase(b) || (b.date ?? "").localeCompare(a.date ?? "") || b.docket.localeCompare(a.docket, undefined, { numeric: true }));
+    rows.sort((a, b) => purchase(a) - purchase(b) || (b.date ?? "").localeCompare(a.date ?? "") || b.docket.localeCompare(a.docket, undefined, { numeric: true }));
+    const top = rows.find((r) => r.docket === keep.get(name)) ?? rows[0];
     return { name, docket: top.docket, category: top.category, party: top.party, dateLabel: top.dateLabel, missing: top.missing, more: rows.length - 1 };
   });
 }
 
-export function buildFollowupText(f: Followup, link: string): string {
+// Answered by replying on WhatsApp, no form link (user, 15-Dec-26).
+export function buildFollowupText(f: Followup): string {
   return `*Follow-up needed: ${f.docket}${f.category ? ` (${f.category})` : ""}*\n` +
     `Hi ${f.name}, ${f.party ? `party: ${f.party}, ` : ""}enquiry date: ${f.dateLabel ?? "not given"}.\n` +
-    `Still to fill: ${f.missing}.\nPlease fill all the fields here:\n${link}\n\n` +
+    `Still to fill: ${f.missing}.\nPlease reply to this WhatsApp with the current status of this enquiry ` +
+    `(and Reverse Auction yes / no, Lost / Still Scope, if known).\n\n` +
     (f.more ? `${f.more} more pending after this one.` : "This is your last pending docket.");
 }
 
@@ -132,20 +135,9 @@ export function verifyFollowup(token: string, secret: string | undefined, now = 
 export type WhatsAppNotification = { id: string; version: 1; notification_platform: "whatsapp"; type: "whatsapp_text"; recipient: { to: string }; text: string };
 export interface FollowupMessage extends Followup { to: string | null; text: string }
 
-/** The messages due now, each with its form link; `to` is null when the person has no usable phone in tender_assignee. */
-export async function followupMessages(db: Db, link: (f: Followup) => string): Promise<FollowupMessage[]> {
+/** The messages due now; `to` is null when the person has no usable phone in tender_assignee. `keep` as in readFollowups. */
+export async function followupMessages(db: Db, keep?: Map<string, string>): Promise<FollowupMessage[]> {
   const { rows } = await db.query(`SELECT name, phone FROM tender_assignee`);
   const phones = new Map((rows as Array<{ name: string; phone: string | null }>).map((r) => [r.name.trim().toUpperCase(), toWhatsAppNumber(r.phone)]));
-  return (await readFollowups(db)).map((f) => ({ ...f, to: phones.get(f.name) ?? null, text: buildFollowupText(f, link(f)) }));
-}
-
-/** laser-tender lib/allocationReminder.ts:82 sendAllocationReminders, for the one-enquiry message. */
-export async function sendFollowups(messages: FollowupMessage[], publish: (payload: WhatsAppNotification) => Promise<boolean>) {
-  const run = { people: messages.length, sent: [] as string[], failed: [] as string[], noPhone: [] as string[] };
-  for (const m of messages) {
-    if (!m.to) { run.noPhone.push(m.name); continue; }
-    const ok = await publish({ id: randomUUID(), version: 1, notification_platform: "whatsapp", type: "whatsapp_text", recipient: { to: m.to }, text: m.text });
-    (ok ? run.sent : run.failed).push(`${m.name}: ${m.docket}`);
-  }
-  return run;
+  return (await readFollowups(db, keep)).map((f) => ({ ...f, to: phones.get(f.name) ?? null, text: buildFollowupText(f) }));
 }

@@ -144,8 +144,8 @@ export async function runTenderDaily(client: PrismaClient, opts: { allocate?: bo
     // step allocates and recosts nothing, so it is safe there.
     if (!dryRun && (!only || only === "smartsheet")) {
       try {
-        const [{ runGtpSync }, { fetchGtpAttachments }] = await Promise.all([import("../../gtp/sync.ts"), import("../../gtp/auto/sources.ts")]);
-        result.gtp = await runGtpSync(db, fetchGtpAttachments);
+        const [{ runGtpSync }, { readRealGtpSheet }] = await Promise.all([import("../../gtp/sync.ts"), import("../../gtp/real-sheet.ts")]);
+        result.gtp = await runGtpSync(db, readRealGtpSheet);
       } catch (err) {
         result.gtp = { status: "failed", reason: msg(err) };
         console.error("[TenderDaily] GTP docket sync failed:", msg(err));

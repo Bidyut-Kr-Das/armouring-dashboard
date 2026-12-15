@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Copy, Download } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ClientColumn } from "@/lib/tables/defs";
 import type { TableParams } from "@/lib/tables/params";
 import { clampPage, createLatest, createSync, tableUrl } from "@/lib/tables/client";
@@ -11,7 +11,7 @@ import { BLANK, FACET_PAGE, isWebLink, PAGE_SIZES, type FacetOption, type Row, t
 import { int, km, shortDay, time } from "@/lib/format";
 import { Stat } from "@/components/ui/panel";
 import { DataTable } from "./data-table";
-import { Button, cn, Dash, FIELD, Spinner } from "./ui";
+import { Button, cn, Dash, EditPencil, FIELD, Spinner } from "./ui";
 import type { ColumnFilterType, DataTableColumn, FilterOptions, FilterState } from "./types";
 
 type Page = { rows: Row[]; total: number; stats?: { label: string; value: number; note?: string }[] };
@@ -19,7 +19,8 @@ type State = Omit<TableParams, "machine">;
 type Facet = { options: FacetOption[]; hasMore: boolean; loading: boolean; failed: boolean; oq: string };
 
 /**
- * Given only to readers allowed to edit: columns with `edit` values become dropdowns and `editText` columns a text box;
+ * Given only to readers allowed to edit: columns with `edit` values get a dropdown and `editText` columns a text box
+ * (`"multiline"`: a text area), each opened by its pencil;
  * `key` names the row's id column. `options`: a column's choices when they are not fixed (names from a table).
  * `locked`: this row's cell is not editable. `refresh`: columns whose save changes more than the cell, so the list reloads.
  */
@@ -116,7 +117,7 @@ function Cell({ column, value }: { column: ClientColumn; value: Row[string] | un
   if (column.kind === "time") return time(new Date(value));
   if (column.kind === "day") return shortDay(value);
   return (
-    <span className="line-clamp-3 wrap-break-word" title={value}>
+    <span className={cn("line-clamp-3 wrap-break-word", column.editText === "multiline" && "whitespace-pre-wrap")} title={value}>
       {value}
     </span>
   );
@@ -156,79 +157,69 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-/** A dropdown that saves on change; on failure it goes back to the stored value and says why. */
-function EditCell({ column, value, options, save }: { column: ClientColumn; value: Row[string]; options: readonly string[]; save: (value: string) => Promise<string | null> }) {
-  const [current, setCurrent] = useState(value === null ? "" : String(value));
+const str = (v: Row[string] | undefined) => (v === null || v === undefined ? "" : String(v));
+
+/**
+ * An editable cell: its value with a pencil; only the pencil opens the editor (user, 15-Dec-26). A dropdown (`options`) saves on
+ * change; a text box saves on Enter or leaving it; a text area (`editText: "multiline"`) takes Enter as a new line and saves on
+ * Ctrl/Cmd+Enter or leaving it. Escape gives up. On failure the stored value comes back and it says why.
+ */
+function EditCell({ column, row, plant, options, save }: { column: ClientColumn; row: Row; plant: string; options?: readonly string[]; save: (value: string) => Promise<string | null> }) {
+  const [value, setValue] = useState(row[column.key]);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  return (
-    <span className="inline-flex items-center gap-2">
+  const stored = str(value);
+  const commit = async (next: string) => {
+    setOpen(false);
+    if (next === stored) return;
+    const before = value;
+    setValue(column.kind === "bool" ? next === "true" : next);
+    setBusy(true);
+    const why = await save(next).catch(() => "Could not save. Try again.");
+    setBusy(false);
+    setError(why);
+    if (why) setValue(before);
+  };
+  const keys = (multi: boolean) => (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && (!multi || e.ctrlKey || e.metaKey)) e.currentTarget.blur();
+    if (e.key === "Escape") {
+      e.currentTarget.value = stored;
+      e.currentTarget.blur();
+    }
+  };
+  const text = { "aria-label": column.label, autoFocus: true, defaultValue: stored, onBlur: (e: { currentTarget: { value: string } }) => commit(e.currentTarget.value.trim()) };
+  if (open)
+    return options ? (
       <select
         aria-label={column.label}
+        autoFocus
         className={cn(FIELD, "h-7 min-w-32 px-1.5 text-xs")}
-        value={current}
-        disabled={busy}
-        onChange={async (e) => {
-          const next = e.target.value;
-          const before = current;
-          setCurrent(next);
-          setBusy(true);
-          const why = await save(next).catch(() => "Could not save. Try again.");
-          setBusy(false);
-          setError(why);
-          if (why) setCurrent(before);
-        }}
+        value={stored}
+        onChange={(e) => commit(e.target.value)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
       >
-        {current === "" && <option value="">–</option>}
-        {current !== "" && !options.includes(current) && <option value={current}>{current}</option>}
+        {stored === "" && <option value="">–</option>}
+        {stored !== "" && !options.includes(stored) && <option value={stored}>{stored}</option>}
         {options.map((v) => (
           <option key={v} value={v}>
             {column.kind === "bool" ? yesNo(column, v === "true") : v}
           </option>
         ))}
       </select>
-      {busy && <Spinner className="size-3" />}
-      {error && (
-        <span role="alert" className="text-xs text-bad" title={error}>
-          Not saved
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** A text cell that is typed into: Enter or leaving the box saves, Escape gives up; on failure the stored value comes back and it says why. */
-function EditTextCell({ column, value, save }: { column: ClientColumn; value: Row[string]; save: (value: string) => Promise<string | null> }) {
-  const [stored, setStored] = useState(value === null ? "" : String(value));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+    ) : column.editText === "multiline" ? (
+      <textarea {...text} rows={3} title="Enter: new line · Ctrl+Enter or click away: save · Esc: cancel" className={cn(FIELD, "min-w-40 resize-y px-1.5 py-1 text-xs")} onKeyDown={keys(true)} />
+    ) : (
+      <input {...text} className={cn(FIELD, "h-7 min-w-24 px-1.5 text-xs")} onKeyDown={keys(false)} />
+    );
   return (
-    <span className="inline-flex w-full items-center gap-2">
-      <input
-        aria-label={column.label}
-        className={cn(FIELD, "h-7 w-full min-w-24 px-1.5 text-xs")}
-        defaultValue={stored}
-        disabled={busy}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-          if (e.key === "Escape") {
-            e.currentTarget.value = stored;
-            e.currentTarget.blur();
-          }
-        }}
-        onBlur={async (e) => {
-          const input = e.currentTarget;
-          const next = input.value.trim();
-          if (next === stored) return;
-          setBusy(true);
-          const why = await save(next).catch(() => "Could not save. Try again.");
-          setBusy(false);
-          setError(why);
-          if (why) input.value = stored;
-          else setStored(next);
-        }}
-      />
-      {busy && <Spinner className="size-3" />}
+    <span className="inline-flex items-start gap-1">
+      <span className="min-w-0">
+        <LinkedCell column={column} row={{ ...row, [column.key]: value }} plant={plant} />
+      </span>
+      <EditPencil label={column.label} disabled={busy} onClick={() => setOpen(true)} />
+      {busy && <Spinner className="mt-1 size-3" />}
       {error && (
         <span role="alert" className="text-xs text-bad" title={error}>
           Not saved
@@ -379,7 +370,7 @@ export function ServerDataTable({
             };
             // Keyed by row id and value, so a new page or a reload shows the stored value.
             const key = `${String(r[edit.key])}:${String(r[c.key])}`;
-            return options ? <EditCell key={key} column={c} value={r[c.key]} options={options} save={save} /> : <EditTextCell key={key} column={c} value={r[c.key]} save={save} />;
+            return <EditCell key={key} column={c} row={r} plant={linkPlant} options={options} save={save} />;
           })),
       })),
       ...(rowActions ? [{ id: "__actions", header: rowActions.header, width: rowActions.width ?? 140, sortable: false, cell: rowActions.cell }] : []),

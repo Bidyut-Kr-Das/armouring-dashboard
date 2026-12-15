@@ -2581,6 +2581,30 @@ model TenderAssignee {
   @@map("tender_assignee")
 }
 
+/// Enquiry follow-up asks on WhatsApp (migration 20261215130000_enquiry_followup), read and written by lib/tender/followup.ts in raw SQL.
+/// state: waiting | answered | closed; verdict: update | no_reply | issue (CHECK constraints).
+model EnquiryFollowup {
+  id               String    @id
+  person           String
+  phone            String
+  docket           String
+  sends            Int       @default(1)
+  first_sent_at    DateTime
+  last_sent_at     DateTime
+  state            String    @default("waiting")
+  reply_text       String?
+  reply_at         DateTime?
+  reply_message_id String?
+  verdict          String?
+  verdict_note     String?
+  escalated_at     DateTime?
+  escalation_note  String?
+  test             Boolean   @default(false)
+
+  @@index([state, person])
+  @@map("enquiry_followup")
+}
+
 model AppSetting {
   key   String @id
   value String

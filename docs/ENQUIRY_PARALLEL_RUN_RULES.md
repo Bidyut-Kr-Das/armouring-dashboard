@@ -105,7 +105,7 @@ Decisions from the review of the enquiry-to-costing chain. Code: migration `2026
   and only on a click (button on the line under the docket). A GTP click runs AUTO GTP for that one ERP item; app dockets
   give the run their lines from the app. Every click is logged (item_document).
 - CSD and drum drawing generators are not built yet: a click is recorded as NOT BUILT.
-- Each line shows Sunilji's past GTP: the GTP file on the Smartsheet row of the docket's Smartsheet twin, else of the latest
+- Each line shows Sunilji's past GTP: the Real GTP (GTP sheet's Drive links) of the docket's Smartsheet twin, else of the latest
   other docket with the same ERP item. Page: Enquiry > GTP, CSD and drum drawing.
 
 ## 10. Working rules for changes

@@ -1,22 +1,33 @@
 import { connection } from "next/server";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
-import { attachmentUrl } from "@/lib/gtp/auto/sources";
-import { realGtpBlock } from "@/lib/gtp/desk";
+import { realGtpFile } from "@/lib/gtp/desk";
+import { driveFileBytes } from "@/lib/gtp/real-sheet";
 import { prismaDb } from "@/lib/tender/sql";
 
-// GET /api/gtp/real?id=<Smartsheet attachment id> (laser-gtp-generation app/api/real-gtp/route.ts): opens one "Real GTP" file.
-// Smartsheet's download links expire, so a fresh one is asked for on every click. Signed-in users; only files the daily job listed.
+// GET /api/gtp/real?id=<Drive file id>: downloads one Real GTP file. The Drive folder is shared only with the app's service
+// account, so our server reads the file and hands it over. Signed-in users; only files listed from the GTP sheet.
+export const maxDuration = 60;
+
 export async function GET(request: Request) {
   await connection(); // per request: never run at build (it reads the session and the request)
   const id = new URL(request.url).searchParams.get("id") ?? "";
   try {
-    const no = await realGtpBlock(prismaDb(db), (await auth())?.user, id);
-    if (no) return Response.json({ error: no.error }, { status: no.status });
-    const url = await attachmentUrl(id);
-    return url ? Response.redirect(url) : Response.json({ error: "Attachment not found in Smartsheet" }, { status: 404 });
+    const file = await realGtpFile(prismaDb(db), (await auth())?.user, id);
+    if (!file.ok) return Response.json({ error: file.error }, { status: file.status });
+    const bytes = await driveFileBytes(id, 50 * 1024 * 1024);
+    if (!bytes) return Response.json({ error: "This file is too large to download here." }, { status: 413 });
+    const asciiName = file.name.replace(/[^\x20-\x7E]|["\\]/g, "_");
+    return new Response(new Uint8Array(bytes), {
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+      },
+    });
   } catch (error) {
     console.error("[GTP] real:", error);
-    return Response.json({ error: error instanceof Error ? error.message : "Smartsheet could not be read" }, { status: 502 });
+    return Response.json({ error: error instanceof Error ? error.message : "The file could not be read from Drive" }, { status: 502 });
   }
 }

@@ -78,4 +78,4 @@ export function xlsxBody(file: Uint8Array): string {
     .join("");
 }
 
-export const isSheetFile = (name: string) => /\.(xlsx|xlsm|xls)$/i.test(name.trim());
+export const isSheetFile = (name: string) => /\.(xlsx|xlxs|xlsm|xlsb|xls|ods|fods|csv)$/i.test(name.trim()); // what SheetJS reads; "xlxs" is a common misspelling of xlsx

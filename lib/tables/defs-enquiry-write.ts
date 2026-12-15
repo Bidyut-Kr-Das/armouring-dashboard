@@ -21,7 +21,7 @@ export const ENQUIRY_WRITE_TABLES = {
       FROM enquiry WHERE master = 'dashboard' AND deleted_at IS NULL) t`,
     columns: [
       text("docket", "Docket", { copy: true }),
-      text("party", "Party"),
+      text("party", "Party", { copy: true }),
       { key: "enquiryDate", label: "Enquiry date", kind: "day" },
       text("subject", "Subject"),
       text("status", "Status"),

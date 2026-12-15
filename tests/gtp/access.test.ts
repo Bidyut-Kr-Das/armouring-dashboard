@@ -14,7 +14,7 @@ const ROUTES: Record<string, string[]> = {
   auto: ["viewBlock(", "startAutoRun("], // GET progress: signed in; POST start: write
   file: ["fileOf("], // signed in
   generate: ["generateDoc("], // write
-  real: ["realGtpBlock("], // signed in
+  real: ["realGtpFile("], // signed in
   preview: ["realGtpFile("], // signed in: one Real GTP file, shown in the page
   compare: ["compareInfo(", "runCompare("], // GET the stored comparison: signed in; POST run one: write
   review: ["reviewStep("], // write
@@ -36,7 +36,7 @@ describe("GTP access", () => {
   it("every server action of the page is a checked write, and the page asks for a signed-in user", () => {
     const actions = read("app", "gtp", "actions.ts");
     const exported = [...actions.matchAll(/^export const (\w+) = async \(.*\) => act\(\(user\) => (\w+)\(prismaDb\(db\), user,/gm)].map((m) => `${m[1]}:${m[2]}`);
-    expect(exported).toEqual(["saveGtpField:saveField", "saveGtpTitleBlock:saveTitleBlock", "addGtpFiles:addFiles", "dropGtpFile:removeFile"]);
+    expect(exported).toEqual(["saveGtpField:saveField", "saveGtpTitleBlock:saveTitleBlock", "addGtpFiles:addFiles", "dropGtpFile:removeFile", "reloadGtpReal:reloadReal"]);
     expect(actions.match(/^export /gm)?.length).toBe(exported.length); // nothing exported outside the checked form
     expect(read("app", "gtp", "page.tsx")).toContain('requireFlowUser("/gtp")');
   });
