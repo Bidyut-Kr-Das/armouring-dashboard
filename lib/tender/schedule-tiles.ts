@@ -8,23 +8,31 @@ export interface ScheduleTile { schedule: string; m1: SchedulePeriod; m6: Schedu
 
 const num = (s: string) => `NULLIF(regexp_replace(coalesce(${s}, ''), '[^0-9.]', '', 'g'), '')::numeric`;
 
+/**
+ * One row per purchase enquiry line of the last year: schedule, km, value at today's price list price. `$today` is the reference date
+ * (SQL text); the tiles and the drill-down table (tq-schedule-lines) both read it.
+ */
+export const scheduleLinesSql = (today: string) => `
+  WITH pl AS (
+    SELECT DISTINCT ON (upper(btrim(data->>'Item Code'))) upper(btrim(data->>'Item Code')) AS code, nullif(btrim(data->>'Item Level 3 Name'), '') AS level3,
+           ${num("data->>'PRICE LIST FOR TODAY'")} AS price, ${num("data->>'PRICE LIST FOR TODAY- BELOW MOQ'")} AS price_small, ${num("data->>'MOQ (KM)'")} AS moq
+      FROM sheet_snapshot WHERE sheet_key = 'CIRCULARS' AND tab_name = 'price list' AND btrim(coalesce(data->>'Item Code', '')) <> ''
+     ORDER BY upper(btrim(data->>'Item Code')), row_no),
+  line AS (
+    SELECT i.id, e.docket_no, e.party_name, e.utility, e.account_holder, e.enquiry_date AS d, nullif(btrim(e.quotation_no), '') AS quotation_no,
+           coalesce(nullif(btrim(i.item_schedule), ''), pl.level3, 'Item schedule not recorded') AS schedule,
+           coalesce(nullif(btrim(i.propose_erp_item), ''), i.party_item_name) AS item,
+           CASE WHEN i.unit ~* '^\\s*k' THEN i.qty WHEN i.unit ~* '^\\s*(m|mtr|meter|metre)' THEN i.qty / 1000 END AS km,
+           pl.price, pl.price_small, pl.moq
+      FROM enquiry e JOIN enquiry_item i ON i.docket_no = e.docket_no AND i.deleted_at IS NULL
+      LEFT JOIN pl ON pl.code = upper(btrim(split_part(i.propose_erp_item, '@', 2)))
+     WHERE e.deleted_at IS NULL AND e.enquiry_category ILIKE 'purchase' AND e.enquiry_date > (${today})::date - interval '1 year'
+       AND coalesce(btrim(i.duplicate_item), '') = '')
+  SELECT *, km * CASE WHEN moq IS NOT NULL AND km < moq AND price_small IS NOT NULL THEN price_small ELSE price END AS value FROM line`;
+
 export async function scheduleTiles(db: Db, today: string): Promise<ScheduleTile[]> {
   const { rows } = await db.query(
-    `WITH pl AS (
-       SELECT DISTINCT ON (upper(btrim(data->>'Item Code'))) upper(btrim(data->>'Item Code')) AS code, nullif(btrim(data->>'Item Level 3 Name'), '') AS level3,
-              ${num("data->>'PRICE LIST FOR TODAY'")} AS price, ${num("data->>'PRICE LIST FOR TODAY- BELOW MOQ'")} AS price_small, ${num("data->>'MOQ (KM)'")} AS moq
-         FROM sheet_snapshot WHERE sheet_key = 'CIRCULARS' AND tab_name = 'price list' AND btrim(coalesce(data->>'Item Code', '')) <> ''
-        ORDER BY upper(btrim(data->>'Item Code')), row_no),
-     line AS (
-       SELECT e.enquiry_date AS d,
-              coalesce(nullif(btrim(i.item_schedule), ''), pl.level3, 'Item schedule not recorded') AS schedule,
-              CASE WHEN i.unit ~* '^\\s*k' THEN i.qty WHEN i.unit ~* '^\\s*(m|mtr|meter|metre)' THEN i.qty / 1000 END AS km,
-              pl.price, pl.price_small, pl.moq
-         FROM enquiry e JOIN enquiry_item i ON i.docket_no = e.docket_no AND i.deleted_at IS NULL
-         LEFT JOIN pl ON pl.code = upper(btrim(split_part(i.propose_erp_item, '@', 2)))
-        WHERE e.deleted_at IS NULL AND e.enquiry_category ILIKE 'purchase' AND e.enquiry_date > $1::date - interval '1 year'
-          AND coalesce(btrim(i.duplicate_item), '') = ''),
-     priced AS (SELECT *, km * CASE WHEN moq IS NOT NULL AND km < moq AND price_small IS NOT NULL THEN price_small ELSE price END AS value FROM line)
+    `WITH priced AS (${scheduleLinesSql("$1")})
      SELECT schedule,
        ${["1 month", "6 months", "1 year"].map((p, k) => `
        coalesce(sum(km) FILTER (WHERE d > $1::date - interval '${p}'), 0)::float8 AS km${k},

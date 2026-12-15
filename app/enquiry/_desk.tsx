@@ -1,7 +1,8 @@
 import { connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
 import { Plus } from "lucide-react";
-import { FlowPage, LinkSwitch } from "@/components/flow/page";
+import Link from "next/link";
+import { FlowPage } from "@/components/flow/page";
 import { SettingsSheet } from "@/components/ui/sheet";
 import { ServerTable, tableProps, type TableOptions } from "@/components/table/server-table";
 import { CLEAR_EDIT } from "@/lib/tables/defs-tender";
@@ -11,6 +12,7 @@ import { prismaDb } from "@/lib/tender/sql";
 import { EnquiriesReadTable, EnquiriesTable } from "./_tables";
 import { NewEnquiryForm } from "./_form";
 import { mayWriteEnquiry } from "./_access";
+import { QuickSelects, type QuickGroup } from "./_quick-selects";
 import type { TableName } from "@/lib/tables/defs";
 import { TENDER_PAGES, tenderPage, type TenderStage } from "@/lib/tender/pages";
 import { requireFlowUser } from "../flow/_auth";
@@ -66,9 +68,8 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
         title={page.label}
         subtitle={(await readPageSummaries(db))[summaryKey(page)] ?? page.summary}
         updated={(await deskFreshness(db, page.table)) || undefined}
-        actions={enquiries || mayEdit || mayWrite ? <>{enquiries && <a href="/enquiry/schedules" className="press inline-flex h-8 items-center rounded-lg bg-surface px-3 text-md font-medium text-ink edge hover:bg-hover">Purchase by item schedule</a>}{mayWrite && <NewEnquiry />}{mayEdit && <><RefreshButton /><AllocateButton /><JobButton label="Cost pending" busy="Costing…" run={costPendingAction} /><JobButton label="Compare costings" busy="Comparing…" run={compareCostingsAction} /></>}</> : undefined}
+        actions={enquiries || mayEdit || mayWrite ? <>{enquiries && <Link href="/enquiry/schedules" className="press inline-flex h-8 items-center rounded-lg bg-surface px-3 text-md font-medium text-ink edge hover:bg-hover">Purchase by item schedule</Link>}{mayWrite && <NewEnquiry />}{mayEdit && <><RefreshButton /><AllocateButton /><JobButton label="Cost pending" busy="Costing…" run={costPendingAction} /><JobButton label="Compare costings" busy="Comparing…" run={compareCostingsAction} /></>}</> : undefined}
       >
-        {enquiries && <AssignedTenders path={`/${stage}/${slug}`} current={typeof allocatedTo === "string" ? allocatedTo : ALL} />}
         {stage === "logistics" ? <LogisticsGate>{table}</LogisticsGate> : table}
       </FlowPage>
     </FlowFrame>
@@ -116,24 +117,23 @@ async function QuickFilters({ path, sp, picks }: { path: string; sp: Record<stri
     return s ? `${path}?${s}` : path;
   };
   const ORDER: Record<string, string[]> = { stage: ["Not costed", "Costed, not quoted", "Quoted"], type: ["Laser Tender", "Purchase", "Tender", "Budgetary", "Bugetary"], basis: ["FIRM", "VARIABLE"] };
-  return (
-    <>
-      {QUICK.map((g) => {
-        const opts = (rows as { k: string; v: string; n: number }[]).filter((r) => r.k === g.key);
-        const order = ORDER[g.key];
-        opts.sort((a, b) => (order ? (order.indexOf(a.v) + 1 || 99) - (order.indexOf(b.v) + 1 || 99) : 0) || b.n - a.n || a.v.localeCompare(b.v));
-        if (!opts.length) return null;
-        return (
-          <LinkSwitch
-            key={g.key}
-            label={g.label}
-            current={picks[g.key] ?? ALL}
-            options={[{ value: ALL, label: "All", href: href(g.key, null) }, ...opts.map((o) => ({ value: o.v, label: o.v || "Blank", count: o.n, href: href(g.key, o.v) }))]}
-          />
-        );
-      })}
-    </>
-  );
+  const { unallocated, people } = await readAssignedCounts(prismaDb(db));
+  const personHref = (v: string | null) => href("allocatedTo" as QuickKey, v);
+  const groups: QuickGroup[] = [
+    {
+      key: "allocatedTo", label: "Assigned to", current: typeof sp.allocatedTo === "string" ? sp.allocatedTo : ALL,
+      options: [{ value: ALL, label: "All", href: personHref(null) }, { value: "", label: "Unallocated", count: unallocated, href: personHref("") },
+        ...people.map((p) => ({ value: p.name, label: p.name, count: p.count, href: personHref(p.name) }))],
+    },
+    ...QUICK.map((g) => {
+      const opts = (rows as { k: string; v: string; n: number }[]).filter((r) => r.k === g.key);
+      const order = ORDER[g.key];
+      opts.sort((a, b) => (order ? (order.indexOf(a.v) + 1 || 99) - (order.indexOf(b.v) + 1 || 99) : 0) || b.n - a.n || a.v.localeCompare(b.v));
+      return { key: g.key, label: g.label, current: picks[g.key] ?? ALL,
+        options: [{ value: ALL, label: "All", href: href(g.key, null) }, ...opts.map((o) => ({ value: o.v, label: o.v || "Blank", count: o.n, href: href(g.key, o.v) }))] };
+    }),
+  ];
+  return <QuickSelects groups={groups} />;
 }
 
 /** laser-tender app/enquiries/new/page.tsx, as a dialog: the form; on create it opens the new docket's edit page (EnquiryForm). */
@@ -150,22 +150,6 @@ function NewEnquiry() {
   );
 }
 
-/**
- * laser-tender app/page.tsx:1143-1183 "Assigned tenders by person": how many enquiries each person has, and the unallocated ones;
- * a click opens the list on that person. There the counts followed the list's other filters; here they are over every enquiry
- * (the Allocated To filter of the table has the counts under the filters in use).
- */
-async function AssignedTenders({ path, current }: { path: string; current: string }) {
-  const { unallocated, people } = await readAssignedCounts(prismaDb(db));
-  const option = (value: string, label: string, count: number) => ({ value, label, count, href: `${path}?allocatedTo=${encodeURIComponent(value)}` });
-  return (
-    <LinkSwitch
-      label="Assigned tenders by person"
-      current={current}
-      options={[{ value: ALL, label: "All", href: path }, option("", "Unallocated", unallocated), ...people.map((p) => option(p.name, p.name, p.count))]}
-    />
-  );
-}
 
 /** A desk's own address (/enquiry, /contract, …) opens its first page. */
 export const firstPage = (stage: TenderStage) => `/${stage}/${TENDER_PAGES.find((p) => p.stage === stage)!.slug}`;

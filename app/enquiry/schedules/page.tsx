@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Info } from "lucide-react";
 import { FlowPage } from "@/components/flow/page";
 import { db } from "@/lib/db";
@@ -12,20 +13,20 @@ export const metadata = { title: "Purchase enquiries by item schedule" };
 const ABOUT =
   "Purchase enquiries only, by enquiry date. Km = the item lines' quantity in km (metres converted). Value = km x today's price of the line's ERP item " +
   "in the Circulars price list (PRICE LIST FOR TODAY: today's RM rates, standard drum cost and the standard VA % of its Level 3 name; the below-MOQ " +
-  "price when the line is under the item's MOQ), ex GST. Lines marked duplicate are left out. A line whose ERP item is not in the price list adds its km but no value.";
+  "price when the line is under the item's MOQ), ex GST. Lines marked duplicate are left out. A line whose ERP item is not in the price list adds its km but no value. Click the tile or a period to see the prospective parties.";
 
 const inr = (v: number) => (v >= 1e7 ? `Rs ${(v / 1e7).toFixed(2)} Cr` : `Rs ${(v / 1e5).toFixed(2)} L`);
 const km = (v: number) => `${v.toLocaleString("en-IN", { maximumFractionDigits: 1 })} km`;
 
-function Row({ label, p }: { label: string; p: SchedulePeriod }) {
+function Row({ label, p, href }: { label: string; p: SchedulePeriod; href: string }) {
   return (
-    <div className="grid grid-cols-[4.5rem_1fr_1fr] items-baseline gap-2">
+    <Link href={href} className="grid grid-cols-[4.5rem_1fr_1fr] items-baseline gap-2 rounded-sm hover:bg-hover">
       <span className="text-xs text-ink-2">{label}</span>
       <span className="num font-medium">{km(p.km)}</span>
       <span className="num font-medium" title={p.unpriced ? `${p.unpriced} of ${p.lines} lines have no price-list price` : `${p.lines} lines`}>
         {inr(p.value)}{p.unpriced ? <span className="text-xs text-ink-3"> ({p.unpriced} unpriced)</span> : null}
       </span>
-    </div>
+    </Link>
   );
 }
 
@@ -39,14 +40,14 @@ export default async function SchedulesPage() {
           {tiles.map((t) => (
             <section key={t.schedule} className="card grid gap-2 rounded-xl bg-surface p-3">
               <header className="flex items-start gap-1.5">
-                <h3 className="min-w-0 flex-1 text-sm font-semibold">{t.schedule}</h3>
+                <Link href={`/enquiry/schedules/lines?schedule=${encodeURIComponent(t.schedule)}`} className="min-w-0 flex-1 text-sm font-semibold hover:underline">{t.schedule}</Link>
                 {/* what the tile includes, on hover (Puja, 15-Dec-26) */}
                 <span title={ABOUT} aria-label={`What this tile shows: ${ABOUT}`} className="cursor-help text-ink-3"><Info className="size-4" aria-hidden /></span>
               </header>
               <div className="grid grid-cols-[4.5rem_1fr_1fr] gap-2 text-xs text-ink-3"><span /><span>Km</span><span>Value (ex GST)</span></div>
-              <Row label="1 month" p={t.m1} />
-              <Row label="6 months" p={t.m6} />
-              <Row label="1 year" p={t.y1} />
+              {(["1 month", "6 months", "1 year"] as const).map((label, k) => (
+                <Row key={label} label={label} p={[t.m1, t.m6, t.y1][k]} href={`/enquiry/schedules/lines?schedule=${encodeURIComponent(t.schedule)}&period=${encodeURIComponent(label)}`} />
+              ))}
             </section>
           ))}
           {!tiles.length && <p className="text-ink-2">No purchase enquiries in the last year.</p>}

@@ -1,3 +1,4 @@
+import { scheduleLinesSql } from "../tender/schedule-tiles.ts";
 import { Prisma } from "../generated/prisma/client.ts";
 import { rolesWith } from "../access/roles.ts";
 import type { ColumnDef, RowsTableDef, SqlTableDef } from "./defs.ts";
@@ -431,6 +432,33 @@ export const TENDER_TABLES = {
     stats: [
       { label: "Attachments", sql: Prisma.sql`count(*)` },
       { label: "Dockets", sql: Prisma.sql`count(DISTINCT "docket")` },
+    ],
+  }),
+  // A tile of "Purchase enquiries by item schedule" opened (Puja, 15-Dec-26): the prospective parties, one row per enquiry line,
+  // filterable and sortable by quantity or date. Same lines and prices as the tiles (lib/tender/schedule-tiles.ts).
+  "tq-schedule-lines": def({
+    name: "tq-schedule-lines",
+    title: "Prospective parties by item schedule",
+    source: () => Prisma.sql`(
+      SELECT l.id::text AS id, l.schedule AS "schedule", ${ymd("l.d")} AS "enquiryDate", l.docket_no AS "docket", l.party_name AS "party",
+             l.utility AS "utility", l.account_holder AS "accountHolder", l.item AS "item", round(l.km, 3)::float8 AS "km",
+             round(l.value)::float8 AS "value", CASE WHEN l.quotation_no IS NOT NULL THEN 'Quoted' ELSE 'Not quoted' END AS "quoted",
+             ARRAY['1 year'] || CASE WHEN l.d > (now() AT TIME ZONE 'Asia/Kolkata')::date - interval '6 months' THEN ARRAY['6 months'] ELSE ARRAY[]::text[] END
+               || CASE WHEN l.d > (now() AT TIME ZONE 'Asia/Kolkata')::date - interval '1 month' THEN ARRAY['1 month'] ELSE ARRAY[]::text[] END AS "periodArr",
+             CASE WHEN l.d > (now() AT TIME ZONE 'Asia/Kolkata')::date - interval '1 month' THEN '1 month'
+                  WHEN l.d > (now() AT TIME ZONE 'Asia/Kolkata')::date - interval '6 months' THEN '6 months' ELSE '1 year' END AS "period"
+        FROM (${Prisma.raw(scheduleLinesSql("(now() AT TIME ZONE 'Asia/Kolkata')::date"))}) l) t`,
+    columns: [hidden("id"), text("schedule", "Item schedule"), dayCol("enquiryDate", "Enquiry date"), text("docket", "Docket", { copy: true, href: DOCKET }),
+      text("party", "Party", { copy: true }), text("utility", "Utility"), text("accountHolder", "Account holder"), text("item", "Item", { wrap: true }),
+      num("km", "Qty (km)"), num("value", "Value at today's price (Rs, ex GST)"), text("quoted", "Quoted", { search: false }),
+      text("period", "Within", { search: false, array: true })],
+    defaultOrder: Prisma.sql`"enquiryDate" DESC, "id"`,
+    defaultSort: { key: "enquiryDate", dir: "desc" },
+    tiebreak: Prisma.sql`"id" DESC`,
+    stats: [
+      { label: "Lines", sql: Prisma.sql`count(*)` },
+      { label: "Parties", sql: Prisma.sql`count(DISTINCT "party")` },
+      { label: "Km", sql: Prisma.sql`round(coalesce(sum("km"), 0))` },
     ],
   }),
   // GTP, CSD and drum drawing per item line (Puja, 15-Dec-26): required or not, the latest click's status, and what Sunilji provided before
