@@ -599,11 +599,15 @@ export const TENDER_TABLES = {
     source: () => Prisma.sql`(
       SELECT e.quotation_no AS "quotationNo", ${ymd("e.quotation_date")} AS "quotationDate", e.docket_no AS "docket", e.party_name AS "party", e.utility,
              e.account_holder AS "accountHolder", coalesce(f.fit, 'Capacity not recorded') AS "fit", f.schedule AS "fitSchedule",
-             nullif(btrim(e.enquiry_category), '') AS "enquiryType", ${ymd("e.enquiry_date")} AS "enquiryDate"
+             nullif(btrim(e.enquiry_category), '') AS "enquiryType", ${ymd("e.enquiry_date")} AS "enquiryDate",
+             concat_ws(' · ', to_char(e.quotation_date, 'DD Mon YYYY'), e.docket_no) AS "quoteNote"
       FROM enquiry e LEFT JOIN (${Prisma.raw(docketFitSql("(now() AT TIME ZONE 'Asia/Kolkata')::date"))}) f ON f.docket_no = e.docket_no
       WHERE e.deleted_at IS NULL AND coalesce(btrim(e.quotation_no), '') <> '') t`,
     // Company interest (Puja, 15-Dec-26): the same colour as the item-schedule tiles, for the docket's best-fitting schedule.
-    columns: [text("quotationNo", "Quotation no.", { copy: true }), dayCol("quotationDate", "Quotation date"), text("docket", "Docket", { copy: true }),
+    // Quotation no., its date and the docket in one column (Puja, 15-Dec-26); the date's From / To sits in that column's filter.
+    columns: [text("quotationNo", "Quotation no. / Date / Docket", { copy: true, note: "quoteNote", rangeOf: "quotationDate" }),
+      { key: "quoteNote", label: "Quotation date and docket", kind: "text", hidden: true },
+      { ...dayCol("quotationDate", "Quotation date"), hidden: true }, { ...text("docket", "Docket", { copy: true }), hidden: true },
       text("enquiryType", "Enquiry type", { search: false }), dayCol("enquiryDate", "Enquiry date"), text("party", "Party", { copy: true }),
       text("utility", "Utility"), text("accountHolder", "Account holder"),
       text("fit", "Company interest", { search: false, tones: FIT_TONES, note: "fitSchedule" }), { key: "fitSchedule", label: "Schedule (interest)", kind: "text", hidden: true }],
