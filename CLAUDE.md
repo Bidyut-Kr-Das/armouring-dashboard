@@ -7,11 +7,24 @@
   with facet counts. See the HOW-TO at the top of `lib/tables/defs.ts`.
 - Never add another table component, a raw `<table>` for data, `SortTable`, or a page-local table. Missing feature → add it to
   `components/table/` so every page gets it.
+- No search bar over a table (hard rule, user 15-Dec-26): a whole-table search costs ~10× a column filter. Searching
+  happens only in a column's filter (its "contains" box). The shared table has no top search box; do not add one back.
 - Only exceptions: printed production-card documents (`app/[plant]/cards/*` card layouts that print as the issued card) and charts.
 - Design follows the tender executive dashboard v3 design system (`app/v3.css`).
+
+# Number cards and filter badges (hard rule, user 15-Dec-26)
+
+- Number cards at the top of a page are small: `Stat` (components/ui/panel.tsx) is title size, and the table's own figures
+  (`stats`) are a tight strip. Never page-filling display figures.
+- A row of filter choices (person, period, grouping) is badges, not tabs: `LinkSwitch` (components/flow/page.tsx); the
+  chosen one is tinted blue with a blue border and blue text, a count is its own chip.
+- Badges are `rounded-full` or `rounded-sm`, and coloured with a soft tint (`bg-*-soft` + matching text), never a solid
+  colour background.
 
 # One table per page (hard rule, user 15-Dec-26)
 
 - A page shows at most ONE data table. Never stack tables on top of each other.
+- The table fills the rest of the page (down to the window's bottom), never under 320 px (`MIN_HEIGHT` in
+  components/table/data-table.tsx); its rows scroll inside it, not the page.
 - More tables needed → split them into inner tabs on the page (the page's tab row, below the sidebar level), one table per tab;
   text, drawings and source notes go in an Overview tab. Example: `app/[plant]/khg-unit/[section]/page.tsx` (`InnerTabs`, `?tab=`).

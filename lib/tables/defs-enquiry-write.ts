@@ -19,7 +19,7 @@ export const ENQUIRY_WRITE_TABLES = {
                   ELSE 'Sent to Smartsheet ' || to_char(mirrored_at AT TIME ZONE 'Asia/Kolkata', 'DD-Mon-YYYY HH24:MI') END AS "smartsheet"
       FROM enquiry WHERE master = 'dashboard' AND deleted_at IS NULL) t`,
     columns: [
-      text("docket", "Docket"),
+      text("docket", "Docket", { copy: true }),
       text("party", "Party"),
       { key: "enquiryDate", label: "Enquiry date", kind: "day" },
       text("subject", "Subject"),

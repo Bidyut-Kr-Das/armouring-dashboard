@@ -21,6 +21,8 @@ export function UsersTable({ props, machines, setUser, setFactoryRights }: { pro
           // Keyed by the stored values, so a save or a new page shows them.
           <form key={`${r.id}:${r.role}:${r.machine}`} action={setUser} className="flex flex-wrap items-center gap-1.5">
             <input type="hidden" name="id" value={String(r.id)} />
+            {/* Save first: when a narrow cell wraps its fields, the button stays at the top, not below them (user, 15-Dec-26). */}
+            <button className={buttonClass()}>Save</button>
             <select name="role" defaultValue={String(r.role)} aria-label={`Role of ${r.email}`} title={roleDef(String(r.role)).description} className={input}>
               {[false, true].map((legacy) => (
                 <optgroup key={String(legacy)} label={legacy ? "Earlier roles" : `Business roles – ${DRAFT_NOTE}`}>
@@ -40,7 +42,6 @@ export function UsersTable({ props, machines, setUser, setFactoryRights }: { pro
                 </option>
               ))}
             </select>
-            <button className={buttonClass()}>Save</button>
           </form>
         ),
         factoryCustom: (r) => <FactoryRightsForm key={`${r.id}:${r.role}:${r.factoryCustom}:${r.factoryRights}`} user={r} action={setFactoryRights} />,
@@ -55,6 +56,7 @@ function FactoryRightsForm({ user, action }: { user: Row; action: Act }) {
   return (
     <form action={action} className="flex flex-wrap items-center gap-1.5">
       <input type="hidden" name="id" value={String(user.id)} />
+      <button className={buttonClass()}>Save</button>
       <select name="mode" defaultValue={custom ? "custom" : "role"} aria-label={`Factory rights of ${user.email}`} className={input}>
         <option value="role">Same as role</option>
         <option value="custom">Own list</option>
@@ -65,7 +67,6 @@ function FactoryRightsForm({ user, action }: { user: Row; action: Act }) {
           {r.label}
         </label>
       ))}
-      <button className={buttonClass()}>Save</button>
     </form>
   );
 }

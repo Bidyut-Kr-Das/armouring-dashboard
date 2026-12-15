@@ -199,9 +199,9 @@ export const TENDER_TABLES = {
     columns: [
       dayCol("enquiryDate", "Enquiry Date"),
       text("partyName", "Party Name"),
-      text("docketNumber", "Docket Number"),
+      text("docketNumber", "Docket Number", { copy: true }),
       text("utility", "Location / Utility"),
-      text("quotationNumber", "Quotation Number"),
+      text("quotationNumber", "Quotation Number", { copy: true }),
       text("contractNo", "Contract Number"),
       text("lostStillScope", "Lost / Still Scope", { search: false, tones: { Awarded: "good", Lost: "warning", "Still Scope": "neutral" }, edit: ["Lost", "Still Scope", CLEAR_EDIT] }),
       dayCol("quotationDate", "Quotation Date"),
@@ -272,8 +272,8 @@ export const TENDER_TABLES = {
              coalesce(nullif(btrim(i.quotation_no), ''), e.quotation_no) AS "quotationNo"
       FROM enquiry_item i LEFT JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
       WHERE i.deleted_at IS NULL) t`,
-    columns: [hidden("id"), text("docket", "Docket"), text("party", "Party"), text("utility", "Utility"), text("partyItemName", "Party item name"),
-      text("proposedErpItem", "Proposed ERP item"), num("qty", "Qty"), text("unit", "Unit", { search: false }), text("quotationNo", "Quotation no.")],
+    columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party"), text("utility", "Utility"), text("partyItemName", "Party item name"),
+      text("proposedErpItem", "Proposed ERP item"), num("qty", "Qty"), text("unit", "Unit", { search: false }), text("quotationNo", "Quotation no.", { copy: true })],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
     tiebreak: Prisma.sql`"id" DESC`,
@@ -286,7 +286,7 @@ export const TENDER_TABLES = {
              i.remarks_of_proposer AS "remarksOfProposer", i.comment_of_md_no_erp_code AS "commentOfMd", i.qty::float8 AS "qty", i.unit
       FROM enquiry_item i LEFT JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
       WHERE i.deleted_at IS NULL AND (coalesce(btrim(i.propose_erp_item), '') = '' OR i.propose_erp_item ILIKE '%NO ERP CODE%')) t`,
-    columns: [hidden("id"), text("docket", "Docket"), text("party", "Party"), text("partyItemName", "Party item name"), text("proposedErpItem", "Proposed ERP item"),
+    columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party"), text("partyItemName", "Party item name"), text("proposedErpItem", "Proposed ERP item"),
       text("remarksOfProposer", "Remarks of proposer"), text("commentOfMd", "Comment of MD Sir"), num("qty", "Qty"), text("unit", "Unit", { search: false })],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
@@ -299,7 +299,7 @@ export const TENDER_TABLES = {
       SELECT quotation_no AS "quotationNo", ${ymd("quotation_date")} AS "quotationDate", docket_no AS "docket", party_name AS "party", utility,
              account_holder AS "accountHolder"
       FROM enquiry WHERE deleted_at IS NULL AND coalesce(btrim(quotation_no), '') <> '') t`,
-    columns: [text("quotationNo", "Quotation no."), dayCol("quotationDate", "Quotation date"), text("docket", "Docket"), text("party", "Party"),
+    columns: [text("quotationNo", "Quotation no.", { copy: true }), dayCol("quotationDate", "Quotation date"), text("docket", "Docket", { copy: true }), text("party", "Party"),
       text("utility", "Utility"), text("accountHolder", "Account holder")],
     defaultOrder: Prisma.sql`"quotationDate" DESC NULLS LAST`,
     defaultSort: { key: "quotationDate", dir: "desc" },
@@ -332,7 +332,7 @@ export const TENDER_TABLES = {
              i.bom_id AS "bomId", i.rm_cost::float8 AS "rmCost", i.drum_cost::float8 AS "drumCost", i.freight::float8 AS "freight",
              i.ex_works::float8 AS "exWorks", i.price_ex_gst::float8 AS "priceExGst", i.gst::float8 AS "gst", i.price_incl_gst::float8 AS "priceInclGst"
       FROM item_costing i JOIN costing_run r ON r.id = i.run_id) t`,
-    columns: [hidden("id"), text("docket", "Docket", { href: "quotation/costing" }), { key: "revision", label: "Revision", kind: "number", format: "int" }, text("item", "Item"), text("erpItem", "ERP item"),
+    columns: [hidden("id"), text("docket", "Docket", { copy: true, href: "quotation/costing" }), { key: "revision", label: "Revision", kind: "number", format: "int" }, text("item", "Item"), text("erpItem", "ERP item"),
       num("qty", "Qty"), text("unit", "Unit", { search: false }), text("bomId", "BOM ID"), num("rmCost", "RM cost"), num("drumCost", "Drum cost"), num("freight", "Freight"),
       num("exWorks", "Ex-works"), num("priceExGst", "Price ex GST"), num("gst", "GST"), num("priceInclGst", "Price incl GST")],
     defaultOrder: Prisma.sql`"id" DESC`,
@@ -345,7 +345,7 @@ export const TENDER_TABLES = {
     source: () => Prisma.sql`(
       SELECT c.id, r.docket_no AS "docket", r.revision AS "revision", r.status::text AS "runStatus", c.author, c.comment, ${ymd("c.created_at")} AS "date"
       FROM costing_review c JOIN costing_run r ON r.id = c.run_id) t`,
-    columns: [hidden("id"), text("docket", "Docket"), { key: "revision", label: "Revision", kind: "number", format: "int" }, text("runStatus", "Run status", { search: false }),
+    columns: [hidden("id"), text("docket", "Docket", { copy: true }), { key: "revision", label: "Revision", kind: "number", format: "int" }, text("runStatus", "Run status", { search: false }),
       text("author", "Author"), text("comment", "Comment"), dayCol("date", "Date")],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
@@ -390,7 +390,7 @@ export const TENDER_TABLES = {
             AND btrim(coalesce(data->>'Upload Costing Sheet', '')) <> ''
           ORDER BY 1, row_no DESC) u ON u.docket = upper(btrim(c.data->>'ENQ Docket No'))
       WHERE c.sheet_key = 'CLAUDE_COSTINGS' AND c.tab_name = 'CLAUDE COSTING SHEETS' AND coalesce(c.data->>'ENQ Docket No', '') <> '') t`,
-    columns: [hidden("rowNo"), text("docket", "Docket"), text("party", "Party"), text("utility", "Utility"), text("quotationNo", "Quotation no."),
+    columns: [hidden("rowNo"), text("docket", "Docket", { copy: true }), text("party", "Party"), text("utility", "Utility"), text("quotationNo", "Quotation no.", { copy: true }),
       text("itemsCosted", "Items costed", { search: false }), text("claudeSheet", "Claude costing sheet", { search: false, link: true }),
       text("touhidSheet", "Touhid costing sheet", { search: false, link: true }), text("touhidApproval", "Touhid approval"), text("reviewStatus", "Review status")],
     defaultOrder: Prisma.sql`"rowNo" DESC`,
@@ -410,9 +410,9 @@ export const TENDER_TABLES = {
               WHEN "saleBillDate" ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$' THEN ("saleBillDate"::timestamptz AT TIME ZONE 'Asia/Kolkata')::date END AS d
             FROM "SupplyHistory" WHERE fy ~ '^[0-9]{2}-[0-9]{2}$') s) t`,
     columns: [{ key: "id", label: "id", kind: "text", hidden: true }, text("fy", "FY", { search: false }), text("saleBillNo", "Sale bill no."), dayCol("saleBillDate", "Sale bill date"),
-      text("party", "Party"), text("utility", "Utility"), text("docket", "Docket"), text("itemCode", "Item code"), text("itemSchedule", "Item schedule"),
+      text("party", "Party"), text("utility", "Utility"), text("docket", "Docket", { copy: true }), text("itemCode", "Item code"), text("itemSchedule", "Item schedule"),
       text("itemName", "Item name"), num("invoiceQty", "Invoice qty"), text("lrNo", "LR no."), text("truckNo", "Truck no."), text("partyRefNo", "Party ref no."),
-      text("partyRefDate", "Party ref date", { search: false }), text("contractNo", "Contract no."), text("quotationNo", "Quotation no.")],
+      text("partyRefDate", "Party ref date", { search: false }), text("contractNo", "Contract no."), text("quotationNo", "Quotation no.", { copy: true })],
     defaultOrder: Prisma.sql`"saleBillDate" DESC NULLS LAST`,
     defaultSort: { key: "saleBillDate", dir: "desc" },
     tiebreak: Prisma.sql`"id" ASC`,
@@ -455,7 +455,7 @@ export const TENDER_TABLES = {
       FROM "SalesContract") t`,
     columns: [
       { key: "id", label: "id", kind: "text", hidden: true }, { key: "createdAt", label: "Added", kind: "time", hidden: true },
-      text("contractNumber", "Contract No"), text("quotationNumber", "Quotation Number"), dayCol("contractDate", "Contract Date"),
+      text("contractNumber", "Contract No"), text("quotationNumber", "Quotation Number", { copy: true }), dayCol("contractDate", "Contract Date"),
       text("customerName", "Customer Name"), text("partyOrderNo", "Party Order No"), dayCol("partyOrderDate", "Party Order Date"),
       text("itemCode", "Item Code"), text("itemName", "Item Name"), text("priceBasis", "Price Basis", { search: false }), dayCol("deliveryDate", "Delivery Date"),
       text("contractQty", "Contract Qty", { search: false }), text("netContractQty", "Net Contract Qty", { search: false }), text("rate", "Rate", { search: false }),

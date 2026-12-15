@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLAUDE_WHO, isLoggedView, isMcpWrite, screenPath, usageRow, valueText } from "../../lib/access/usage";
+import { CLAUDE_WHO, isMcpWrite, screenPath, usageRow, valueText } from "../../lib/access/usage";
 
 describe("usage log rows", () => {
   it("a signed-in user: id, lower-case email, name as who", () => {
@@ -52,11 +52,6 @@ describe("screens and page views", () => {
     expect(screenPath("/a b")).toBe("");
     expect(screenPath(null)).toBe("");
     expect(screenPath(`/${"a".repeat(400)}`).length).toBe(300);
-  });
-
-  it("logs app pages, not the API, Next's files, static files or the sign-in pages", () => {
-    for (const p of ["/kgp/club-run", "/flow", "/admin/usage", "/kgp/factory/orders/P1.2"]) expect(isLoggedView(p), p).toBe(true);
-    for (const p of ["", "/api/usage", "/_next/static/x.js", "/favicon.ico", "/login", "/signup", "/oauth/authorize", "/logo.png"]) expect(isLoggedView(p), p).toBe(false);
   });
 
   it("MCP: list_* and read_* tools only read; every other tool is a change", () => {

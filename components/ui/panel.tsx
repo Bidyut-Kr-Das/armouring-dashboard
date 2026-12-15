@@ -74,12 +74,13 @@ export function Stat({
 }) {
   return (
     <div className="min-w-0">
-      <div className="text-label text-ink-2">{label}</div>
-      <div className={`num mt-1 ${size === "headline" ? "text-headline" : "text-figure"} ${tone === "critical" ? "text-critical" : tone === "warning" ? "text-warning" : tone === "idle" ? "text-secondary" : ""}`}>
+      <div className="truncate text-xs text-ink-2" title={label}>{label}</div>
+      {/* Number cards stay small (user, 15-Dec-26, hard rule): a title-size figure, never the page-filling display size. */}
+      <div className={`num mt-0.5 ${size === "headline" ? "text-headline" : "text-title"} ${tone === "critical" ? "text-critical" : tone === "warning" ? "text-warning" : tone === "idle" ? "text-secondary" : ""}`}>
         {value}
-        {unit && <span className="ml-1.5 text-body font-medium tracking-normal text-ink-2">{unit}</span>}
+        {unit && <span className="ml-1 text-xs font-medium tracking-normal text-ink-2">{unit}</span>}
       </div>
-      {note && <div className="mt-1 text-label text-ink-2">{note}</div>}
+      {note && <div className="mt-0.5 text-xs text-ink-2">{note}</div>}
     </div>
   );
 }

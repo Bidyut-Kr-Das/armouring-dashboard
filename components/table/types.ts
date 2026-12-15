@@ -83,9 +83,6 @@ export interface DataTableProps<Row> {
   onFilterSearch?: (columnId: string, query: string) => void;
   onFilterMore?: (columnId: string) => void;
 
-  /** The search box over the whole table; omitted = none. */
-  search?: { value: string; onChange: (value: string) => void; onSubmit?: () => void; pending?: boolean; label: string };
-
   /** `false` hides a column; anything else shows it. */
   columnVisibility: Record<string, boolean>;
   onColumnVisibilityChange: (visibility: Record<string, boolean>) => void;

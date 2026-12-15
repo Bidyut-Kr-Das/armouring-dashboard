@@ -65,7 +65,7 @@ const ALL = "*";
  */
 async function AssignedTenders({ path, current }: { path: string; current: string }) {
   const { unallocated, people } = await readAssignedCounts(prismaDb(db));
-  const option = (value: string, label: string, count: number) => ({ value, label: `${label} ${count.toLocaleString("en-IN")}`, href: `${path}?allocatedTo=${encodeURIComponent(value)}` });
+  const option = (value: string, label: string, count: number) => ({ value, label, count, href: `${path}?allocatedTo=${encodeURIComponent(value)}` });
   return (
     <LinkSwitch
       label="Assigned tenders by person"

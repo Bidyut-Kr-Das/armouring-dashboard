@@ -18,7 +18,7 @@ export const GTP_TABLES = {
     name: "gtp-dockets",
     title: "Dockets",
     columns: [
-      text("docketNumber", "Docket Number"),
+      text("docketNumber", "Docket Number", { copy: true }),
       text("utility", "Utility"),
       text("partyName", "Party Name"),
       text("projectRefNo", "Project Ref No"),

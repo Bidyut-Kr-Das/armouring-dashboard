@@ -45,10 +45,11 @@ import { GTP_TABLES } from "./defs-gtp.ts";
 //   - Link:   { key: "prodOrder", ..., href: "/factory/orders" }  -> /<plant>/factory/orders/<value>. `hrefKey: "id"` links
 //             by another column's value; give that column `hidden: true` if it is not to be shown (it is still fetched).
 //   - Web link: { key: "driveLink", ..., link: true } -> an http(s) value shows as "Open" (new tab); the export keeps the address.
+//   - Copy:   { key: "docketNumber", ..., copy: true } -> a copy button beside the value (also beside a custom or edit cell).
 //   - Tones:  { key: "status", ..., tones: { Late: "critical", "Due soon": "warning", Done: "good" } } -> badge per value.
 //   - Scope:  <ServerTable name="order-drums" machineCode="KGP" scopeKey={prodOrder} /> -> `scope.key` in source/rows,
 //             always bound: source: ({ key }) => Prisma.sql`(... WHERE prod_order = ${key}) t`. `machine` stays the plant.
-//   - Start:  <ServerTable ... initialFilters={{ status: ["Open"] }} initialSearch={q} initialSort={{ key: "km", dir: "desc" }} />
+//   - Start:  <ServerTable ... initialFilters={{ status: ["Open"] }} initialSort={{ key: "km", dir: "desc" }} />
 //             e.g. from ?status=; checked against the whitelist like a request (an invalid start is dropped).
 //   - Access: roles: [] = signed-in readers only (e.g. Business Flow), roles: ["admin"] = those roles only; absent = public
 //             like the rest of the dashboard. Anyone else gets "Unknown table" from /api/tables (lib/tables/handlers.ts mayRead).
@@ -74,6 +75,8 @@ export type ColumnDef = {
   array?: boolean;
   /** How a number is shown: km with two decimals, a whole number, bobbins still to wind, or as stored; phone: each number a badge that dials. */
   format?: "km" | "bal" | "int" | "toWind" | "plain" | "phone"; // bal: km, below 0.05 shown as "–" (Club & Run, MD 08-Dec-26)
+  /** A copy button beside the value (docket no., quotation no.); its click never opens the row. */
+  copy?: boolean;
   /** A yes/no column's words for yes and no, in cells and in its filter. Default "Yes" / "No". */
   words?: readonly [string, string];
   /** Editable by an admin through a dropdown of these values (a bool column: "true" / "false"). */
@@ -323,6 +326,6 @@ export type TableName = keyof typeof TABLES;
 export const isTableName = (s: string): s is TableName => Object.hasOwn(TABLES, s);
 
 /** What the browser needs to draw the table. No SQL crosses to the client. */
-export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "words" | "edit" | "editText" | "search" | "href" | "hrefKey" | "link" | "tones" | "hidden">;
+export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "copy" | "words" | "edit" | "editText" | "search" | "href" | "hrefKey" | "link" | "tones" | "hidden">;
 export const clientColumns = (def: TableDef): ClientColumn[] =>
-  def.columns.map(({ key, label, kind, format, words, edit, editText, search, href, hrefKey, link, tones, hidden }) => ({ key, label, kind, format, words, edit, editText, search, href, hrefKey, link, tones, hidden }));
+  def.columns.map(({ key, label, kind, format, copy, words, edit, editText, search, href, hrefKey, link, tones, hidden }) => ({ key, label, kind, format, copy, words, edit, editText, search, href, hrefKey, link, tones, hidden }));

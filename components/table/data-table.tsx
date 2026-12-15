@@ -2,14 +2,14 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, ListFilter, Search, SearchX, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, ListFilter, SearchX, X } from "lucide-react";
 import { ColumnFilterPanel, summarizeFilter } from "./column-filter";
 import { Button, CheckMark, Clamp, cn, Dash, EmptyState, FIELD, IconButton, Input, Popover, Spinner } from "./ui";
 import { isFilterActive, type DataTableColumn, type DataTableProps } from "./types";
 
 // Tender's v2 data table (components/v2/data-table/data-table.tsx), ported. Presentational: the page (or
 // ServerDataTable) owns paging, sort and filters. Kept: sort, per-column filter panels, chips + reset, column
-// picker, resizing, pinned columns, virtualised rows, pagination, loading/error/empty. Added: a search box.
+// picker, resizing, pinned columns, virtualised rows, pagination, loading/error/empty. No top search box (user, 15-Dec-26: it costs ~10× a column filter); search is in each column's filter.
 // Dropped: filter formula, saved filters, the assistant hook, stacked columns and row groups.
 
 const DEFAULT_WIDTH = 180;
@@ -25,6 +25,9 @@ interface Placed<Row> {
 const pinnedShadow = "group-data-[sx=true]/dt:shadow-[6px_0_8px_-6px_rgb(0_0_0/0.18)]";
 
 /* --------------------------------- Header ---------------------------------- */
+
+/** The table's least height, also when the page above it leaves less (px). */
+const MIN_HEIGHT = 320;
 
 function HeaderCellInner<Row>({
   column,
@@ -78,27 +81,28 @@ function HeaderCellInner<Row>({
       scope="col"
       aria-sort={sortDirection === "asc" ? "ascending" : sortDirection === "desc" ? "descending" : undefined}
       style={left != null ? { left } : undefined}
-      className={cn("glass sticky top-0 border-b p-0 text-left align-middle font-medium", left != null ? "z-(--z-header-pinned)" : "z-(--z-header)", isLastFrozen && pinnedShadow)}
+      className={cn("sticky top-0 border-b border-r border-white/25 bg-accent p-0 text-left align-middle font-medium text-on-accent", left != null ? "z-(--z-header-pinned)" : "z-(--z-header)", isLastFrozen && pinnedShadow)}
     >
       <div className={cn("flex h-10 items-center gap-0.5 pl-3 pr-1.5", column.align === "right" && "flex-row-reverse pl-1.5 pr-3")}>
         <button
           type="button"
           disabled={!sortable}
           onClick={() => onSort(column.id)}
-          className={cn("flex min-w-0 flex-1 items-center gap-1 text-xs text-ink-2 disabled:cursor-default", column.align === "right" ? "flex-row-reverse text-right" : "text-left")}
+          className={cn("flex min-w-0 flex-1 items-center gap-1 text-xs font-semibold text-on-accent disabled:cursor-default", column.align === "right" ? "flex-row-reverse text-right" : "text-left")}
         >
           <span className="truncate" title={column.header}>
             {column.header}
           </span>
-          {sortDirection === "asc" && <ArrowUp className="size-3 shrink-0 text-accent" aria-hidden />}
-          {sortDirection === "desc" && <ArrowDown className="size-3 shrink-0 text-accent" aria-hidden />}
+          {sortDirection === "asc" && <ArrowUp className="size-3 shrink-0" aria-hidden />}
+          {sortDirection === "desc" && <ArrowDown className="size-3 shrink-0" aria-hidden />}
         </button>
         {hasFilter && (
           <Popover
             label={`Filter ${column.header}`}
             trigger={{
               content: <ListFilter className="size-3.5" />,
-              className: cn("press not-disabled:hover:bg-hover relative inline-flex size-6 shrink-0 items-center justify-center rounded-md text-ink-2", active && "bg-accent-soft text-accent"),
+              // cn only joins: the active and idle colours must not both be given.
+              className: cn("press relative inline-flex size-6 shrink-0 items-center justify-center rounded-md", active ? "bg-surface text-accent" : "text-on-accent/80 not-disabled:hover:bg-white/15"),
             }}
           >
             <ColumnFilterPanel column={column} sortDirection={sortDirection} onSort={onPick} {...panel} />
@@ -109,7 +113,7 @@ function HeaderCellInner<Row>({
         role="separator"
         aria-orientation="vertical"
         onPointerDown={onHandleDown}
-        className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none after:absolute after:inset-y-2.5 after:right-1/2 after:w-px after:bg-line hover:after:inset-y-1 hover:after:w-0.5 hover:after:bg-accent"
+        className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none after:absolute after:inset-y-2.5 after:right-1/2 after:w-px after:bg-white/40 hover:after:inset-y-1 hover:after:w-0.5 hover:after:bg-white"
       />
     </th>
   );
@@ -134,7 +138,7 @@ function RowInner<Row>({ row, placed, index, measure, onRowClick }: { row: Row; 
           key={column.id}
           style={left != null ? { left } : undefined}
           className={cn(
-            "h-px border-b bg-surface px-3 py-2 align-top group-hover/row:bg-(--row-hover-bg)",
+            "h-px border-b border-r bg-surface px-3 py-2 align-top group-hover/row:bg-(--row-hover-bg)",
             column.align === "right" && "text-right tabular-nums",
             left != null && "sticky z-(--z-pinned)",
             isLastFrozen && pinnedShadow,
@@ -341,7 +345,6 @@ export function DataTable<Row>({
   onFilterOpen,
   onFilterSearch,
   onFilterMore,
-  search,
   columnVisibility,
   onColumnVisibilityChange,
   loading = false,
@@ -373,8 +376,8 @@ export function DataTable<Row>({
     return () => observer.disconnect();
   }, []);
 
-  // The rows scroll inside the table and the page itself does not (user, 14-Dec-26): the scroll area ends where the window ends,
-  // less what the page shows above and below it. A page with more under the table than fits (several tables) keeps the 70vh cap.
+  // The rows scroll inside the table and the page itself does not (user, 14-Dec-26): the table fills the rest of the page, down to
+  // where the window ends less what the page shows below it, short lists included; never under MIN_HEIGHT (user, 15-Dec-26).
   const [fitHeight, setFitHeight] = useState<number | null>(null);
   useEffect(() => {
     const el = scrollRef.current;
@@ -382,9 +385,11 @@ export function DataTable<Row>({
     const main = el.closest("main");
     const fit = () => {
       const box = el.getBoundingClientRect();
-      const below = main ? main.getBoundingClientRect().bottom - box.bottom : 24;
+      // What really comes under the rows (footer, later blocks, padding): not main's own bottom, which flex-1 stretches to the window.
+      const last = main?.lastElementChild?.getBoundingClientRect().bottom ?? box.bottom;
+      const below = main ? last - box.bottom + parseFloat(getComputedStyle(main).paddingBottom) : 24;
       const room = Math.floor(window.innerHeight - (box.top + window.scrollY) - below);
-      setFitHeight(room >= 240 ? room : null);
+      setFitHeight(Math.max(room, MIN_HEIGHT));
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -436,28 +441,13 @@ export function DataTable<Row>({
         ]
       : [],
   );
-  const filtered = chips.length > 0 || !!search?.value.trim();
-  // A short list shows only its rows (user, 10-Dec-26): search, column picker and paging appear once it outgrows a page.
+  const filtered = chips.length > 0;
+  // A short list shows only its rows (user, 10-Dec-26): column picker and paging appear once it outgrows a page.
   const compact = !filtered && page === 1 && total <= Math.min(pageSize, 10) && !error;
 
   return (
     <section className="card flex min-h-0 flex-col overflow-hidden rounded-xl bg-surface">
       <div className={cn("flex shrink-0 flex-wrap items-start gap-3 border-b px-3 py-2", compact && !actions && "hidden")}>
-        {search && (
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-3" aria-hidden />
-            <Input
-              type="search"
-              aria-label={search.label}
-              placeholder="Search"
-              className="pl-8"
-              value={search.value}
-              onChange={(e) => search.onChange(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && search.onSubmit?.()}
-            />
-            {search.pending && <Spinner className="absolute right-2.5 top-1/2 size-3 -translate-y-1/2 text-ink-3" />}
-          </div>
-        )}
         <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1.5">
           {chips.map((chip) => (
             <Chip key={chip.key} label={chip.label} onRemove={chip.onRemove} />
@@ -487,8 +477,8 @@ export function DataTable<Row>({
             const next = e.currentTarget.scrollLeft > 0;
             if (next !== scrolledX) setScrolledX(next);
           }}
-          style={fitHeight ? { maxHeight: fitHeight } : undefined}
-          className="group/dt max-h-[70vh] overflow-auto overscroll-contain"
+          style={{ height: fitHeight ?? MIN_HEIGHT }}
+          className="group/dt overflow-auto overscroll-contain print:h-auto! print:overflow-visible"
         >
           <table
             aria-busy={loading}
@@ -524,7 +514,7 @@ export function DataTable<Row>({
                     onFilterMore={onFilterMore}
                   />
                 ))}
-                <th aria-hidden className="glass sticky top-0 z-(--z-header) border-b p-0" />
+                <th aria-hidden className="sticky top-0 z-(--z-header) border-b bg-accent p-0" />
               </tr>
             </thead>
             <Body rows={rows} getRowId={getRowId} scrollRef={scrollRef} placed={placed} loading={loading} onRowClick={onRowClick} />
