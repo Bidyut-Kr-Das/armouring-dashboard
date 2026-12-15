@@ -111,6 +111,10 @@ each app. These rules are binding on the code (server side, not only the UI).
 - Each app's `<style>` block is copied as it is, scoped under a wrapper class (`.khg-capital`, `.khg-calllist`,
   `.khg-shed`, `.khg-shed-discussion`, `.khg-extruder`, `.khg-landfill`, `.khg-lintu`, `.khg-cages`). Never converted
   to the dashboard theme (app/v3.css), Tailwind colours or shadcn defaults.
+- **Exception, Capital goods purchase (user, 15-Dec-26):** restyled to the dashboard design system (app/v3.css tokens,
+  dashboard font, soft-tint badges, small figures, tab row at the top instead of the bottom nav); markup, structure and
+  layout unchanged; no second header under the page title. The page's Pending items, Items and Vendors tabs are
+  left out (the app's own screens). `components/khg/apps/capital-goods/style.css` header says what changed.
 - **Light mode only** on every KHG page (the MD finds dark screens hard to read): the first value of each
   `light-dark(...)` pair; no `color-scheme: dark`.
 - Each app's own Google Font with the same weights. Emoji icons, tile and chip colours, left-border accents,

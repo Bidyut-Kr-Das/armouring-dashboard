@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import {
   CALL_LIST_HREF,
   ITEMS,
-  RFQD,
   SPEC,
   dband,
   homeStats,
@@ -57,7 +56,7 @@ function DropLink({ thread, undo, color, children }: { thread: string; undo?: bo
     setMsg("");
     const r = await (undo ? undoDropPendingQuery : dropPendingQuery)({ actionId: crypto.randomUUID(), threadId: thread }).catch(() => null);
     setBusy(false);
-    if (!r?.ok) return setMsg(` ⚠️ ${r?.message ?? "Not saved. Try again."}`);
+    if (!r?.ok) return setMsg(` ${r?.message ?? "Not saved. Try again."}`);
     router.refresh();
   };
   return (
@@ -89,7 +88,7 @@ function ReplyItem({ v, cut, onOpen, children }: { v: Vendor; cut: number; onOpe
       <br />
       {isThread(v.key) && (
         <>
-          <MailLink k={v.key}>✉️ Open mail</MailLink> ·{" "}
+          <MailLink k={v.key}>Open mail</MailLink> ·{" "}
         </>
       )}
       <a
@@ -123,20 +122,20 @@ export function CallListBox({ cl }: { cl: CallList }) {
     const r = await setCallListSwitch({ actionId: crypto.randomUUID(), shown: cl.sw }).catch(() => null);
     setBusy(false);
     setAsk(false);
-    if (!r || !r.ok) return setMsg(r?.reason === "stale" ? r.message : `⚠️ Could not change the switch. Only Deepak ji can change it.${r ? ` (${r.message})` : ""}`);
+    if (!r || !r.ok) return setMsg(r?.reason === "stale" ? r.message : `Could not change the switch. Only Deepak ji can change it.${r ? ` (${r.message})` : ""}`);
     setMsg("");
     router.refresh();
   }
   return (
-    <div style={{ background: "#fff", border: "1px solid #e2e5ea", borderRadius: 12, padding: 14, margin: "10px 0" }}>
-      <h3 style={{ margin: "0 0 6px" }}>📞 Call list job: {st ? "⛔ STOPPED" : "✅ Running"}</h3>
+    <div style={{ background: "var(--card)", border: "1px solid var(--line-strong)", borderRadius: 8, padding: 14, margin: "10px 0" }}>
+      <h3 style={{ margin: "0 0 6px" }}>Call list job: {st ? "STOPPED" : "Running"}</h3>
       <p className="sub">
         {cl.info}
         {cl.on ? ` · switch last changed ${cl.on} by ${cl.by}` : ""}
       </p>
       <div className="row" style={{ margin: "8px 0" }}>
         <button className={st ? "btn" : "btn g"} type="button" disabled={!!off || busy} title={off} onClick={() => setAsk(true)}>
-          {st ? "▶️ Restart the job" : "⛔ Stop the job"}
+          {st ? "Restart the job" : "Stop the job"}
         </button>
         <a className="btn g" href={CALL_LIST_HREF}>
           Open call list
@@ -162,10 +161,10 @@ export function CallListBox({ cl }: { cl: CallList }) {
         </div>
       )}
       <p className="sub">{msg}</p>
-      <h3 style={{ margin: "12px 0 6px" }}>🔔 Alerts · newest first</h3>
+      <h3 style={{ margin: "12px 0 6px" }}>Alerts · newest first</h3>
       {cl.al.length ? (
         cl.al.slice(0, 40).map((r, i) => (
-          <div key={i} className="sub" style={{ color: "var(--ink)", padding: "6px 0", borderTop: "1px solid #eef0f3" }}>
+          <div key={i} className="sub" style={{ color: "var(--ink)", padding: "6px 0", borderTop: "1px solid var(--line)" }}>
             <b>{r.type}</b> · {r.time}
             <br />
             {r.alert}
@@ -240,30 +239,18 @@ export function Home({ data, hfil, setHfil, onVendors, onCompare, onOpen, onItem
                   {k}
                 </h2>
                 <SiteLine k={k} />
-                <p>{RFQD[k]}</p>
                 {x.ns > 0 && (
-                  <p className="m" style={{ color: "#b3261e", fontWeight: 600 }}>
-                    📭 RFQ not sent yet / not to be sent: {x.ns} vendors
+                  <p className="m" style={{ color: "var(--bad)", fontWeight: 600 }}>
+                    RFQ not sent yet / not to be sent: {x.ns} vendors
                   </p>
                 )}
                 <div className="scale">
                   <Bar label="Mailed" pct={100} n={x.s} />
-                  {rm ? (
-                    <>
-                      <Bar label="Reminded" pct={w(rm.n)} n={rm.n} color="#e8a33d" />
-                      <p className="m" style={{ margin: "-2px 0 4px" }}>
-                        Reminder 1 mailed{rm.d ? " " + rm.d : ""} to {rm.n} vendors with no reply · still no reply: {x.s - x.r}
-                      </p>
-                    </>
-                  ) : (
-                    <p className="m" style={{ margin: "-2px 0 4px" }}>
-                      Sent {sp?.sent || ""} · no reply yet: {x.s - x.r}
-                    </p>
-                  )}
+                  {rm && <Bar label="Reminded" pct={w(rm.n)} n={rm.n} color="#e8a33d" />}
                   {after && (
                     <details className="pdef" style={{ margin: "4px 0 8px" }}>
                       <summary>
-                        <b>↩️ Replied after reminder: {after.length}</b>
+                        <b>Replied after reminder: {after.length}</b>
                       </summary>
                       {after.length ? (
                         <ul style={UL}>
@@ -304,29 +291,28 @@ export function Home({ data, hfil, setHfil, onVendors, onCompare, onOpen, onItem
                   </button>
                   {x.q > 0 && (
                     <button type="button" className="chip due" style={{ border: 0, cursor: "pointer", font: "inherit" }} onClick={() => onVendors(k, "Query – our reply due")}>
-                      ❓ {x.q} queries to answer – open list
+                      {x.q} queries to answer – open list
                     </button>
                   )}
                 </div>
                 {x.q > 0 && (
                   <details className="pdef" style={{ marginTop: 8 }}>
                     <summary>
-                      <b>❓ Vendor queries we must answer ({x.q})</b>
+                      <b>Vendor queries we must answer ({x.q})</b>
                     </summary>
                     <ul style={UL}>
                       {of(k, "Query – our reply due").map((v) => (
                         <ReplyItem key={v.key} v={v} cut={260} onOpen={onOpen}>
                           {" "}
-                          · <DropLink thread={v.key} color="#b3261e">🗑️ Drop this query</DropLink>
+                          · <DropLink thread={v.key} color="var(--bad)">Drop this query</DropLink>
                         </ReplyItem>
                       ))}
                     </ul>
-                    <p className="m">Our answers are drafted under Pending → 💬 Vendor asked us – we must reply.</p>
                   </details>
                 )}
                 {x.qa > 0 && (
                   <details className="pdef" style={{ marginTop: 8 }}>
-                    <summary>✅ Queries answered ({x.qa})</summary>
+                    <summary>Queries answered ({x.qa})</summary>
                     <ul style={UL}>
                       {of(k, "Answered – reply sent").map((v) => (
                         <li key={v.key} style={{ marginBottom: 6 }}>
@@ -334,7 +320,7 @@ export function Home({ data, hfil, setHfil, onVendors, onCompare, onOpen, onItem
                           {isThread(v.key) && (
                             <>
                               {" "}
-                              · <MailLink k={v.key}>✉️ Open mail</MailLink>
+                              · <MailLink k={v.key}>Open mail</MailLink>
                             </>
                           )}
                         </li>
@@ -344,11 +330,11 @@ export function Home({ data, hfil, setHfil, onVendors, onCompare, onOpen, onItem
                 )}
                 {x.qd > 0 && (
                   <details className="pdef" style={{ marginTop: 8 }}>
-                    <summary>🗑️ Dropped queries ({x.qd})</summary>
+                    <summary>Dropped queries ({x.qd})</summary>
                     <ul style={UL}>
                       {of(k, "Query dropped").map((v) => (
                         <li key={v.key} style={{ marginBottom: 6 }}>
-                          <b>{v.name}</b> · <DropLink thread={v.key} undo>↩️ Undo drop</DropLink>
+                          <b>{v.name}</b> · <DropLink thread={v.key} undo>Undo drop</DropLink>
                         </li>
                       ))}
                     </ul>

@@ -3,6 +3,7 @@ import { rolesWith } from "../access/roles.ts";
 import type { ColumnDef, RowsTableDef, SqlTableDef } from "./defs.ts";
 import type { PageSize, Row } from "./shared.ts";
 import { ON_OFFICE_SERVER } from "../tender/attachment.ts";
+import { requiredSql } from "../tender/item-docs-rules.ts";
 
 // Tables of the enquiry → quotation pages merged from laser-tender (LASERPOWER ENQUIRY), 11-Dec-26. Registered in TABLES
 // (defs.ts) by one spread. Same columns as laser-tender's pages (app/page.tsx, lib/reports.ts, app/enquiries/mails,
@@ -190,25 +191,37 @@ export const TENDER_TABLES = {
              ARRAY(SELECT btrim(x) FROM unnest(string_to_array(coalesce(t."allocatedTo", ''), ',')) x WHERE btrim(x) <> '') AS "allocatedToArr", ${edited("emailId", "enquiry_from_email")} AS "emailId",
              ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNo",
              t."reverseAuctionApplicable" AS "reverseAuction", t."cvaValue" AS "cvaValue", nullif(btrim(e.enquiry_category), '') AS "tenderPurchase",
-             t."proposedErpItemName" AS "itemName", t."proposedQty" AS "tenderQty", t."priceBasis" AS "priceBasis",
+             -- Item Name / Tender Qty: the app-edited fields when set, else the docket's own item lines (15-Dec-26: new dockets showed blank)
+             coalesce(nullif(btrim(t."proposedErpItemName"), ''), il."items") AS "itemName",
+             coalesce(nullif(btrim(t."proposedQty"::text), ''), il."qtys") AS "tenderQty", t."priceBasis" AS "priceBasis",
              -- an encrypted office file-server path is never sent to the page or the export (lib/tender/attachment.ts)
              CASE WHEN btrim(t."attachmentUrl") LIKE 'ENC1.%' THEN ${ON_OFFICE_SERVER} ELSE nullif(btrim(t."attachmentUrl"), '') END AS "attachment",
-             ${rmRates} AS "rawMaterials"
+             ${rmRates} AS "rawMaterials",
+             -- parallel run (15-Dec-26): app docket (ENQ-<n>-<fy>-A) and Smartsheet docket of the same enquiry, shown on both rows
+             CASE e.master WHEN 'dashboard' THEN 'App' ELSE 'Smartsheet' END AS "createdIn",
+             coalesce(nullif(btrim(e.smartsheet_docket_no), ''),
+               (SELECT a.docket_no FROM enquiry a WHERE a.smartsheet_docket_no = btrim(e.docket_no) AND a.deleted_at IS NULL LIMIT 1)) AS "parallelDocket"
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
+      LEFT JOIN LATERAL (
+        SELECT string_agg(coalesce(nullif(btrim(i.propose_erp_item), ''), nullif(btrim(i.party_item_name), ''), '-'), '; ' ORDER BY i.id) AS "items",
+               string_agg(coalesce(trim(to_char(i.qty, 'FM999999990.###')) || coalesce(' ' || nullif(btrim(i.unit), ''), ''), '-'), '; ' ORDER BY i.id) AS "qtys"
+        FROM enquiry_item i WHERE i.docket_no = e.docket_no AND i.deleted_at IS NULL) il ON true
       WHERE e.deleted_at IS NULL) t`,
     columns: [
       dayCol("enquiryDate", "Enquiry Date"),
-      text("partyName", "Party Name"),
-      text("docketNumber", "Docket Number"),
+      text("partyName", "Party Name", { copy: true }),
+      text("docketNumber", "Docket Number", { copy: true }),
+      text("createdIn", "Created in", { search: false, tones: { App: "good", Smartsheet: "neutral" } }),
+      text("parallelDocket", "Parallel docket (App / Smartsheet)", { copy: true }),
       text("utility", "Location / Utility"),
-      text("quotationNumber", "Quotation Number"),
+      text("quotationNumber", "Quotation Number", { copy: true }),
       text("contractNo", "Contract Number"),
       text("lostStillScope", "Lost / Still Scope", { search: false, tones: { Awarded: "good", Lost: "warning", "Still Scope": "neutral" }, edit: ["Lost", "Still Scope", CLEAR_EDIT] }),
       dayCol("quotationDate", "Quotation Date"),
       text("accountHolder", "Account Holder"),
       // laser-tender app/page.tsx:1652-1960: the list's own edits (lib/tender/enquiry-edit.ts EDIT_COLUMNS); the page gives the names.
       text("allocatedTo", "Allocated To", { edit: [], array: true }),
-      text("status", "Status", { editText: true }),
+      text("status", "Status", { editText: "multiline" }),
       text("emailId", "Email Id", { editText: true }),
       text("emailSubjectLine", "Email Subject Line", { editText: true }),
       text("contactNo", "Contact No", { editText: true }),
@@ -272,11 +285,142 @@ export const TENDER_TABLES = {
              coalesce(nullif(btrim(i.quotation_no), ''), e.quotation_no) AS "quotationNo"
       FROM enquiry_item i LEFT JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
       WHERE i.deleted_at IS NULL) t`,
-    columns: [hidden("id"), text("docket", "Docket"), text("party", "Party"), text("utility", "Utility"), text("partyItemName", "Party item name"),
-      text("proposedErpItem", "Proposed ERP item"), num("qty", "Qty"), text("unit", "Unit", { search: false }), text("quotationNo", "Quotation no.")],
+    columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party", { copy: true }), text("utility", "Utility"), text("partyItemName", "Party item name"),
+      text("proposedErpItem", "Proposed ERP item"), num("qty", "Qty"), text("unit", "Unit", { search: false }), text("quotationNo", "Quotation no.", { copy: true })],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
     tiebreak: Prisma.sql`"id" DESC`,
+  }),
+  // Parallel run (Puja, 15-Dec-26): each item line with the item Smartsheet proposed for the same line of the paired Smartsheet
+  // docket (matched on the party item text), and whether the two agree. Also the item lines shown under a docket in the Enquiries list.
+  "tq-item-compare": def({
+    name: "tq-item-compare",
+    title: "Item proposal: app vs Smartsheet",
+    source: () => Prisma.sql`(
+      SELECT i.id, i.docket_no AS "docket", CASE e.master WHEN 'dashboard' THEN 'App' ELSE 'Smartsheet' END AS "createdIn",
+             e.smartsheet_docket_no AS "smartsheetDocket", e.party_name AS "party", i.party_item_name AS "partyItemName",
+             i.propose_erp_item AS "appItem", s.propose_erp_item AS "smartsheetItem", i.qty::float8 AS "qty", i.unit, i.std_length AS "stdLength",
+             i.remarks_of_proposer AS "howProposed", i.proposal_compare_note AS "whyDifferent",
+             CASE WHEN e.master <> 'dashboard' THEN 'Smartsheet docket'
+                  WHEN nullif(btrim(e.smartsheet_docket_no), '') IS NULL THEN 'Not in Smartsheet yet'
+                  WHEN s.id IS NULL THEN 'Line not in Smartsheet'
+                  WHEN nullif(btrim(s.propose_erp_item), '') IS NULL THEN 'Not proposed in Smartsheet'
+                  WHEN nullif(btrim(i.propose_erp_item), '') IS NULL THEN 'Not proposed in app'
+                  WHEN upper(btrim(split_part(i.propose_erp_item, '@', 2))) = upper(btrim(split_part(s.propose_erp_item, '@', 2)))
+                       AND btrim(split_part(i.propose_erp_item, '@', 2)) <> '' THEN 'Same'
+                  WHEN upper(btrim(i.propose_erp_item)) = upper(btrim(s.propose_erp_item)) THEN 'Same'
+                  ELSE 'Different' END AS "match"
+      FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
+      LEFT JOIN LATERAL (
+        SELECT x.id, x.propose_erp_item FROM enquiry_item x
+         WHERE x.docket_no = e.smartsheet_docket_no AND x.deleted_at IS NULL
+           AND upper(regexp_replace(coalesce(x.party_item_name, ''), '[^A-Za-z0-9]', '', 'g')) = upper(regexp_replace(coalesce(i.party_item_name, ''), '[^A-Za-z0-9]', '', 'g'))
+         ORDER BY x.id LIMIT 1) s ON true
+      WHERE i.deleted_at IS NULL) t`,
+    columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("createdIn", "Created in", { search: false }), text("smartsheetDocket", "Smartsheet docket", { copy: true }),
+      text("party", "Party"), text("partyItemName", "Party item name"), text("appItem", "Item proposed (app)"), text("smartsheetItem", "Item proposed (Smartsheet)"),
+      text("match", "Match", { search: false, tones: { Same: "good", Different: "critical", "Line not in Smartsheet": "warning", "Not proposed in Smartsheet": "warning", "Not proposed in app": "warning", "Not in Smartsheet yet": "neutral", "Smartsheet docket": "neutral" } }),
+      text("whyDifferent", "Why different (app vs Smartsheet)"), num("qty", "Qty"), text("unit", "Unit", { search: false }), text("stdLength", "Std length", { search: false }), text("howProposed", "How proposed")],
+    defaultOrder: Prisma.sql`"id" DESC`,
+    defaultSort: null,
+    tiebreak: Prisma.sql`"id" DESC`,
+  }),
+  // GTP, CSD and drum drawing per item line (Puja, 15-Dec-26): required or not, the latest click's status, and what Sunilji provided before
+  // (the Real GTP of this docket's Smartsheet twin, else of the latest other docket with the same ERP item; Real GTP list = GTP sheet's Drive links).
+  "tq-item-docs": def({
+    name: "tq-item-docs",
+    title: "GTP, CSD and drum drawing per item line",
+    source: () => Prisma.sql`(
+      SELECT i.id, i.docket_no AS "docket", e.party_name AS "party", i.party_item_name AS "partyItemName", i.propose_erp_item AS "appItem",
+             CASE WHEN ${Prisma.raw(requiredSql("GTP"))} THEN 'Required' ELSE 'Not required' END AS "gtpRequired",
+             CASE WHEN ${Prisma.raw(requiredSql("CSD"))} THEN 'Required' ELSE 'Not required' END AS "csdRequired",
+             CASE WHEN ${Prisma.raw(requiredSql("DD"))} THEN 'Required' ELSE 'Not required' END AS "ddRequired",
+             CASE WHEN g.id IS NULL THEN NULL WHEN g.status <> 'GENERATING' THEN g.status
+                  WHEN r."status" = 'done' THEN 'GENERATED' WHEN r."status" = 'failed' THEN 'FAILED' ELSE 'GENERATING' END AS "gtpStatus",
+             g.gtp_record_id AS "gtpRecordId", coalesce(r."message", g.note) AS "gtpNote",
+             c.status AS "csdStatus", d.status AS "ddStatus",
+             h.docket_no AS "sunilDocket", h."name" AS "sunilFile", h."id" AS "sunilFileId", h.n AS "sunilFiles"
+        FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
+        LEFT JOIN LATERAL (SELECT * FROM item_document x WHERE x.item_id = i.id AND x.kind = 'GTP' ORDER BY x.id DESC LIMIT 1) g ON true
+        LEFT JOIN gtp_auto_run r ON r."id" = g.gtp_run_id
+        LEFT JOIN LATERAL (SELECT status FROM item_document x WHERE x.item_id = i.id AND x.kind = 'CSD' ORDER BY x.id DESC LIMIT 1) c ON true
+        LEFT JOIN LATERAL (SELECT status FROM item_document x WHERE x.item_id = i.id AND x.kind = 'DD' ORDER BY x.id DESC LIMIT 1) d ON true
+        LEFT JOIN LATERAL (
+          SELECT x.docket_no, f."id", f."name", count(*) OVER () AS n
+            FROM enquiry_item x JOIN gtp_smartsheet_file f ON f."docketNumber" = x.docket_no
+           WHERE x.deleted_at IS NULL AND x.docket_no <> i.docket_no
+             AND (x.docket_no = e.smartsheet_docket_no
+                  OR (btrim(split_part(i.propose_erp_item, '@', 2)) <> ''
+                      AND upper(btrim(split_part(x.propose_erp_item, '@', 2))) = upper(btrim(split_part(i.propose_erp_item, '@', 2)))))
+           ORDER BY (x.docket_no = e.smartsheet_docket_no) DESC, x.created_at DESC NULLS LAST, f."name"
+           LIMIT 1) h ON true
+       WHERE i.deleted_at IS NULL) t`,
+    columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party"), text("partyItemName", "Party item name"), text("appItem", "ERP item"),
+      text("gtpRequired", "GTP required", { search: false, tones: { Required: "accent", "Not required": "neutral" } }),
+      text("gtpStatus", "GTP (AI)", { search: false, tones: { GENERATED: "good", GENERATING: "accent", FAILED: "critical" } }), text("gtpNote", "GTP note"),
+      text("csdRequired", "CSD required", { search: false, tones: { Required: "accent", "Not required": "neutral" } }),
+      text("csdStatus", "CSD (AI)", { search: false, tones: { "NOT BUILT": "warning" } }),
+      text("ddRequired", "Drum drawing required", { search: false, tones: { Required: "accent", "Not required": "neutral" } }),
+      text("ddStatus", "Drum drawing (AI)", { search: false, tones: { "NOT BUILT": "warning" } }),
+      text("sunilDocket", "Sunilji's GTP: docket", { copy: true }), text("sunilFile", "Sunilji's GTP: file"),
+      { key: "gtpRecordId", label: "gtpRecordId", kind: "text", hidden: true }, { key: "sunilFileId", label: "sunilFileId", kind: "text", hidden: true },
+      { key: "sunilFiles", label: "sunilFiles", kind: "number", hidden: true }],
+    defaultOrder: Prisma.sql`"id" DESC`,
+    defaultSort: null,
+    tiebreak: Prisma.sql`"id" DESC`,
+  }),
+  // Offer basis and PV clause per item line (Puja, 15-Dec-26): separate columns, base date per line, and the base-date check / client mail.
+  "tq-pv-terms": def({
+    name: "tq-pv-terms",
+    title: "Offer basis and PV terms per item line",
+    source: () => Prisma.sql`(
+      SELECT i.id, i.docket_no AS "docket", e.party_name AS "party", coalesce(nullif(btrim(i.party_item_name), ''), i.propose_erp_item) AS "item",
+             coalesce(i.offer_basis, CASE WHEN e.price_basis ~* '(variation|variable|(^|[^a-z])pv([^a-z]|$))' THEN 'VARIABLE' WHEN e.price_basis ~* 'firm' THEN 'FIRM' END) AS "offerBasis",
+             CASE WHEN i.offer_basis IS NOT NULL THEN 'Line' WHEN e.price_basis IS NOT NULL THEN 'Docket price basis' ELSE 'Not stated' END AS "basisFrom",
+             i.pv_formula AS "pvFormula", to_char(i.base_date, 'YYYY-MM-DD') AS "baseDate", i.base_date_source AS "baseDateSource",
+             i.pv_terms AS "pvTerms", i.pv_index_rule AS "pvIndexRule", round(i.pv_ceiling_pct * 100, 2)::float8 AS "pvCeiling",
+             q.status AS "baseDateCheck", q.note AS "checkNote", to_char(q.sent_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') AS "mailedOn",
+             i.qty::float8 AS "qty", i.unit
+        FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
+        LEFT JOIN LATERAL (SELECT status, note, sent_at FROM pv_base_date_query x WHERE x.docket_no = i.docket_no ORDER BY x.id DESC LIMIT 1) q ON true
+       WHERE i.deleted_at IS NULL) t`,
+    columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party"), text("item", "Item"),
+      text("offerBasis", "Offer basis", { search: false, tones: { FIRM: "neutral", VARIABLE: "accent" } }), text("basisFrom", "Basis from", { search: false }),
+      text("pvFormula", "PV formula", { search: false }), dayCol("baseDate", "Base date"), text("baseDateSource", "Base date source"),
+      text("pvTerms", "PV terms"), text("pvIndexRule", "Index rule (days code)"), num("pvCeiling", "Ceiling %"),
+      text("baseDateCheck", "Base date check", { search: false, tones: { FOUND: "good", SENT: "accent", HELD: "warning", ERROR: "critical" } }),
+      text("checkNote", "Check note"), text("mailedOn", "Client mailed on", { search: false }), num("qty", "Qty"), text("unit", "Unit", { search: false })],
+    defaultOrder: Prisma.sql`"id" DESC`,
+    defaultSort: null,
+    tiebreak: Prisma.sql`"id" DESC`,
+    stats: [
+      { label: "Variable lines", sql: Prisma.sql`count(*) FILTER (WHERE "offerBasis" = 'VARIABLE')` },
+      { label: "Variable without base date", sql: Prisma.sql`count(*) FILTER (WHERE "offerBasis" = 'VARIABLE' AND "baseDate" IS NULL)` },
+      { label: "Client asked", sql: Prisma.sql`count(DISTINCT "docket") FILTER (WHERE "baseDateCheck" = 'SENT')` },
+    ],
+  }),
+  // PV calculation sheet: today's realisation of each variable line against today's firm price (lib/tender/pv-realisation.ts).
+  "tq-pv-realisation": rowsDef({
+    name: "tq-pv-realisation",
+    title: "PV realisation today: variable offers",
+    columns: [
+      text("docket", "Docket"), text("item", "Item"), text("formula", "PV formula", { search: false }), dayCol("baseDate", "Base date"),
+      text("terms", "PV terms"), text("indexRule", "Index rule"), num("ceiling", "Ceiling %"), dayCol("applicableMonth", "Index month used"),
+      num("basePrice", "Base price (base date rates)"), num("pvToday", "PV today"), num("realisation", "Realisation today"),
+      num("todayPrice", "Firm price today"), num("rmMove", "RM cost move"), num("gap", "Realisation less today's price"), num("gapPct", "Gap %"),
+      text("status", "Status", { search: false, tones: { OK: "good", "BELOW TODAY": "critical", "NOT COMPUTED": "neutral" } }), text("notes", "Notes"),
+    ],
+    defaultSort: null,
+    rows: async () => {
+      const [{ realisationSheet }, { prismaDb }, { todayIst }, client] = await Promise.all([
+        import("../tender/pv-realisation.ts"), import("../tender/sql.ts"), import("../tender/logistics-data.ts"), kgpDb()]);
+      return (await realisationSheet(prismaDb(client), todayIst())).map((r) => ({
+        docket: `${r.docket} rev ${r.revision}`, item: `${r.itCode} · ${r.item}`, formula: r.formula, baseDate: r.baseDate, terms: r.terms, indexRule: r.indexRule,
+        ceiling: r.ceilingPct == null ? null : Math.round((r.ceilingPct > 1 ? r.ceilingPct : r.ceilingPct * 100) * 100) / 100, applicableMonth: r.applicableMonth,
+        basePrice: r.basePrice, pvToday: r.pvToday, realisation: r.realisation, todayPrice: r.todayPrice, rmMove: r.rmMove, gap: r.gap, gapPct: r.gapPct,
+        status: r.status, notes: r.notes.join(" | ") || null,
+      }));
+    },
   }),
   "tq-no-erp-code": def({
     name: "tq-no-erp-code",
@@ -286,7 +430,7 @@ export const TENDER_TABLES = {
              i.remarks_of_proposer AS "remarksOfProposer", i.comment_of_md_no_erp_code AS "commentOfMd", i.qty::float8 AS "qty", i.unit
       FROM enquiry_item i LEFT JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
       WHERE i.deleted_at IS NULL AND (coalesce(btrim(i.propose_erp_item), '') = '' OR i.propose_erp_item ILIKE '%NO ERP CODE%')) t`,
-    columns: [hidden("id"), text("docket", "Docket"), text("party", "Party"), text("partyItemName", "Party item name"), text("proposedErpItem", "Proposed ERP item"),
+    columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party", { copy: true }), text("partyItemName", "Party item name"), text("proposedErpItem", "Proposed ERP item"),
       text("remarksOfProposer", "Remarks of proposer"), text("commentOfMd", "Comment of MD Sir"), num("qty", "Qty"), text("unit", "Unit", { search: false })],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
@@ -299,7 +443,7 @@ export const TENDER_TABLES = {
       SELECT quotation_no AS "quotationNo", ${ymd("quotation_date")} AS "quotationDate", docket_no AS "docket", party_name AS "party", utility,
              account_holder AS "accountHolder"
       FROM enquiry WHERE deleted_at IS NULL AND coalesce(btrim(quotation_no), '') <> '') t`,
-    columns: [text("quotationNo", "Quotation no."), dayCol("quotationDate", "Quotation date"), text("docket", "Docket"), text("party", "Party"),
+    columns: [text("quotationNo", "Quotation no.", { copy: true }), dayCol("quotationDate", "Quotation date"), text("docket", "Docket", { copy: true }), text("party", "Party", { copy: true }),
       text("utility", "Utility"), text("accountHolder", "Account holder")],
     defaultOrder: Prisma.sql`"quotationDate" DESC NULLS LAST`,
     defaultSort: { key: "quotationDate", dir: "desc" },
@@ -332,7 +476,7 @@ export const TENDER_TABLES = {
              i.bom_id AS "bomId", i.rm_cost::float8 AS "rmCost", i.drum_cost::float8 AS "drumCost", i.freight::float8 AS "freight",
              i.ex_works::float8 AS "exWorks", i.price_ex_gst::float8 AS "priceExGst", i.gst::float8 AS "gst", i.price_incl_gst::float8 AS "priceInclGst"
       FROM item_costing i JOIN costing_run r ON r.id = i.run_id) t`,
-    columns: [hidden("id"), text("docket", "Docket", { href: "quotation/costing" }), { key: "revision", label: "Revision", kind: "number", format: "int" }, text("item", "Item"), text("erpItem", "ERP item"),
+    columns: [hidden("id"), text("docket", "Docket", { copy: true, href: "quotation/costing" }), { key: "revision", label: "Revision", kind: "number", format: "int" }, text("item", "Item"), text("erpItem", "ERP item"),
       num("qty", "Qty"), text("unit", "Unit", { search: false }), text("bomId", "BOM ID"), num("rmCost", "RM cost"), num("drumCost", "Drum cost"), num("freight", "Freight"),
       num("exWorks", "Ex-works"), num("priceExGst", "Price ex GST"), num("gst", "GST"), num("priceInclGst", "Price incl GST")],
     defaultOrder: Prisma.sql`"id" DESC`,
@@ -345,7 +489,7 @@ export const TENDER_TABLES = {
     source: () => Prisma.sql`(
       SELECT c.id, r.docket_no AS "docket", r.revision AS "revision", r.status::text AS "runStatus", c.author, c.comment, ${ymd("c.created_at")} AS "date"
       FROM costing_review c JOIN costing_run r ON r.id = c.run_id) t`,
-    columns: [hidden("id"), text("docket", "Docket"), { key: "revision", label: "Revision", kind: "number", format: "int" }, text("runStatus", "Run status", { search: false }),
+    columns: [hidden("id"), text("docket", "Docket", { copy: true }), { key: "revision", label: "Revision", kind: "number", format: "int" }, text("runStatus", "Run status", { search: false }),
       text("author", "Author"), text("comment", "Comment"), dayCol("date", "Date")],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
@@ -390,7 +534,7 @@ export const TENDER_TABLES = {
             AND btrim(coalesce(data->>'Upload Costing Sheet', '')) <> ''
           ORDER BY 1, row_no DESC) u ON u.docket = upper(btrim(c.data->>'ENQ Docket No'))
       WHERE c.sheet_key = 'CLAUDE_COSTINGS' AND c.tab_name = 'CLAUDE COSTING SHEETS' AND coalesce(c.data->>'ENQ Docket No', '') <> '') t`,
-    columns: [hidden("rowNo"), text("docket", "Docket"), text("party", "Party"), text("utility", "Utility"), text("quotationNo", "Quotation no."),
+    columns: [hidden("rowNo"), text("docket", "Docket", { copy: true }), text("party", "Party", { copy: true }), text("utility", "Utility"), text("quotationNo", "Quotation no.", { copy: true }),
       text("itemsCosted", "Items costed", { search: false }), text("claudeSheet", "Claude costing sheet", { search: false, link: true }),
       text("touhidSheet", "Touhid costing sheet", { search: false, link: true }), text("touhidApproval", "Touhid approval"), text("reviewStatus", "Review status")],
     defaultOrder: Prisma.sql`"rowNo" DESC`,
@@ -410,9 +554,9 @@ export const TENDER_TABLES = {
               WHEN "saleBillDate" ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$' THEN ("saleBillDate"::timestamptz AT TIME ZONE 'Asia/Kolkata')::date END AS d
             FROM "SupplyHistory" WHERE fy ~ '^[0-9]{2}-[0-9]{2}$') s) t`,
     columns: [{ key: "id", label: "id", kind: "text", hidden: true }, text("fy", "FY", { search: false }), text("saleBillNo", "Sale bill no."), dayCol("saleBillDate", "Sale bill date"),
-      text("party", "Party"), text("utility", "Utility"), text("docket", "Docket"), text("itemCode", "Item code"), text("itemSchedule", "Item schedule"),
+      text("party", "Party", { copy: true }), text("utility", "Utility"), text("docket", "Docket", { copy: true }), text("itemCode", "Item code"), text("itemSchedule", "Item schedule"),
       text("itemName", "Item name"), num("invoiceQty", "Invoice qty"), text("lrNo", "LR no."), text("truckNo", "Truck no."), text("partyRefNo", "Party ref no."),
-      text("partyRefDate", "Party ref date", { search: false }), text("contractNo", "Contract no."), text("quotationNo", "Quotation no.")],
+      text("partyRefDate", "Party ref date", { search: false }), text("contractNo", "Contract no."), text("quotationNo", "Quotation no.", { copy: true })],
     defaultOrder: Prisma.sql`"saleBillDate" DESC NULLS LAST`,
     defaultSort: { key: "saleBillDate", dir: "desc" },
     tiebreak: Prisma.sql`"id" ASC`,
@@ -430,7 +574,7 @@ export const TENDER_TABLES = {
              (SELECT nullif(count(DISTINCT s."saleBillNumber"), 0) FROM "_CertSupplyHistory" l JOIN "SupplyHistory" s ON s.id = l."B" WHERE l."A" = p.id)::int AS "saleBills"
       FROM performance_certificates p LEFT JOIN performance_certificates o ON o.id = p."duplicateOfId") t`,
     columns: [{ key: "serial", label: "Serial", kind: "number", format: "int" }, text("certificate", "Certificate"), text("certificateUrl", "Certificate file", { search: false, link: true }),
-      text("party", "Party"), text("utilityOrClient", "Utility / client"), text("utilityNames", "Utility names"), text("itemSchedule", "Item schedule"),
+      text("party", "Party", { copy: true }), text("utilityOrClient", "Utility / client"), text("utilityNames", "Utility names"), text("itemSchedule", "Item schedule"),
       text("useNotUse", "Use / not use", { search: false }), dayCol("issueDate", "Issue date"), dayCol("signingDate", "Signing date"),
       text("partyReferenceNo", "Party reference no."), { key: "duplicateOf", label: "Duplicate of", kind: "number", format: "int" },
       { key: "saleBills", label: "Sale bills", kind: "number", format: "int" }],
@@ -455,8 +599,8 @@ export const TENDER_TABLES = {
       FROM "SalesContract") t`,
     columns: [
       { key: "id", label: "id", kind: "text", hidden: true }, { key: "createdAt", label: "Added", kind: "time", hidden: true },
-      text("contractNumber", "Contract No"), text("quotationNumber", "Quotation Number"), dayCol("contractDate", "Contract Date"),
-      text("customerName", "Customer Name"), text("partyOrderNo", "Party Order No"), dayCol("partyOrderDate", "Party Order Date"),
+      text("contractNumber", "Contract No"), text("quotationNumber", "Quotation Number", { copy: true }), dayCol("contractDate", "Contract Date"),
+      text("customerName", "Customer Name", { copy: true }), text("partyOrderNo", "Party Order No"), dayCol("partyOrderDate", "Party Order Date"),
       text("itemCode", "Item Code"), text("itemName", "Item Name"), text("priceBasis", "Price Basis", { search: false }), dayCol("deliveryDate", "Delivery Date"),
       text("contractQty", "Contract Qty", { search: false }), text("netContractQty", "Net Contract Qty", { search: false }), text("rate", "Rate", { search: false }),
       text("mfgClrnQty", "Mfg Clrn Qty", { search: false }), text("balanceContractQty", "Balance Contract Qty", { search: false }),
@@ -513,7 +657,7 @@ export const TENDER_TABLES = {
   // ── Logistics (laser-tender /logistics, Puja's guides 00, 01, 13): computed from the ERP copy and the truck sheet ──
   "tq-log-ready": logistics("tq-log-ready", "DIs not yet invoiced", "ready", [
     text("gap", "Gap", { tones: { "NO REQUISITION": "critical", "NO FO YET": "warning", "CHECK TERMS": "warning" } }), text("diNo", "DI no"), dayCol("diDate", "DI date"),
-    { key: "daysSinceDi", label: "Days since DI", kind: "number", format: "int" }, text("party", "Party"), text("item", "Item"), text("contract", "Contract"),
+    { key: "daysSinceDi", label: "Days since DI", kind: "number", format: "int" }, text("party", "Party", { copy: true }), text("item", "Item"), text("contract", "Contract"),
     text("freightBasis", "Freight basis", { search: false }), text("who", "Who books truck", { search: false, tones: BOOK_TONES }), text("source", "Decided from", { search: false }),
     text("reqNo", "Requisition"), text("requisitionBy", "Requisition by"), text("fo", "FO"), dayCol("truckNeeded", "Truck needed"), dayCol("bookBy", "Book by"),
     num("diQty", "DI qty"), num("balance", "Balance to invoice"), text("um", "UM", { search: false }),
@@ -522,25 +666,25 @@ export const TENDER_TABLES = {
     text("company", "Company"), text("reqNo", "REQ NO"), text("reqDateText", "Requirement date", { search: false }), text("urgency", "Urgency", { search: false }),
     text("loading", "Loading"), text("unloading", "Unloading"), text("trucks", "Trucks", { search: false }), text("truckType", "Truck type", { search: false }),
     text("weightMt", "Approx weight (MT)", { search: false }), text("items", "Items"), text("drums", "Drums", { search: false }), text("diNos", "ERP DI no"),
-    text("party", "Party"), text("requisitionBy", "Requisition by"),
+    text("party", "Party", { copy: true }), text("requisitionBy", "Requisition by"),
   ]),
   "tq-log-preplan": logistics("tq-log-preplan", "Inspected, DI not yet made (tentative)", "preplan", [
-    text("party", "Party"), text("item", "Item"), text("mc", "MC"), text("contract", "Contract"), dayCol("inspectionDate", "Inspection date"), num("balDiQty", "Balance DI qty"),
+    text("party", "Party", { copy: true }), text("item", "Item"), text("mc", "MC"), text("contract", "Contract"), dayCol("inspectionDate", "Inspection date"), num("balDiQty", "Balance DI qty"),
     text("um", "UM", { search: false }), text("lastDi", "Last DI"), text("diStatus", "DI status", { search: false }), text("freightBasis", "Freight basis", { search: false }),
     text("who", "Who books truck", { search: false, tones: BOOK_TONES }), text("source", "Decided from", { search: false }),
   ]),
   "tq-log-deadlines": logistics("tq-log-deadlines", "Open FOR contracts due from today: book the truck by", "deadlines", [
-    text("contract", "Contract"), text("party", "Party"), text("item", "Item"), num("balance", "Balance qty"), text("um", "UM", { search: false }), dayCol("due", "Next due date"),
+    text("contract", "Contract"), text("party", "Party", { copy: true }), text("item", "Item"), num("balance", "Balance qty"), text("um", "UM", { search: false }), dayCol("due", "Next due date"),
     dayCol("truckNeeded", "Truck needed"), dayCol("bookBy", "Book truck by"), { key: "daysLeft", label: "Days left", kind: "number", format: "int" },
     text("flag", "Flag", { search: false, tones: { OVERDUE: "critical", "BOOK NOW": "warning" } }),
   ]),
   "tq-log-overdue": logistics("tq-log-overdue", "Schedule overdue – verify (not treated as backlog until the Laser team checks them)", "overdue", [
-    text("party", "Customer"), text("contract", "Contract"), text("item", "Item"), num("balance", "Balance qty"), text("um", "UM", { search: false }), dayCol("due", "Scheduled date"),
+    text("party", "Customer", { copy: true }), text("contract", "Contract"), text("item", "Item"), num("balance", "Balance qty"), text("um", "UM", { search: false }), dayCol("due", "Scheduled date"),
     { key: "daysPast", label: "Days past schedule", kind: "number", format: "int" }, text("bucket", "Age", { search: false }), text("lastInvoice", "Last invoice", { search: false }),
     text("lastDi", "Last DI", { search: false }),
   ]),
   "tq-log-gaps": logistics("tq-log-gaps", "Gap list as saved each day, last 7 days", "gaps", [
-    dayCol("day", "Day"), text("gap", "Gap"), text("diNo", "DI no"), dayCol("diDate", "DI date"), text("party", "Party"), text("contract", "Contract"),
+    dayCol("day", "Day"), text("gap", "Gap"), text("diNo", "DI no"), dayCol("diDate", "DI date"), text("party", "Party", { copy: true }), text("contract", "Contract"),
     text("who", "Who books truck", { search: false }), text("reqNo", "Requisition"), text("requisitionBy", "Requisition by"), text("fo", "FO"), dayCol("bookBy", "Book by"),
   ]),
 

@@ -103,7 +103,7 @@ export function mapPvRows(contracts: SheetRow[], factors: SheetRow[], index: She
     if (note || !f || !baseDate || !applicableDate) return row;
 
     const components = componentsFor(f);
-    // "CEILING LIMIT" is blank in every live row: its format (20 / 20% / 0.2) is not confirmed, all three are read as 20 %.
+    // "CEILING LIMIT": blank = no ceiling (Puja, 15-Dec-26); a value of 20 / 20% / 0.2 is read as 20 %.
     const ceil = num(g("CEILING LIMIT").replace("%", ""));
     const at = (applicableSpec: IndexSpec) => pvValue({
       components, series, baseSpec: { kind: "MONTHLY", month: baseDate }, applicableSpec,

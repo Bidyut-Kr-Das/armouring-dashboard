@@ -5,6 +5,7 @@ import { cardEditUser } from "@/lib/cards/edit-guard";
 import { changed } from "@/lib/cached";
 import { actionDb, actionPlant } from "@/lib/plant-request";
 import { changeValue, editRules, RulesError, setMachineOrders, setOrderDecision, setRunOrder } from "@/lib/cards/rules";
+import { fullAccess } from "@/lib/access/roles";
 
 const list = (v: FormDataEntryValue | null) => String(v ?? "").split(/[\s,]+/).filter(Boolean);
 /** A typed value: JSON when it parses (numbers, true/false, lists), else the text itself. */
@@ -22,7 +23,7 @@ export async function editCard1Rules(form: FormData) {
   const db = await actionDb();
   const user = await cardEditUser("Only the MD can change the Card 1 rules.");
   // Signed out or the view-only "cards" role (the guard's reason), then the MD only (admin).
-  if (typeof user === "string" || user.role !== "admin") redirect(`/${await actionPlant()}/cards/rules?err=${encodeURIComponent(typeof user === "string" ? user : "Only the MD can change the Card 1 rules.")}`);
+  if (typeof user === "string" || !fullAccess(user.role)) redirect(`/${await actionPlant()}/cards/rules?err=${encodeURIComponent(typeof user === "string" ? user : "Only the MD can change the Card 1 rules.")}`);
   const f = (k: string) => String(form.get(k) ?? "").trim();
   const edit =
     f("op") === "value" ? changeValue(f("path"), value(form.get("value")))

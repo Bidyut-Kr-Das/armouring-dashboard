@@ -41,10 +41,12 @@ test('PV value reproduces the live sheet row RC25Y-00088 (11,015/km)', () => {
   assert.equal(o.pv, 11015); assert.equal(o.status, 'BASE PRICE PENDING');          // sheet also shows "BASE PRICE PENDING" in % PV
   assert.equal((pctChangeInConductor(252941, 279579) * 100).toFixed(2), '10.53');
 });
-test('ceiling: capped at 20% of base price; missing index flagged', () => {
+test('ceiling: capped only when a ceiling is stated (none stated = no cap); missing index flagged', () => {
   const base = { components: comps, series, baseSpec: { kind: 'MONTHLY', month: '2024-12-01' } as const, applicableSpec: { kind: 'MONTHLY', month: '2025-10-01' } as const };
-  const o = pvValue({ ...base, basePrice: 40000 });
+  const o = pvValue({ ...base, basePrice: 40000, ceilingPct: 0.2 });
   assert.equal(o.status, 'CEILING APPLIED'); assert.equal(o.pvCapped, 8000);
+  const uncapped = pvValue({ ...base, basePrice: 40000 });
+  assert.equal(uncapped.status, 'OK'); assert.equal(uncapped.pvCapped, 11015);
   const ok = pvValue({ ...base, basePrice: 100000 }); assert.equal(ok.status, 'OK'); assert.ok(Math.abs(ok.pctPv! - 0.11015) < 1e-9);
   const none = pvValue({ ...base, baseSpec: { kind: 'MONTHLY', month: '2000-01-01' } }); assert.equal(none.status, 'INDEX MISSING'); assert.equal(none.pv, null);
 });

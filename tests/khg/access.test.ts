@@ -20,7 +20,7 @@ describe("capgoods: Cable mfg unit new sections", () => {
       expect(mayOpenKhgSection(CAP, s.slug), s.slug).toBe(s.slug === "capital-goods");
       expect(mayOpenKhgSection({ role: "admin" }, s.slug), s.slug).toBe(true);
       expect(mayOpenKhgSection({ role: "director" }, s.slug), s.slug).toBe(true);
-      for (const r of ["viewer", "cards", "asset", "costing", "it"]) expect(mayOpenKhgSection({ role: r }, s.slug), `${r} ${s.slug}`).toBe(false);
+      for (const r of ["viewer", "cards", "asset", "costing"]) expect(mayOpenKhgSection({ role: r }, s.slug), `${r} ${s.slug}`).toBe(false);
       expect(mayOpenKhgSection(null, s.slug)).toBe(false);
     }
   });

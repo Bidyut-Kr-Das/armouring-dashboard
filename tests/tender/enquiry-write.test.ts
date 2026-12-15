@@ -27,16 +27,20 @@ test('formFields: no system columns, no docket number, every picklist key has a 
   assert.equal(f.due_date.group, 'Marketing team');
 });
 
-test('createEnquiry: PENDING docket, dashboard-owned, audit row', async () => {
+test('createEnquiry: app docket ENQ-<n>-<fy>-A, dashboard-owned, audit row', async () => {
   const db = await freshDb();
   const { docketNo } = await createEnquiry(db, { party_name: 'ACME LTD', enquiry_date: '2026-11-24', interest_pct: '1.5', email_subject: '' }, ME);
-  assert.equal(docketNo, 'PENDING-1');
+  assert.equal(docketNo, 'ENQ-1-25-26-A');
   const row = (await db.query('SELECT master, updated_by, created_by, entry_datetime, reference_no, interest_pct, row_version FROM enquiry WHERE docket_no = $1', [docketNo])).rows[0];
   assert.deepEqual([row.master, row.updated_by, row.created_by, row.reference_no, Number(row.interest_pct), row.row_version], ['dashboard', ME, ME, null, 1.5, 1]);
   assert.ok(row.entry_datetime);
-  assert.deepEqual(await audits(db), [{ actor: ME, action: 'INSERT', table_name: 'enquiry', pk: 'PENDING-1',
+  assert.deepEqual(await audits(db), [{ actor: ME, action: 'INSERT', table_name: 'enquiry', pk: 'ENQ-1-25-26-A',
     changes: { party_name: { old: null, new: 'ACME LTD' }, enquiry_date: { old: null, new: '2026-11-24' }, interest_pct: { old: null, new: 1.5 } } }]);
-  assert.equal((await createEnquiry(db, { party_name: 'B' }, ME)).docketNo, 'PENDING-2');
+  assert.equal((await createEnquiry(db, { party_name: 'B' }, ME)).docketNo, 'ENQ-2-25-26-A');
+  // the series follows the highest ENQ number, Smartsheet's or the app's, and takes the latest docket's year part
+  await db.query(`INSERT INTO enquiry (docket_no, party_name) VALUES ('ENQ-22483-26-27', 'SS')`);
+  assert.equal((await createEnquiry(db, { party_name: 'C' }, ME)).docketNo, 'ENQ-22484-26-27-A');
+  assert.equal((await createEnquiry(db, { party_name: 'D' }, ME)).docketNo, 'ENQ-22485-26-27-A');
   await assert.rejects(createEnquiry(db, { party_name: ' ' }, ME), /Nothing to save/);
 });
 
@@ -112,3 +116,15 @@ test('item lines: dashboard-owned "new" lines, duplicate rule names the existing
   assert.equal((await db.query('SELECT count(*)::int AS n FROM v_duplicate_item_candidates')).rows[0].n, 0);
 });
 
+
+test('createEnquiry: account holder from the party master (latest enquiry of the party wins); the contact list is not copied (it is the client contact from the mail)', async () => {
+  const db = await freshDb();
+  await db.query(`INSERT INTO enquiry (docket_no, enquiry_date, party_name, account_holder, acc_holder_contact_list) VALUES
+    ('ENQ-10-25-26', '2026-10-01', 'Beta Infra Pvt. Ltd.', 'OLD HOLDER', 'old list'),
+    ('ENQ-11-25-26', '2026-12-01', 'BETA INFRA PVT LTD', 'PUJA AGARWAL', '98300 00000')`);
+  const { docketNo } = await createEnquiry(db, { party_name: 'beta infra pvt ltd', enquiry_date: '2026-12-15' }, ME);
+  const r = (await db.query(`SELECT account_holder, acc_holder_contact_list FROM enquiry WHERE docket_no = $1`, [docketNo])).rows[0];
+  assert.deepEqual([r.account_holder, r.acc_holder_contact_list], ['PUJA AGARWAL', null]);
+  const none = await createEnquiry(db, { party_name: 'Unknown Party' }, ME);
+  assert.equal((await db.query(`SELECT account_holder FROM enquiry WHERE docket_no = $1`, [none.docketNo])).rows[0].account_holder, null);
+});

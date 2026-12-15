@@ -2,16 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Check, Copy, Download } from "lucide-react";
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ClientColumn } from "@/lib/tables/defs";
 import type { TableParams } from "@/lib/tables/params";
-import { clampPage, createLatest, createSync, debounce, tableUrl } from "@/lib/tables/client";
+import { clampPage, createLatest, createSync, tableUrl } from "@/lib/tables/client";
 import { BLANK, FACET_PAGE, isWebLink, PAGE_SIZES, type FacetOption, type Row, type Tone } from "@/lib/tables/shared";
 import { int, km, shortDay, time } from "@/lib/format";
 import { Stat } from "@/components/ui/panel";
 import { DataTable } from "./data-table";
-import { Button, cn, Dash, FIELD, Spinner } from "./ui";
+import { Button, cn, Dash, EditPencil, FIELD, Spinner } from "./ui";
 import type { ColumnFilterType, DataTableColumn, FilterOptions, FilterState } from "./types";
 
 type Page = { rows: Row[]; total: number; stats?: { label: string; value: number; note?: string }[] };
@@ -19,7 +19,8 @@ type State = Omit<TableParams, "machine">;
 type Facet = { options: FacetOption[]; hasMore: boolean; loading: boolean; failed: boolean; oq: string };
 
 /**
- * Given only to readers allowed to edit: columns with `edit` values become dropdowns and `editText` columns a text box;
+ * Given only to readers allowed to edit: columns with `edit` values get a dropdown and `editText` columns a text box
+ * (`"multiline"`: a text area), each opened by its pencil;
  * `key` names the row's id column. `options`: a column's choices when they are not fixed (names from a table).
  * `locked`: this row's cell is not editable. `refresh`: columns whose save changes more than the cell, so the list reloads.
  */
@@ -116,85 +117,109 @@ function Cell({ column, value }: { column: ClientColumn; value: Row[string] | un
   if (column.kind === "time") return time(new Date(value));
   if (column.kind === "day") return shortDay(value);
   return (
-    <span className="line-clamp-3 wrap-break-word" title={value}>
+    <span className={cn("line-clamp-3 wrap-break-word", column.editText === "multiline" && "whitespace-pre-wrap")} title={value}>
       {value}
     </span>
   );
 }
 
-/** A dropdown that saves on change; on failure it goes back to the stored value and says why. */
-function EditCell({ column, value, options, save }: { column: ClientColumn; value: Row[string]; options: readonly string[]; save: (value: string) => Promise<string | null> }) {
-  const [current, setCurrent] = useState(value === null ? "" : String(value));
+/** A column with `copy`: the cell, then a copy button. The click stays on the button: it never opens the row or a link around it. */
+function withCopy(column: ClientColumn, cell: (r: Row) => ReactNode): (r: Row) => ReactNode {
+  if (!column.copy) return cell;
+  return function CopyCell(r) {
+    const v = r[column.key];
+    if (v === null || v === undefined || v === "") return cell(r);
+    return (
+      <span className="inline-flex items-start gap-1">
+        <span className="min-w-0">{cell(r)}</span>
+        <CopyButton text={String(v)} label={column.label} />
+      </span>
+    );
+  };
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-label={`Copy ${label} ${text}`}
+      title={done ? "Copied" : `Copy ${text}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        void navigator.clipboard.writeText(text).then(() => (setDone(true), setTimeout(() => setDone(false), 1500)), () => {});
+      }}
+      className="press inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-ink-3 hover:bg-hover hover:text-accent"
+    >
+      {done ? <Check className="size-3.5 text-good" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+    </button>
+  );
+}
+
+const str = (v: Row[string] | undefined) => (v === null || v === undefined ? "" : String(v));
+
+/**
+ * An editable cell: its value with a pencil; only the pencil opens the editor (user, 15-Dec-26). A dropdown (`options`) saves on
+ * change; a text box saves on Enter or leaving it; a text area (`editText: "multiline"`) takes Enter as a new line and saves on
+ * Ctrl/Cmd+Enter or leaving it. Escape gives up. On failure the stored value comes back and it says why.
+ */
+function EditCell({ column, row, plant, options, save }: { column: ClientColumn; row: Row; plant: string; options?: readonly string[]; save: (value: string) => Promise<string | null> }) {
+  const [value, setValue] = useState(row[column.key]);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  return (
-    <span className="inline-flex items-center gap-2">
+  const stored = str(value);
+  const commit = async (next: string) => {
+    setOpen(false);
+    if (next === stored) return;
+    const before = value;
+    setValue(column.kind === "bool" ? next === "true" : next);
+    setBusy(true);
+    const why = await save(next).catch(() => "Could not save. Try again.");
+    setBusy(false);
+    setError(why);
+    if (why) setValue(before);
+  };
+  const keys = (multi: boolean) => (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && (!multi || e.ctrlKey || e.metaKey)) e.currentTarget.blur();
+    if (e.key === "Escape") {
+      e.currentTarget.value = stored;
+      e.currentTarget.blur();
+    }
+  };
+  const text = { "aria-label": column.label, autoFocus: true, defaultValue: stored, onBlur: (e: { currentTarget: { value: string } }) => commit(e.currentTarget.value.trim()) };
+  if (open)
+    return options ? (
       <select
         aria-label={column.label}
+        autoFocus
         className={cn(FIELD, "h-7 min-w-32 px-1.5 text-xs")}
-        value={current}
-        disabled={busy}
-        onChange={async (e) => {
-          const next = e.target.value;
-          const before = current;
-          setCurrent(next);
-          setBusy(true);
-          const why = await save(next).catch(() => "Could not save. Try again.");
-          setBusy(false);
-          setError(why);
-          if (why) setCurrent(before);
-        }}
+        value={stored}
+        onChange={(e) => commit(e.target.value)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
       >
-        {current === "" && <option value="">–</option>}
-        {current !== "" && !options.includes(current) && <option value={current}>{current}</option>}
+        {stored === "" && <option value="">–</option>}
+        {stored !== "" && !options.includes(stored) && <option value={stored}>{stored}</option>}
         {options.map((v) => (
           <option key={v} value={v}>
             {column.kind === "bool" ? yesNo(column, v === "true") : v}
           </option>
         ))}
       </select>
-      {busy && <Spinner className="size-3" />}
-      {error && (
-        <span role="alert" className="text-xs text-bad" title={error}>
-          Not saved
-        </span>
-      )}
-    </span>
-  );
-}
-
-/** A text cell that is typed into: Enter or leaving the box saves, Escape gives up; on failure the stored value comes back and it says why. */
-function EditTextCell({ column, value, save }: { column: ClientColumn; value: Row[string]; save: (value: string) => Promise<string | null> }) {
-  const [stored, setStored] = useState(value === null ? "" : String(value));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+    ) : column.editText === "multiline" ? (
+      <textarea {...text} rows={3} title="Enter: new line · Ctrl+Enter or click away: save · Esc: cancel" className={cn(FIELD, "min-w-40 resize-y px-1.5 py-1 text-xs")} onKeyDown={keys(true)} />
+    ) : (
+      <input {...text} className={cn(FIELD, "h-7 min-w-24 px-1.5 text-xs")} onKeyDown={keys(false)} />
+    );
   return (
-    <span className="inline-flex w-full items-center gap-2">
-      <input
-        aria-label={column.label}
-        className={cn(FIELD, "h-7 w-full min-w-24 px-1.5 text-xs")}
-        defaultValue={stored}
-        disabled={busy}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-          if (e.key === "Escape") {
-            e.currentTarget.value = stored;
-            e.currentTarget.blur();
-          }
-        }}
-        onBlur={async (e) => {
-          const input = e.currentTarget;
-          const next = input.value.trim();
-          if (next === stored) return;
-          setBusy(true);
-          const why = await save(next).catch(() => "Could not save. Try again.");
-          setBusy(false);
-          setError(why);
-          if (why) input.value = stored;
-          else setStored(next);
-        }}
-      />
-      {busy && <Spinner className="size-3" />}
+    <span className="inline-flex items-start gap-1">
+      <span className="min-w-0">
+        <LinkedCell column={column} row={{ ...row, [column.key]: value }} plant={plant} />
+      </span>
+      <EditPencil label={column.label} disabled={busy} onClick={() => setOpen(true)} />
+      {busy && <Spinner className="mt-1 size-3" />}
       {error && (
         <span role="alert" className="text-xs text-bad" title={error}>
           Not saved
@@ -253,7 +278,10 @@ export function ServerDataTable({
   edit,
   cells,
   rowActions,
+  expand,
 }: ServerDataTableProps & {
+  /** Collapsible detail under each row (a page's own "use client" wrapper; functions cannot come from the server). */
+  expand?: { render: (row: Row) => ReactNode; label?: string };
   edit?: EditSpec;
   /** Column key -> its cell, replacing the default one. */
   cells?: Record<string, (row: Row) => ReactNode>;
@@ -264,7 +292,6 @@ export function ServerDataTable({
   const fresh: State = { key: scopeKey, page: 1, size: defaultSize, sort: null, dir: "desc", q: "", filters: {}, text: {}, range: {}, ...start };
   const freshKey = JSON.stringify(fresh);
   const [state, setState] = useState(fresh);
-  const [typed, setTyped] = useState(fresh.q);
   const [retries, setRetries] = useState(0);
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   const params: TableParams = { machine, ...state };
@@ -278,14 +305,12 @@ export function ServerDataTable({
     if (seen.freshKey !== freshKey) {
       // The page opened another view (a new ?status=, another order): start there, with the page 1 the server sent.
       setState(fresh);
-      setTyped(fresh.q);
       setShown({ key: `${JSON.stringify({ machine, ...fresh })}|${version}|${retries}`, data: initial, failed: false });
     } else if (JSON.stringify(state) === freshKey) {
       // The server just sent a fresh page 1 for the starting view: show it, no request needed.
       setShown({ key, data: initial, failed: false });
     }
   }
-  const [search] = useState(() => debounce((q: string) => setState((s) => (s.q === q ? s : { ...s, q, page: 1 }))));
   const loading = shown.key !== key;
 
   useEffect(() => {
@@ -302,7 +327,7 @@ export function ServerDataTable({
     // `key` stands for params, version and retries.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  useEffect(() => () => (search.cancel(), sync.cancel()), [search, sync]);
+  useEffect(() => () => sync.cancel(), [sync]);
 
   /** Any change to what is shown starts again from page 1. */
   const change = (patch: Partial<State>) => setState((s) => ({ ...s, page: 1, ...patch }));
@@ -333,7 +358,7 @@ export function ServerDataTable({
         filter:
           c.kind === "text" ? { type: "select" } : c.kind === "bool" ? { type: "boolean", words: c.words } : c.kind === "day" ? { type: "dateRange" } : c.kind === "number" ? { type: "numberRange" } : undefined,
         optionLabel: (v) => optionLabel(c, v),
-        cell:
+        cell: withCopy(c,
           cells?.[c.key] ??
           ((r) => {
             const options = edit?.options?.[c.key] ?? c.edit;
@@ -345,8 +370,8 @@ export function ServerDataTable({
             };
             // Keyed by row id and value, so a new page or a reload shows the stored value.
             const key = `${String(r[edit.key])}:${String(r[c.key])}`;
-            return options ? <EditCell key={key} column={c} value={r[c.key]} options={options} save={save} /> : <EditTextCell key={key} column={c} value={r[c.key]} save={save} />;
-          }),
+            return <EditCell key={key} column={c} row={r} plant={linkPlant} options={options} save={save} />;
+          })),
       })),
       ...(rowActions ? [{ id: "__actions", header: rowActions.header, width: rowActions.width ?? 140, sortable: false, cell: rowActions.cell }] : []),
     ],
@@ -388,9 +413,9 @@ export function ServerDataTable({
     <>
       {stats && (
         // The table's own figures over the rows that match (e.g. Sales contract: laser-tender app/sales-contract/page.tsx:366-371).
-        <div className="mb-3 grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]" role="status">
+        <div className="mb-3 grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2" role="status">
           {stats.map((s) => (
-            <div key={s.label} className="rounded-panel border border-line-2 bg-surface p-3">
+            <div key={s.label} className="rounded-md border border-line-2 bg-surface px-3 py-2">
               <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
             </div>
           ))}
@@ -398,6 +423,7 @@ export function ServerDataTable({
       )}
       <DataTable<Row>
         caption={title}
+        expand={expand}
         onRowClick={
           rowLink
             ? (r) => r[rowLink.key] != null && r[rowLink.key] !== "" && router.push(`${rowLink.path}/${encodeURIComponent(String(r[rowLink.key]))}`)
@@ -418,11 +444,7 @@ export function ServerDataTable({
         onSortChange={(s) => byKey.has(s.column) && change({ sort: s.column, dir: s.direction })}
         filters={filters}
         onFilterChange={onFilterChange}
-        onResetFilters={() => {
-          search.cancel();
-          setTyped("");
-          change({ q: "", filters: {}, text: {}, range: {} });
-        }}
+        onResetFilters={() => change({ q: "", filters: {}, text: {}, range: {} })}
         getFilterOptions={(id): FilterOptions => {
           const f = facets[id];
           const c = byKey.get(id)!;
@@ -431,16 +453,6 @@ export function ServerDataTable({
         onFilterOpen={(id) => loadFacet(id, "", 0)}
         onFilterSearch={(id, oq) => loadFacet(id, oq, 0)}
         onFilterMore={(id) => loadFacet(id, facets[id]?.oq ?? "", facets[id]?.options.filter((o) => o.value !== BLANK).length ?? FACET_PAGE)}
-        search={{
-          label: `Search ${title.toLowerCase()}`,
-          value: typed,
-          pending: typed.trim() !== state.q,
-          onChange: (v) => {
-            setTyped(v);
-            search.call(v.trim());
-          },
-          onSubmit: search.flush,
-        }}
         columnVisibility={hidden}
         onColumnVisibilityChange={setHidden}
         loading={loading && !shown.failed}

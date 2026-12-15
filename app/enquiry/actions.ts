@@ -77,7 +77,7 @@ export async function checkMailNowAction() {
     const r = await runMailIngest(db);
     const parts = [`${r.stored} new mail${r.stored === 1 ? "" : "s"}`, `${r.linked} linked`, `${r.created} enquir${r.created === 1 ? "y" : "ies"} created`, `${r.review} to review`];
     if (r.waiting) parts.push(`${r.waiting} waiting${r.ai ? " for the next run" : " (no AI key set)"}`);
-    if (r.retired.length) parts.push(`${r.retired.length} duplicate${r.retired.length === 1 ? "" : "s"} retired`);
+    if (r.paired.length) parts.push(`${r.paired.length} paired with a Smartsheet docket`);
     if (r.errors.length) parts.push(`${r.errors.length} error${r.errors.length === 1 ? "" : "s"}: ${r.errors[0]}`);
     return parts.join(", ");
   });

@@ -2,8 +2,9 @@
 
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
-import { addFiles, removeFile, saveField, saveTitleBlock, type Fail, type GtpUser } from "@/lib/gtp/desk";
+import { addFiles, reloadReal, removeFile, saveField, saveTitleBlock, type Fail, type GtpUser } from "@/lib/gtp/desk";
 import { gtpFileInfo, removeGtpFile } from "@/lib/gtp/files";
+import { readRealGtpSheet } from "@/lib/gtp/real-sheet";
 import { prismaDb } from "@/lib/tender/sql";
 
 // The GTP page's small writes (lib/gtp/desk.ts checks the edit.gtp right on each). The table is read fresh on every view
@@ -26,3 +27,6 @@ export const saveGtpTitleBlock = async (id: string, mode: string, rows: { label:
 /** Records Excel files the browser has just put in the store through /api/gtp/upload. */
 export const addGtpFiles = async (id: string, files: { pathname: string; name: string }[]) => act((user) => addFiles(prismaDb(db), user, id, files, gtpFileInfo));
 export const dropGtpFile = async (attachmentId: string) => act((user) => removeFile(prismaDb(db), user, attachmentId, removeGtpFile));
+
+/** "Reload Real GTPs" (user, 15-Dec-26): the Real GTP list from the GTP sheet now, as the daily job does. */
+export const reloadGtpReal = async () => act((user) => reloadReal(prismaDb(db), user, readRealGtpSheet));

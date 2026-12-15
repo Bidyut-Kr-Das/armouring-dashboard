@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { ask, asker, questionsFor } from "@/lib/assistant/ask";
 import { VIEW_ONLY, viewOnly } from "@/lib/access/roles";
+import { fullAccess } from "@/lib/access/roles";
 
 // The in-app assistant (guided mode): GET = the quick questions of the user's role, POST = one question. Read only.
 
 export async function GET() {
   const user = await asker();
   // ai: the MD may switch AI mode on in the panel (concept §3.2), when its key is set.
-  return Response.json(user ? { signedIn: true, questions: questionsFor(user.role), ai: user.role === "admin" && !!process.env.CLAUDE_API_KEY } : { signedIn: false, questions: [], ai: false });
+  return Response.json(user ? { signedIn: true, questions: questionsFor(user.role), ai: fullAccess(user.role) && !!process.env.CLAUDE_API_KEY } : { signedIn: false, questions: [], ai: false });
 }
 
 const Body = z.object({

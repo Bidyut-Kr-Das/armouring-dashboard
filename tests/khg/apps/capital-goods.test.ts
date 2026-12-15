@@ -219,17 +219,17 @@ describe("Pending", () => {
   const done = pend({ id: "P06", status: "Done" });
   it("type, name, icon and the rotating colour", () => {
     expect([ptOf(reply), ptOf(remind), ptOf(own)]).toEqual(["reply", "remind", "own"]);
-    expect(pItem(reply)).toEqual(["Answer Premium", "🏭", "#d93025"]);
-    expect(pItem(remind)).toEqual(["Reminder – Spooler DIN 500", "🧵", "#1a73e8"]);
-    expect(pItem(appr)).toEqual(["Approve crane RFQ", "🏗️", "#d93025"]); // P17 → colour 1 again (16 colours)
-    expect(pItem(own)).toEqual(["Offer comparison", "📊", "#e37400"]);
+    expect(pItem(reply)).toEqual(["Answer Premium", "", "#d93025"]);
+    expect(pItem(remind)).toEqual(["Reminder – Spooler DIN 500", "", "#1a73e8"]);
+    expect(pItem(appr)).toEqual(["Approve crane RFQ", "", "#d93025"]); // P17 → colour 1 again (16 colours)
+    expect(pItem(own)).toEqual(["Offer comparison", "", "#e37400"]);
   });
   it("decision badge", () => {
-    expect(decOf(held)).toBe("⏸️ On hold");
-    expect(decOf(remind)).toBe("📤 Sent");
-    expect(decOf(pend({ decision: "SEND – confirmed by MD 14-Dec-2026 10:00 – Mail only" }))).toBe('✅ Approved to send – waiting for your final "send" word');
-    expect(decOf(pend({ decision: "REDRAFT WITH MD SUGGESTION – 14-Dec-2026" }))).toBe("💡 Your suggestion given – Claude to redraft");
-    expect(decOf(pend({ status: "Dropped", decision: "SEND" }))).toBe("🗑️ Dropped");
+    expect(decOf(held)).toBe("On hold");
+    expect(decOf(remind)).toBe("Sent");
+    expect(decOf(pend({ decision: "SEND – confirmed by MD 14-Dec-2026 10:00 – Mail only" }))).toBe('Approved to send – waiting for your final "send" word');
+    expect(decOf(pend({ decision: "REDRAFT WITH MD SUGGESTION – 14-Dec-2026" }))).toBe("Your suggestion given – Claude to redraft");
+    expect(decOf(pend({ status: "Dropped", decision: "SEND" }))).toBe("Dropped");
     expect(decOf(own)).toBe("");
   });
   it("the four lists do not overlap and cover every item", () => {
@@ -240,7 +240,7 @@ describe("Pending", () => {
     expect(D.map((x) => x.id)).toEqual(["P05", "P06"]);
     expect(O.map((x) => x.id)).toEqual(["P04"]);
     expect(N.length + W.length + D.length + O.length).toBe(all.length);
-    expect([mainLabel(reply), mainLabel(appr), mainLabel(all[6]), mainLabel(own)]).toEqual(["💬 Answer", "✅ Approve", "👉 Decide", "Open"]);
+    expect([mainLabel(reply), mainLabel(appr), mainLabel(all[6]), mainLabel(own)]).toEqual(["Answer", "Approve", "Decide", "Open"]);
     expect(needsMd(held)).toBe(false);
   });
   it("reads a row by header name", () => {

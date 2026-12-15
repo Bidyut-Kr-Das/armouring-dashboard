@@ -6,7 +6,7 @@ import { CLEAR_EDIT } from "@/lib/tables/defs-tender";
 import { allocatedToOptions } from "@/lib/tender/enquiry-detail";
 import { readAssignedCounts } from "@/lib/tender/enquiry-edit";
 import { prismaDb } from "@/lib/tender/sql";
-import { EnquiriesTable } from "./_tables";
+import { EnquiriesReadTable, EnquiriesTable } from "./_tables";
 import type { TableName } from "@/lib/tables/defs";
 import { TENDER_PAGES, tenderPage, type TenderStage } from "@/lib/tender/pages";
 import { requireFlowUser } from "../flow/_auth";
@@ -45,7 +45,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   };
   // Those who may edit edit in the rows, as in laser-tender's list; everyone else reads the same table.
   // "Draft costing" on the rows needs the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts): the admin, who may also edit.
-  const table = mayEditRows ? <EnquiriesTable props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} /> : <ServerTable {...options} />;
+  const table = mayEditRows ? <EnquiriesTable props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} /> : enquiries ? <EnquiriesReadTable props={await tableProps(options)} /> : <ServerTable {...options} />;
   return (
     <FlowFrame>
       <FlowPage title={page.label} subtitle={(await readPageSummaries(db))[summaryKey(page)] ?? page.summary} updated={(await deskFreshness(db, page.table)) || undefined} actions={mayEdit ? <><RefreshButton /><AllocateButton /></> : undefined}>
@@ -65,7 +65,7 @@ const ALL = "*";
  */
 async function AssignedTenders({ path, current }: { path: string; current: string }) {
   const { unallocated, people } = await readAssignedCounts(prismaDb(db));
-  const option = (value: string, label: string, count: number) => ({ value, label: `${label} ${count.toLocaleString("en-IN")}`, href: `${path}?allocatedTo=${encodeURIComponent(value)}` });
+  const option = (value: string, label: string, count: number) => ({ value, label, count, href: `${path}?allocatedTo=${encodeURIComponent(value)}` });
   return (
     <LinkSwitch
       label="Assigned tenders by person"

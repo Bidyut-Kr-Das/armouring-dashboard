@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { AuthShell, FormError } from "@/components/auth-shell";
 import { Button } from "@/components/ui/button";
 import { redirectAllowed, sign } from "@/lib/mcp/oauth";
+import { fullAccess } from "@/lib/access/roles";
 
 // Reads searchParams and the session at request time; render on the server instead of prerendering a shell.
 export const instant = false;
@@ -18,7 +19,7 @@ async function allow(ask: Ask) {
   "use server";
   // Checked again here: a server action can be called without the page.
   const session = await auth();
-  if (session?.user.role !== "admin" || !valid(ask)) redirect("/login");
+  if (!session || !fullAccess(session.user.role) || !valid(ask)) redirect("/login");
   const back = new URL(ask.redirect_uri);
   back.searchParams.set("code", sign("code", session.user.id, { cc: ask.code_challenge, ru: ask.redirect_uri, cid: ask.client_id }));
   if (ask.state) back.searchParams.set("state", ask.state);
@@ -50,7 +51,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
     const here = "/oauth/authorize?" + new URLSearchParams(ask as Record<string, string>).toString();
     redirect("/login?callbackUrl=" + encodeURIComponent(here));
   }
-  if (session.user.role !== "admin") {
+  if (!fullAccess(session.user.role)) {
     return (
       <AuthShell title="Cannot connect" subtitle="MD rules for Claude">
         <FormError>Only an admin can connect Claude to the MD rules. You are signed in as {session.user.email}.</FormError>

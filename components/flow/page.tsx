@@ -12,23 +12,28 @@ export function FlowPage({ title, subtitle, updated, back, actions, children }: 
   );
 }
 
-/** A segmented row of links (period, grouping, filters): plain links, so it works without JavaScript. */
-export function LinkSwitch({ label, options, current }: { label: string; options: { value: string; label: string; href: string }[]; current: string }) {
+/**
+ * A row of filter badges (period, grouping, person): plain links, so it works without JavaScript. The chosen one is
+ * tinted blue with a blue border, never a solid fill (user, 15-Dec-26: badges, not tabs). `count` shows as its own chip.
+ */
+export function LinkSwitch({ label, options, current }: { label: string; options: { value: string; label: string; href: string; count?: number }[]; current: string }) {
   return (
-    <nav aria-label={label} className="inline-flex flex-wrap items-center gap-1.5">
-      <span className="text-label text-ink-2">{label}</span>
-      <span className="inline-flex flex-wrap gap-0.5 rounded-control bg-ground p-0.5">
-        {options.map((o) => (
+    <nav aria-label={label} className="flex flex-wrap items-center gap-1.5">
+      <span className="mr-1 text-label font-medium text-ink-2">{label}</span>
+      {options.map((o) => {
+        const on = o.value === current;
+        return (
           <Link
             key={o.value}
             href={o.href}
-            aria-current={o.value === current ? "true" : undefined}
-            className={`inline-flex h-7 items-center rounded-control px-2.5 text-label ${o.value === current ? "bg-surface font-semibold text-ink shadow-sm" : "text-ink-2 hover:text-ink"}`}
+            aria-current={on ? "true" : undefined}
+            className={`press ease-move inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-label ${on ? "border-accent bg-accent-soft font-semibold text-accent-ink" : "border-line bg-surface text-ink-2 hover:border-accent hover:text-accent-ink"}`}
           >
             {o.label}
+            {o.count !== undefined && <span className={`num rounded-full px-1.5 text-xs font-semibold ${on ? "bg-surface text-accent-ink" : "bg-hover text-ink"}`}>{o.count.toLocaleString("en-IN")}</span>}
           </Link>
-        ))}
-      </span>
+        );
+      })}
     </nav>
   );
 }

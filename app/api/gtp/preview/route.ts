@@ -1,13 +1,13 @@
 import { connection } from "next/server";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
-import { attachmentUrl } from "@/lib/gtp/auto/sources";
+import { driveFileBytes } from "@/lib/gtp/real-sheet";
 import { realGtpFile } from "@/lib/gtp/desk";
-import { readCapped, realPreview } from "@/lib/gtp/preview";
+import { realPreview } from "@/lib/gtp/preview";
 import { prismaDb } from "@/lib/tender/sql";
 
-// GET /api/gtp/preview?id=<Smartsheet attachment id>: one "Real GTP" file for the preview window of the GTP page.
-// Our server reads the file from Smartsheet and answers from our own origin: a PDF or an image as it is (inline), a
+// GET /api/gtp/preview?id=<Drive file id of a Real GTP>: one "Real GTP" file for the preview window of the GTP page.
+// Our server reads the file from Drive (the app's service account) and answers from our own origin: a PDF or an image as it is (inline), a
 // .docx as { html }, anything else or anything too large as { error } (the window then offers the download).
 // Signed-in users; only files the daily job listed. Read-only.
 export const maxDuration = 60;
@@ -20,13 +20,7 @@ export async function GET(request: Request) {
   try {
     const file = await realGtpFile(prismaDb(db), (await auth())?.user, id);
     if (!file.ok) return json({ error: file.error }, file.status);
-    const out = await realPreview(file.name, async (max) => {
-      const url = await attachmentUrl(id); // a fresh link each time: Smartsheet's expire in minutes
-      if (!url) throw new Error("Attachment not found in Smartsheet");
-      const res = await fetch(url, { signal: AbortSignal.timeout(40_000) });
-      if (!res.ok) throw new Error(`Download failed (${res.status})`);
-      return readCapped(res, max);
-    });
+    const out = await realPreview(file.name, (max) => driveFileBytes(id, max));
     if ("error" in out) return json({ error: out.error }, out.status);
     if ("html" in out) return json({ html: out.html });
     const asciiName = file.name.replace(/[^\x20-\x7E]|["\\]/g, "_");
@@ -40,6 +34,6 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     console.error("[GTP] preview:", error);
-    return json({ error: error instanceof Error ? error.message : "Smartsheet could not be read" }, 502);
+    return json({ error: error instanceof Error ? error.message : "The file could not be read from Drive" }, 502);
   }
 }

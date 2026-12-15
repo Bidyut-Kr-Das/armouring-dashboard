@@ -17,10 +17,13 @@ let memo: { key: string; value: HtLoad } | null = null;
  * Worked out per request from small reads; the same inputs give the same plan, kept until any of them changes. `d0`:
  * the first plan day (default the plant's today); a card made again on the same data keeps the day of that data.
  */
-export async function loadHtPlan(now = new Date(), d0Of?: string): Promise<HtLoad> {
+export async function loadHtPlan(now = new Date(), d0Of?: string, at?: Date): Promise<HtLoad> {
   const db = dbFor("dhulagori");
   const [inp, appLots, appOrders, counts, sheetRow, trRow] = await Promise.all([
-    db.setting.findUnique({ where: { key: PP_HT_INPUT }, select: { value: true, updatedAt: true } }),
+    // `at`: the HT input in force then (the newest stored read taken at or before it), else the latest.
+    at
+      ? db.sourceSnapshot.findFirst({ where: { takenAt: { lte: at } }, orderBy: { takenAt: "desc" }, select: { data: true, takenAt: true } }).then((s) => s && { value: s.data, updatedAt: s.takenAt })
+      : db.setting.findUnique({ where: { key: PP_HT_INPUT }, select: { value: true, updatedAt: true } }),
     db.kgpLot.findMany({ select: { lotNo: true, runOrder: true, approvedByMd: true } }),
     db.kgpOrder.findMany({ select: { prodOrder: true, lotNo: true, runOrderInLot: true } }),
     ppCounts(db),
@@ -28,8 +31,7 @@ export async function loadHtPlan(now = new Date(), d0Of?: string): Promise<HtLoa
     db.setting.findUnique({ where: { key: PP_KGP_TRANSFERS }, select: { value: true } }),
   ]);
   const tr = (trRow?.value ?? null) as KgpTransfers | null;
-  const transfers = tr?.readAt ? tr.items : null;
-  const sheet = (sheetRow?.value ?? null) as SheetLots | null;
+    const sheet = (sheetRow?.value ?? null) as SheetLots | null;
   const fromSheet = !!sheet?.readAt;
   const lots = fromSheet ? sheet.lots : appLots;
   const orders = fromSheet ? sheet.orders : appOrders;
@@ -40,7 +42,8 @@ export async function loadHtPlan(now = new Date(), d0Of?: string): Promise<HtLoa
   const input = inp.value as unknown as HtInput;
   const key = JSON.stringify([inp.updatedAt, lots, orders, counts, d0, tr?.readAt]);
   if (memo?.key === key) return memo.value;
-  const value: HtLoad = { ...base, pulledAt: input.pulledAt, input, plan: planHt({ input, lots, orders, counts, d0, transfers }) };
+  const value: HtLoad = { ...base, pulledAt: input.pulledAt, input, plan: planHt({ input, lots, orders, counts, d0 }) };
+  // J4 (MD, 15-Dec-26): Kharagpur core is taken as available; the transfer-challan feed (developer's own rule) is not used.
   memo = { key, value };
   return value;
 }

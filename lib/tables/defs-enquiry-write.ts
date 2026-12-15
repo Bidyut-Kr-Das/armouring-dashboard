@@ -15,12 +15,13 @@ export const ENQUIRY_WRITE_TABLES = {
       SELECT docket_no AS "docket", party_name AS "party", to_char(enquiry_date, 'YYYY-MM-DD') AS "enquiryDate", email_subject AS "subject",
              enquiry_status AS "status", created_by AS "createdBy", to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI') AS "created",
              -- the mirror to Smartsheet is not switched on (not ported): every row made here reads "Not sent"
-             CASE WHEN docket_no LIKE 'PENDING-%' THEN 'Not sent to Smartsheet (temporary docket)' WHEN mirrored_at IS NULL THEN 'Not sent to Smartsheet'
+             CASE WHEN nullif(btrim(smartsheet_docket_no), '') IS NOT NULL THEN 'Also in Smartsheet as ' || smartsheet_docket_no
+                  WHEN docket_no LIKE 'PENDING-%' THEN 'Not sent to Smartsheet (temporary docket)' WHEN mirrored_at IS NULL THEN 'Not in Smartsheet yet'
                   ELSE 'Sent to Smartsheet ' || to_char(mirrored_at AT TIME ZONE 'Asia/Kolkata', 'DD-Mon-YYYY HH24:MI') END AS "smartsheet"
       FROM enquiry WHERE master = 'dashboard' AND deleted_at IS NULL) t`,
     columns: [
-      text("docket", "Docket"),
-      text("party", "Party"),
+      text("docket", "Docket", { copy: true }),
+      text("party", "Party", { copy: true }),
       { key: "enquiryDate", label: "Enquiry date", kind: "day" },
       text("subject", "Subject"),
       text("status", "Status"),

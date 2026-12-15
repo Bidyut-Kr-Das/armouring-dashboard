@@ -17,8 +17,8 @@ export type SheetKind = "sales_enquiry" | "item_list";
 export interface ColMap {
   index: number;
   smartsheet_title: string;
-  smartsheet_column_id: string;
-  smartsheet_type: string;
+  smartsheet_column_id: string | null;
+  smartsheet_type: string | null;
   system_column: string | null;
   db_column: string;
   pg_type: string;
@@ -26,6 +26,10 @@ export interface ColMap {
   hidden: boolean;
   owner_hint: string | null;
   formula?: boolean;
+  /** Column that exists only in the app (no Smartsheet column): the Smartsheet import never writes it. */
+  app_only?: boolean;
+  /** Label shown in the app when it differs from the Smartsheet title (the import still matches on smartsheet_title). */
+  display_title?: string;
 }
 
 // laser-tender sync/lib.ts:34

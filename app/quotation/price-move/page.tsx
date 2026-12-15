@@ -16,6 +16,7 @@ import { FlowFrame } from "../../flow/_frame";
 import { addQuoteAction, decideDraftAction, saveRulesAction, saveSettingsAction } from "./actions";
 import { QuotesTable } from "./_quotes-table";
 import { PATH } from "./shared";
+import { fullAccess } from "@/lib/access/roles";
 
 // Quotation and Cost > Price-move trigger, ported from laser-tender app/quotations/price-move/page.tsx (eeec942).
 // Any signed-in reader opens a quotation (?id=) to see the full calculation; nothing is sent to them.
@@ -32,7 +33,7 @@ export default async function PriceMovePage({ searchParams }: { searchParams: Pr
   await connection();
   const sp = await searchParams;
   const user = await requireFlowUser(PATH);
-  const admin = user.role === "admin";
+  const admin = fullAccess(user.role);
   const page = tenderPage("quotation", "price-move");
   const today = plantToday();
   const { settings, rules, quotes, drafts, al, alDate, alError } = await priceMoveView(today);

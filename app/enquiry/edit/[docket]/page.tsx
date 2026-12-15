@@ -75,7 +75,8 @@ export default async function EditEnquiryPage({ params, searchParams }: { params
 
   return shell(
     <>
-      {docket.startsWith("PENDING-") && <Notice>Temporary docket number. The enquiry keeps it: sending enquiries made here to Smartsheet, which issues the real number, is not switched on.</Notice>}
+      {docket.startsWith("PENDING-") && <Notice>Old temporary docket number, made before the app issued its own numbers (ENQ-n-yy-yy-A).</Notice>}
+      {/-A$/.test(docket) && <Notice>App docket number (suffix -A). During the parallel run the Smartsheet number of the same enquiry is shown beside it in the Enquiries list.</Notice>}
       {fromMail && (
         <Notice>Created automatically from the enquiry mail. Each filled field says where its value came from; fields marked &quot;please check&quot; were read with low confidence or could not be found.</Notice>
       )}

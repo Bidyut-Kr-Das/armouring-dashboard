@@ -1,7 +1,7 @@
 {
   "ruleset": "Poly Park Club & Run",
-  "version": "1.0",
-  "date": "2026-12-08",
+  "version": "1.1",
+  "date": "2026-12-15",
   "approved_by": "Deepak Goel (MD)",
   "sheet": {
     "name": "Poly Park Production Lots – Club & Run Together (Draft, KGP rules)"
@@ -46,7 +46,7 @@
     "to_confirm": "a value written 'to confirm by MD' is not yet decided - do not invent a number",
     "condition": "null in this set: the rule is checked from rule_text and values"
   },
-  "rule_count": 48,
+  "rule_count": 45,
   "rules": [
     {
       "rule_id": "PCR-A-01",
@@ -247,15 +247,15 @@
     {
       "rule_id": "PCR-D-03",
       "section": "Lot clubbing checks",
-      "title": "L series and SP series never mixed",
-      "rule_text": "L series and SP series are never mixed in one lot.",
+      "title": "General and IS conductor never mixed",
+      "rule_text": "General (normal) and IS conductor are never mixed in one lot. Read from the conductor name of the order in SFG: \"GENERAL\" = normal, \"IS\" = IS. Not from the MC series (L / SP).",
       "rule_type": "lot_check",
       "applies_to": "order",
       "condition": null,
       "on_fail": "block",
       "message_on_fail": "L series and SP series cannot be in one lot.",
       "override_by": null,
-      "source_date": "2026-12-08",
+      "source_date": "2026-12-15",
       "active": true
     },
     {
@@ -268,20 +268,6 @@
       "condition": null,
       "on_fail": "block",
       "message_on_fail": "Small and big cable cannot be in one lot.",
-      "override_by": null,
-      "source_date": "2026-12-08",
-      "active": true
-    },
-    {
-      "rule_id": "PCR-D-05",
-      "section": "Lot clubbing checks",
-      "title": "One kind of insulation per lot",
-      "rule_text": "One kind of insulation per lot.",
-      "rule_type": "lot_check",
-      "applies_to": "order",
-      "condition": null,
-      "on_fail": "block",
-      "message_on_fail": "A lot holds one kind of insulation only.",
       "override_by": null,
       "source_date": "2026-12-08",
       "active": true
@@ -335,7 +321,7 @@
       "rule_id": "PCR-E-01",
       "section": "Lot size limits (HT)",
       "title": "Poly Park armouring rates",
-      "rule_text": "Poly Park armouring rates: wire about 5 km a day, strip about 7–8 km a day.",
+      "rule_text": "Armouring rates, planned at rule rate: Armouring No-1 and No-4 wire 5 km/day, strip 7 km/day; Armouring No-6 and Multistrand 6 15 km/day, wire and strip.",
       "rule_type": "info",
       "applies_to": "lot",
       "condition": null,
@@ -347,7 +333,7 @@
         "strip_km_per_day_max": 8
       },
       "override_by": null,
-      "source_date": "2026-12-08",
+      "source_date": "2026-12-15",
       "active": true
     },
     {
@@ -558,20 +544,6 @@
       "active": true
     },
     {
-      "rule_id": "PCR-H-03",
-      "section": "Armouring machine rules",
-      "title": "Club on No-4 when it runs the same strip",
-      "rule_text": "Club rule: if No-4 is already running a strip size, an item on the same strip that could run on No-1 is clubbed with it on No-4.",
-      "rule_type": "override",
-      "applies_to": "lot",
-      "condition": null,
-      "on_fail": null,
-      "message_on_fail": null,
-      "override_by": null,
-      "source_date": "2026-12-08",
-      "active": true
-    },
-    {
       "rule_id": "PCR-H-04",
       "section": "Armouring machine rules",
       "title": "Lots split only by machine are merged",
@@ -695,28 +667,6 @@
       "active": true
     },
     {
-      "rule_id": "PCR-J-03",
-      "section": "Feed, leftover and approval",
-      "title": "Lots approved one by one",
-      "rule_text": "Approval: lots are approved one by one. First approvals on Armouring No-4 in this priority: PP-002, PP-007, PP-012, PP-006.",
-      "rule_type": "info",
-      "applies_to": "lot",
-      "condition": null,
-      "on_fail": null,
-      "message_on_fail": null,
-      "values": {
-        "first_approvals_no_4": [
-          "PP-002",
-          "PP-007",
-          "PP-012",
-          "PP-006"
-        ]
-      },
-      "override_by": null,
-      "source_date": "2026-12-08",
-      "active": true
-    },
-    {
       "rule_id": "PCR-J-04",
       "section": "Feed, leftover and approval",
       "title": "Approved lots as an HTML card",
@@ -772,5 +722,6 @@
       "source_date": "2026-12-08",
       "active": true
     }
-  ]
+  ],
+  "changes_1_1": "MD approved, 15-Dec-26: PCR-D-03 = General / IS from the SFG conductor name; PCR-E-01 rates updated; PCR-D-05, PCR-H-03, PCR-J-03 removed (replaced by B1 of 09-Dec-26 and A5 of 14-Dec-26). Database: scripts/polypark-rules-15dec26.ts."
 }

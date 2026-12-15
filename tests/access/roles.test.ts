@@ -24,7 +24,6 @@ describe("roles and permissions (draft)", () => {
       technical: ["edit.itemProposal", "edit.gtp", "view.costing"],
       tender: ["edit.tender", "view.costing"],
       enquiry: ["edit.enquiry", "edit.marketingInput"],
-      it: ["edit.connections", "edit.system"],
     };
     for (const [role, list] of Object.entries(has)) {
       for (const p of list) expect(can(u(role), p), `${role} ${p}`).toBe(true);
@@ -33,20 +32,21 @@ describe("roles and permissions (draft)", () => {
     expect(can(u("quotation"), "edit.costing")).toBe(false);
     expect(can(u("technical"), "edit.costing")).toBe(false);
     expect(can(u("enquiry"), "view.costing")).toBe(false);
-    expect(can(u("it"), "edit.costing")).toBe(false);
+    expect(can(u("developer"), "edit.costing")).toBe(true);
   });
 
   it("settings and thresholds are the admin's only", () => {
-    expect(rolesWith("edit.settings")).toEqual(["admin"]);
-    expect(rolesWith("approve")).toEqual(["admin"]);
-    expect(rolesWith("edit.users")).toEqual(["admin"]);
-    expect(rolesWith("view.usage")).toEqual(["admin", "director"]);
-    expect(rolesWith("edit.connections")).toEqual(["admin", "it"]);
+    // and the developers', who code the app (Puja 15-Dec-26)
+    expect(rolesWith("edit.settings")).toEqual(["admin", "developer"]);
+    expect(rolesWith("approve")).toEqual(["admin", "developer"]);
+    expect(rolesWith("edit.users")).toEqual(["admin", "developer"]);
+    expect(rolesWith("view.usage")).toEqual(["admin", "director", "developer"]);
+    expect(rolesWith("edit.connections")).toEqual(["admin", "developer"]);
   });
 
   it("the asset role sees car maintenance only (laser-tender ASSET)", () => {
     expect(permissionsOf("asset")).toEqual(["view.asset"]);
-    expect(rolesWith("view.asset")).toEqual(["admin", "asset"]);
+    expect(rolesWith("view.asset")).toEqual(["admin", "developer", "asset"]);
     expect(onlyPath("asset")).toBe("/asset");
     expect(onlyPath("cards")).toBe("/dhulagori/cards");
     expect(permissionsOf("cards")).toEqual([]);
@@ -102,7 +102,7 @@ describe("roles and permissions (draft)", () => {
   });
 
   it("the usage table is for those who may view the log", () => {
-    expect(MISC_TABLES["admin-usage"].roles).toEqual(["admin", "director"]);
+    expect(MISC_TABLES["admin-usage"].roles).toEqual(["admin", "director", "developer"]);
   });
 
   it("says which permission is missing", () => {

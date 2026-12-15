@@ -5,7 +5,9 @@ import countries from './countries.json' with { type: 'json' };
 import { coerce, inTransaction, loadColumns, type Db, type SheetKind } from './sql.ts';
 
 const TABLE = { sales_enquiry: { table: 'enquiry', pk: 'docket_no' }, item_list: { table: 'enquiry_item', pk: 'id' } } as const;
-const BIG_LISTS: Record<string, string> = { party_name: 'parties', utility: 'utilities', propose_erp_item: 'erp_items', country: 'countries' };
+const BIG_LISTS: Record<string, string> = { party_name: 'parties', utility: 'utilities', propose_erp_item: 'erp_items', country: 'countries', offer_basis: 'offer_basis', pv_formula: 'pv_formula', gtp_required: 'doc_required', csd_required: 'doc_required', dd_required: 'doc_required' };
+// Fixed lists of the app-only PV columns (Puja, 15-Dec-26).
+const FIXED_LISTS: Record<string, string[]> = { offer_basis: ['FIRM', 'VARIABLE'], pv_formula: ['IEEMA', 'CACMAI', 'OTHER'], doc_required: ['Required', 'Not required'] };
 // owner_hint is parsed from "(...)" in the title. 'Debosmita Nath' is not a section either: her fields (enquiry date, party, email, subject,
 // reference no) are the ones the enquiry mail fills, so they sit in General (guideline 27 Nov 2026, section 3.1).
 const NOT_AN_OWNER = new Set(['ALL', '1', 'TS ATTACHED', 'GTP ATTACHED', 'NO ERP CODE', 'BOM & LG %', 'Debosmita Nath']);
@@ -33,7 +35,7 @@ function groupOf(hint: string | null): string {
 export function formFields(kind: SheetKind): FormField[] {
   return editable(kind).map(c => ({
     name: c.db_column,
-    label: c.smartsheet_title.replace(/\s+/g, ' ').trim(),
+    label: (c.display_title ?? c.smartsheet_title).replace(/\s+/g, ' ').trim(),
     type: c.pg_type === 'boolean' ? 'checkbox' : c.pg_type === 'date' ? 'date' : c.pg_type === 'numeric' || c.pg_type === 'integer' ? 'number' : 'text',
     picklist: c.is_picklist ? BIG_LISTS[c.db_column] ?? `${kind}.${c.smartsheet_title}` : null,
     group: groupOf(c.owner_hint),
@@ -69,7 +71,7 @@ async function insertRow(db: Db, kind: SheetKind, vals: [string, unknown][], fix
   const names = [...set.map(([k]) => k), 'master'];
   const exprs = [...set.map((_, i) => `$${i + 1}`), `'dashboard'`];
   for (const c of stamps(kind, 'CREATED')) { names.push(c.db_column); exprs.push(c.system_column!.endsWith('_BY') ? `$${set.length}` : 'now()'); }
-  if (kind === 'sales_enquiry') { names.push('docket_no'); exprs.push('next_pending_docket_no()'); } // laser-tender: Smartsheet issues the real docket via the mirror – not ported, the PENDING number stays
+  if (kind === 'sales_enquiry') { names.push('docket_no'); exprs.push('next_app_docket_no()'); } // app docket series ENQ-<n>-<fy>-A (migration 20261215160000_app_docket_series)
   const r = await db.query(`INSERT INTO ${table} (${names.join(', ')}) VALUES (${exprs.join(', ')}) RETURNING ${pk}::text AS pk`, set.map(([, v]) => v));
   await audit(db, actor, 'INSERT', table, r.rows[0].pk, Object.fromEntries(vals.map(([k, v]) => [k, { old: null, new: v }])));
   return r.rows[0].pk;
@@ -124,11 +126,19 @@ const filled = (vals: [string, unknown][]) => {
 
 export async function createEnquiry(db: Db, values: Values, actor: string): Promise<{ docketNo: string }> {
   const vals = filled(prepare('sales_enquiry', values));
-  return inTransaction(db, async () => ({ docketNo: await insertRow(db, 'sales_enquiry', vals, [], actor) }));
+  return inTransaction(db, async () => {
+    const docketNo = await insertRow(db, 'sales_enquiry', vals, [], actor);
+    // account holder + contact list from the party master (latest enquiry of the party), difference in days (migration 20261215160000)
+    await db.query('SELECT fill_app_enquiry_derived($1)', [docketNo]);
+    return { docketNo };
+  });
 }
 
 export async function updateEnquiry(db: Db, docketNo: string, values: Values, actor: string): Promise<{ docketNo: string; changed: string[] }> {
-  return { docketNo, changed: await updateRow(db, 'sales_enquiry', String(docketNo), values, actor) };
+  const changed = await updateRow(db, 'sales_enquiry', String(docketNo), values, actor);
+  if (changed.some(c => c === 'party_name' || c === 'enquiry_date' || c === 'utility')) await db.query('SELECT fill_app_enquiry_derived($1, $2)', [String(docketNo), changed.includes('party_name')]);
+  if (changed.some(c => c === 'enquiry_status' || c === 'quotation_no')) await db.query('SELECT fill_app_item_derived($1)', [String(docketNo)]);
+  return { docketNo, changed };
 }
 
 export async function addItem(db: Db, docketNo: string, values: Values, actor: string): Promise<{ id: string }> {
@@ -139,7 +149,11 @@ export async function addItem(db: Db, docketNo: string, values: Values, actor: s
     const e = await db.query('SELECT 1 FROM enquiry WHERE docket_no = $1 AND deleted_at IS NULL FOR UPDATE', [String(docketNo)]);
     if (!e.rows[0]) throw new Error(`Enquiry ${docketNo} not found`);
     await assertNoDuplicate(db, String(docketNo), v.party_item_name, v.propose_erp_item, '');
-    return { id: await insertRow(db, 'item_list', vals, [['docket_no', String(docketNo)], ['item_list', 'new']], actor) };
+    const id = await insertRow(db, 'item_list', vals, [['docket_no', String(docketNo)], ['item_list', 'new']], actor);
+    // enquiry status, quotation no. and std length on the line; duplicate check of the docket (migration 20261215160000)
+    await db.query('SELECT fill_app_item_derived($1)', [String(docketNo)]);
+    await db.query('SELECT fill_app_enquiry_derived($1)', [String(docketNo)]);
+    return { id };
   });
 }
 
@@ -150,6 +164,13 @@ export async function updateItem(db: Db, id: string | number, values: Values, ac
     const next = (k: string) => (changes[k] ? changes[k].new : row[k]);
     await assertNoDuplicate(db, row.docket_no, next('party_item_name'), next('propose_erp_item'), key);
   });
+  // a base date typed on the screen says who typed it, unless the source was typed too
+  if (changed.includes('base_date') && !changed.includes('base_date_source'))
+    await db.query(`UPDATE enquiry_item SET base_date_source = CASE WHEN base_date IS NULL THEN NULL ELSE $2 END WHERE id::text = $1`, [key, `typed by ${actor}`]);
+  if (changed.some(c => c === 'propose_erp_item' || c === 'party_item_name')) {
+    const d = (await db.query('SELECT docket_no FROM enquiry_item WHERE id::text = $1', [key])).rows[0]?.docket_no;
+    if (d) { await db.query('SELECT fill_app_item_derived($1)', [d]); await db.query('SELECT fill_app_enquiry_derived($1)', [d]); }
+  }
   return { id: key, changed };
 }
 
@@ -174,8 +195,14 @@ export async function picklistOptions(db: Db, keys: string[]): Promise<Record<st
   const col = async (key: string, sql: string) => { if (keys.includes(key)) out[key] = (await db.query(sql)).rows.map(r => r.v); };
   await col('parties', 'SELECT name AS v FROM ref_party WHERE active ORDER BY name');
   await col('utilities', 'SELECT name AS v FROM ref_utility WHERE active ORDER BY name');
-  await col('erp_items', 'SELECT label AS v FROM ref_erp_item WHERE active ORDER BY label');
+  // Item dropdown (Puja, 15-Dec-26): items that have a BOM in MASTER BOM ACTUAL (NON CHAIN BOM, by FG item code) come first,
+  // then the rest of the ERP item list, so an item without a BOM can still be picked.
+  await col('erp_items', `SELECT r.label AS v FROM ref_erp_item r
+      LEFT JOIN (SELECT DISTINCT upper(btrim(coalesce(data->>'FG Item', data->>'FG ITEM'))) AS code FROM sheet_snapshot
+                  WHERE sheet_key = 'MASTER_BOM_ACTUAL' AND tab_name = 'NON CHAIN BOM') b ON b.code = upper(btrim(r.code))
+     WHERE r.active ORDER BY (b.code IS NULL), r.label`);
   if (keys.includes('countries')) out.countries = countries; // not seeded into a table (sync/seed.ts)
+  for (const [k, v] of Object.entries(FIXED_LISTS)) if (keys.includes(k)) out[k] = v;
   const small = keys.filter(k => !(k in out));
   if (small.length) {
     const r = await db.query('SELECT list_key, value FROM ref_picklist WHERE list_key = ANY($1) ORDER BY list_key, sort_order', [small]);

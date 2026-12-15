@@ -1,5 +1,5 @@
 import { z, ZodError } from "zod";
-import { onlyPath } from "../access/roles.ts";
+import { fullAccess, onlyPath } from "../access/roles.ts";
 import { FILTER_KINDS, isTableName, TABLES, withColumns, type ColumnDef, type TableDef } from "./defs.ts";
 import { parseTableParams, requestText } from "./params.ts";
 import type { fetchFacet, fetchRows, QueryEnv } from "./query.ts";
@@ -23,7 +23,7 @@ export async function mayRead(def: TableDef, role?: () => Promise<string | null>
   if (!def.roles) return true;
   const r = role ? await role() : null;
   // [] = any signed-in reader, except a role kept to one desk (asset): it reads only tables that name it.
-  return r !== null && (def.roles.length === 0 ? !onlyPath(r) : def.roles.includes(r));
+  return r !== null && (def.roles.length === 0 ? !onlyPath(r) : fullAccess(r) || def.roles.includes(r));
 }
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });

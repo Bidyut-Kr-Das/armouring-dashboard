@@ -17,6 +17,7 @@ import { Panel, Stat } from "@/components/ui/panel";
 import { Empty } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { plantOf } from "@/lib/plant-request";
+import { fullAccess } from "@/lib/access/roles";
 
 // Club & Run plan view (plan of 23-Nov, Part 3): which lot runs, which is next, when each order is ready.
 export const metadata = { title: "Club & Run – Plan" };
@@ -43,7 +44,7 @@ export default async function ClubRunPlanPage({ params, searchParams }: { params
   const plant = await plantOf(params);
   const db = dbFor(plant);
   const [sp, session, data] = await Promise.all([searchParams, auth(), clubData(plant)]);
-  const isMd = session?.user?.role === "admin";
+  const isMd = fullAccess(session?.user?.role);
   const { today, views, etas, plan, issue } = data;
   // The day's snapshot is written after the page is sent, so no one waits on it.
   after(() => storeEtas(db, today, etas));

@@ -48,8 +48,12 @@ export interface ClientFormatRow {
 
 type ParamDef = [key: string, particulars: string, unit: string];
 
+/** Laser's name and works, as its own GTPs give them (user, 15-Dec-26). */
+export const MANUFACTURER =
+  "LASER POWER & INFRA PVT LTD WORKS 1: -NH-6, POLY PARK, DHULOGORI, HOWRAH-711302, WEST BENGAL (INDIA) WORKS 2: VIDYASAGAR INDUSTRIAL PARK, KHARAGPUR, PASCHIM MEDINIPUR, WEST BENGAL- 721301";
+
 const CABLE_PARAMS: ParamDef[] = [
-  ["manufacturer", "Name of manufacturer", ""],
+  ["manufacturer", "Name & Address of the manufacturer", ""],
   ["standard", "Applicable standard", ""],
   ["type", "Type / designation of cable", ""],
   ["kv", "Rated voltage", ""],
@@ -84,7 +88,7 @@ const CABLE_PARAMS: ParamDef[] = [
 ];
 
 const CONDUCTOR_PARAMS: ParamDef[] = [
-  ["manufacturer", "Name of manufacturer", ""],
+  ["manufacturer", "Name & Address of the manufacturer", ""],
   ["standard", "Applicable standard", ""],
   ["code_name", "Code name / size of conductor", ""],
   ["stranding", "Stranding: no. of wires / wire diameter", "Nos. / mm"],
@@ -197,7 +201,8 @@ function fill(key: string, d: ItemData, now: number): Fill | undefined {
 
   switch (key) {
     case "manufacturer":
-      return { value: "Laser Power & Infra Limited", sourceType: "CONSTANT", sourceRef: "Company name" };
+      // As Laser writes it in its own GTPs (user, 15-Dec-26).
+      return { value: MANUFACTURER, sourceType: "CONSTANT", sourceRef: "Company name and works" };
     case "standard": {
       const value = defaultStandard(family);
       return value ? { value, sourceType: "CONSTANT", sourceRef: "By item type (spec v1.1 §4.1)" } : undefined;
@@ -379,13 +384,14 @@ const cell = (text: string, extra: Partial<GTPCell> = {}): GTPCell =>
 
 /**
  * One table per item. "client": Sl. no., particulars, unit and the values that are OK to print.
- * "internal": every value with its source, the tender requirement and its status.
+ * "internal": every value with its source and the tender requirement. Never a Status column: the Real GTP has none (user, 15-Dec-26);
+ * a value with no source shows why in the Source cell.
  */
 export function toTables(items: GtpItem[], mode: "client" | "internal"): GTPTable[] {
   const internal = mode === "internal";
-  const headers = ["Sl. No.", "Particulars", "Unit", "Guaranteed Value", ...(internal ? ["Source", "Tender Requirement", "Status"] : [])];
+  const headers = ["Sl. No.", "Particulars", "Unit", "Guaranteed Value", ...(internal ? ["Source", "Tender Requirement"] : [])];
   // v1.0 layout: Sl. no. 8 %, Particulars 52 %, Unit 12 %, Guaranteed value 28 %.
-  const columnWidths = internal ? [5, 26, 8, 20, 24, 24, 16] : [8, 52, 12, 28];
+  const columnWidths = internal ? [6, 30, 8, 22, 17, 17] : [8, 52, 12, 28];
 
   return items.map((item, index) => ({
     sheetName: `Item ${index + 1}`,
@@ -406,9 +412,8 @@ export function toTables(items: GtpItem[], mode: "client" | "internal"): GTPTabl
           cell(internal || v.status === "OK" ? v.value : ""),
           ...(internal
             ? [
-                cell(v.sourceType ? `${v.sourceType}: ${v.sourceRef ?? ""}` : ""),
+                cell(v.sourceType ? `${v.sourceType}: ${v.sourceRef ?? ""}${v.flag ? ` (${v.flag})` : ""}` : v.flag ?? ""),
                 cell(v.tenderValue ? `${v.tenderValue} (${v.tenderRef})` : ""),
-                cell(v.flag ? `${v.status}: ${v.flag}` : v.status),
               ]
             : []),
         ],

@@ -21,3 +21,37 @@ export async function withNotifier<T>(fn: (publish: (payload: WhatsAppNotificati
     await conn.close().catch(() => {});
   }
 }
+
+/**
+ * Evolution's queue of messages reminder-bot received (its RabbitMQ events, switched on for that instance only: notification-
+ * service docker-compose). Each message is handed to `each` and acked once handled; one that throws is put back and the read
+ * stops, so a reply is never lost. The queue is Evolution's: checked, never created. Returns how many were handled.
+ */
+export const REPLY_QUEUE = () => process.env.FOLLOWUP_REPLY_QUEUE?.trim() || "reminder-bot.messages.upsert";
+
+export async function readReplyQueue(each: (body: unknown) => Promise<void>, max = 1000): Promise<number> {
+  const url = process.env.RABBITMQ_URL;
+  if (!url) throw new Error("RABBITMQ_URL is not set: WhatsApp replies cannot be read");
+  const conn = await amqp.connect(url, { timeout: 8000 });
+  try {
+    const ch = await conn.createChannel();
+    await ch.checkQueue(REPLY_QUEUE());
+    let n = 0;
+    for (let msg; n < max && (msg = await ch.get(REPLY_QUEUE())); n++) {
+      let body: unknown = null;
+      try {
+        body = JSON.parse(msg.content.toString("utf8"));
+      } catch {} // not JSON: nothing to read, dropped
+      try {
+        await each(body);
+        ch.ack(msg);
+      } catch (e) {
+        ch.nack(msg, false, true);
+        throw e;
+      }
+    }
+    return n;
+  } finally {
+    await conn.close().catch(() => {});
+  }
+}

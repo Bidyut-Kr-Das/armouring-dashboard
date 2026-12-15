@@ -5,7 +5,7 @@ import type { Db } from "../../../lib/tender/costing/run.ts";
 
 const mig = (name: string) => fs.readFileSync(new URL(`../../../prisma/migrations/${name}/migration.sql`, import.meta.url), "utf8");
 export const schemaSql = () =>
-  mig("20261211120000_laser_tender_enquiry") + mig("20261212100000_laser_tender_price_draft_costing_input") +
+  mig("20261211120000_laser_tender_enquiry") + mig("20261212100000_laser_tender_price_draft_costing_input") + mig("20261215170000_pv_line_terms") +
   `CREATE TABLE settings (key text PRIMARY KEY, value jsonb NOT NULL, description text, updated_by text, updated_at timestamptz NOT NULL DEFAULT now());`;
 
 let pglite: PGlite | undefined;

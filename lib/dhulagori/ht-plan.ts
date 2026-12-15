@@ -4,6 +4,7 @@
 // and stage on what the stage before finished up to the day before (J2). Long runs on CCV Line, Sioplass-01 and
 // Sioplass Line 2 (E5). Core made at Kharagpur is not planned here and is taken as available (E2, J4). A stage whose
 // machine or rate is to confirm is not planned and is listed with its code.
+import { createHash } from "node:crypto";
 import type { PrismaClient } from "../generated/prisma/client.ts";
 import { addDays } from "../cards/calendar.ts";
 import { doneOf, lineKey, stageOf, type Clone } from "../cards/clone.ts";
@@ -69,17 +70,27 @@ export function htInputFromClone(c: Clone): HtInput {
   return { pulledAt: c.pulledAt, orders: orders.sort((a, b) => (a.prodOrder < b.prodOrder ? -1 : 1)) };
 }
 
-export async function storeHtInput(db: Pick<PrismaClient, "setting">, input: HtInput) {
-  const value = JSON.parse(JSON.stringify(input));
+/**
+ * Stores the HT input, and keeps every read as a snapshot so a card can be made "as of a date & time" (as Kharagpur's
+ * source_snapshots): the same data as the newest snapshot only moves its last_seen_at.
+ */
+export async function storeHtInput(db: Pick<PrismaClient, "setting" | "sourceSnapshot">, input: HtInput) {
+  const json = JSON.stringify(input);
+  const value = JSON.parse(json);
   await db.setting.upsert({
     where: { key: PP_HT_INPUT },
     create: { key: PP_HT_INPUT, value, description: "Poly Park HT cable orders from SFG: stage lines, done, HOD and BOM (HT plan input, MD rules 12-Dec-26)", updatedBy: "sync" },
     update: { value, updatedBy: "sync" },
   });
+  const fingerprint = createHash("sha256").update(json).digest("hex");
+  const last = await db.sourceSnapshot.findFirst({ orderBy: { takenAt: "desc" }, select: { id: true, fingerprint: true } });
+  if (last?.fingerprint === fingerprint) await db.sourceSnapshot.update({ where: { id: last.id }, data: { lastSeenAt: new Date() } });
+  else await db.sourceSnapshot.create({ data: { trigger: "sync", sfgPulledAt: input.pulledAt ?? null, fingerprint, data: value } });
 }
 
 export type PlanLot = { lotNo: string; runOrder: number; approvedByMd: boolean };
-export type PlanMeta = { prodOrder: string; lotNo: string | null; runOrderInLot: number | null };
+/** `part` / `partKm`: a part of an order split over lots on the lot sheet (B9), and its km there. */
+export type PlanMeta = { prodOrder: string; lotNo: string | null; runOrderInLot: number | null; part?: number; partKm?: number | null };
 export type HtRow = {
   d: number; day: string; machine: string; stage: HtStage; prodOrder: string; lotNo: string; party: string; cable: string;
   qty: number; unit: string; rate: number | null; share: number; /** J5: where the job's input comes from */ feed: string; labels: string[];
@@ -131,8 +142,27 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
   const days = p.days ?? 120;
   const lots = new Map(p.lots.filter((l) => l.approvedByMd).map((l) => [l.lotNo, l]));
   const byNo = new Map(p.input.orders.map((o) => [o.prodOrder, o]));
+  // B9 (MD): an order split over lots on the lot sheet is planned part by part, "P126Y-01037 (part 2)" in its own lot.
+  // Each stage's quantity is shared by the parts' km on the sheet; what is done so far fills the parts in part order.
+  const metaOrders: PlanMeta[] = [];
+  for (const [po, ms] of Map.groupBy(p.orders, (m) => (m.part ? m.prodOrder : `${m.prodOrder}|single`))) {
+    if (!ms[0].part) { metaOrders.push(...ms); continue; }
+    const o = byNo.get(po);
+    const parts = [...ms].sort((a, b) => a.part! - b.part!);
+    const total = parts.reduce((s, m) => s + Math.max(0, m.partKm ?? 0), 0);
+    parts.forEach((m, i) => {
+      const name = `${po} (part ${m.part})`;
+      const w = total > 0 ? Math.max(0, m.partKm ?? 0) / total : 1 / parts.length;
+      const before = parts.slice(0, i).reduce((s, x) => s + (total > 0 ? Math.max(0, x.partKm ?? 0) / total : 1 / parts.length), 0);
+      if (o) byNo.set(name, { ...o, prodOrder: name, lines: o.lines.map((l) => {
+        const net = l.net * w;
+        return { ...l, net: r3(net), done: r3(Math.min(net, Math.max(0, l.done - l.net * before))) };
+      }) });
+      metaOrders.push({ ...m, prodOrder: name });
+    });
+  }
   // A5 (MD 14-Dec-26): only the orders of the MD-approved lots; an order in no lot, started or not, is not planned.
-  const inLot = p.orders.filter((m) => m.lotNo && lots.has(m.lotNo));
+  const inLot = metaOrders.filter((m) => m.lotNo && lots.has(m.lotNo));
   // A4: outer sheath complete (under 1 % left) = the order is complete; no earlier stage is planned for it.
   const finished = (o: HtOrderIn) => o.lines.some((l) => l.stage === "FINISH" && l.net > 0 && l.net - l.done < LEFTOVER * l.net);
   const metas = [...inLot]

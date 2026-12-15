@@ -32,7 +32,7 @@ describe("enquiry → quotation desk (laser-tender merge)", () => {
 
   it("keeps every table to signed-in readers (Asset: fewer), with its column keys unique", () => {
     for (const d of Object.values(TENDER_TABLES)) {
-      expect(d.name.startsWith("tq-car") ? ASSET : d.name === "tq-page-status" ? ["admin"] : []).toEqual(d.roles);
+      expect(d.name.startsWith("tq-car") ? ASSET : d.name === "tq-page-status" ? rolesWith("edit.users") : []).toEqual(d.roles);
       expect(new Set(d.columns.map((c) => c.key)).size).toBe(d.columns.length);
     }
   });
@@ -55,7 +55,7 @@ describe("contract, logistics and asset desks (laser-tender merge, part 2)", () 
       expect(p.roles).toEqual(ASSET);
       expect((TABLES[p.table as keyof typeof TABLES] as { roles?: readonly string[] }).roles).toEqual(ASSET);
     }
-    expect(ASSET).toEqual(["admin", "asset", "director"]);
+    expect(ASSET).toEqual(["admin", "developer", "asset", "director"]);
     expect(tenderSide("asset", "viewer")).toEqual([]);
     expect(tenderSide("asset", "admin").length).toBe(8);
     expect(tenderSide("asset", "asset").length).toBe(8);
@@ -180,5 +180,6 @@ describe("page summaries (laser-tender lib/pageSummary.ts)", () => {
     // every fixed choice but the clearing one is a value the server check takes as it is
     for (const c of cols) for (const v of (c.edit ?? []).filter((v) => v !== CLEAR_EDIT)) expect(checkValue(c.key as EditField, v)).toEqual({ ok: true, value: v });
     expect(cols.filter((c) => c.editText).map((c) => c.key)).toEqual(["status", "emailId", "emailSubjectLine", "contactNo"]);
+    expect(cols.filter((c) => c.editText === "multiline").map((c) => c.key)).toEqual(["status"]);
   });
 });

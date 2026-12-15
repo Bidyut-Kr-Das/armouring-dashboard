@@ -3,14 +3,17 @@
 // every write asks for the `edit.gtp` right (the old app let any signed-in user write); a field edit takes loiNo and
 // project only (the old PATCH also took docketNumber and generationVersion); files are in private Blob, not Drive.
 // Plain SQL on a Db, and the document builder, the AI run and the mail sender are passed in, so tests need none of them.
+import { replaceRealGtpsFromSheet, type RealGtp } from "./real-sheet.ts";
 import { can, onlyPath } from "../access/roles.ts";
 import type { Db } from "../tender/sql.ts";
 import { GTP_RUN_STALE_MINUTES } from "../tables/defs-gtp.ts";
 import { GTP_FILE_MAX_BYTES, isExcelName, isGtpFilePath, parseGtpFilePath } from "./files.ts";
 import type { GenerateResult, GtpSource } from "./generate-for-record.ts";
 import { gtpEnv } from "./env.ts";
-import { compareGtp, realGtpRows, type CompareSummary } from "./compare.ts";
-import { docxBlocks, DOCX_MAX_BYTES } from "./preview.ts";
+import { compareGtp, labelKey, realGtpRows, valueKey, type CompareSummary } from "./compare.ts";
+import type { ErpItem } from "./auto/sources.ts";
+import { docxBlocks, DOCX_MAX_BYTES, type DocxBlock } from "./preview.ts";
+import { pairLabels, readAnyGtp, sameValues } from "./read-any.ts";
 import { isSheetFile, xlsxBlocks } from "./xlsx.ts";
 
 export type GtpUser = { email?: string | null; name?: string | null; role?: string | null } | null | undefined;
@@ -128,7 +131,15 @@ export async function fileOf(db: Db, user: GtpUser, attachmentId: string): Promi
   return r.rows.length ? { ok: true, ...r.rows[0] } : fail("File not found.", 404);
 }
 
-/** Only the GTP files the daily job listed may be opened from Smartsheet, not every attachment of the sheet. */
+/** Clears the Real GTP list and its comparisons, then lists the GTP sheet's Drive files (lib/gtp/real-sheet.ts). A write: edit.gtp. */
+export async function reloadReal(db: Db, user: GtpUser, read: () => Promise<RealGtp[]>): Promise<{ ok: true } | Fail> {
+  const no = writeBlock(user);
+  if (no) return no;
+  await replaceRealGtpsFromSheet(db, await read());
+  return { ok: true };
+}
+
+/** Only the Real GTP files listed from the GTP sheet (lib/gtp/real-sheet.ts) may be opened from Drive, not any Drive file. */
 export async function realGtpBlock(db: Db, user: GtpUser, id: string): Promise<Fail | null> {
   const file = await realGtpFile(db, user, id);
   return file.ok ? null : file;
@@ -138,7 +149,7 @@ export async function realGtpBlock(db: Db, user: GtpUser, id: string): Promise<F
 export async function realGtpFile(db: Db, user: GtpUser, id: string): Promise<{ ok: true; name: string } | Fail> {
   const no = viewBlock(user);
   if (no) return no;
-  if (!/^\d+$/.test(id)) return fail("Bad attachment id.");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return fail("Bad attachment id.");
   const r = await db.query(`SELECT "name" FROM gtp_smartsheet_file WHERE "id" = $1`, [id]);
   return r.rows.length ? { ok: true, name: String(r.rows[0].name ?? "") } : fail("Not a GTP file from the last refresh.", 404);
 }
@@ -146,9 +157,8 @@ export async function realGtpFile(db: Db, user: GtpUser, id: string): Promise<{ 
 // ---------------------------------------------------------------- compare: the Real GTP file against the AUTO GTP draft
 export const COMPARE_MIGRATION = "20261214210000_gtp_compare";
 export const COMPARE_NO_TABLE = `Comparisons cannot be kept yet: the gtp_compare table is not in this database. The migration ${COMPARE_MIGRATION} has to be applied first.`;
-// shortcut: a Word or an Excel file is read. A PDF needs its tables found from text positions, a scan OCR; add a reader to lib/gtp/compare.ts when such Real GTPs need comparing.
-export const COMPARE_ONLY_DOCX = "This file type cannot be compared yet: a Word (.docx) or Excel (.xlsx, .xls) file is read. Use Preview to compare it by eye.";
-export const canCompareFile = (name: string) => /\.docx$/i.test(name.trim()) || isSheetFile(name);
+// A Word or an Excel file is read by code; any other file (PDF, scan, picture, .doc …) by the AI (lib/gtp/read-any.ts), user 15-Dec-26.
+const isWordFile = (name: string) => /\.docx$/i.test(name.trim());
 
 /** The comparison shown for a docket: the newest one. `stale`: a newer draft has been made since. */
 export type GtpCompare = { id: string; fileId: string; fileName: string; summary: CompareSummary; createdAt: string; createdBy: string | null; stale: boolean };
@@ -172,29 +182,64 @@ export async function compareInfo(db: Db, user: GtpUser, recordId: unknown): Pro
  * Compares one Real GTP file of the docket with its newest finished draft and keeps the result. A write (it adds a row and
  * downloads a file), so it asks for the edit.gtp right. `load` reads the file from Smartsheet, or gives null when it is too large.
  */
-export async function runCompare(db: Db, user: GtpUser, body: Record<string, unknown>, load: (fileId: string, maxBytes: number) => Promise<Uint8Array | null>): Promise<{ ok: true; compare: GtpCompare } | Fail> {
+export async function runCompare(
+  db: Db,
+  user: GtpUser,
+  body: Record<string, unknown>,
+  load: (fileId: string, maxBytes: number) => Promise<Uint8Array | null>,
+  readAny: (name: string, bytes: Uint8Array) => Promise<DocxBlock[]> = readAnyGtp,
+  pair: (real: string[], auto: string[]) => Promise<Record<string, string>> = pairLabels,
+  same: (list: { label: string; real: string; auto: string }[]) => Promise<number[]> = sameValues,
+): Promise<{ ok: true; compare: GtpCompare } | Fail> {
   const no = writeBlock(user);
   if (no) return no;
   const { recordId, fileId } = body;
-  if (!recordId || typeof recordId !== "string" || typeof fileId !== "string" || !/^\d+$/.test(fileId)) return fail("Missing recordId or fileId");
+  if (!recordId || typeof recordId !== "string" || typeof fileId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(fileId)) return fail("Missing recordId or fileId");
   if (!(await compareTable(db))) return fail(COMPARE_NO_TABLE, 503);
   // Only a file the daily job listed on this docket's own row.
   const file = (await db.query(`SELECT s."name" FROM gtp_smartsheet_file s JOIN gtp_docket d ON d."docketNumber" = s."docketNumber" WHERE s."id" = $1 AND d."id" = $2`, [fileId, recordId])).rows[0];
   if (!file) return fail("Not a Real GTP file of this docket from the last refresh.", 404);
   const name = String(file.name ?? "");
-  if (!canCompareFile(name)) return fail(COMPARE_ONLY_DOCX, 415);
   const run = (await db.query(`SELECT r."id", r."result" FROM gtp_auto_run r WHERE r."id" = (${NEWEST_DRAFT})`, [recordId])).rows[0];
   if (!run) return fail("This docket has no finished AUTO GTP draft yet. Run AUTO GTP first.", 409);
   const bytes = await load(fileId, DOCX_MAX_BYTES);
   if (!bytes) return fail("This file is too large to compare here.", 413);
   let real;
   try {
-    real = realGtpRows(isSheetFile(name) ? xlsxBlocks(bytes) : await docxBlocks(bytes));
-  } catch {
-    return fail(`This ${isSheetFile(name) ? "Excel" : "Word"} file could not be read.`, 422);
+    real = realGtpRows(isSheetFile(name) ? xlsxBlocks(bytes) : isWordFile(name) ? await docxBlocks(bytes) : await readAny(name, bytes));
+  } catch (e) {
+    if (isSheetFile(name) || isWordFile(name)) return fail(`This ${isSheetFile(name) ? "Excel" : "Word"} file could not be read.`, 422);
+    return fail(`This file could not be read.${e instanceof Error && e.message ? ` ${e.message}` : ""}`, 422);
   }
   if (!real.length) return fail("No GTP table was found in this file: it needs a table with a Description column and a Required, Offered or Guaranteed value column.", 422);
-  const { rows, summary } = compareGtp(real, typeof run.result === "string" ? JSON.parse(run.result) : run.result);
+  const draft = typeof run.result === "string" ? JSON.parse(run.result) : run.result;
+  // Labels worded differently on the two sides ("Name of manufacturer" / "Manufacturer") are paired by the AI; only the
+  // labels without an exact partner are sent. If that fails the comparison still runs, on exact labels, and says so.
+  const autoLabels: string[] = (Array.isArray(draft?.items) ? draft.items : []).flatMap((i: { values?: { particulars?: unknown }[] }) => (Array.isArray(i?.values) ? i.values : []).map((v) => String(v?.particulars ?? "")));
+  const autoKeys = new Set(autoLabels.map(labelKey));
+  const realKeys = new Set(real.map((r) => labelKey(r.description)));
+  const realOpen = [...new Set(real.map((r) => r.description))].filter((d) => !autoKeys.has(labelKey(d)));
+  const autoOpen = [...new Set(autoLabels)].filter((d) => d && !realKeys.has(labelKey(d)));
+  let aliases: Record<string, string> = {};
+  let pairNote = "";
+  try {
+    aliases = realOpen.length && autoOpen.length ? await pair(realOpen, autoOpen) : {};
+  } catch (e) {
+    console.error("[GTP] compare: row pairing:", e);
+    pairNote = "Rows worded differently could not be paired this time: only rows with the same wording are compared. Compare again to retry.";
+  }
+  let { rows, summary } = compareGtp(real, draft, aliases);
+  // Values the code finds different but that say the same thing in other words ("1.1 KV" / "1100 V") are matches, and so
+  // are not shown (user, 15-Dec-26). The AI is asked about those pairs only; if it fails, they stay as differences.
+  const differ = rows.filter((r) => r.result === "Different").map((r) => ({ label: r.particulars, real: r.offered || r.required, auto: r.auto }));
+  try {
+    const alike = differ.length ? await same(differ) : [];
+    if (alike.length) ({ rows, summary } = compareGtp(real, draft, aliases, new Set(alike.map((i) => valueKey(differ[i].auto, differ[i].real)))));
+  } catch (e) {
+    console.error("[GTP] compare: value check:", e);
+    summary.notes.unshift("Values that say the same in other words could not be checked this time: they are shown as different. Compare again to retry.");
+  }
+  if (pairNote) summary.notes.unshift(pairNote);
   await db.query(
     `INSERT INTO gtp_compare ("id", "recordId", "fileId", "fileName", "runId", "summary", "rows", "createdBy", "createdAt") VALUES (${NEW_ID}, $1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, ${UTC_NOW})`,
     [recordId, fileId, name, run.id, json(summary), json(rows), user!.email],
@@ -234,10 +279,12 @@ export async function latestRun(db: Db, recordId: string): Promise<GtpRun | null
   return r.rows[0] ?? null;
 }
 
-export type AutoJob = { runId: string; recordId: string; record: { docketNumber: string; utility: string } };
+/** `items`: the docket's lines when they are not in a Smartsheet item list (app dockets); `onlyCodes`: make the GTP of these ERP codes only
+ *  (a GTP asked for one item line, Puja 15-Dec-26). */
+export type AutoJob = { runId: string; recordId: string; record: { docketNumber: string; utility: string; items?: ErpItem[]; onlyCodes?: string[] } };
 
 /** Starts a run; a second click while one is running returns that one (`job` null: nothing to start). */
-export async function startAutoRun(db: Db, user: GtpUser, recordId: unknown): Promise<{ ok: true; run: GtpRun; job: AutoJob | null } | Fail> {
+export async function startAutoRun(db: Db, user: GtpUser, recordId: unknown, opts: { items?: ErpItem[]; onlyCodes?: string[] } = {}): Promise<{ ok: true; run: GtpRun; job: AutoJob | null } | Fail> {
   const no = writeBlock(user);
   if (no) return no;
   if (!recordId || typeof recordId !== "string") return fail("Missing recordId");
@@ -245,9 +292,10 @@ export async function startAutoRun(db: Db, user: GtpUser, recordId: unknown): Pr
   if (!record?.docketNumber) return fail("Record has no docket number", 404);
   const current = await latestRun(db, recordId);
   if (current?.status === "running") return { ok: true, run: current, job: null };
-  const made = await db.query(`INSERT INTO gtp_auto_run ("id", "recordId", "step", "startedBy", "createdAt") VALUES (${NEW_ID}, $1, 'Starting', $2, ${UTC_NOW}) RETURNING "id"`, [recordId, user!.email]);
+  const made = await db.query(`INSERT INTO gtp_auto_run ("id", "recordId", "step", "startedBy", "createdAt") VALUES (${NEW_ID}, $1, $3, $2, ${UTC_NOW}) RETURNING "id"`,
+    [recordId, user!.email, opts.onlyCodes?.length ? `Starting (item ${opts.onlyCodes.join(", ")})` : "Starting"]);
   const run = (await latestRun(db, recordId))!;
-  return { ok: true, run, job: { runId: made.rows[0].id, recordId, record: { docketNumber: record.docketNumber, utility: record.utility ?? "" } } };
+  return { ok: true, run, job: { runId: made.rows[0].id, recordId, record: { docketNumber: record.docketNumber, utility: record.utility ?? "", ...(opts.items ? { items: opts.items } : {}), ...(opts.onlyCodes?.length ? { onlyCodes: opts.onlyCodes } : {}) } } };
 }
 
 type Build = (record: AutoJob["record"], onStep: (step: string) => Promise<void>, previous?: never) => Promise<{ counts: unknown; pages: unknown; [k: string]: unknown }>;

@@ -1,5 +1,6 @@
 // Compare on the GTP page (user, 14-Dec-26): the Real GTP (a Word file on the docket's Smartsheet row) against the AUTO
-// GTP draft, row by row, with the reason for each mismatch. Two pure steps, no AI and no network:
+// GTP draft, row by row, with the reason for each mismatch. Two pure steps, no AI and no network (labels worded differently
+// are paired by the AI beforehand, lib/gtp/read-any.ts pairLabels, and handed in as `aliases`):
 //   realGtpRows  - the Word file's tables (lib/gtp/preview.ts docxBlocks) as rows: product, description, unit, required, offered;
 //   compareGtp   - those rows against the draft (lib/gtp/auto/run.ts DraftResult), one result and one reason per row.
 // A reason is built only from what the draft itself recorded (status, flag, source, skipped, notes): nothing is guessed.
@@ -12,6 +13,11 @@ const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
 /** How two labels are matched: case, spaces and punctuation do not count. */
 const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 const distinct = (list: string[]) => [...new Set(list.filter(Boolean))];
+/** A cable's cores × sizes, however written: "4C× 50 mm² (P) + 1CX 16 mm²" and "4 CORE X 50 SQ MM + 1 CORE X 16 SQ MM" both give "1x16 4x50". */
+export const sizes = (title: unknown) =>
+  [...String(title ?? "").matchAll(/(\d+)\s*(?:c|cores?)\s*[x×*]\s*(\d+(?:\.\d+)?)/gi)].map((m) => `${Number(m[1])}x${Number(m[2])}`).sort().join(" ");
+/** The label form the AI's row pairs are keyed by. */
+export const labelKey = (s: unknown) => norm(s);
 
 // ---------------------------------------------------------------- the Real GTP file as rows
 const DESC = /descri|particular|parameter|characteristic/i;
@@ -160,11 +166,15 @@ export function flagWords(flag: unknown): string {
   return `AUTO's note: ${text}${/[.!?]$/.test(text) ? "" : "."}`;
 }
 
+/** Text values match whatever their case and spacing ("WEST BENGAL- 721301" / "West Bengal -721301"); digits and dots still count. */
+const soft = (s: string) => s.toLowerCase().replace(/\s+/g, "").replace(/\.$/, "");
+/** A Real value and an AUTO value the AI found to say the same thing ("1.1 KV" / "1100 V"), user 15-Dec-26. */
+export const valueKey = (auto: string, real: string) => `${soft(auto)}\u0000${soft(real)}`;
 const number = (s: string) => (/^[-+]?(\d[\d,]*\.?\d*|\.\d+)$/.test(s) ? Number(s.replace(/,/g, "")) : null);
 const round = (n: number, digits: number) => String(Number(n.toFixed(digits)));
 
 /** One Real row against the draft value on the same row (null: the draft has no such row). */
-function compareRow(real: RealRow, v: DraftValue | null): CompareRow {
+function compareRow(real: RealRow, v: DraftValue | null, alike: ReadonlySet<string> = new Set()): CompareRow {
   const base = { product: real.product, particulars: real.description, unit: real.unit, required: real.required, offered: real.offered };
   if (!v) return { ...base, auto: "", result: "Only in Real", reason: "This row of the Real GTP is not in the AUTO draft." };
   const auto = clean(v.value);
@@ -177,9 +187,10 @@ function compareRow(real: RealRow, v: DraftValue | null): CompareRow {
   if (!theirs) return { ...base, auto, result: "Blank in Real", reason: flag ? `${flag}${from ? ` From ${from}.` : ""}` : `The Real GTP gives no value here; AUTO's value is from ${from || "a source the draft did not record"}.` };
   const a = number(auto);
   const b = number(theirs);
-  if (a !== null && b !== null ? a === b : auto.toLowerCase() === theirs.toLowerCase()) {
+  if (a !== null && b !== null ? a === b : soft(auto) === soft(theirs)) {
     return { ...base, auto, result: "Match", reason: `Same as the Real GTP's ${real.offered ? "offered" : "required"} value.${also}` };
   }
+  if (alike.has(valueKey(auto, theirs))) return { ...base, auto, result: "Match", reason: `Says the same as the Real GTP's ${real.offered ? "offered" : "required"} value, in other words.${also}` };
   const took = `AUTO took ${auto}${from ? ` from ${from}` : ""}; the Real GTP ${says} ${theirs}`;
   if (a === null || b === null) return { ...base, auto, result: "Different", reason: `${took}.${also}` };
   const gap = `${round(Math.abs(a - b), 6)} ${a > b ? "more" : "less"}`;
@@ -190,10 +201,12 @@ function compareRow(real: RealRow, v: DraftValue | null): CompareRow {
  * The Real GTP's rows against a draft. Products are paired with draft items by title (one holds the other), else by
  * their rows: more than half of the rows of the longer of the two are in both (the draft follows the client's rows when
  * the tender gave a format). Rows are paired by description.
- * shortcut: labels must be the same but for case, spaces and punctuation. A Real GTP worded differently from the draft
- * ("Conductor resistance" / "DC resistance") reads as Only in Real plus Only in AUTO; add a synonym list when that is seen.
+ * Labels are the same but for case, spaces and punctuation, or paired in `aliases`. Products also pair by their cores × sizes,
+ * or when each side has just one.
  */
-export function compareGtp(real: RealRow[], draft: Draft): { rows: CompareRow[]; summary: CompareSummary } {
+export function compareGtp(real: RealRow[], draft: Draft, aliases: Record<string, string> = {}, alike: ReadonlySet<string> = new Set()): { rows: CompareRow[]; summary: CompareSummary } {
+  // Same row: the same label, or one the AI paired with it (lib/gtp/read-any.ts pairLabels), user 15-Dec-26.
+  const same = (realLabel: string, draftLabel: unknown) => norm(realLabel) === norm(draftLabel) || (Object.hasOwn(aliases, norm(realLabel)) && aliases[norm(realLabel)] === norm(draftLabel));
   const items = arr<DraftItem>(draft?.items).map((item) => ({ title: clean(item.title), flags: Array.isArray(item.flags) ? item.flags.map(clean).filter(Boolean) : [], values: arr<DraftValue>(item.values) }));
   const skipped = arr<{ name?: unknown; reason?: unknown }>(draft?.skipped);
   const draftNotes: unknown[] = Array.isArray(draft?.notes) ? draft.notes : [];
@@ -203,9 +216,11 @@ export function compareGtp(real: RealRow[], draft: Draft): { rows: CompareRow[];
     items.map((item, ii) => {
       const a = norm(p.name);
       const b = norm(item.title);
-      const theirs = new Set(item.values.map((v) => norm(v.particulars)));
-      const share = p.rows.filter((r) => theirs.has(norm(r.description))).length / Math.max(p.rows.length, item.values.length);
-      return { pi, ii, score: a && b && (a.includes(b) || b.includes(a)) ? 2 : share > 0.5 ? share : 0 };
+      const share = p.rows.filter((r) => item.values.some((v) => same(r.description, v.particulars))).length / Math.max(p.rows.length, item.values.length);
+      const sized = sizes(p.name);
+      const sameSizes = sized !== "" && sized === sizes(item.title); // "4C× 50 mm² + 1CX 16" is "4 CORE X 50 SQ MM + 1 CORE X 16 SQ MM"
+      const only = products.length === 1 && items.length === 1; // one product on each side: they are the same one
+      return { pi, ii, score: (a && b && (a.includes(b) || b.includes(a))) || sameSizes ? 2 : share > 0.5 ? share : only ? 0.01 : 0 };
     }),
   );
   const itemOf = new Map<number, number>();
@@ -225,8 +240,10 @@ export function compareGtp(real: RealRow[], draft: Draft): { rows: CompareRow[];
     }
     const left = [...item.values];
     for (const r of p.rows) {
-      const at = left.findIndex((v) => norm(v.particulars) === norm(r.description));
-      rows.push(compareRow(r, at < 0 ? null : left.splice(at, 1)[0]));
+      // The exact label first, then the one the AI paired.
+      let at = left.findIndex((v) => norm(v.particulars) === norm(r.description));
+      if (at < 0) at = left.findIndex((v) => same(r.description, v.particulars));
+      rows.push(compareRow(r, at < 0 ? null : left.splice(at, 1)[0], alike));
     }
     for (const v of left) rows.push(onlyAuto(p.name, v, "This row of the AUTO draft is not in the Real GTP."));
   });

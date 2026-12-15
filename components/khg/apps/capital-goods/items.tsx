@@ -1,4 +1,5 @@
 "use client";
+import { ArrowLeft } from "lucide-react";
 
 import { CSN, DN, GROUPS, ITEMS, OFFER, ZN, dband, kmOf, rowsOfItem, searchItems, type CStat, type CapData, type DBand, type Item, type Zone } from "@/lib/khg/apps/capital-goods";
 import { ContactTile, FoundTile, RegionTile, SiteLine, cssVar } from "./parts";
@@ -59,14 +60,14 @@ export function Items({ data, isel, setIsel, zsel, setZsel, isq, setIsq }: Props
           <span className="tn">{r ? r.length : "…"}</span>
           <span className="tl">{it.n}</span>
           {!r ? null : !r.length ? (
-            <span className="tm" style={{ color: "#c77700" }}>
+            <span className="tm" style={{ color: "var(--warn)" }}>
               Empty – search pending
             </span>
           ) : it.ref ? (
             <span className="tm">reference list</span>
           ) : (
             <span className="tm" style={{ color: "var(--mut,#5b6470)" }}>
-              ✉️ {ml} mailed · 💬 {rp} replied
+              {ml} mailed · {rp} replied
             </span>
           )}
           {it.rfq && <span className="tm">{off} offers</span>}
@@ -82,7 +83,7 @@ export function Items({ data, isel, setIsel, zsel, setZsel, isq, setIsq }: Props
           </p>
           <input
             type="search"
-            placeholder="🔍 Search by vendor name, city, product or phone"
+            placeholder="Search by vendor name, city, product or phone"
             aria-label="Search by vendor name, city, product or phone"
             style={{ width: "100%", padding: "10px 12px", border: "1px solid #c9ced6", borderRadius: 10, font: "inherit", marginBottom: 8 }}
             value={isq}
@@ -130,7 +131,8 @@ export function Items({ data, isel, setIsel, zsel, setZsel, isq, setIsq }: Props
         top();
       }}
     >
-      ← All items
+      <ArrowLeft aria-hidden size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+      All items
     </button>
   );
   const toggle = (z: string) => () => setZsel(zsel === z ? "" : z);

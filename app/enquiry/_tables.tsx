@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
+import { tableUrl } from "@/lib/tables/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
@@ -25,6 +26,7 @@ export function EnquiriesTable({ props, assignees, clear, mayCost }: { props: Se
   return (
     <ServerDataTable
       {...props}
+      expand={DOCKET_ITEMS}
       edit={{
         key: "docketNumber",
         options: { allocatedTo: assignees },
@@ -186,4 +188,89 @@ export function MailTable({ props, mayWrite }: { props: ServerDataTableProps; ma
       }
     />
   );
+}
+
+/* ------------------------- Item lines under a docket ------------------------ */
+// Puja, 15-Dec-26: the Smartsheet item list is a collapsible row under its docket in the Enquiries list. During the parallel
+// run each line also shows the item Smartsheet proposed for the same line, and whether the two agree (table tq-item-compare).
+type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null };
+const MATCH_TONE: Record<string, string> = { Same: "bg-good-soft text-good", Different: "bg-critical-soft text-critical" };
+type DocLine = { id: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; ddStatus: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null };
+const DOC_TONE: Record<string, string> = { GENERATED: "bg-good-soft text-good", GENERATING: "bg-accent-soft text-accent-ink", FAILED: "bg-critical-soft text-critical", "NOT BUILT": "bg-warning-soft text-warning" };
+const DOCS = [["GTP", "gtpRequired", "gtpStatus", "GTP"], ["CSD", "csdRequired", "csdStatus", "CSD"], ["DD", "ddRequired", "ddStatus", "Drum drawing"]] as const;
+
+/** GTP / CSD / drum drawing of one line: a button only where the document is required; the click makes it (Puja, 15-Dec-26). */
+function LineDocs({ d, onDone }: { d: DocLine; onDone: () => void }) {
+  const [busy, start] = useTransition();
+  const [msg, setMsg] = useState<string | null>(null);
+  const make = (kind: string) => start(async () => {
+    const r = await fetch("/api/enquiry/item-doc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: d.id, kind }) });
+    const j = (await r.json().catch(() => ({}))) as { note?: string; error?: string };
+    setMsg(j.error ?? j.note ?? null);
+    onDone();
+  });
+  return (
+    <div className="col-span-full flex flex-wrap items-center gap-2 pl-8 text-ink-2">
+      {DOCS.map(([kind, req, st, label]) => d[req] === "Required" ? (
+        <span key={kind} className="flex items-center gap-1">
+          {d[st] ? <span className={`rounded-full px-2 py-0.5 ${DOC_TONE[d[st]!] ?? "bg-(--row-hover-bg) text-ink-2"}`}>{label}: {d[st]}</span> : null}
+          <Button variant="secondary" loading={busy} disabled={d[st] === "GENERATING"} onClick={() => make(kind)}>{d[st] ? `Make ${label} again` : `Make ${label}`}</Button>
+        </span>
+      ) : null)}
+      <span>{d.sunilFile ? <>Sunilji&apos;s GTP: <a className={link} href={`/api/gtp/real?id=${encodeURIComponent(d.sunilFileId ?? "")}`} target="_blank" rel="noreferrer">{d.sunilFile}</a> ({d.sunilDocket})</> : "Sunilji's GTP: none found for this item"}</span>
+      {msg && <span className="text-ink">{msg}</span>}
+    </div>
+  );
+}
+
+function DocketItems({ docket }: { docket: string }) {
+  const [lines, setLines] = useState<ItemLine[] | null>(null);
+  const [docs, setDocs] = useState<Map<string, DocLine>>(new Map());
+  const [failed, setFailed] = useState(false);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const ac = new AbortController();
+    const du = tableUrl("tq-item-docs", { machine: "FLOW", key: "", page: 1, size: 100, sort: null, dir: "asc", q: "", filters: { docket: [docket] }, text: {}, range: {} });
+    fetch(du, { signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : { rows: [] }))
+      .then((j: { rows?: DocLine[] }) => setDocs(new Map((j.rows ?? []).map((d) => [String(d.id), d]))))
+      .catch(() => {});
+    return () => ac.abort();
+  }, [docket, tick]);
+  useEffect(() => {
+    const ac = new AbortController();
+    const url = tableUrl("tq-item-compare", { machine: "FLOW", key: "", page: 1, size: 100, sort: null, dir: "asc", q: "", filters: { docket: [docket] }, text: {}, range: {} });
+    fetch(url, { signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((j: { rows?: ItemLine[] }) => setLines(j.rows ?? []))
+      .catch((e) => { if ((e as Error).name !== "AbortError") setFailed(true); });
+    return () => ac.abort();
+  }, [docket]);
+  if (failed) return <p className="text-label text-critical">Could not load the item lines.</p>;
+  if (!lines) return <p className="text-label text-ink-2">Loading item lines</p>;
+  if (!lines.length) return <p className="text-label text-ink-2">No item lines on this docket yet.</p>;
+  const parallel = lines.some((l) => l.smartsheetItem || (l.match && l.match !== "Smartsheet docket"));
+  return (
+    <div role="list" aria-label={`Item lines of ${docket}`} className="grid gap-1 text-label">
+      {lines.map((l, i) => (
+        <div role="listitem" key={l.id} className="grid grid-cols-[2rem_minmax(12rem,1.4fr)_minmax(12rem,1.6fr)_minmax(12rem,1.6fr)_6rem_7rem] items-start gap-3 rounded-sm bg-surface px-2 py-1.5">
+          <span className="text-ink-2">{i + 1}</span>
+          <span>{l.partyItemName ?? "–"}{l.qty != null && <span className="text-ink-2"> · {l.qty} {l.unit ?? ""}</span>}</span>
+          <span title={l.howProposed ?? undefined}>{l.appItem || <span className="text-ink-2">No ERP item yet</span>}{l.stdLength && <span className="text-ink-2"> · std {l.stdLength} m</span>}</span>
+          <span className="text-ink-2">{parallel ? (l.smartsheetItem ? <>Smartsheet: <span className="text-ink">{l.smartsheetItem}</span></> : "Smartsheet: –") : ""}</span>
+          <span className="text-ink-2">{l.howProposed?.startsWith("auto:") ? "Auto" : ""}</span>
+          <span>{l.match && l.match !== "Smartsheet docket" && <span className={`rounded-full px-2 py-0.5 ${MATCH_TONE[l.match] ?? "bg-warning-soft text-warning"}`}>{l.match}</span>}</span>
+          {l.whyDifferent && <p className="col-span-full pl-8 text-ink-2">{l.whyDifferent}</p>}
+          {docs.get(String(l.id)) && <LineDocs d={docs.get(String(l.id))!} onDone={() => setTick((t) => t + 1)} />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const DOCKET_ITEMS = { label: "item lines", render: (r: Row) => <DocketItems docket={str(r.docketNumber)} /> };
+
+/** The enquiry list for those who may not edit it: the same collapsible item lines, no edits. */
+export function EnquiriesReadTable({ props }: { props: ServerDataTableProps }) {
+  return <ServerDataTable {...props} expand={DOCKET_ITEMS} />;
 }

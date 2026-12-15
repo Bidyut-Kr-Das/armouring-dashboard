@@ -14,6 +14,7 @@ import { getTableEnv } from "@/lib/dashboard/data";
 import { clientColumns, TABLES } from "@/lib/tables/defs";
 import { defaultParams } from "@/lib/tables/params";
 import { fetchRows } from "@/lib/tables/query";
+import { fullAccess } from "@/lib/access/roles";
 
 export const metadata = { title: "Design system" };
 export const instant = false;
@@ -50,7 +51,7 @@ const type = [
 export default async function DesignSystemPage() {
   await connection();
   // Open while developing; in production only an admin may see it (proxy.ts guards /admin only).
-  if (process.env.NODE_ENV === "production" && (await auth())?.user?.role !== "admin") notFound();
+  if (process.env.NODE_ENV === "production" && !fullAccess((await auth())?.user?.role)) notFound();
 
   // A live table: the same server query renders page 1 and answers every later request.
   const def = TABLES["work-left"];

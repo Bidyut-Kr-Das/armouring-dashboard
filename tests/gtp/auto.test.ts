@@ -3,7 +3,7 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { parseItem, splitNameCode } from "../../lib/gtp/auto/parse-item.ts";
-import { buildItem, isVerified, toTables, type ItemData, type Requirement } from "../../lib/gtp/auto/draft.ts";
+import { buildItem, isVerified, MANUFACTURER, toTables, type ItemData, type Requirement } from "../../lib/gtp/auto/draft.ts";
 import { tenderFor, isTenderInput, type Extracted } from "../../lib/gtp/auto/run.ts";
 
 // --- item parser ---
@@ -116,11 +116,12 @@ for (const v of item.values) {
   if (v.sourceType === "TENDER") assert.ok(["standard", "core_id", "marking", "drum_length"].includes(v.param));
 }
 
-// Client copy: four columns, flagged and missing values blank. Internal draft: seven columns, everything.
+// Client copy: four columns, flagged and missing values blank. Internal draft: six columns, never a Status column (user, 15-Dec-26).
 const [client] = toTables([item], "client");
 const [internal] = toTables([item], "internal");
 assert.equal(client.rows[1].cells.length, 4);
-assert.equal(internal.rows[1].cells.length, 7);
+assert.equal(internal.rows[1].cells.length, 6);
+assert.ok(internal.rows.flatMap((r) => r.cells.map((c) => c.text)).every((t) => t !== "Status" && !/^(OK|FLAGGED|MISSING)(:|$)/.test(t)), "no status in the internal draft");
 const clientText = JSON.stringify(client);
 assert.ok(!clientText.includes("9870.00"), "flagged BOM weight is not in the client copy");
 assert.ok(!/FLAGGED|MISSING|SPEC_MASTER/.test(clientText), "no status or source in the client copy");
@@ -153,7 +154,7 @@ for (const partyItemName of ["Power Cable - 18/30 (36) kV, 1C x 240 sq.mm. Coppe
   assert.ok(!JSON.stringify(toTables([bare], "client")).match(/1\.1 kV|Not applicable|IS 1554|IS 7098|IS 398|500/), "no default from the party's wording reaches the client copy");
   assert.deepEqual(bare.flags, ["No ERP item proposed yet: only the tender's values are shown"]);
   if (bare.values.length === 3) {
-    assert.deepEqual(bare.values.map((v) => [v.particulars, v.value, v.tenderValue ?? ""]), [["Nominal voltage", "", "19/33 (36)"], ["4 hour test voltage", "", "54"], ["Manufacturer", "Laser Power & Infra Limited", ""]], "the form's specified values are the tender requirement, never the guarantee");
+    assert.deepEqual(bare.values.map((v) => [v.particulars, v.value, v.tenderValue ?? ""]), [["Nominal voltage", "", "19/33 (36)"], ["4 hour test voltage", "", "54"], ["Manufacturer", MANUFACTURER, ""]], "the form's specified values are the tender requirement, never the guarantee");
   }
 }
 });

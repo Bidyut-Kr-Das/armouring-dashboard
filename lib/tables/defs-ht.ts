@@ -136,4 +136,47 @@ export const HT_TABLES = {
     defaultSize: 50,
     rows: async () => rateRows(),
   }),
+  // What the Poly Park sync reads (npm run sync:polypark, and the ERP / Grid pull): each source, when it was last read
+  // without error and the last error (user, 15-Dec-26). Shown on Dhulagori's Connectors page.
+  "dg-connectors": dg({
+    name: "dg-connectors",
+    title: "Poly Park sync sources",
+    columns: [
+      { key: "code", label: "Source", kind: "text" },
+      { key: "href", label: "Link", kind: "text", hidden: true },
+      { key: "name", label: "Sheet / table", kind: "text", search: true },
+      { key: "use", label: "Used for", kind: "text", search: true },
+      { key: "at", label: "Last refreshed", kind: "time" },
+      { key: "problem", label: "Last error", kind: "text" },
+    ],
+    defaultSort: null,
+    defaultSize: 10,
+    rows: async () => {
+      const [{ db, dbFor }, { PP_HT_INPUT }, { PP_HT_LOTS }, { PP_KGP_TRANSFERS, ERP_DUMP_SHEET, STOCK_TRANSFER_TAB }, { HT_RULES }] = await Promise.all([
+        import("../db.ts"), import("../dhulagori/ht-plan.ts"), import("../dhulagori/lot-sheet.ts"), import("../dhulagori/kgp-transfers.ts"), import("../dhulagori/ht-rules.ts"),
+      ]);
+      const pp = dbFor("dhulagori");
+      const [input, lots, tr, runs] = await Promise.all([
+        pp.setting.findUnique({ where: { key: PP_HT_INPUT }, select: { updatedAt: true } }),
+        pp.setting.findUnique({ where: { key: PP_HT_LOTS }, select: { value: true } }),
+        pp.setting.findUnique({ where: { key: PP_KGP_TRANSFERS }, select: { value: true } }),
+        db.dgSyncRun.findMany({ orderBy: { startedAt: "desc" }, take: 40 }), // ERP / Grid pull (lib/dhulagori/sync.ts)
+      ]);
+      const api = process.env.SFG_DATA_API_URL ?? "#";
+      const sheet = (id: string) => `https://docs.google.com/spreadsheets/d/${id}/edit`;
+      const read = (v: unknown) => v as { readAt?: string | null; lastError?: string | null } | null;
+      const run = (source: string) => {
+        const ok = runs.find((r) => r.source === source && r.ok);
+        const last = runs.find((r) => r.source === source);
+        return { at: (ok?.finishedAt ?? null)?.toISOString() ?? null, problem: last && !last.ok ? (last.error ?? "Did not finish") : null };
+      };
+      return [
+        { code: "SFG", name: "SFG Data API – Poly Park HT orders", href: api, use: "HT orders: stage balances, done, HOD, BOM", at: input?.updatedAt.toISOString() ?? null, problem: null },
+        { code: "Lots", name: HT_RULES.lotSheet.title, href: sheet(HT_RULES.lotSheet.id), use: "Club & Run lots and their orders", at: read(lots?.value)?.readAt ?? null, problem: read(lots?.value)?.lastError ?? null },
+        { code: "Transfers", name: `ERP dump – ${STOCK_TRANSFER_TAB}`, href: sheet(ERP_DUMP_SHEET), use: "Kharagpur HT core sent to Poly Park", at: read(tr?.value)?.readAt ?? null, problem: read(tr?.value)?.lastError ?? null },
+        { code: "ERP", name: "SFG Data API – ERP stock movements", href: api, use: "Production per day", ...run("ERP") },
+        { code: "Grid", name: "SFG Data API – Grid production", href: api, use: "Grid production", ...run("GRID") },
+      ];
+    },
+  }),
 } satisfies Record<string, RowsTableDef>;

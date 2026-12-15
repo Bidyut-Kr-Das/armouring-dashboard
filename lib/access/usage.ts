@@ -37,14 +37,6 @@ export function screenPath(raw: string | null | undefined): string {
   return /^\/[\w\-./~%[\]@:]*$/.test(path) ? cut(path, MAX_PATH) : "";
 }
 
-/** Page views worth a row: app pages, not the API, Next's own files, static files or the sign-in pages. */
-export function isLoggedView(path: string): boolean {
-  if (!path) return false;
-  if (/^\/(api|_next|oauth|\.well-known)(\/|$)/.test(path)) return false;
-  if (/^\/(login|signup)(\/|$)/.test(path)) return false;
-  return !/\.[a-z0-9]{2,5}$/i.test(path);
-}
-
 /** An MCP tool call that changes something (lib/mcp/server.ts): every tool but the list_* and read_* ones. */
 export const isMcpWrite = (tool: unknown): tool is string => typeof tool === "string" && tool !== "" && !/^(list|read)_/.test(tool);
 

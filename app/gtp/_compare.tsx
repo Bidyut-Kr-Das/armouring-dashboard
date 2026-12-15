@@ -1,65 +1,47 @@
 "use client";
 
-import { GitCompareArrows } from "lucide-react";
+import { CircleCheck, GitCompareArrows } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ServerDataTable, ToneBadge, type ServerDataTableProps } from "@/components/table/server-data-table";
+import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import { Button, cn, FIELD, Spinner } from "@/components/table/ui";
 import { NotConnected } from "@/components/ui/not-connected";
 import { SettingsSheet } from "@/components/ui/sheet";
 import { tableUrl } from "@/lib/tables/client";
 import type { AutoTable } from "./_preview";
 
-// The Compare window of a docket on the GTP page (user, 14-Dec-26): the Real GTP file against the AUTO GTP draft, row by
-// row, with the reason for each mismatch. The comparison is made and kept by POST /api/gtp/compare (lib/gtp/desk.ts
-// runCompare, lib/gtp/compare.ts) on a click here; this window shows the docket's newest one: a summary, then its rows on
-// the shared table "gtp-compare-rows". Every signed-in reader sees it; running it needs the edit.gtp right.
+// The Compare window of a docket on the GTP page (user, 14-Dec-26): the Real GTP file against the AUTO GTP draft, item by
+// item. The comparison is made and kept by POST /api/gtp/compare (lib/gtp/desk.ts runCompare, lib/gtp/compare.ts) on a
+// click here, or by itself when the window opens on a docket that has none yet (user, 15-Dec-26); this window shows the docket's newest one: how many values differ in which items, only the mismatches on the
+// shared table "gtp-compare-rows", and that everything else matches (user, 15-Dec-26). Every signed-in reader sees it;
+// running it needs the edit.gtp right.
 
 type FileRef = { id: string; name: string };
-type Summary = { rows?: number; counts?: Record<string, number>; reasons?: { reason: string; count: number }[]; notes?: string[] };
+type Summary = { rows?: number; counts?: Record<string, number>; notes?: string[] };
 type Stored = { id: string; fileId: string; fileName: string; summary: Summary | null; createdAt: string; createdBy: string | null; stale: boolean };
 type State = { compare: Stored | null } | { error: string; noTable: boolean };
+type Item = { value: string; count: number };
 
 const plain = "text-sm text-ink-2";
-const heading = "text-label font-semibold text-ink";
-const isWord = (f: FileRef) => /\.(docx|xlsx|xlsm|xls)$/i.test(f.name.trim()); // the files lib/gtp/desk.ts canCompareFile reads
+const isWord = (f: FileRef) => /\.(docx|xlsx|xlxs|xlsm|xlsb|xls|ods|fods|csv)$/i.test(f.name.trim()); // read by code; any other file is read by the AI (lib/gtp/read-any.ts)
+const values = (n: number) => `${n} ${n === 1 ? "value" : "values"}`;
+const answer = async (res: Response): Promise<State> => {
+  const body = await res.json().catch(() => null);
+  return res.ok ? { compare: body?.compare ?? null } : { error: body?.error || `The comparison could not be read (${res.status}).`, noTable: res.status === 503 };
+};
 
 function Compare({ recordId, files, mayWrite, table }: { recordId: string; files: FileRef[]; mayWrite: boolean; table: AutoTable }) {
   const [state, setState] = useState<State | null>(null);
   const [fileId, setFileId] = useState((files.find(isWord) ?? files[0])?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
-  const [page, setPage] = useState<{ id: string; data: ServerDataTableProps["initial"] | null } | null>(null);
+  const [page, setPage] = useState<{ id: string; data: ServerDataTableProps["initial"] | null; items: Item[] } | null>(null);
 
-  const answer = async (res: Response): Promise<State> => {
-    const body = await res.json().catch(() => null);
-    return res.ok ? { compare: body?.compare ?? null } : { error: body?.error || `The comparison could not be read (${res.status}).`, noTable: res.status === 503 };
-  };
-
-  useEffect(() => {
-    const stop = new AbortController();
-    fetch(`/api/gtp/compare?recordId=${encodeURIComponent(recordId)}`, { signal: stop.signal })
-      .then(async (res) => setState(await answer(res)))
-      .catch((e) => stop.signal.aborted || setState({ error: (e as Error).message || "The comparison could not be read.", noTable: false }));
-    return () => stop.abort();
-  }, [recordId]);
-
-  const stored = state && "compare" in state ? state.compare : null;
-  const storedId = stored?.id ?? "";
-  const first = tableUrl(table.table, { machine: table.machine, key: recordId, page: 1, size: table.defaultSize, sort: null, dir: "desc", q: "", filters: {}, text: {}, range: {} });
-  useEffect(() => {
-    if (!storedId) return;
-    const stop = new AbortController();
-    fetch(first, { signal: stop.signal })
-      .then(async (res) => setPage({ id: storedId, data: res.ok ? await res.json() : null }))
-      .catch(() => stop.signal.aborted || setPage({ id: storedId, data: null }));
-    return () => stop.abort();
-  }, [first, storedId]);
-
-  const run = async () => {
+  // Makes a comparison and shows it, or says why not.
+  const make = async (id: string) => {
     setBusy(true);
     setFailed("");
     try {
-      const next = await answer(await fetch("/api/gtp/compare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recordId, fileId }) }));
+      const next = await answer(await fetch("/api/gtp/compare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recordId, fileId: id }) }));
       if ("compare" in next) setState(next);
       else setFailed(next.error);
     } catch (e) {
@@ -67,6 +49,53 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
     }
     setBusy(false);
   };
+  const run = () => make(fileId);
+
+  // No comparison yet: one is started as the window opens, for a reader who may run it (user, 15-Dec-26).
+  const auto = mayWrite ? fileId : "";
+  useEffect(() => {
+    const stop = new AbortController();
+    fetch(`/api/gtp/compare?recordId=${encodeURIComponent(recordId)}`, { signal: stop.signal })
+      .then(async (res) => {
+        const read = await answer(res);
+        setState(read);
+        if ("compare" in read && !read.compare && auto && !stop.signal.aborted) void make(auto);
+      })
+      .catch((e) => stop.signal.aborted || setState({ error: (e as Error).message || "The comparison could not be read.", noTable: false }));
+    return () => stop.abort();
+    // Read once per docket: choosing another file does not read again or start another comparison.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recordId]);
+
+  const stored = state && "compare" in state ? state.compare : null;
+  const storedId = stored?.id ?? "";
+  // Item by item (user, 15-Dec-26): the items with their count of differences, one chosen in the dropdown, its differences in the table.
+  const params = { machine: table.machine, key: recordId, page: 1, size: table.defaultSize, sort: null, dir: "desc" as const, q: "", filters: {}, text: {}, range: {} };
+  const perItem = tableUrl(table.table, params, { column: "product", oq: "", offset: 0 });
+  const [items, setItems] = useState<{ id: string; list: Item[] | null } | null>(null);
+  useEffect(() => {
+    if (!storedId) return;
+    const stop = new AbortController();
+    fetch(perItem, { signal: stop.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((facet) => setItems({ id: storedId, list: facet ? ((facet.options ?? []) as Item[]).filter((o) => o.count > 0) : null }))
+      .catch(() => stop.signal.aborted || setItems({ id: storedId, list: null }));
+    return () => stop.abort();
+  }, [perItem, storedId]);
+  const list = items?.id === storedId ? items.list : undefined; // undefined: still reading; null: could not be read
+  const [chosen, setChosen] = useState("");
+  const item = list?.some((o) => o.value === chosen) ? chosen : (list?.[0]?.value ?? "");
+  const itemView = { filters: { product: [item] } };
+  const first = tableUrl(table.table, { ...params, ...itemView });
+  useEffect(() => {
+    if (!storedId || !list?.length) return;
+    const stop = new AbortController();
+    fetch(first, { signal: stop.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setPage({ id: `${storedId}|${item}`, data, items: [] }))
+      .catch(() => stop.signal.aborted || setPage({ id: `${storedId}|${item}`, data: null, items: [] }));
+    return () => stop.abort();
+  }, [first, storedId, item, list?.length]);
 
   if (!state) {
     return (
@@ -86,9 +115,12 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
   }
 
   const file = files.find((f) => f.id === fileId);
-  const tones = table.columns.find((c) => c.key === "result")?.tones ?? {};
   const summary = stored?.summary ?? {};
-  const shown = page?.id === storedId ? page : null;
+  const counts = summary.counts ?? {};
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const matched = counts.Match ?? 0;
+  const differ = total - matched;
+  const shown = page?.id === `${storedId}|${item}` ? page : null;
   return (
     <>
       <section aria-label="Run a comparison" className="space-y-2">
@@ -107,12 +139,12 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
             </span>
           )}
           {mayWrite && (
-            <Button size="sm" variant="primary" disabled={busy || !file || !isWord(file)} onClick={run} icon={busy ? <Spinner className="size-3.5" /> : <GitCompareArrows className="size-3.5" aria-hidden />}>
+            <Button size="sm" variant="primary" disabled={busy || !file} onClick={run} icon={busy ? <Spinner className="size-3.5" /> : <GitCompareArrows className="size-3.5" aria-hidden />}>
               {busy ? "Comparing..." : stored ? "Compare again" : "Compare"}
             </Button>
           )}
         </div>
-        {file && !isWord(file) && <p className={plain}>This file type cannot be compared yet: a Word (.docx) or Excel (.xlsx, .xls) file is read. Use Preview to compare it by eye.</p>}
+        {file && !isWord(file) && mayWrite && <p className={plain}>This file is read by the AI, which takes up to a few minutes.</p>}
         {!mayWrite && <p className={plain}>You can read a comparison, but not run one: that needs the GTP right (ask the admin).</p>}
         {failed && (
           <p role="alert" className="text-sm text-bad">
@@ -122,10 +154,10 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
       </section>
 
       {!stored ? (
-        <p className={plain}>No comparison has been run for this docket yet.</p>
+        <p className={plain}>{busy ? "Comparing the Real GTP with the AUTO GTP draft..." : "No comparison has been run for this docket yet."}</p>
       ) : (
         <>
-          <section aria-label="Summary of the comparison" className="space-y-3">
+          <section aria-label="About the comparison" className="space-y-1">
             <p className="text-xs text-ink-2">
               Compared {new Date(stored.createdAt).toLocaleString()} by {stored.createdBy || "unknown"} · {stored.fileName} against the newest AUTO GTP draft of that time.
               {stored.stale && " A newer AUTO GTP draft has been made since: compare again to see it."}
@@ -135,36 +167,45 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
                 {note}
               </p>
             ))}
-            <p className="flex flex-wrap items-center gap-2">
-              {Object.entries(summary.counts ?? {}).map(([result, count]) => (
-                <ToneBadge key={result} tone={tones[result] ?? "neutral"}>
-                  {result}: {count}
-                </ToneBadge>
-              ))}
-            </p>
-            {(summary.reasons ?? []).length > 0 && (
-              <div>
-                <h3 className={heading}>Main reasons for a mismatch</h3>
-                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-ink-2">
-                  {summary.reasons!.map((r) => (
-                    <li key={r.reason}>
-                      <span className="font-medium text-ink">{r.count} {r.count === 1 ? "row" : "rows"}:</span> {r.reason}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </section>
-          {!shown ? (
-            <p role="status" className={cn(plain, "flex items-center gap-2")}>
-              <Spinner className="size-3.5" /> Reading the rows...
+          {differ === 0 ? (
+            <p role="status" className="flex items-center gap-2 rounded-lg bg-good-bg px-4 py-3 text-sm font-medium text-good">
+              <CircleCheck className="size-4 shrink-0" aria-hidden />
+              Everything matches perfectly: all {values(total)} are the same in the Real GTP and the AUTO GTP.
             </p>
-          ) : !shown.data ? (
+          ) : list === null || (shown && !shown.data) ? (
             <p role="alert" className={plain}>
-              The rows of the comparison could not be read. Close this window and open it again.
+              The differences could not be read. Close this window and open it again.
+            </p>
+          ) : !list || !shown?.data ? (
+            <p role="status" className={cn(plain, "flex items-center gap-2")}>
+              <Spinner className="size-3.5" /> Reading the differences...
             </p>
           ) : (
-            <ServerDataTable {...table} initial={shown.data} version={storedId} scopeKey={recordId} />
+            <>
+              <section aria-label="What differs" className="space-y-2">
+                <h3 className="text-base font-semibold text-ink">
+                  {differ} {differ === 1 ? "value differs" : "values differ"} in {list.length} {list.length === 1 ? "item" : "items"}
+                </h3>
+                <label className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
+                  <span className="font-medium text-ink">Item</span>
+                  <select className={cn(FIELD, "h-8 w-auto max-w-full text-xs")} value={item} onChange={(e) => setChosen(e.target.value)}>
+                    {list.map((it) => (
+                      <option key={it.value} value={it.value}>
+                        {it.value || "No item"} ({it.count} to check)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </section>
+              <ServerDataTable key={item} {...table} initial={shown.data} version={storedId} scopeKey={recordId} start={itemView} />
+              {matched > 0 && (
+                <p className="flex items-center gap-2 text-sm font-medium text-good">
+                  <CircleCheck className="size-4 shrink-0" aria-hidden />
+                  Everything else ({values(matched)}) is matching perfectly.
+                </p>
+              )}
+            </>
           )}
         </>
       )}

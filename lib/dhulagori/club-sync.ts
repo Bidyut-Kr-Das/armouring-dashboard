@@ -2,8 +2,9 @@
 // stage balances, and the ERP BOM their armour size is read from. Nothing is taken from Jayanta's sheet (PCR-B-02..06).
 // Lots, run order, approval and Supply from are the MD's and are never touched.
 import { doneOf, stageOf, type Clone } from "../cards/clone.ts";
-import { BAL_FIELDS, CLUB_UNAPPROVED, lotTotals, parseFgItem, pendingFrom, STAGE_FIELD, type Bal } from "../club/club.ts";
+import { BAL_FIELDS, CLUB_UNAPPROVED, parseFgItem, pendingFrom, STAGE_FIELD, type Bal } from "../club/club.ts";
 import type { PrismaClient } from "../generated/prisma/client.ts";
+import { PP_HT_LOTS, storePpLotTotals, type SheetLots } from "./lot-sheet.ts";
 
 /** Poly Park production orders: the series alone decides the plant. */
 export const PP_SERIES = "P126Y";
@@ -108,8 +109,9 @@ export async function syncPolyParkClub(db: PrismaClient, c: Clone, now = new Dat
       await tx.kgpOrderLine.createMany({ data: t.lines.filter((l) => mine.has(l.prodOrder)).map((l) => ({ ...l, pulledAt: now })) });
       await tx.bomLine.deleteMany();
       await tx.bomLine.createMany({ data: t.bom });
-      const [orders, lots] = await Promise.all([tx.kgpOrder.findMany(), tx.kgpLot.findMany()]);
-      for (const u of lotTotals(lots, orders)) await tx.kgpLot.update({ where: { lotNo: u.lotNo }, data: u.data });
+      // B9: an order split over lots on the lot sheet is counted part by part in its lots.
+      const sheet = (await tx.setting.findUnique({ where: { key: PP_HT_LOTS }, select: { value: true } }))?.value as SheetLots | undefined;
+      await storePpLotTotals(tx, sheet?.orders ?? []);
       return { pulledAt: c.pulledAt, orders: mine.size, added: added.length, unapproved: unapproved.length, leftOut: t.left };
     },
     { timeout: 300_000, maxWait: 20_000 },

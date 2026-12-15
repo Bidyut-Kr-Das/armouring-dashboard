@@ -1,4 +1,4 @@
-// SFG clone: the LAN snapshot of laser-sfg (viewer.html; files under /data/, made by its refresh.py). Where it holds a
+// SFG read: always the remote SFG Data API (SFG_DATA_API_URL; user, 15-Dec-26), never the old LAN clone. Where it holds a
 // Card 1 source, that source is taken from it instead of the sheets, which lag behind SFG. What it lacks stays on the sheets:
 // men per shift (S4), P1 orders the sheet chose, and any BOM, drum or RM item it has no row for.
 // RM stock is the ERP balance (RM_STOCK), not the planner's Opening Stock (user's decision, 26-Nov-26).
@@ -19,20 +19,14 @@ export type Clone = {
   rmStock: Row[];
 };
 
-const FILES = { feed: "feed.json", inputs: "input_api.json", ed: "ed-prod_sums.json", splits: "load-splits.json", bom: "oracle_BOM_RM_MASTER.json", bomData: "load-bom-data.json", rmStock: "oracle_RM_STOCK.json" } as const;
-
 const slash = (base: string) => (base.endsWith("/") ? base : base + "/");
-async function cloneFile(base: string, file: string): Promise<Row> {
-  const r = await fetch(new URL(`data/${file}`, slash(base)), { cache: "no-store", signal: AbortSignal.timeout(60_000) });
-  if (!r.ok) throw new Error(`SFG clone ${file}: HTTP ${r.status}`);
-  return r.json();
-}
 
 /**
- * The SFG source of a card build: the SFG Data API (SFG_DATA_API_URL) when set, else the clone (SFG_CLONE_URL); null = neither.
- * Used by every sync: the scheduled job, the Connectors "Sync now" button and Regenerate on the cards.
+ * The SFG source of a card build: always the remote SFG Data API (SFG_DATA_API_URL), never the old LAN clone (user,
+ * 15-Dec-26); null = not set. Used by every sync: the scheduled job, the Connectors "Sync now" button, Regenerate on the
+ * cards and npm run sync:polypark.
  */
-export const readSfg = () => (process.env.SFG_DATA_API_URL ? readSfgApi(process.env.SFG_DATA_API_URL, process.env.SFG_CLONE_URL) : readClone());
+export const readSfg = async () => (process.env.SFG_DATA_API_URL ? readSfgApi(process.env.SFG_DATA_API_URL) : null);
 
 // SFG Data API (LAN, read-only rows of every sfg.* table at GET /<table>?limit=&offset=; GET / lists them with loaded_at).
 const API_TABLES = { feed: "feed", inputs: "input_api", bom: "oracle_bom_rm_master", bomData: "load_bom_data", rmStock: "oracle_rm_stock" } as const;
@@ -58,24 +52,20 @@ const istText = (iso: string) => {
 /**
  * Reads the SFG Data API. With SFG_DATA_API_KEY set, first asks it to sync from SFG (POST /api/scheduler/sfg-sync); a failed
  * refresh is reported in the error only if the tables cannot be read either. ED production sums (GET /ed-prod/sums) and
- * split lines (GET /load-splits) are read from the API, shaped as SFG's own routes; while the API cannot give them, from the
- * clone (SFG_CLONE_URL). Neither = no read: without them done qty would be short.
+ * split lines (GET /load-splits) are read from the API, shaped as SFG's own routes. Remote only (user, 15-Dec-26): a route
+ * it cannot give fails the read, as done qty would be short without them.
  */
-export async function readSfgApi(apiUrl: string, cloneUrl?: string, key = process.env.SFG_DATA_API_KEY): Promise<Clone> {
+export async function readSfgApi(apiUrl: string, key = process.env.SFG_DATA_API_KEY): Promise<Clone> {
   const base = slash(apiUrl);
   if (key) {
     await fetch(new URL("api/scheduler/sfg-sync", base), { method: "POST", headers: { "x-api-key": key }, cache: "no-store", signal: AbortSignal.timeout(180_000) })
       .then(async (r) => (r.ok ? null : console.error(`SFG API sync: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`)))
       .catch((e) => console.error("SFG API sync:", (e as Error).message));
   }
-  const apiOrClone = async (route: string, file: string): Promise<Row> => {
-    const r = await fetch(new URL(route, base), { cache: "no-store", signal: AbortSignal.timeout(120_000) }).catch((e: Error) => e);
-    if (r instanceof Response && r.ok) return r.json();
-    const why = r instanceof Response ? `HTTP ${r.status}` : r.message;
-    if (!cloneUrl) throw new Error(`SFG API /${route}: ${why}, and no SFG_CLONE_URL to read ${file} from`);
-    return cloneFile(cloneUrl, file).catch((e: Error) => {
-      throw new Error(`SFG API /${route}: ${why}; ${e.message}`);
-    });
+  const route = async (path: string): Promise<Row> => {
+    const r = await fetch(new URL(path, base), { cache: "no-store", signal: AbortSignal.timeout(120_000) });
+    if (!r.ok) throw new Error(`SFG API /${path}: HTTP ${r.status}`);
+    return r.json();
   };
   const keys = Object.keys(API_TABLES) as (keyof typeof API_TABLES)[];
   const [index, ed, splits, ...tables] = await Promise.all([
@@ -83,8 +73,8 @@ export async function readSfgApi(apiUrl: string, cloneUrl?: string, key = proces
       if (!r.ok) throw new Error(`SFG API index: HTTP ${r.status}`);
       return r.json() as Promise<{ tables: { table_name: string; loaded_at: string }[] }>;
     }),
-    apiOrClone("ed-prod/sums", FILES.ed),
-    apiOrClone("load-splits", FILES.splits),
+    route("ed-prod/sums"),
+    route("load-splits"),
     ...keys.map((k) => apiTable(base, API_TABLES[k])),
   ]);
   if (!Array.isArray((ed as Clone["ed"]).sums) || typeof (splits as Row).splits !== "object") throw new Error("SFG ED sums or split lines came in an unknown shape: expected { cfg, sums } and { splits }");
@@ -94,25 +84,6 @@ export async function readSfgApi(apiUrl: string, cloneUrl?: string, key = proces
   return { pulledAt: istText(loaded), feed: t.feed, inputs: t.inputs, ed: ed as Clone["ed"], splits: (splits as Row).splits as Clone["splits"], bom: t.bom, bomData: t.bomData, rmStock: t.rmStock };
 }
 
-/** Reads the clone at SFG_CLONE_URL. Unset = not used. A file it cannot read fails the whole read: no half-clone mix. */
-export async function readClone(base = process.env.SFG_CLONE_URL): Promise<Clone | null> {
-  if (!base) return null;
-  const keys = Object.keys(FILES) as (keyof typeof FILES)[];
-  const got = await Promise.all(keys.map((k) => cloneFile(base, FILES[k])));
-  const j = Object.fromEntries(keys.map((k, i) => [k, got[i]])) as Record<keyof typeof FILES, Row>;
-  const at = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(j.feed.exported_at ?? ""));
-  if (!at) throw new Error(`SFG clone feed.json carries no export time: "${j.feed.exported_at}"`);
-  return {
-    pulledAt: `${at[1]} ${at[2]} IST`,
-    feed: j.feed.rows as Row[],
-    inputs: j.inputs.records as Row[],
-    ed: j.ed as Clone["ed"],
-    splits: j.splits.splits as Clone["splits"],
-    bom: j.bom.rows as Row[],
-    bomData: j.bomData.data as Row[],
-    rmStock: j.rmStock.rows as Row[],
-  };
-}
 
 const text = (v: unknown) => String(v ?? "").trim();
 const num = (v: unknown) => (Number.isFinite(Number(v)) && text(v) !== "" ? Number(v) : 0);

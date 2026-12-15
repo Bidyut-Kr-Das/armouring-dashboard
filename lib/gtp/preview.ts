@@ -2,6 +2,8 @@
 // The file is read from Smartsheet by our server and shown from our own origin: a PDF or an image as it is, a .docx as
 // simple HTML made here. Nothing is sent to an outside viewer. The download is passed in, so tests need no network.
 import JSZip from "jszip";
+import { extractText } from "unpdf";
+import { looseText } from "./read-any.ts";
 import { isSheetFile, xlsxBody } from "./xlsx.ts";
 
 /** A Vercel function answers with 4.5 MB at most; a file above this is offered as a download instead. */
@@ -21,15 +23,22 @@ export async function realPreview(name: string, load: (maxBytes: number) => Prom
   const ext = /\.([a-z0-9]+)$/i.exec(name.trim())?.[1].toLowerCase() ?? "";
   const type = Object.hasOwn(SHOWN_AS, ext) ? SHOWN_AS[ext] : null;
   const excel = isSheetFile(name);
-  if (!type && ext !== "docx" && !excel) return { status: 415, error: "This kind of file cannot be previewed here. Download it to open it." };
-  const bytes = await load(type ? PREVIEW_MAX_BYTES : DOCX_MAX_BYTES);
+  // A PDF too large to send as it is is shown as its text (user, 15-Dec-26), so it is read up to the larger limit.
+  const bytes = await load(type && ext !== "pdf" ? PREVIEW_MAX_BYTES : DOCX_MAX_BYTES);
   if (!bytes) return TOO_LARGE;
-  if (type) return { type, bytes };
+  if (type && bytes.length <= PREVIEW_MAX_BYTES) return { type, bytes };
   let html: string;
   try {
-    html = excel ? page(xlsxBody(bytes)) : await docxToHtml(bytes);
+    if (excel) html = page(xlsxBody(bytes));
+    else if (ext === "docx") html = await docxToHtml(bytes);
+    else {
+      // Any other file (user, 15-Dec-26): its readable text, escaped, so even an .svg or .html is shown as text and never runs.
+      const text = (ext === "pdf" ? (await extractText(bytes)).text.join("\n\n") : await looseText(name, bytes)).trim();
+      if (!text) return { status: 422, error: "No readable text was found in this file. Download it to open it." };
+      html = page(`<p><i>The text of this file, as read here: its layout is not kept. Download it to see it as it is.</i></p><pre style="white-space:pre-wrap">${esc(text)}</pre>`);
+    }
   } catch {
-    return { status: 422, error: `This ${excel ? "Excel" : "Word"} file could not be read. Download it to open it.` };
+    return { status: 422, error: `This ${excel ? "Excel " : ext === "docx" ? "Word " : ""}file could not be read. Download it to open it.` };
   }
   return Buffer.byteLength(html) > PREVIEW_MAX_BYTES ? TOO_LARGE : { html };
 }

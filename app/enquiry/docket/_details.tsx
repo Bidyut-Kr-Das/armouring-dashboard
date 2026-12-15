@@ -1,0 +1,108 @@
+import type { ReactNode } from "react";
+import { Panel } from "@/components/ui/panel";
+import { isWebLink } from "@/lib/tables/shared";
+import { shownAttachment } from "@/lib/tender/attachment";
+import { activeRates, type EnquiryDetail, type LabelValue, type TenderRow } from "@/lib/tender/enquiry-detail";
+
+// TenderDetailSheet.tsx:7-12
+export const formatDate = (raw: string | null) => {
+  if (!raw) return null;
+  const d = new Date(raw);
+  return isNaN(d.getTime()) ? raw : d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "2-digit" });
+};
+
+/** A label over its value; "–" when empty. Long text keeps its line breaks. */
+function Facts({ items }: { items: [string, ReactNode][] }) {
+  return (
+    <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+      {items.map(([k, v]) => (
+        <div key={k} className="min-w-0">
+          <dt className="text-caption text-ink-2">{k}</dt>
+          <dd className="whitespace-pre-wrap wrap-break-word text-body">{v === null || v === undefined || v === "" ? "–" : v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+const pairs = (fields: LabelValue[]): [string, ReactNode][] => fields.map((f) => [f.label, f.value]);
+
+/**
+ * Everything held for one enquiry (laser-tender components/TenderDetailSheet.tsx:278-344): the details with raw-material rates,
+ * every Smartsheet column of the enquiry, and its items. On the docket page and on the WhatsApp follow-up form (app/enquiry/followup).
+ * `actions`: buttons under the details (the docket page's links), none on the follow-up form.
+ */
+export function EnquiryDetails({ t, detail, actions }: { t: TenderRow; detail: EnquiryDetail; actions?: ReactNode }) {
+  const rates = activeRates(t);
+  const attachment = shownAttachment(t.attachmentUrl);
+  return (
+    <>
+      {/* TenderDetailSheet.tsx:278-311 */}
+      <Panel id="details" title="Details">
+        <Facts
+          items={[
+            ["Enquiry Date", formatDate(t.enquiryDate)],
+            ["Docket Number", t.docketNumber],
+            ["Party Name", t.partyName],
+            ["Location / Utility", t.utility],
+            ["Quotation Number", t.quotationNumber],
+            ["Contract Number", t.contractNo],
+            ["Quotation Date", t.quotationDate],
+            ["Account Holder", t.accountHolder],
+            ["Contact No", t.contactNo],
+            ["Email Id", t.emailId],
+            ["Email Subject Line", t.emailSubjectLine],
+            ["Tender / Purchase / Budgetary / Laser Tender", t.tenderPurchase],
+            ["CVA Value", t.cvaValue],
+            ["Item Name", t.proposedErpItemName],
+            ["Tender Qty", t.proposedQty],
+            ["Price Basis", t.priceBasis],
+            [
+              "Attachment",
+              // laser-tender app/api/costing/download/route.ts:32: a plain link opens; an office-server file is only named (lib/tender/attachment.ts)
+              isWebLink(attachment) ? (
+                <a href={attachment.trim()} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink hover:underline">
+                  Open<span aria-hidden> ↗</span>
+                  <span className="sr-only"> attachment (new tab)</span>
+                </a>
+              ) : (
+                attachment
+              ),
+            ],
+          ]}
+        />
+        {rates.length > 0 && (
+          <div className="mt-4">
+            <h3 className="mb-2 text-caption text-ink-2">Raw Materials</h3>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {rates.map((m) => (
+                <div key={m.label} className="rounded-control border border-line bg-ground px-2 py-1.5 text-label">
+                  <span className="font-medium text-ink-2">{m.label}:</span> ₹{m.price}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {actions && <div className="mt-4 flex flex-wrap gap-2">{actions}</div>}
+      </Panel>
+
+      {/* TenderDetailSheet.tsx:319-344 */}
+      {detail.enquiry.length > 0 && (
+        <Panel id="full" title={`Full enquiry details (${detail.enquiry.length})`}>
+          <Facts items={pairs(detail.enquiry)} />
+        </Panel>
+      )}
+      {detail.items.length > 0 && (
+        <Panel id="items" title={`Items (${detail.items.length})`}>
+          <div className="space-y-5">
+            {detail.items.map((item, i) => (
+              <section key={i}>
+                <h3 className="mb-2 text-label font-medium">Item {i + 1}</h3>
+                <Facts items={pairs(item)} />
+              </section>
+            ))}
+          </div>
+        </Panel>
+      )}
+    </>
+  );
+}

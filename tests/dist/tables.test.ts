@@ -31,7 +31,7 @@ describe("distribution tables", () => {
       expect(new Set(def.columns.map((c) => c.key)).size, name).toBe(def.columns.length);
       expect(defaultParams(def, "DIST", "")).toMatchObject({ filters: {}, q: "" }); // ground rule 6: no saved filters
     }
-    expect([...DIST_ROLES].sort()).toEqual(["accounts", "admin", "audit", "director", "projects"]);
+    expect([...DIST_ROLES].sort()).toEqual(["accounts", "admin", "audit", "developer", "director", "projects"]);
     for (const [role, may] of [["viewer", false], ["costing", false], [null, false], ["audit", true], ["projects", true]] as const) expect(await mayRead(DIST_TABLES["dist-bills"], async () => role), String(role)).toBe(may);
   });
 

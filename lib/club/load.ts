@@ -1,7 +1,9 @@
 // Loads everything the Club & Run plan view, lot checks and new-order inbox need, in one place.
 import type { PrismaClient } from "../generated/prisma/client.ts";
-import { countOf, lotMachine, machineFor, PP_COUNTS, PP_RULESET, ppExtra } from "./polypark.ts";
+import { countOf, lotMachine, machineFor, PP_COUNTS, PP_RULESET, ppExtra, ppMergeHints } from "./polypark.ts";
 import { dayOf, expectedDates, isStock, lotViews, profileOf, type Eta, type LineIn, type PlanIn, type Profile } from "./insight.ts";
+import { PP_HT_LOTS, type SheetLots } from "../dhulagori/lot-sheet.ts";
+import { orderParts, splitOrders } from "../dhulagori/order-parts.ts";
 
 /** Today in plant time (IST). */
 export const plantToday = (now = new Date()) => new Date(now.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 10);
@@ -11,7 +13,7 @@ export const isPolyPark = (db: Pick<PrismaClient, "setting">) => db.setting.find
 
 export async function loadClub(db: PrismaClient, now = new Date()) {
   const today = plantToday(now);
-  const [orders, lots, lines, issue, polyPark] = await Promise.all([
+  const [allOrders, lots, lines, issue, polyPark] = await Promise.all([
     db.kgpOrder.findMany(),
     db.kgpLot.findMany({ orderBy: { runOrder: "asc" } }),
     db.kgpOrderLine.findMany({ select: { prodOrder: true, fgType: true, stage: true, sfgItem: true, netQty: true, doneQty: true, balance: true, sfgBom: true } }),
@@ -29,16 +31,35 @@ export async function loadClub(db: PrismaClient, now = new Date()) {
   const alRod = (m: string) => polyPark && /ALUMIN/i.test(m) && /ROD/i.test(m);
   const armourOf = new Map([...armourRows.filter((r) => alRod(r.material)), ...armourRows.filter((r) => !/ROD/i.test(r.material))].map((r) => [r.sfgBom, r.material]));
   const plan: PlanIn[] = planRows.map((r) => ({ ...r, day: r.day.toISOString().slice(0, 10) }));
-  const profiles = new Map<string, Profile>(orders.map((o) => [o.prodOrder, profileOf(o.prodOrder, lines as LineIn[], armourOf, o.finishBalKm ?? 0)]));
+  let orders = allOrders;
+  let profiles = new Map<string, Profile>(orders.map((o) => [o.prodOrder, profileOf(o.prodOrder, lines as LineIn[], armourOf, o.finishBalKm ?? 0)]));
+  // Poly Park, B9 (MD 15-Dec-26): an order the lot sheet splits over lots is shown part by part, each in its own lot.
+  if (polyPark) {
+    const sheet = (await db.setting.findUnique({ where: { key: PP_HT_LOTS }, select: { value: true } }))?.value as SheetLots | undefined;
+    const split = splitOrders(orders, profiles, orderParts(sheet?.orders ?? []));
+    orders = split.orders;
+    profiles = split.profiles;
+  }
   const counts = polyPark ? await ppCounts(db) : {};
   if (polyPark)
     for (const o of orders) {
       const p = profiles.get(o.prodOrder)!;
       p.insulation ??= o.insulation; // an HT core line does not name its insulation; the finished cable does
-      p.pp = ppExtra(o.mcNo, p, countOf(counts, o.cable));
+      // General / IS from the conductor name in SFG (MD 15-Dec-26); a part of a split order reads its order's lines.
+      const base = o.prodOrder.replace(/\s*\(part \d+\)$/i, "");
+      const cond = lines.filter((l) => l.prodOrder === base && l.stage === "CONDUCTOR").sort((a, b) => b.netQty - a.netQty)[0];
+      p.pp = ppExtra(o.mcNo, p, countOf(counts, o.cable), cond?.sfgItem ?? null);
     }
   const etas: Map<string, Eta> = expectedDates(orders, lots, profiles, plan, today);
   const views = lotViews(lots, orders, profiles, etas, plan, today);
+  // Rule 8 (MD 15-Dec-26): lots that every rule allows to run as one are shown with the lot they can merge with.
+  if (polyPark) {
+    const hints = ppMergeHints(views.filter((v) => v.state !== "DONE").map((v) => ({ lotNo: v.lotNo, members: orders.filter((o) => o.lotNo === v.lotNo).map((o) => profiles.get(o.prodOrder)!).filter(Boolean) })));
+    for (const v of views) {
+      const h = hints.get(v.lotNo);
+      if (h) v.reason = [v.reason, `Can merge with ${h.join(", ")} – all rules pass, MD to decide`].filter(Boolean).join(" · ");
+    }
+  }
   return { polyPark, today, orders, lots, lines: lines as LineIn[], plan, drums: drumRows, issue, profiles, etas, views };
 }
 

@@ -6,6 +6,7 @@ import { plantWithTab } from "@/lib/plant-request";
 import { Shell } from "@/components/dhulagori/shell";
 import { ServerTable } from "@/components/table/server-table";
 import { setStripWireCount } from "../club-run/actions";
+import { fullAccess } from "@/lib/access/roles";
 
 // Poly Park rules PCR-I-01..03: every armoured cable item, its armour from the ERP BOM, and the wire / strip count the
 // MD fills. Only the count can be changed here; the armouring machine follows from it (PCR-H).
@@ -38,7 +39,7 @@ export default async function StripWirePage({ params }: { params: Promise<{ plan
       title="Strip-Wire Count"
       subtitle={`Every armoured cable item still to make: ${items.length} items, ${open} without a count. The MD fills the count of wires or strips; the armouring machine is decided from it. Armour size is read from the ERP BOM.`}
     >
-      <ServerTable name="dg-strip-wire" machineCode={plant.toUpperCase()} edit={session?.user?.role === "admin" ? { key: "item", save: saveCount } : undefined} />
+      <ServerTable name="dg-strip-wire" machineCode={plant.toUpperCase()} edit={fullAccess(session?.user?.role) ? { key: "item", save: saveCount } : undefined} />
     </Shell>
   );
 }

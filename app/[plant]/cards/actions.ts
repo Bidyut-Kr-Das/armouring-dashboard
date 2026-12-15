@@ -16,23 +16,23 @@ export async function regenerateCards(_prev: string | null, input: { note?: stri
   if (typeof user === "string") return user; // signed out, or the view-only "cards" role
   const db = await actionDb();
   const plant = await actionPlant();
-  // Poly Park: the cards come from its HT plan (Puja, 12-Dec-26), on the same templates as Kharagpur.
+  // A chosen SFG time must lie in the last SFG_PICK_DAYS days (a minute of clock slack ahead).
+  const sfgAt = input?.sfgAt ? new Date(input.sfgAt) : undefined;
+  if (sfgAt && (Number.isNaN(sfgAt.getTime()) || sfgAt.getTime() > Date.now() + 60_000 || sfgAt.getTime() < Date.now() - SFG_PICK_DAYS * 86_400_000))
+    return `Pick a time in the last ${SFG_PICK_DAYS} days.`;
+  // Poly Park: the cards come from its HT plan (Puja, 12-Dec-26), on the same templates as Kharagpur. The button always
+  // makes a new version, even on an unchanged plan: the user may want the latest SFG read (user, 15-Dec-26).
   if (plant === "dhulagori") {
     try {
-      const r = await makePpCards(db, user.email ?? user.name ?? "signed-in user");
+      const r = await makePpCards(db, user.email ?? user.name ?? "signed-in user", undefined, { at: sfgAt, force: true });
       if (r.issue) await raiseAllAutoIndents(); // drum indents follow the new plan (never throws)
       changed();
-      if (!r.issue) return "The Poly Park plan has not changed since the last version: no new version made.";
     } catch (e) {
       return (e as Error).message;
     }
     redirect(`/${plant}/cards/production`);
   }
   if (!PLANTS[plant].sources) return noSources(plant);
-  // A chosen SFG time must lie in the last SFG_PICK_DAYS days (a minute of clock slack ahead).
-  const sfgAt = input?.sfgAt ? new Date(input.sfgAt) : undefined;
-  if (sfgAt && (Number.isNaN(sfgAt.getTime()) || sfgAt.getTime() > Date.now() + 60_000 || sfgAt.getTime() < Date.now() - SFG_PICK_DAYS * 86_400_000))
-    return `Pick a time in the last ${SFG_PICK_DAYS} days.`;
   try {
     await buildCards(db, { note: String(input?.note ?? "").slice(0, 500), name: String(input?.name ?? "").slice(0, 80), sfgAt, by: user.email ?? user.name ?? "signed-in user" });
     await raiseAllAutoIndents(); // drum indents follow the new plan (never throws)

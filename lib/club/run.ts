@@ -50,8 +50,9 @@ export async function runClub(db: PrismaClient, by: string) {
   const kept = all.filter((l) => !dropped.includes(l.lotNo));
   let n = Math.max(0, ...kept.map((l) => Number(/(\d+)$/.exec(l.lotNo)?.[1] ?? 0)));
   let run = Math.floor(Math.max(0, ...kept.map((l) => l.runOrder)));
-  const prefix = polyPark ? "PP" : "PL"; // as newLotFor numbers them
-  const made = props.map((p) => ({ ...p, lotNo: `${prefix}-${String(++n).padStart(3, "0")}`, runOrder: ++run }));
+  // Poly Park lots are "PL-nn", numbered on from the last with no gap (MD 09-Dec-26 and 15-Dec-26: never "PP").
+  const lotName = (k: number) => (polyPark ? `PL-${String(k).padStart(2, "0")}` : `PL-${String(k).padStart(3, "0")}`);
+  const made = props.map((p) => ({ ...p, lotNo: lotName(++n), runOrder: ++run }));
   const created = new Date(plantToday());
   await db.$transaction(async (tx) => {
     await tx.kgpOrder.updateMany({ where: { lotNo: { in: dropped } }, data: { lotNo: null, runOrderInLot: null } });

@@ -1,4 +1,5 @@
 "use client";
+import { ArrowLeft } from "lucide-react";
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -43,7 +44,7 @@ export function Vendors({ vendors, f, setF, onOpen }: { vendors: Vendor[]; f: Ve
                 <button className="v" type="button" onClick={() => onOpen(v)}>
                   <span className="n">{v.name}</span>
                   <span className="m" style={{ color: "var(--ink)" }}>
-                    👤 {v.rep || "Contact not found yet"}
+                    {v.rep || "Contact not found yet"}
                   </span>
                   <span className="m">
                     {v.rfq}
@@ -158,7 +159,7 @@ export function VendorDialog({ v, onClose, onHome }: { v: Vendor | null; onClose
           )}
           <div>
             <p className="sub" style={{ margin: "10px 0 4px", color: "var(--ink)" }}>
-              👤 <b>Contact:</b> <Rep t={v.rep} />
+              <b>Contact:</b> <Rep t={v.rep} />
             </p>
             {v.parts.length > 0 && (
               <>
@@ -224,7 +225,8 @@ export function VendorDialog({ v, onClose, onHome }: { v: Vendor | null; onClose
               Close
             </button>
             <button className="btn g" type="button" onClick={onHome}>
-              ← Home
+              <ArrowLeft aria-hidden size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+              Home
             </button>
           </div>
         </form>

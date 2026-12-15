@@ -3,13 +3,14 @@ import { clubData } from "@/lib/cached";
 import { isStock, newLotDate, suggestLots } from "@/lib/club/insight";
 import { proposalSpeech } from "@/lib/club/speech";
 import { plantOf } from "@/lib/plant-request";
+import { fullAccess } from "@/lib/access/roles";
 
 // Read aloud of one waiting order's lot proposals, spoken by ElevenLabs. Admins only: each call costs credits.
 // The text is built here from our own data, never taken from the browser, so the button cannot speak anything else.
 const VOICE = process.env.ELEVENLABS_VOICE_ID || "5WzSEX8Olqoxyg983ObF"; // default: "Amit", a Hindi voice from the ElevenLabs library
 
 export async function GET(req: Request, { params }: { params: Promise<{ plant: string }> }) {
-  if ((await auth())?.user?.role !== "admin") return new Response("Only an admin can use Read aloud.", { status: 403 });
+  if (!fullAccess((await auth())?.user?.role)) return new Response("Only an admin can use Read aloud.", { status: 403 });
   const key = process.env.ELEVENLABS_API_KEY;
   if (!key) return new Response("Read aloud is not set up: ELEVENLABS_API_KEY is missing.", { status: 503 });
 

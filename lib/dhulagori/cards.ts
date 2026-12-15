@@ -51,7 +51,7 @@ export function cardRows(plan: HtPlan, input: HtInput): { rows: PlanRow[]; halts
       const job = `${JOB[r.stage]}${r.stage === "INSULATION" && o?.kv ? ` ${o.kv} kV` : ""}${r.stage === "ARMOURING" && o?.armour ? ` · ${o.armour}` : ""}`;
       return {
         version: "", rowNo: i + 1, day: r.day, process: r.stage === "ARMOURING" ? "Armouring" : r.stage === "LAYING" ? "Laying" : (GROUP.get(r.machine) ?? STAGE_LABEL[r.stage]),
-        machine: r.machine, prodOrder: r.prodOrder, mc: mc.get(r.prodOrder) ?? "–", partyCable: `${customer} · ${cable}`, lot: r.lotNo, qty: r.qty,
+        machine: r.machine, prodOrder: r.prodOrder, mc: mc.get(r.prodOrder.replace(/ \(part \d+\)$/, "")) ?? "–", partyCable: `${customer} · ${cable}`, lot: r.lotNo, qty: r.qty,
         unit: CORE_STAGE.has(r.stage) ? "core km" : "km",
         sizeCore: r.stage === "INNER" ? "INNER sheath" : r.stage === "FINISH" ? "OUTER sheath" : CORE_STAGE.has(r.stage) && o?.sqmm ? `${o.sqmm} sq mm – ${o.kv ?? "?"} kV core` : "–",
         material: r.stage === "ARMOURING" && o?.armour ? o.armour : "–", feed: r.feed, feedStatus: "ok", job,
@@ -88,12 +88,12 @@ type Db = Pick<PrismaClient, "cardIssue" | "$transaction">;
  * Writes the Poly Park plan as a new card issue (next Rev of the day). Returns null when the plan is the same as the
  * newest issue's (fingerprint), so repeated runs make no new versions.
  */
-export async function storePpCardIssue(db: Db, plan: HtPlan, input: HtInput, by: string, club: string | null) {
+export async function storePpCardIssue(db: Db, plan: HtPlan, input: HtInput, by: string, club: string | null, force = false) {
   const { rows, halts } = cardRows(plan, input);
   if (!rows.length) throw new Error("The Poly Park plan has no job lines: no cards made");
   const fingerprint = createHash("sha256").update(JSON.stringify([ppRules, toConfirmRows(plan), plan.d0, rows.map((r) => [r.day, r.machine, r.prodOrder, r.qty, r.labels]), halts])).digest("hex").slice(0, 32);
   const last = await db.cardIssue.findFirst({ orderBy: { id: "desc" }, select: { id: true, fingerprint: true } });
-  if (last?.fingerprint === fingerprint) return null;
+  if (!force && last?.fingerprint === fingerprint) return null; // the scheduled sync makes no copy of an unchanged plan
   const day = (s: string) => new Date(`${s}T00:00:00Z`);
   const periodEnd = rows.reduce((m, r) => (r.day > m ? r.day : m), rows[0].day);
   const frozen: Frozen = {

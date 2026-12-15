@@ -9,7 +9,7 @@ import { TABLES } from "../../lib/tables/defs.ts";
 import { GTP_TABLES } from "../../lib/tables/defs-gtp.ts";
 import { mayRead } from "../../lib/tables/handlers.ts";
 import { defaultParams } from "../../lib/tables/params.ts";
-import { fetchFacet, fetchRows } from "../../lib/tables/query.ts";
+import { fetchRows } from "../../lib/tables/query.ts";
 import type { Db } from "../../lib/tender/sql.ts";
 import { freshDb } from "./_db.ts";
 
@@ -81,7 +81,7 @@ describe("what the Real GTP pane shows", () => {
     expect(await realPreview("GTP filled.PDF", load(bytes))).toEqual({ type: "application/pdf", bytes });
     expect(await realPreview("scan.jpeg", load(bytes))).toEqual({ type: "image/jpeg", bytes });
     expect(await realPreview("scan.png ", load(bytes))).toEqual({ type: "image/png", bytes });
-    expect(asked).toEqual([PREVIEW_MAX_BYTES, PREVIEW_MAX_BYTES, PREVIEW_MAX_BYTES]);
+    expect(asked).toEqual([DOCX_MAX_BYTES, PREVIEW_MAX_BYTES, PREVIEW_MAX_BYTES]); // a PDF is read up to the larger limit
   });
 
   it("a .docx comes back as HTML; a broken one says so", async () => {
@@ -92,10 +92,20 @@ describe("what the Real GTP pane shows", () => {
     expect(await realPreview("GTP.docx", load(bytes))).toMatchObject({ status: 422 });
   });
 
-  it("anything else is download only, and is not even fetched", async () => {
+  it("any other file shows its text, escaped: an .svg or .html never runs; nothing readable says so", async () => {
+    const page = await realPreview("drawing.svg", load(new TextEncoder().encode(`<svg onload="alert(1)"><text>Rated voltage 1.1 kV</text></svg>`)));
+    expect("html" in page && page.html).toContain("&lt;svg onload=&quot;alert(1)&quot;&gt;&lt;text&gt;Rated voltage 1.1 kV");
+    expect("html" in page && page.html).not.toContain("<svg");
+    const doc = await realPreview("GTP.doc", load(Buffer.concat([Buffer.from([0, 1]), Buffer.from("Conductor material Aluminium", "utf16le")])));
+    expect("html" in doc && doc.html).toContain("Conductor material Aluminium");
+    for (const name of ["GTP.pptx", "no ending", "constructor"]) expect(await realPreview(name, load(bytes)), name).toMatchObject({ status: 422 });
+  });
+
+  it("a PDF over the answer limit is shown as its text instead; a PDF is read up to the larger limit", async () => {
+    expect(await realPreview("big.pdf", load(new Uint8Array(PREVIEW_MAX_BYTES + 1)))).toMatchObject({ status: 422 }); // not a real PDF: says it could not be read
     asked.length = 0;
-    for (const name of ["GTP.pptx", "GTP.doc", "drawing.svg", "page.html", "GTP.pdf.exe", "no ending", "constructor"]) expect(await realPreview(name, load(bytes)), name).toMatchObject({ status: 415 });
-    expect(asked).toEqual([]);
+    await realPreview("small.pdf", load(bytes));
+    expect(asked).toEqual([DOCX_MAX_BYTES]);
   });
 
   it("a file over the limit is too large, by its stated length or found while reading", async () => {
@@ -119,7 +129,7 @@ describe("rights and the AUTO GTP table", () => {
       items: [
         { title: "Item A", erpCode: "A1", flags: [], values: [
           { sl: "1", param: "maker", particulars: "Maker", unit: "", value, sourceType: "CONSTANT", sourceRef: "Company name", status: "OK" },
-          { sl: "2", param: "kv", particulars: "Voltage <grade>", unit: "kV", value: "1.1", sourceType: "ERP", sourceRef: "row 7", tenderValue: "1.1", tenderRef: "spec.pdf p.4", status: "FLAGGED", flag: "Check the grade" },
+          { sl: "2", param: "kv", particulars: "Voltage <grade>", unit: "kV", value: "1.1", sourceType: "ERP", sourceRef: "row 7", tenderValue: "1.1", tenderRef: "spec.pdf p.4", flag: "Check the grade" },
         ] },
         { title: "Item B", erpCode: "B1", flags: ["x"], values: [{ sl: "1", param: "len", particulars: "Drum length", unit: "m", value: "", tenderValue: "500", status: "MISSING" }] },
         { title: "Item C (nothing read)", erpCode: "C1", flags: [] },
@@ -152,17 +162,14 @@ describe("rights and the AUTO GTP table", () => {
     expect(await mayRead(def, async () => "viewer")).toBe(true);
   });
 
-  it("shows the values of the newest finished draft, in the draft's order, with source, tender requirement and status", async () => {
+  it("shows the values of the newest finished draft, in the draft's order, with source and tender requirement, never a status", async () => {
     const rows = await page("d1");
     expect(rows.map(({ n, ...r }) => (void n, r))).toEqual([
-      { item: "Item A", sl: "1", particulars: "Maker", unit: "", value: "New Maker", source: "CONSTANT: Company name", tender: "", status: "OK", flag: "" },
-      { item: "Item A", sl: "2", particulars: "Voltage <grade>", unit: "kV", value: "1.1", source: "ERP: row 7", tender: "1.1 (spec.pdf p.4)", status: "FLAGGED", flag: "Check the grade" },
-      { item: "Item B", sl: "1", particulars: "Drum length", unit: "m", value: "", source: "", tender: "500", status: "MISSING", flag: "" },
+      { item: "Item A", sl: "1", particulars: "Maker", unit: "", value: "New Maker", source: "CONSTANT: Company name", tender: "", flag: "" },
+      { item: "Item A", sl: "2", particulars: "Voltage <grade>", unit: "kV", value: "1.1", source: "ERP: row 7", tender: "1.1 (spec.pdf p.4)", flag: "Check the grade" },
+      { item: "Item B", sl: "1", particulars: "Drum length", unit: "m", value: "", source: "", tender: "500", flag: "" },
     ]);
     expect((await page("d1", { q: "drum" })).map((r) => r.particulars)).toEqual(["Drum length"]);
-    expect((await page("d1", { filters: { status: ["FLAGGED"] } })).map((r) => r.sl)).toEqual(["2"]);
-    const facet = await fetchFacet(def, "status", defaultParams(def, "FLOW", "d1"), "", 0, db.env);
-    expect(facet.options.filter((o) => o.count).map((o) => `${o.value}:${o.count}`).sort()).toEqual(["FLAGGED:1", "MISSING:1", "OK:1"]);
   });
 
   it("no finished draft, another docket's id or a draft of an odd shape: no rows, no error", async () => {

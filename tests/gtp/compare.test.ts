@@ -4,9 +4,11 @@
 import fs from "node:fs";
 import JSZip from "jszip";
 import { beforeAll, describe, expect, it } from "vitest";
-import { BLANK_FORMAT_NOTE, compareGtp, flagWords, realGtpRows, sourceWords, type RealRow } from "../../lib/gtp/compare.ts";
+import { BLANK_FORMAT_NOTE, compareGtp, flagWords, labelKey, realGtpRows, sizes, sourceWords, valueKey, type RealRow } from "../../lib/gtp/compare.ts";
 import { COMPARE_MIGRATION, compareInfo, runCompare, type GtpUser } from "../../lib/gtp/desk.ts";
 import { docxBlocks } from "../../lib/gtp/preview.ts";
+import { aiBlocks, looseText } from "../../lib/gtp/read-any.ts";
+import { MANUFACTURER } from "../../lib/gtp/auto/draft.ts";
 import { TABLES } from "../../lib/tables/defs.ts";
 import { GTP_TABLES } from "../../lib/tables/defs-gtp.ts";
 import { mayRead } from "../../lib/tables/handlers.ts";
@@ -229,6 +231,8 @@ describe("running, storing and reading a comparison", () => {
   let db: Db;
   let file: Uint8Array;
   const loaded: string[] = [];
+  const noPair = async () => ({}); // the AI row pairing is not called in tests
+  const noSame = async () => []; // nor the AI value check
   const load = async (id: string) => (loaded.push(id), id === "9009" ? null : id === "9004" ? new Uint8Array([1, 2, 3]) : file);
   const seed = `
     INSERT INTO gtp_docket ("id", "docketNumber", "utility", "updatedAt") VALUES ('d1', 'ENQ-00001-25-26', 'U', now()), ('d2', 'ENQ-00002-25-26', 'U', now());
@@ -246,14 +250,14 @@ describe("running, storing and reading a comparison", () => {
 
   it("until the migration is applied both doors say so, and no file is fetched", async () => {
     expect(await compareInfo(db, viewer, "d1")).toMatchObject({ ok: false, status: 503, error: expect.stringContaining(COMPARE_MIGRATION) });
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9001" }, load)).toMatchObject({ ok: false, status: 503 });
+    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9001" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 503 });
     expect(loaded).toEqual([]);
     await pg.pg.exec(MIGRATION); // the migration as written
   });
 
   it("running needs the edit.gtp right; reading needs a signed-in user", async () => {
-    expect(await runCompare(db, viewer, { recordId: "d1", fileId: "9001" }, load)).toMatchObject({ ok: false, status: 403 });
-    expect(await runCompare(db, null, { recordId: "d1", fileId: "9001" }, load)).toMatchObject({ ok: false, status: 401 });
+    expect(await runCompare(db, viewer, { recordId: "d1", fileId: "9001" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 403 });
+    expect(await runCompare(db, null, { recordId: "d1", fileId: "9001" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 401 });
     expect(await compareInfo(db, null, "d1")).toMatchObject({ ok: false, status: 401 });
     expect(await compareInfo(db, { email: "cars@example.com", role: "asset" }, "d1")).toMatchObject({ ok: false, status: 401 });
     expect(await compareInfo(db, viewer, "d1")).toEqual({ ok: true, compare: null });
@@ -261,18 +265,21 @@ describe("running, storing and reading a comparison", () => {
   });
 
   it("refuses a file of another docket, a file type it cannot read, a docket without a draft, a file too large and a broken file", async () => {
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9003" }, load)).toMatchObject({ ok: false, status: 404 });
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9001 OR 1=1" }, load)).toMatchObject({ ok: false, status: 400 });
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9002" }, load)).toMatchObject({ ok: false, status: 415, error: expect.stringContaining("cannot be compared yet") });
-    expect(await runCompare(db, tech, { recordId: "d2", fileId: "9003" }, load)).toMatchObject({ ok: false, status: 409 });
+    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9003" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 404 });
+    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9001 OR 1=1" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 400 });
+    // A PDF (or any file that is not Word or Excel) goes to the AI reader; when it cannot read, the reader's words are shown.
+    const cannot = async () => { throw new Error("No readable text was found in this file."); };
+    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9002" }, load, cannot, noPair, noSame)).toMatchObject({ ok: false, status: 422, error: "This file could not be read. No readable text was found in this file." });
+    loaded.length = 0;
+    expect(await runCompare(db, tech, { recordId: "d2", fileId: "9003" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 409 });
     expect(loaded).toEqual([]); // none of these was downloaded
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9009" }, load)).toMatchObject({ ok: false, status: 413 });
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9004" }, load)).toMatchObject({ ok: false, status: 422 });
+    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9009" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 413 });
+    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9004" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 422 });
     expect((await pg.pg.query(`SELECT count(*)::int AS n FROM gtp_compare`)).rows).toEqual([{ n: 0 }]);
   });
 
   it("stores the comparison with who ran it, and the shared table reads its rows", async () => {
-    const made = await runCompare(db, tech, { recordId: "d1", fileId: "9001" }, load);
+    const made = await runCompare(db, tech, { recordId: "d1", fileId: "9001" }, load, undefined, noPair, noSame);
     expect(made).toMatchObject({ ok: true, compare: { fileId: "9001", fileName: "GTP format.docx", createdBy: "tech@example.com", stale: false } });
     const info = await compareInfo(db, viewer, "d1");
     expect(info.ok && info.compare?.summary.counts).toEqual({ Match: 1, Different: 0, "Blank in AUTO": 1, "Blank in Real": 0, "Only in Real": 5, "Only in AUTO": 0 });
@@ -281,16 +288,21 @@ describe("running, storing and reading a comparison", () => {
     expect(TABLES["gtp-compare-rows"]).toBe(def);
     for (const [role, may] of [[null, false], ["asset", false], ["viewer", true]] as const) expect(await mayRead(def, async () => role), String(role)).toBe(may);
     const rows = await page("d1");
-    expect(rows.map(({ n, ...r }) => (void n, r)).slice(0, 3)).toEqual([
-      { product: "Sample wire type A", particulars: "Maker", unit: "", required: "", offered: "", auto: "", result: "Only in Real", reason: "This row of the Real GTP is not in the AUTO draft." },
-      { product: "Sample wire type A", particulars: "Standard", unit: "", required: "IS 0000", offered: "", auto: "IS 0000", result: "Match", reason: "Same as the Real GTP's required value." },
-      { product: "Sample wire type A", particulars: "Weight,", unit: "kg/km", required: "500", offered: "", auto: "", result: "Blank in AUTO", reason: "Laser has no source for this parameter; a required figure is not copied as the offer." },
+    // Only the mismatches, in the Real GTP's order; the Real value is the offered one, else the required one.
+    expect(rows.map(({ n, ...r }) => (void n, r)).slice(0, 2)).toEqual([
+      { product: "Sample wire type A", particulars: "Maker", unit: "", real: "", auto: "", result: "Only in Real", reason: "This row of the Real GTP is not in the AUTO draft." },
+      { product: "Sample wire type A", particulars: "Weight,", unit: "kg/km", real: "500", auto: "", result: "Blank in AUTO", reason: "Laser has no source for this parameter; a required figure is not copied as the offer." },
     ]);
-    expect(rows).toHaveLength(7);
-    expect((await page("d1", { filters: { result: ["Match"] } })).map((r) => r.particulars)).toEqual(["Standard"]);
+    expect(rows).toHaveLength(6);
+    expect(rows.map((r) => r.n)).toEqual([...rows.map((r) => r.n)].sort((a, b) => Number(a) - Number(b)));
+    expect(def.columns.filter((c) => !c.hidden).map((c) => c.label)).toEqual(["Item", "Particulars", "Unit", "Real GTP value", "AUTO GTP value", "Difference", "Why"]);
+    expect(await page("d1", { filters: { result: ["Match"] } })).toEqual([]);
     expect((await page("d1", { q: "not an item" })).map((r) => r.product)).toEqual(["Sample conductor", "Sample conductor", "Sample conductor", "Sample conductor"]);
     const facet = await fetchFacet(def, "result", defaultParams(def, "FLOW", "d1"), "", 0, pg.env);
-    expect(facet.options.filter((o) => o.count).map((o) => `${o.value}:${o.count}`).sort()).toEqual(["Blank in AUTO:1", "Match:1", "Only in Real:5"]);
+    expect(facet.options.filter((o) => o.count).map((o) => `${o.value}:${o.count}`).sort()).toEqual(["Blank in AUTO:1", "Only in Real:5"]);
+    const items = await fetchFacet(def, "product", defaultParams(def, "FLOW", "d1"), "", 0, pg.env); // the window's per-item counts
+    expect(items.options.filter((o) => o.count).map((o) => `${o.value}:${o.count}`)).toEqual(["Sample conductor:4", "Sample wire type A:2"]);
+    expect((await page("d1", { filters: { product: ["Sample wire type A"] } })).map((r) => r.particulars)).toEqual(["Maker", "Weight,"]);
     for (const key of ["d2", "nobody", ""]) expect(await page(key), key).toEqual([]);
   });
 
@@ -298,8 +310,83 @@ describe("running, storing and reading a comparison", () => {
     await pg.pg.exec(`INSERT INTO gtp_auto_run ("id", "recordId", "status", "result", "createdAt") VALUES ('run2', 'd1', 'done', '{"items": []}', '2026-12-02')`);
     expect(await compareInfo(db, viewer, "d1")).toMatchObject({ ok: true, compare: { stale: true } });
     await pg.pg.exec(`UPDATE gtp_compare SET "createdAt" = '2026-12-01'`);
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9001" }, load)).toMatchObject({ ok: true, compare: { stale: false, summary: { counts: { "Only in Real": 7 } } } });
+    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9001" }, load, undefined, noPair, noSame)).toMatchObject({ ok: true, compare: { stale: false, summary: { counts: { "Only in Real": 7 } } } });
     expect((await pg.pg.query(`SELECT "runId" FROM gtp_compare ORDER BY "createdAt"`)).rows).toEqual([{ runId: "run1" }, { runId: "run2" }]);
     expect((await page("d1")).every((r) => r.result === "Only in Real")).toBe(true);
+  });
+});
+
+describe("a Real GTP read by the AI (PDF, scan, picture, .doc …)", () => {
+  it("its tables become the rows the comparison reads, each value where the AI put it", () => {
+    const blocks = aiBlocks({ tables: [{ title: "4C x 50 AB cable", rows: [
+      { description: "Rated voltage", unit: "kV", required: "1.1", offered: "1.1" },
+      { description: "Conductor material", unit: "", required: "", offered: "Aluminium" },
+    ] }, { title: "", rows: [{ description: "Drum length", unit: "m", required: "500", offered: "" }] }] });
+    expect(realGtpRows(blocks)).toEqual([
+      { product: "4C x 50 AB cable", description: "Rated voltage", unit: "kV", required: "1.1", offered: "1.1" },
+      { product: "4C x 50 AB cable", description: "Conductor material", unit: "", required: "", offered: "Aluminium" },
+      { product: "Table 2", description: "Drum length", unit: "m", required: "500", offered: "" },
+    ]);
+  });
+
+  it("an old .doc gives its text, as single bytes or as UTF-16", async () => {
+    const latin = Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from("Rated voltage 1.1 kV", "latin1"), Buffer.from([0, 0])]);
+    expect(await looseText("GTP.doc", latin)).toContain("Rated voltage 1.1 kV");
+    const wide = Buffer.concat([Buffer.from([0, 1]), Buffer.from("Conductor material Aluminium", "utf16le")]);
+    expect(await looseText("GTP.doc", wide)).toContain("Conductor material Aluminium");
+  });
+});
+
+describe("rows and products worded differently on the two sides (user, 15-Dec-26)", () => {
+  const draft = { items: [{ title: "4 CORE X 50 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 50 SQ MM (AB CABLES) (BARE)", values: [
+    { particulars: "Name of manufacturer", value: "Laser Power & Infra Limited", status: "OK" },
+    { particulars: "Applicable standard", value: "IS 14255", status: "OK" },
+  ] }, { title: "Another cable 2C x 10", values: [] }] };
+  const real: RealRow[] = [
+    { product: "4C× 50 mm² (P) + 1C× 50 mm² (M) + 1CX 16 mm² (Street Light)", description: "Manufacturer", unit: "", required: "", offered: "Laser Power & Infra Limited" },
+    { product: "4C× 50 mm² (P) + 1C× 50 mm² (M) + 1CX 16 mm² (Street Light)", description: "Reference Standard", unit: "", required: "", offered: "IS 14255" },
+  ];
+
+  it("a cable's cores × sizes read the same however written", () => {
+    expect(sizes(real[0].product)).toBe(sizes(draft.items[0].title));
+    expect(sizes(real[0].product)).toBe("1x16 1x50 4x50");
+    expect(sizes("Name of manufacturer")).toBe("");
+  });
+
+  it("the product pairs by its sizes, and rows pair by the AI's label pairs", () => {
+    const aliases = { [labelKey("Manufacturer")]: labelKey("Name of manufacturer"), [labelKey("Reference Standard")]: labelKey("Applicable standard") };
+    const { rows, summary } = compareGtp(real, draft, aliases);
+    expect(rows.map((r) => [r.particulars, r.auto, r.result])).toEqual([["Manufacturer", "Laser Power & Infra Limited", "Match"], ["Reference Standard", "IS 14255", "Match"]]);
+    expect(summary.counts.Match).toBe(2);
+    // Without the pairs the product still pairs, but its rows do not.
+    expect(compareGtp(real, draft).rows.map((r) => r.result)).toEqual(["Only in Real", "Only in Real", "Only in AUTO", "Only in AUTO"]);
+  });
+});
+
+describe("the manufacturer (user, 15-Dec-26)", () => {
+  it("AUTO gives Laser's name and works as its own GTPs do, so the Real GTP's same text is a match and is not shown", () => {
+    const real: RealRow[] = [{ product: "P", description: "Name & Address of the manufacturer", unit: "", required: "", offered: MANUFACTURER.replace("WEST BENGAL- 721301", "West Bengal -721301") }];
+    const { rows } = compareGtp(real, { items: [{ title: "P", values: [{ particulars: "Name & Address of the manufacturer", value: MANUFACTURER, status: "OK" }] }] });
+    expect(rows.map((r) => r.result)).toEqual(["Match"]);
+    expect(MANUFACTURER).toMatch(/^LASER POWER & INFRA PVT LTD WORKS 1: .* WORKS 2: .*721301$/);
+  });
+
+  it("text that differs only in case and spacing matches; digits and dots still count", () => {
+    const one = (offered: string, value: string) => compareGtp([{ product: "P", description: "X", unit: "", required: "", offered }], { items: [{ title: "P", values: [{ particulars: "X", value, status: "OK" }] }] }).rows[0].result;
+    expect(one("Stranded  circular compacted", "stranded circular Compacted")).toBe("Match");
+    expect(one("1.1 kV", "11 kV")).toBe("Different");
+  });
+});
+
+describe("values that say the same in other words (user, 15-Dec-26)", () => {
+  it("a pair the AI found alike is a match, so it is not shown; any other stays different", () => {
+    const real: RealRow[] = [
+      { product: "P", description: "Rated voltage", unit: "", required: "", offered: "1100 V" },
+      { product: "P", description: "Standard", unit: "", required: "", offered: "IS 7098" },
+    ];
+    const draft = { items: [{ title: "P", values: [{ particulars: "Rated voltage", value: "1.1 KV", status: "OK" }, { particulars: "Standard", value: "IS 14255", status: "OK" }] }] };
+    const { rows } = compareGtp(real, draft, {}, new Set([valueKey("1.1 KV", "1100 V")]));
+    expect(rows.map((r) => [r.particulars, r.result])).toEqual([["Rated voltage", "Match"], ["Standard", "Different"]]);
+    expect(rows[0].reason).toContain("in other words");
   });
 });

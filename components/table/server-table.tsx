@@ -12,7 +12,6 @@ export type TableOptions = Which & {
   scopeKey?: string;
   /** Column key -> values the table opens filtered on (e.g. from ?status=). */
   initialFilters?: Record<string, string[]>;
-  initialSearch?: string;
   initialSort?: { key: string; dir: "asc" | "desc" };
   /** Plant for `href` links; defaults to machineCode lower-cased. */
   plant?: string;
@@ -38,7 +37,6 @@ async function firstPage(name: TableName, query: string) {
 function startQuery(def: TableDef, o: TableOptions): { query: string; params: TableParams } {
   const sp = new URLSearchParams({ machine: o.machineCode });
   if (o.scopeKey) sp.set("key", o.scopeKey);
-  if (o.initialSearch) sp.set("q", o.initialSearch);
   if (o.initialSort) {
     sp.set("sort", o.initialSort.key);
     sp.set("dir", o.initialSort.dir);

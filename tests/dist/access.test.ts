@@ -10,20 +10,20 @@ const u = (role: string) => ({ role });
 
 describe("distribution roles", () => {
   it("the users.role CHECK of the migration lists exactly the roles of the code", () => {
-    const sql = fs.readFileSync(new URL("../../prisma/migrations/20261215120000_user_role/migration.sql", import.meta.url), "utf8");
+    const sql = fs.readFileSync(new URL("../../prisma/migrations/20261215190000_developer_role/migration.sql", import.meta.url), "utf8");
     const list = /CHECK \("role" IN \(([^)]*)\)\)/.exec(sql)![1].split(",").map((s) => s.trim().replace(/'/g, ""));
     expect(list.sort()).toEqual([...ROLE_KEYS].sort());
   });
   it("MD (admin), directors, projects, accounts and audit read; nobody else", () => {
-    expect(rolesWith("view.dist").sort()).toEqual(["accounts", "admin", "audit", "director", "projects"]);
+    expect(rolesWith("view.dist").sort()).toEqual(["accounts", "admin", "audit", "developer", "director", "projects"]);
     expect(can(null, "view.dist")).toBe(false);
   });
   it("follow-up is written by the projects role and the MD; owners are set by directors and the MD; accounts and audit change nothing", () => {
-    expect(rolesWith("edit.distFollowup").sort()).toEqual(["admin", "projects"]);
-    expect(rolesWith("edit.distOwner").sort()).toEqual(["admin", "director"]);
+    expect(rolesWith("edit.distFollowup").sort()).toEqual(["admin", "developer", "projects"]);
+    expect(rolesWith("edit.distOwner").sort()).toEqual(["admin", "developer", "director"]);
     for (const r of ["accounts", "audit"]) for (const p of ["edit.distFollowup", "edit.distOwner", "approve", "edit.settings"] as const) expect(can(u(r), p), `${r} ${p}`).toBe(false);
     expect(can(u("projects"), "approve")).toBe(false);
-    expect(rolesWith("edit.distAudit").sort()).toEqual(["admin", "audit"]); // guide section 6: audit writes an audit remark on flags, nothing else
+    expect(rolesWith("edit.distAudit").sort()).toEqual(["admin", "audit", "developer"]); // guide section 6: audit writes an audit remark on flags, nothing else
     expect(permissionsOf("audit")).toEqual(["view.dist", "edit.distAudit"]);
   });
 });
