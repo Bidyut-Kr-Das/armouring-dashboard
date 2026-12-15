@@ -229,9 +229,10 @@ const RowView = memo(RowInner) as typeof RowInner;
 
 function cellContent<Row>(column: DataTableColumn<Row>, row: Row) {
   // Custom cells (forms, lists, badges) keep the same 3-line row cap as text; more scrolls inside the cell.
-  if (column.cell) return <Clamp>{column.cell(row)}</Clamp>;
+  const box = (c: ReactNode) => (column.wrap ? <div className="whitespace-pre-line wrap-break-word">{c}</div> : <Clamp>{c}</Clamp>);
+  if (column.cell) return box(column.cell(row));
   const text = column.text ? column.text(row) : String((row as Record<string, unknown>)[column.id] ?? "");
-  return text ? <Clamp>{text}</Clamp> : <Dash />;
+  return text ? box(text) : <Dash />;
 }
 
 /** Owns the virtualizer, so a scroll re-renders the rows only. */

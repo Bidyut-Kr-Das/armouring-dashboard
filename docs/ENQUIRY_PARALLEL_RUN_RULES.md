@@ -111,10 +111,18 @@ Decisions from the review of the enquiry-to-costing chain. Code: migration `2026
 ## 10. Export costing (Puja, 14/15-Dec-26; Mozambique tender ENQ-22200)
 
 - A docket for a country other than India is an export costing.
-- Drum cost includes the outer lagging cost, plus 50 % extra drum cost on every export costing. The drum master has no lagging
-  cost yet: the costing adds the 50 % and flags the lagging to be entered.
-- FOB: Rs 40,000 per 40 ft HQ container, Rs 35,000 per 20 ft container. The container count is not worked out by the app yet:
-  the costing flags it and FOB per km is entered under Costing inputs.
+- Export drum cost per drum = (drum cost + outer lagging) x 1.5. Lagging: 22 mm planks round the flange periphery,
+  CFT = pi x flange dia (m) x overall width (m) x 0.022 x 35.315, at Rs 340/CFT (PF26Y-00643). Drum size from STD DRUM COST
+  (F x B x T x flange thickness, inches); overall width = T + 2 x flange thickness. A drum cost typed under Costing inputs is
+  taken as the final export drum cost.
+- Containers: drums per container = lower of the space limit (drums standing on flanges, better of axis across or along;
+  drums up to 1,000 kg may be laid flat, 2 tiers) and the weight limit (cable kg/km x length + lagging wood at 650 kg/m3;
+  drum tare is in no master yet). Mixed loading of all lines: containers = the larger of the space share and the weight
+  share, rounded up. Cheapest of all 40 ft HQ, all 20 ft HQ, or 40 ft HQ with the remainder in 20 ft HQ.
+- FOB: Rs 40,000 per 40 ft HQ, Rs 35,000 per 20 ft HQ, shared over the lines by their share of the load; FOB per km replaces
+  inland freight. The "loaded alone" count is shown beside the mixed count. 40 ft HQ: 12,030 x 2,350 x 2,690 mm, door 2,585,
+  payload 26 t, 100 mm for lashing. 20 ft HQ: 5,898 x 2,352 x 2,698 mm, payload 26 t (standard figures, to confirm).
+- The enquiry has no lot column yet: the whole docket is planned as one lot (two lots are never mixed once lots are recorded).
 - Laser is not an MSME: MSME-only export benefits (such as interest subvention) do not apply.
 - Mozambique VA history for reference: 2021 costing 6 % conductor / 10 % AB cable; ENQ-7628 (2022) 8 % / 16 %;
   ENQ-22200 R0 (Dec 2026) 4 % / 10 %; profit 0 in all.

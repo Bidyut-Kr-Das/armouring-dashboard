@@ -98,6 +98,8 @@ export type ColumnDef = {
   hidden?: boolean;
   /** Another column's value shown small under this cell, also while it is edited (e.g. when a status was last updated). */
   note?: string;
+  /** Long text (party item names): shown whole, wrapping over as many lines as it needs, wider column, never scrolling inside the cell (Puja, 15-Dec-26). */
+  wrap?: boolean;
 };
 
 const YES_NO_EDIT = ["true", "false"] as const;
@@ -330,6 +332,6 @@ export type TableName = keyof typeof TABLES;
 export const isTableName = (s: string): s is TableName => Object.hasOwn(TABLES, s);
 
 /** What the browser needs to draw the table. No SQL crosses to the client. */
-export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "copy" | "words" | "edit" | "editText" | "search" | "href" | "hrefKey" | "link" | "tones" | "hidden" | "note">;
+export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "copy" | "words" | "edit" | "editText" | "search" | "href" | "hrefKey" | "link" | "tones" | "hidden" | "note" | "wrap">;
 export const clientColumns = (def: TableDef): ClientColumn[] =>
-  def.columns.map(({ key, label, kind, format, copy, words, edit, editText, search, href, hrefKey, link, tones, hidden, note }) => ({ key, label, kind, format, copy, words, edit, editText, search, href, hrefKey, link, tones, hidden, note }));
+  def.columns.map(({ key, label, kind, format, copy, words, edit, editText, search, href, hrefKey, link, tones, hidden, note, wrap }) => ({ key, label, kind, format, copy, words, edit, editText, search, href, hrefKey, link, tones, hidden, note, wrap }));

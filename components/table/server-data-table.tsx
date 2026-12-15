@@ -380,7 +380,8 @@ export function ServerDataTable({
       ...columns.filter((c) => !c.hidden).map((c, i): DataTableColumn<Row> => ({
         id: c.key,
         header: c.label,
-        width: Math.max(WIDTH[c.kind], Math.min(260, 24 + c.label.length * 8)),
+        width: c.wrap ? 360 : Math.max(WIDTH[c.kind], Math.min(260, 24 + c.label.length * 8)),
+        wrap: c.wrap,
         align: c.kind === "number" ? "right" : undefined,
         frozen: i === 0,
         search: c.kind === "text",

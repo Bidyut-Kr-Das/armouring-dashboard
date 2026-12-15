@@ -46,7 +46,7 @@ export const ENQUIRY_WRITE_TABLES = {
     columns: [
       { key: "id", label: "Line no", kind: "number", format: "int", hidden: true },
       text("line", "Line", { search: false }),
-      text("partyItemName", "Party item name"),
+      text("partyItemName", "Party item name", { wrap: true }),
       text("proposedErpItem", "Proposed ERP item"),
       { key: "qty", label: "Qty", kind: "number", format: "plain" },
       text("unit", "Unit", { search: false }),

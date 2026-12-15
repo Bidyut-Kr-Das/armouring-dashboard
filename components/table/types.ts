@@ -40,6 +40,8 @@ export interface DataTableColumn<Row> {
   /** How a filter value reads in the list and in its chip. */
   optionLabel?: (value: string) => string;
   cell?: (row: Row) => ReactNode;
+  /** Show the whole text, wrapped over as many lines as it needs (no 3-line cap, no scrolling inside the cell). */
+  wrap?: boolean;
   /** Plain text for the default cell; defaults to `String(row[id])`. */
   text?: (row: Row) => string;
 }

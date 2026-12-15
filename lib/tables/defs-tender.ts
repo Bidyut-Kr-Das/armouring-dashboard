@@ -261,9 +261,9 @@ export const TENDER_TABLES = {
       // Each item line's own fields, as columns (Puja, 15-Dec-26): the docket row shows all its lines' values (a value common to all
       // lines once); opened, each line is its own row in these columns. A filter here finds every docket with a line that matches.
       // No PV columns here (Puja, 15-Dec-26): a variable docket shows its lines' PV terms in its opened panel; a firm one shows none.
-      text("linePartyItem", "Party item", { array: true }),
+      text("linePartyItem", "Party item", { array: true, wrap: true }),
       text("lineQty", "Qty", { search: false }),
-      text("lineErpItem", "ERP item (proposed)", { array: true }),
+      text("lineErpItem", "ERP item (proposed)", { array: true, wrap: true }),
       text("lineStdLength", "Std length (m)", { search: false }),
       text("lineOfferBasis", "Offer basis", { array: true, search: false, tones: { FIRM: "neutral", VARIABLE: "accent" } }),
       text("linePrice", "Draft price ex GST", { search: false }),
@@ -331,7 +331,7 @@ export const TENDER_TABLES = {
              coalesce(nullif(btrim(i.quotation_no), ''), e.quotation_no) AS "quotationNo"
       FROM enquiry_item i LEFT JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
       WHERE i.deleted_at IS NULL) t`,
-    columns: [hidden("id"), text("docket", "Docket", { copy: true, href: DOCKET }), text("party", "Party", { copy: true }), text("utility", "Utility"), text("partyItemName", "Party item name"),
+    columns: [hidden("id"), text("docket", "Docket", { copy: true, href: DOCKET }), text("party", "Party", { copy: true }), text("utility", "Utility"), text("partyItemName", "Party item name", { wrap: true }),
       text("proposedErpItem", "Proposed ERP item"), num("qty", "Qty"), text("unit", "Unit", { search: false }), text("quotationNo", "Quotation no.", { copy: true })],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
@@ -365,7 +365,7 @@ export const TENDER_TABLES = {
          ORDER BY x.id LIMIT 1) s ON true
       WHERE i.deleted_at IS NULL) t`,
     columns: [hidden("id"), text("docket", "Docket", { copy: true, href: DOCKET }), text("createdIn", "Created in", { search: false }), text("smartsheetDocket", "Smartsheet docket", { copy: true }),
-      text("party", "Party"), text("partyItemName", "Party item name"), text("appItem", "Item proposed (app)"), text("smartsheetItem", "Item proposed (Smartsheet)"),
+      text("party", "Party"), text("partyItemName", "Party item name", { wrap: true }), text("appItem", "Item proposed (app)"), text("smartsheetItem", "Item proposed (Smartsheet)"),
       text("match", "Match", { search: false, tones: { Same: "good", Different: "critical", "Line not in Smartsheet": "warning", "Not proposed in Smartsheet": "warning", "Not proposed in app": "warning", "Not in Smartsheet yet": "neutral", "Smartsheet docket": "neutral" } }),
       text("whyDifferent", "Why different (app vs Smartsheet)"), num("qty", "Qty"), text("unit", "Unit", { search: false }), text("stdLength", "Std length", { search: false }), text("howProposed", "How proposed"), num("priceExGst", "Draft price ex GST")],
     defaultOrder: Prisma.sql`"id" DESC`,
@@ -441,7 +441,7 @@ export const TENDER_TABLES = {
         LEFT JOIN sun own ON own.docket_no = i.docket_no
         LEFT JOIN sun tw ON tw.docket_no = e.smartsheet_docket_no
        WHERE i.deleted_at IS NULL) t`,
-    columns: [hidden("id"), text("docket", "Docket", { copy: true, href: DOCKET }), text("party", "Party"), text("partyItemName", "Party item name"), text("appItem", "ERP item"),
+    columns: [hidden("id"), text("docket", "Docket", { copy: true, href: DOCKET }), text("party", "Party"), text("partyItemName", "Party item name", { wrap: true }), text("appItem", "ERP item"),
       text("gtpRequired", "GTP required", { search: false, tones: { Required: "accent", "Not required": "neutral" } }),
       text("gtpStatus", "GTP (AI)", { search: false, tones: { GENERATED: "good", GENERATING: "accent", FAILED: "critical" } }), text("gtpNote", "GTP note"),
       text("csdRequired", "CSD required", { search: false, tones: { Required: "accent", "Not required": "neutral" } }),
@@ -515,7 +515,7 @@ export const TENDER_TABLES = {
              i.remarks_of_proposer AS "remarksOfProposer", i.comment_of_md_no_erp_code AS "commentOfMd", i.qty::float8 AS "qty", i.unit
       FROM enquiry_item i LEFT JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
       WHERE i.deleted_at IS NULL AND (coalesce(btrim(i.propose_erp_item), '') = '' OR i.propose_erp_item ILIKE '%NO ERP CODE%')) t`,
-    columns: [hidden("id"), text("docket", "Docket", { copy: true, href: DOCKET }), text("party", "Party", { copy: true }), text("partyItemName", "Party item name"), text("proposedErpItem", "Proposed ERP item"),
+    columns: [hidden("id"), text("docket", "Docket", { copy: true, href: DOCKET }), text("party", "Party", { copy: true }), text("partyItemName", "Party item name", { wrap: true }), text("proposedErpItem", "Proposed ERP item"),
       text("remarksOfProposer", "Remarks of proposer"), text("commentOfMd", "Comment of MD Sir"), num("qty", "Qty"), text("unit", "Unit", { search: false })],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,

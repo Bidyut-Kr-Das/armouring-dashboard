@@ -30,8 +30,9 @@ const num = (v: unknown) => (v == null ? null : Number(v));
 /** Drum cost per km as in Touhid's costings: cost per drum x 1000 / standard length (m)  (e.g. 2724 / 0.5 km = 5448).
  *  Item -> drum + standard length from CIRCULARS "STD DRUM MAP", drum -> cost from "STD DRUM COST" (both read from sheet_snapshot).
  *  Anything missing -> 0 with a note that says what is missing; nothing is assumed. */
-async function drumPerKm(db: Db, it: { propose_erp_item: string | null; unit: string | null; party_length: string | null }): Promise<{ perKm: number; note: string }> {
-  const zero = (why: string) => ({ perKm: 0, note: `drum cost per unit = 0: ${why}` });
+type DrumInfo = { perKm: number; note: string; drumCode?: string; drumSize?: string; lengthM?: number; perDrum?: number };
+async function drumPerKm(db: Db, it: { propose_erp_item: string | null; unit: string | null; party_length: string | null }): Promise<DrumInfo> {
+  const zero = (why: string): DrumInfo => ({ perKm: 0, note: `drum cost per unit = 0: ${why}` });
   if (!/^k/i.test(String(it.unit ?? "").trim())) return zero(`item unit "${it.unit ?? ""}" is not km - per-unit conversion not defined`);
   const code = String(it.propose_erp_item ?? "").split("@").pop()!.trim();
   if (!code) return zero("no ERP item code on the line");
@@ -46,7 +47,7 @@ async function drumPerKm(db: Db, it: { propose_erp_item: string | null; unit: st
   if (!cost || !(perDrum > 0)) return zero(`drum ${drumCode} has no cost in STD DRUM COST`);
   const perKm = Math.round((perDrum * 1000 / len) * 100) / 100;
   const party = String(it.party_length ?? "").trim();
-  return { perKm, note: `drum cost/km ${perKm} = drum ${drumCode} Rs ${perDrum} x 1000 / std length ${len} m (STD DRUM MAP + STD DRUM COST; cost source: ${cost["COST SOURCE"] ?? "?"})`
+  return { perKm, drumCode, drumSize: String(cost["DRUM SIZE"] ?? ""), lengthM: len, perDrum, note: `drum cost/km ${perKm} = drum ${drumCode} Rs ${perDrum} x 1000 / std length ${len} m (STD DRUM MAP + STD DRUM COST; cost source: ${cost["COST SOURCE"] ?? "?"})`
     + (party ? `; PARTY LENGTH "${party}" is set on the line - verify the drum and length` : "") };
 }
 
@@ -104,6 +105,8 @@ export async function priceListLayers(db: Db, itemCode: string): Promise<{ rm_na
   return [];
 }
 
+import { exportDrumCost, lagging, parseDrumSize, planExport, type ExportLine } from "./export.ts";
+
 export interface DraftResult { runId: number; docketNo: string; revision: number; warnings: string[] }
 
 export async function draftCosting(db: Db, docketNo: string, actor: string, today: string): Promise<DraftResult> {
@@ -124,6 +127,7 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
   const rmPolicy = policies.length === 1 ? policies[0] : "MIXED";
   const baseDates = [...new Set(items.filter(i => policyOf(i) === "PV").map(i => i.base_date).filter(Boolean))];
   const typedInputs = await readTypedInputs(db, items.map(i => String(i.id)));
+  const exportPlan = await planDocketExport(db, items, typedInputs);
 
   return inTransaction(db, async (db) => {   // the run's own connection / transaction
     const rev = Number((await db.query("SELECT coalesce(max(revision), 0) + 1 AS n FROM costing_run WHERE docket_no = $1", [docketNo])).rows[0].n);
@@ -191,17 +195,15 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
         const drum = typedDrum != null && Number.isFinite(typedDrum)
           ? { perKm: typedDrum, note: `drum cost/km ${typedDrum} typed under Costing inputs${typed?.updated_by ? ` by ${typed.updated_by}` : ""}` }
           : await drumPerKm(db, it);
-        // Export costing (Puja, 14/15-Dec-26): an item line for a country other than India.
-        const exportTo: string | null = it.country && !/^\s*india\s*$/i.test(String(it.country)) ? String(it.country).trim() : null;
-        if (exportTo && drum.perKm > 0) {
-          // Export: drum cost includes outer lagging, plus 50 % extra drum cost on every export costing (Puja, 14-Dec-26).
-          const base = drum.perKm;
-          drum.perKm = Math.round(base * 1.5 * 100) / 100;
-          drum.note += `; EXPORT (${exportTo}): drum cost +50 % = ${drum.perKm}/km`;
-          warnings.push(`EXPORT (${exportTo}): drum cost +50 % applied (${base} -> ${drum.perKm} per km); outer lagging cost is NOT in the drum master - add it under Costing inputs`);
+        // Export costing (Puja, 14/15-Dec-26): (drum + outer lagging) x 1.5 per drum; FOB per container shared by mixed loading.
+        const exp = exportPlan.get(String(it.id));
+        let fobPerKm = 0;
+        if (exp) {
+          warnings.push(...exp.warnings);
+          if (exp.drumPerKm != null && typedDrum == null) { drum.perKm = exp.drumPerKm; drum.note += `; ${exp.drumNote}`; }
+          else if (typedDrum != null) warnings.push(`EXPORT: drum cost/km typed under Costing inputs is used as the export drum cost (lagging and +50 % not added again)`);
+          fobPerKm = exp.fobPerKm;
         }
-        if (exportTo) warnings.push(`EXPORT (${exportTo}): FOB Rs 40,000 per 40 ft HQ container / Rs 35,000 per 20 ft container - container count not worked out yet: add FOB per km under Costing inputs (Laser is not an MSME: no MSME-only export benefits)`);
-
         // Item-list Intt % is a fraction; the engine wants credit days (1 % per 30 days).
         const intt = over("intt", it.intt_pct);
         if (intt == null) warnings.push("FLAG: Intt % blank: interest 0 used - the default rule (< Rs 50 lakh advance / above = 60-day LC) is NOT applied; check payment terms and enter it under Costing inputs");
@@ -212,12 +214,12 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
             ? `consumption = layer weights (kg/km) from ${layerSrc}, priced at ${DESIGN_RATE_TAB}`
             : `consumption taken as-is from NON CHAIN BOM ${bomId} (the sheet states no unit / per-what basis) - verify against item unit ${it.unit ?? "?"}; this is the ACTUAL costing from the BOM (DAILY MKT CP), the main costing uses price-list / typed layer weights at DAILY RM RATES`,
           "markup chain as the costing template (TM26Y-00549, Costing_22401): extra consumption, MFG and PROF on RM + drum; Intt, Insp and TTR on 1st EXW; EXW rounded to Rs 10; special VA % placed with PROF (not in the template)",
-          `freight per unit = 0: full-truck to per-unit conversion is an open question (OPEN_QUESTIONS Q10)${it.freight != null ? `; item-list freight ${Number(it.freight)} NOT applied` : ""}`,
+          exp ? `freight per unit = FOB ${fobPerKm}/km (export: FOB replaces inland freight)` : `freight per unit = 0: full-truck to per-unit conversion is an open question (OPEN_QUESTIONS Q10)${it.freight != null ? `; item-list freight ${Number(it.freight)} NOT applied` : ""}`,
           drum.note,
         );
         // Guideline 3.5 step 5 as changed on 27 Nov 2026 (Puja still to confirm, 9.8 F): no delivery location no longer means ex-works.
         // The only delivery field today is the item line's Destination PIN Code.
-        if (!String(it.destination_pin_code ?? "").trim())
+        if (!exp && !String(it.destination_pin_code ?? "").trim())
           warnings.push("delivery location not recorded: freight not costed - hold the offer until the location is confirmed (do not treat as ex-works unless the enquiry says so)");
 
         const input: ItemInput = {
@@ -230,7 +232,7 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
             formula: design ? `consumption = layer weight "${l.rm_name}" (kg/km)` : `consumption = NON CHAIN BOM ${bomId}, column "${l.rm_name}"`,
           })),
           rmRates, rmPolicy: linePolicy, baseDate, today,
-          drumCostPerUnit: drum.perKm, freightPerUnit: 0,
+          drumCostPerUnit: drum.perKm, freightPerUnit: fobPerKm,
           pct: { mfg: pct.mfg ?? 0, profit: pct.profit ?? 0, insp: pct.insp ?? 0, ttr: pct.ttr ?? 0, gst: pct.gst ?? 0, extra: pct.extra ?? 0 },
           interest: { statedCreditDays: Math.round((intt ?? 0) * 3000 * 1e6) / 1e6, orderValueRupees: 0 },
           specialVaPct: approved ? va : null,
@@ -318,6 +320,57 @@ export async function recostUnsent(db: Db, today: string): Promise<{ checked: nu
       else out.revised.push(`${l.docket_no} rev ${res.revision}`);
     } catch (err) {
       out.failed.push(`${l.docket_no}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return out;
+}
+
+const isExport = (country: unknown) => !!String(country ?? "").trim() && !/^\s*india\s*$/i.test(String(country));
+
+/**
+ * Export lines of a docket (country other than India): drum geometry from STD DRUM MAP / STD DRUM COST, outer lagging, gross drum
+ * weight (cable kg/km x length + lagging wood) and one mixed-loading container plan for the docket (one lot: no lot column yet).
+ */
+async function planDocketExport(db: Db, items: Record<string, any>[], typed: Map<string, TypedInputs>) {
+  const out = new Map<string, { drumPerKm: number | null; drumNote: string; fobPerKm: number; warnings: string[] }>();
+  const lines: ExportLine[] = [];
+  for (const it of items.filter(i => isExport(i.country))) {
+    const country = String(it.country).trim();
+    const warnings = [`EXPORT (${country}): Laser is not an MSME - no MSME-only export benefits`];
+    const t = typed.get(String(it.id));
+    const code = String(it.propose_erp_item ?? "").split("@").pop()!.trim();
+    const typedLayers = (t?.layers ?? []).filter(l => String(l.rm_name ?? "").trim() && Number(l.kg) > 0);
+    const layers = typedLayers.length ? typedLayers : await priceListLayers(db, code);
+    const cableKgPerKm = layers.reduce((s, l) => s + Number(l.kg), 0);
+    const drum = await drumPerKm(db, it as never);
+    const size = parseDrumSize(drum.drumSize);
+    const qtyKm = /^k/i.test(String(it.unit ?? "").trim()) ? Number(it.qty) || 0 : 0;
+    if (!size || !drum.lengthM || !drum.perDrum) {
+      warnings.push(`EXPORT (${country}): drum size / length / cost not found (${drum.note}) - lagging, export drum cost and FOB not costed for this line`);
+      out.set(String(it.id), { drumPerKm: null, drumNote: "", fobPerKm: 0, warnings });
+      continue;
+    }
+    const lag = lagging(size);
+    const perDrum = exportDrumCost(drum.perDrum, lag.costRs);
+    const drumPerKmExp = Math.round(perDrum * 1000 / drum.lengthM * 100) / 100;
+    const grossKg = Math.round((cableKgPerKm * drum.lengthM / 1000 + lag.woodKg) * 10) / 10;
+    warnings.push(
+      `EXPORT (${country}): lagging ${lag.formula} = Rs ${lag.costRs}; export drum = (Rs ${drum.perDrum} + Rs ${lag.costRs}) x 1.5 = Rs ${perDrum} per drum = Rs ${drumPerKmExp}/km on ${drum.lengthM} m`,
+      `EXPORT (${country}): gross per drum ${grossKg} kg = cable ${Math.round(cableKgPerKm)} kg/km x ${drum.lengthM} m + lagging wood ${lag.woodKg} kg; drum tare weight is in no master - add it from the GTP if the load is weight-limited`,
+    );
+    if (!cableKgPerKm) warnings.push(`EXPORT (${country}): no layer weights - container weight limit uses lagging wood only`);
+    if (!qtyKm) warnings.push(`EXPORT (${country}): qty is not in km - no containers planned for this line`);
+    out.set(String(it.id), { drumPerKm: drumPerKmExp, drumNote: `EXPORT drum incl. lagging x 1.5 = ${drumPerKmExp}/km`, fobPerKm: 0, warnings });
+    if (qtyKm) lines.push({ key: String(it.id), qtyKm, lengthM: drum.lengthM, laggedDiaMm: lag.laggedDiaMm, widthMm: lag.widthMm, grossKgPerDrum: grossKg });
+  }
+  if (lines.length) {
+    const plan = planExport(lines);
+    const c = plan.containers;
+    const head = `EXPORT containers (mixed loading, whole docket as one lot - no lot column yet): ${c["40HC"]} x 40 ft HQ + ${c["20HC"]} x 20 ft HQ (${plan.choice}), FOB Rs ${plan.fobRs.toLocaleString("en-IN")} (Rs 40,000 / 40 ft HQ, Rs 35,000 / 20 ft HQ); if each item were loaded alone: ${plan.aloneTotal} x 40 ft HQ`;
+    for (const p of plan.lines) {
+      const o = out.get(p.key)!;
+      o.fobPerKm = p.fobPerKm;
+      o.warnings.push(head, `EXPORT this line: ${p.drums} drums; per container ${p.perContainer["40HC"]} (40 ft HQ) / ${p.perContainer["20HC"]} (20 ft HQ); share of the load ${Math.round(p.share * 1000) / 10} %; FOB ${p.fobPerKm}/km`, ...plan.notes);
     }
   }
   return out;
