@@ -13,6 +13,8 @@ export const DEFAULT_EDITORS = ["puja.agarwal@laserpowerinfra.com", "deepak@lase
 const DOMAIN = "laserpowerinfra.com";
 const sheetUrl = (id: string) => `https://docs.google.com/spreadsheets/d/${id}/edit`;
 
+export const driveAccount = () => (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ? process.env.COSTING_DRIVE_USER?.trim() || process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL : process.env.TENDER_GOOGLE_CLIENT_EMAIL) ?? "";
+
 function driveClient() {
   const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || process.env.TENDER_GOOGLE_CLIENT_EMAIL;
   const key = (process.env.GOOGLE_SERVICE_ACCOUNT_KEY || process.env.TENDER_GOOGLE_PRIVATE_KEY)?.replace(/\\n/g, "\n");
@@ -31,7 +33,8 @@ export async function costingDriveSheet(db: Db, runId: string): Promise<SheetRes
   const [run] = await readCostingRuns(db, "id", runId);
   const { buffer } = await teamFormatWorkbook(run);
   const name = `AI Costing - ${run.docket_no} - Rev ${run.revision}`;
-  const folder = process.env.COSTING_SHEETS_FOLDER_ID?.trim();
+  // Default: Puja's folder "AI Costing Sheets - Laser (team format)" (made 15-Dec-26); the service account needs edit access to it.
+  const folder = process.env.COSTING_SHEETS_FOLDER_ID?.trim() || "1Ot2eFT1y6rZJ0OVx3jR9hOIPF94t3zdp";
   const drive = driveClient();
   if (!folder || !drive) return { error: `Google Drive is not set up for costing sheets (${!folder ? "COSTING_SHEETS_FOLDER_ID" : "service account"} missing): the sheet is downloaded instead`, xlsx: buffer, name };
   try {
@@ -49,6 +52,6 @@ export async function costingDriveSheet(db: Db, runId: string): Promise<SheetRes
     await db.query("UPDATE costing_run SET drive_file_id = $2 WHERE id::text = $1", [runId, id]);
     return { url: sheetUrl(id) };
   } catch (e) {
-    return { error: `Could not make the Google Sheet (${(e as Error).message}): the sheet is downloaded instead`, xlsx: buffer, name };
+    return { error: `Could not make the Google Sheet as ${driveAccount()} (${(e as Error).message}): the sheet is downloaded instead`, xlsx: buffer, name };
   }
 }
