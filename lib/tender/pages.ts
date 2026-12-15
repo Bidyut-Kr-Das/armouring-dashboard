@@ -8,8 +8,8 @@ import { rolesWith } from "../access/roles.ts";
 const ASSET = [...new Set([...rolesWith("view.asset"), ...rolesWith("view.all")])];
 
 /** Each stage is a route: /enquiry, /quotation, /contract, /logistics, /asset. */
-export type TenderStage = "enquiry" | "quotation" | "contract" | "logistics" | "asset";
-export const TENDER_STAGES: readonly TenderStage[] = ["enquiry", "quotation", "contract", "logistics", "asset"];
+export type TenderStage = "enquiry" | "quotation" | "masters" | "contract" | "logistics" | "asset";
+export const TENDER_STAGES: readonly TenderStage[] = ["enquiry", "quotation", "masters", "contract", "logistics", "asset"];
 export type TenderPage = { slug: string; table: string; label: string; group: string; stage: TenderStage; icon: IconName; summary: string; /** Roles that may open it (lib/access/roles.ts); absent = any signed-in user. */ roles?: readonly string[] };
 
 export const TENDER_PAGES: TenderPage[] = [
@@ -33,44 +33,44 @@ export const TENDER_PAGES: TenderPage[] = [
   { slug: "no-erp-code", table: "tq-no-erp-code", label: "No ERP code", group: "Enquiry", stage: "enquiry", icon: "help",
     summary: "Items in enquiries that have no ERP code yet, with the proposal status and spec source." },
 
-  { slug: "history", table: "tq-quotations", label: "Quotation history", group: "Quotation and Cost", stage: "quotation", icon: "file-signature",
+  { slug: "history", table: "tq-quotations", label: "Quotation history", group: "Follow-up and triggers", stage: "quotation", icon: "file-signature",
     summary: "All past quotations with date, party, item and status." },
-  { slug: "auto-quotation", table: "tq-auto-quotation", label: "Auto quotation", group: "Quotation and Cost", stage: "quotation", icon: "file-text",
+  { slug: "auto-quotation", table: "tq-auto-quotation", label: "Auto quotation", group: "Quotation tools", stage: "masters", icon: "file-text",
     summary: "Item-wise costing from the Claude costing sheet, set against the specification master: raw material cost, ex-works, freight and price for each item." },
-  { slug: "cost-sheet", table: "tq-cost-sheet", label: "Cost calculation sheet", group: "Quotation and Cost", stage: "quotation", icon: "file-text",
+  { slug: "cost-sheet", table: "tq-cost-sheet", label: "Cost calculation sheet", group: "Quotation tools", stage: "masters", icon: "file-text",
     summary: "Step-by-step cost build-up for a docket." },
-  { slug: "review", table: "tq-quotation-review", label: "Quotation export and review", group: "Quotation and Cost", stage: "quotation", icon: "message",
+  { slug: "review", table: "tq-quotation-review", label: "Quotation export and review", group: "Quotation tools", stage: "masters", icon: "message",
     summary: "Quotations ready to export, with review status and reviewer remarks." },
-  { slug: "pv-realisation", table: "tq-pv-realisation", label: "PV realisation today", group: "Quotation and Cost", stage: "quotation", icon: "trophy",
+  { slug: "pv-realisation", table: "tq-pv-realisation", label: "PV realisation today", group: "Follow-up and triggers", stage: "quotation", icon: "trophy",
     summary: "Variable offers: base price at the base-date rates plus today's PV (IEEMA formula, ceiling applied) against the same item costed at today's rates." },
-  { slug: "price-move", table: "tq-price-move", label: "Price-move trigger", group: "Quotation and Cost", stage: "quotation", icon: "timer",
+  { slug: "price-move", table: "tq-price-move", label: "Price-move trigger", group: "Follow-up and triggers", stage: "quotation", icon: "timer",
     summary: "Firm quotations watched against the aluminium price: a 2% rise withdraws and re-quotes, a 2% fall offers 20% of it." },
-  { slug: "rates", table: "tq-rates", label: "Today's rate chart", group: "Quotation and Cost", stage: "quotation", icon: "trophy",
+  { slug: "rates", table: "tq-rates", label: "RM rate master", group: "Masters", stage: "masters", icon: "trophy",
     summary: "Today's raw material rates and how they have moved, from the Circulars sheet." },
 
-  { slug: "bom-master", table: "tq-bom-master", label: "BOM master", group: "Masters", stage: "quotation", icon: "book",
+  { slug: "bom-master", table: "tq-bom-master", label: "BOM master", group: "Masters", stage: "masters", icon: "book",
     summary: "Approved factory bill of materials for each cable item, used to check consumption in costings." },
-  { slug: "dd-master", table: "tq-dd-master", label: "DD master", group: "Masters", stage: "quotation", icon: "cylinder",
+  { slug: "dd-master", table: "tq-dd-master", label: "DD master", group: "Masters", stage: "masters", icon: "cylinder",
     summary: "Drum standards: drum types, requirement and stock, from the Drum Indent sheet." },
-  { slug: "drums-per-truck", table: "tq-drums-per-truck", label: "Drums per truck", group: "Masters", stage: "quotation", icon: "cylinder",
+  { slug: "drums-per-truck", table: "tq-drums-per-truck", label: "Drums per truck", group: "Masters", stage: "masters", icon: "cylinder",
     summary: "How many drums of each type and size go on each kind of truck, from past freight orders in the Claude costing sheet." },
-  { slug: "item-master", table: "tq-item-master", label: "Item master", group: "Masters", stage: "quotation", icon: "book",
+  { slug: "item-master", table: "tq-item-master", label: "Item master", group: "Masters", stage: "masters", icon: "book",
     summary: "Every ERP item with its code, name, category levels and unit, from the Laser Item Master sheet." },
-  { slug: "spec-master", table: "tq-spec-master", label: "Specification master", group: "Masters", stage: "quotation", icon: "book",
+  { slug: "spec-master", table: "tq-spec-master", label: "Specification master", group: "Masters", stage: "masters", icon: "book",
     summary: "Specifications already evaluated, by utility and item: construction, voltage grade and the ERP item proposed." },
 
-  { slug: "type-test", table: "tq-type-test", label: "Type test", group: "Attachments and Approvals", stage: "quotation", icon: "file-text",
+  { slug: "type-test", table: "tq-type-test", label: "Type test", group: "Attachments and Approvals", stage: "masters", icon: "file-text",
     summary: "Available type test reports by product and voltage grade, for sending with offers." },
-  { slug: "approved-gtp", table: "tq-approved-gtp", label: "Pre-approved GTP", group: "Attachments and Approvals", stage: "quotation", icon: "file-text",
+  { slug: "approved-gtp", table: "tq-approved-gtp", label: "Pre-approved GTP", group: "Attachments and Approvals", stage: "masters", icon: "file-text",
     summary: "GTPs already approved by utilities, available to attach to offers." },
-  { slug: "costing-sheets", table: "tq-costing-sheets", label: "Costing sheets", group: "Attachments and Approvals", stage: "quotation", icon: "file-text",
+  { slug: "costing-sheets", table: "tq-costing-sheets", label: "Costing sheets", group: "Attachments and Approvals", stage: "masters", icon: "file-text",
     summary: "Claude's and Touhid's costing sheet for each docket, side by side." },
-  { slug: "mail-documents", table: "tq-mail-documents", label: "Mail documents", group: "Attachments and Approvals", stage: "quotation", icon: "mail",
+  { slug: "mail-documents", table: "tq-mail-documents", label: "Mail documents", group: "Attachments and Approvals", stage: "masters", icon: "mail",
     summary: "GTPs, QAPs, drawings and tender papers received by mail and saved on Drive, with the source mail." },
 
-  { slug: "supply-history", table: "tq-supply-history", label: "Supply history", group: "Supply and Performance", stage: "quotation", icon: "inbox",
+  { slug: "supply-history", table: "tq-supply-history", label: "Supply history", group: "Supply and Performance", stage: "masters", icon: "inbox",
     summary: "Past supplies by party and product (quantities and dates; never prices) for requirements that ask for supply records." },
-  { slug: "performance", table: "tq-performance", label: "Performance history", group: "Supply and Performance", stage: "quotation", icon: "trophy",
+  { slug: "performance", table: "tq-performance", label: "Performance history", group: "Supply and Performance", stage: "masters", icon: "trophy",
     summary: "Performance certificates on record, by party and utility, with the supplies they cover." },
   { slug: "sales-contract", table: "tq-sales-contract", label: "Sales contract", group: "Contract Execution", stage: "contract", icon: "file-signature",
     summary: "Contracts and orders received, with their quantities, pending offers / DIs and dispatch balance." },
@@ -115,7 +115,8 @@ export function tenderSide(stage: TenderStage, role?: string | null): SideItem[]
   const all = TENDER_PAGES.filter((p) => p.stage === stage && (role === undefined || !p.roles || (!!role && p.roles.includes(role))));
   // The enquiry desk is one page, Enquiries; a docket's items, documents, PV terms and mails are in its row's dropdown (user, 15-Dec-26).
   const pages = stage === "enquiry" ? all.slice(0, 1) : all;
-  const groups = [...new Set(pages.map((p) => p.group))];
+  // Masters desk: the master data first (user, 15-Dec-26: the Quotation desk keeps only follow-up and price triggers).
+  const groups = [...new Set(pages.map((p) => p.group))].sort((a, b) => Number(b === "Masters") - Number(a === "Masters"));
   const item = (p: TenderPage): SideItem => ({ label: p.label, path: `/${stage}/${p.slug}`, icon: p.icon, abs: true });
   // The stage's own group is listed flat; every other group is one entry (opening its first page) with its pages under it.
   return groups.flatMap((g, i) => {

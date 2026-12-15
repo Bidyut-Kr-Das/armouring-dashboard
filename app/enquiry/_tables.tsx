@@ -1,11 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { tableUrl } from "@/lib/tables/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
-import { SubGrid, type SubGridColumn } from "@/components/table/sub-grid";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import type { Row } from "@/lib/tables/shared";
 import { deskLinks } from "@/lib/flow/types";
@@ -22,12 +21,13 @@ const DocketLink = ({ docket }: { docket: string }) => (docket ? <Link href={des
  * Lost / Still Scope as choices ("Awarded" comes from the contract, so it is not a choice). `clear` = the choice that empties a cell.
  * `mayCost`: "Draft costing" on each row (app/page.tsx:2034-2046, the admin only there) – opens the docket's costing page, which has the run button.
  */
-export function EnquiriesTable({ props, assignees, clear, mayCost }: { props: ServerDataTableProps; assignees: string[]; clear: string; mayCost: boolean }) {
+export function EnquiriesTable({ props, assignees, clear, mayCost, belowStats }: { props: ServerDataTableProps; assignees: string[]; clear: string; mayCost: boolean; belowStats?: ReactNode }) {
   return (
     <ServerDataTable
       {...props}
+      belowStats={belowStats}
       expand={docketItems(mayCost)}
-      cells={DOCKET_CELL}
+      cells={{ ...DOCKET_CELL, ...docCells }}
       edit={{
         key: "docketNumber",
         options: { allocatedTo: assignees },
@@ -181,7 +181,6 @@ export function MailTable({ props, mayWrite }: { props: ServerDataTableProps; ma
 // Puja, 15-Dec-26: the Smartsheet item list is a collapsible row under its docket in the Enquiries list. During the parallel
 // run each line also shows the item Smartsheet proposed for the same line, and whether the two agree (table tq-item-compare).
 type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null; priceExGst: number | null };
-const MATCH_TONE: Record<string, string> = { Same: "bg-good-soft text-good", Different: "bg-critical-soft text-critical" };
 type DocLine = { id: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; ddStatus: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null };
 const DOC_TONE: Record<string, string> = { GENERATED: "bg-good-soft text-good", GENERATING: "bg-accent-soft text-accent-ink", FAILED: "bg-critical-soft text-critical", "NOT BUILT": "bg-warning-soft text-warning" };
 const DOCS = [["GTP", "gtpRequired", "gtpStatus", "GTP"], ["CSD", "csdRequired", "csdStatus", "CSD"], ["DD", "ddRequired", "ddStatus", "Drum drawing"]] as const;
@@ -281,91 +280,89 @@ function DocketPart({ r, files, history, mayCost }: { r: Row; files: DocketFile[
   );
 }
 
-function DocketItems({ r, mayCost }: { r: Row; mayCost: boolean }) {
+type PvRow = PvLine & { item: string | null };
+
+/** A variable docket's PV terms per line (Puja, 15-Dec-26): shown only when a line is VARIABLE; a firm docket shows nothing. */
+function DocketPv({ rows }: { rows: PvRow[] }) {
+  const variable = rows.filter((p) => p.offerBasis === "VARIABLE");
+  if (!variable.length) return null;
+  return (
+    <div className="grid gap-0.5">
+      <span className="text-ink-2">Price variation (variable lines):</span>
+      {variable.map((p, i) => (
+        <span key={p.id}>
+          <span className="text-ink-2">{i + 1}. {p.item ?? "Line"}: </span>
+          base date <span title={p.baseDateSource ?? undefined}>{p.baseDate ?? <span className="text-warning">not found{p.baseDateCheck ? ` (${p.baseDateCheck})` : ""}</span>}</span>
+          {" · "}formula {p.pvFormula ?? "not stated"}
+          {(p.pvTerms || p.pvIndexRule) && <> · {[p.pvTerms, p.pvIndexRule].filter(Boolean).join(" / ")}</>}
+          {" · "}ceiling {p.pvCeiling != null ? `${p.pvCeiling} %` : "none"}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Under an opened docket, after its lines: the docket's own details, attachments, status history and enquiry mails. */
+function DocketPanel({ r, mayCost }: { r: Row; mayCost: boolean }) {
   const docket = str(r.docketNumber);
   const [files, setFiles] = useState<DocketFile[]>([]);
   const [history, setHistory] = useState<StatusEntry[]>([]);
+  const [mails, setMails] = useState<DocketMail[]>([]);
+  const [pv, setPv] = useState<PvRow[]>([]);
   useEffect(() => {
     const ac = new AbortController();
+    docketRows<PvRow>("tq-pv-terms", "docket", docket, ac.signal).then(setPv);
     docketRows<DocketFile>("tq-docket-attachments", "docket", docket, ac.signal).then(setFiles);
     docketRows<StatusEntry>("tq-status-history", "docket", docket, ac.signal).then(setHistory);
-    return () => ac.abort();
-  }, [docket]);
-  const [lines, setLines] = useState<ItemLine[] | null>(null);
-  const [pv, setPv] = useState<Map<string, PvLine>>(new Map());
-  const [mails, setMails] = useState<DocketMail[]>([]);
-  const [docs, setDocs] = useState<Map<string, DocLine>>(new Map());
-  const [failed, setFailed] = useState(false);
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const ac = new AbortController();
-    const du = tableUrl("tq-item-docs", { machine: "FLOW", key: "", page: 1, size: 100, sort: null, dir: "asc", q: "", filters: { docket: [docket] }, text: {}, range: {} });
-    fetch(du, { signal: ac.signal })
-      .then((r) => (r.ok ? r.json() : { rows: [] }))
-      .then((j: { rows?: DocLine[] }) => setDocs(new Map((j.rows ?? []).map((d) => [String(d.id), d]))))
-      .catch(() => {});
-    return () => ac.abort();
-  }, [docket, tick]);
-  useEffect(() => {
-    const ac = new AbortController();
-    docketRows<PvLine>("tq-pv-terms", "docket", docket, ac.signal).then((r) => setPv(new Map(r.map((x) => [String(x.id), x]))));
     docketRows<DocketMail>("tq-enquiry-mails", "enquiry", docket, ac.signal).then(setMails);
     return () => ac.abort();
   }, [docket]);
-  useEffect(() => {
-    const ac = new AbortController();
-    const url = tableUrl("tq-item-compare", { machine: "FLOW", key: "", page: 1, size: 100, sort: null, dir: "asc", q: "", filters: { docket: [docket] }, text: {}, range: {} });
-    fetch(url, { signal: ac.signal })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((j: { rows?: ItemLine[] }) => setLines(j.rows ?? []))
-      .catch((e) => { if ((e as Error).name !== "AbortError") setFailed(true); });
-    return () => ac.abort();
-  }, [docket]);
-  const part = <DocketPart r={r} files={files.filter((f) => f.attachedTo !== "Item line")} history={history} mayCost={mayCost} />;
-  if (failed) return <div className="grid gap-2">{part}<p className="text-label text-critical">Could not load the item lines.</p></div>;
-  if (!lines) return <div className="grid gap-2">{part}<p className="text-label text-ink-2">Loading item lines</p></div>;
-  if (!lines.length)
-    return (
-      <div className="grid gap-3">
-        {part}
-        <p className="text-label text-ink-2">No item lines on this docket yet.</p>
-        <DocketMails mails={mails} />
-      </div>
-    );
-  const parallel = lines.some((l) => l.smartsheetItem || (l.match && l.match !== "Smartsheet docket"));
-  const lineFiles = (id: string) => files.filter((f) => f.attachedTo === "Item line" && f.item != null && lines.find((l) => l.id === id)?.partyItemName === f.item);
-  const refresh = () => setTick((t) => t + 1);
-  // One row per party item line, each requirement in its own column (Puja, 15-Dec-26).
-  const columns: SubGridColumn<ItemLine>[] = [
-    { id: "n", header: "#", width: "2.5rem", cell: (_l, i) => <span className="text-ink-2">{i + 1}</span> },
-    { id: "party", header: "Party item", width: "minmax(16rem,2.4fr)", cell: (l) => l.partyItemName },
-    { id: "qty", header: "Qty", width: "minmax(5rem,0.5fr)", align: "right", cell: (l) => (l.qty == null ? null : `${l.qty} ${l.unit ?? ""}`) },
-    { id: "erp", header: "ERP item (proposed)", width: "minmax(14rem,2fr)", cell: (l) => (l.appItem ? <span title={l.howProposed ?? undefined}>{l.appItem}{l.howProposed?.startsWith("auto:") ? <span className="text-ink-2"> (auto)</span> : null}</span> : <span className="text-ink-2">Not proposed yet</span>) },
-    { id: "std", header: "Std length (m)", width: "minmax(5rem,0.5fr)", align: "right", cell: (l) => l.stdLength },
-    ...(parallel ? [{ id: "ss", header: "Smartsheet item", width: "minmax(14rem,1.6fr)", cell: (l: ItemLine) => (
-      <div className="grid justify-items-start gap-1">{l.smartsheetItem ?? <span className="text-ink-2">-</span>}
-        {l.match && l.match !== "Smartsheet docket" && <span className={`rounded-full px-2 py-0.5 ${MATCH_TONE[l.match] ?? "bg-warning-soft text-warning"}`}>{l.match}</span>}</div>) }] : []),
-    { id: "basis", header: "Offer basis", width: "minmax(6rem,0.6fr)", cell: (l) => pv.get(String(l.id))?.offerBasis },
-    { id: "base", header: "Base date", width: "minmax(7rem,0.8fr)", cell: (l) => { const p = pv.get(String(l.id)); if (!p || p.offerBasis !== "VARIABLE") return null; return <span title={p.baseDateSource ?? undefined}>{p.baseDate ?? <span className="text-warning">Not found{p.baseDateCheck ? ` (${p.baseDateCheck})` : ""}</span>}</span>; } },
-    { id: "formula", header: "PV formula", width: "minmax(6rem,0.6fr)", cell: (l) => pv.get(String(l.id))?.pvFormula },
-    { id: "terms", header: "PV terms / index rule", width: "minmax(10rem,1fr)", cell: (l) => { const p = pv.get(String(l.id)); return [p?.pvTerms, p?.pvIndexRule].filter(Boolean).join(" / ") || null; } },
-    { id: "ceil", header: "Ceiling %", width: "minmax(5rem,0.5fr)", align: "right", cell: (l) => { const p = pv.get(String(l.id)); return p?.offerBasis === "VARIABLE" ? (p.pvCeiling != null ? String(p.pvCeiling) : "None") : null; } },
-    { id: "price", header: "Draft price ex GST", width: "minmax(7rem,0.7fr)", align: "right", cell: (l) => (l.priceExGst == null ? null : l.priceExGst.toLocaleString("en-IN", { maximumFractionDigits: 2 })) },
-    ...DOCS.map((kind) => ({ id: kind[0], header: kind[3], width: "minmax(9rem,0.9fr)", cell: (l: ItemLine) => <DocCell d={docs.get(String(l.id))} kind={kind} onDone={refresh} /> })),
-    { id: "files", header: "Line files", width: "minmax(9rem,1fr)", cell: (l) => { const f = lineFiles(l.id); return f.length ? <div className="grid gap-0.5">{f.map((x) => <a key={x.id} className={link} href={x.href} target="_blank" rel="noreferrer">{x.file}</a>)}</div> : null; } },
-  ];
   return (
     <div className="grid gap-2 text-label">
-      {part}
-      <SubGrid label={`Item lines of ${docket}`} columns={columns} lines={lines} lineKey={(l) => String(l.id)} below={(l) => (parallel && l.whyDifferent ? l.whyDifferent : null)} />
+      <DocketPart r={r} files={files} history={history} mayCost={mayCost} />
+      <DocketPv rows={pv} />
       <DocketMails mails={mails} />
     </div>
   );
 }
 
+/** An opened docket's item lines as rows in the list's own columns (Puja, 15-Dec-26): each line with its own fields. */
+async function loadLines(r: Row): Promise<Row[]> {
+  const docket = str(r.docketNumber);
+  const ac = new AbortController();
+  const [lines, pv, docs, files] = await Promise.all([
+    docketRows<ItemLine>("tq-item-compare", "docket", docket, ac.signal),
+    docketRows<PvLine>("tq-pv-terms", "docket", docket, ac.signal),
+    docketRows<DocLine>("tq-item-docs", "docket", docket, ac.signal),
+    docketRows<DocketFile>("tq-docket-attachments", "docket", docket, ac.signal),
+  ]);
+  const pvBy = new Map(pv.map((x) => [String(x.id), x]));
+  const docBy = new Map(docs.map((x) => [String(x.id), x]));
+  return lines.map((l): Row => {
+    const p = pvBy.get(String(l.id));
+    const d = docBy.get(String(l.id));
+    const lineFiles = files.filter((f) => f.attachedTo === "Item line" && f.item != null && f.item === l.partyItemName);
+    return {
+      __child: true, __doc: d as unknown as Row[string], __files: JSON.stringify(lineFiles.map((f) => [f.file, f.href])),
+      docketNumber: docket,
+      linePartyItem: l.partyItemName, lineQty: l.qty == null ? null : `${l.qty} ${l.unit ?? ""}`.trim(),
+      lineErpItem: l.appItem ? `${l.appItem}${l.howProposed?.startsWith("auto:") ? " (auto)" : ""}` : null, lineStdLength: l.stdLength,
+      lineOfferBasis: p?.offerBasis ?? null,
+      linePrice: l.priceExGst == null ? null : l.priceExGst.toLocaleString("en-IN", { maximumFractionDigits: 2 }),
+      lineGtp: d?.gtpStatus ?? d?.gtpRequired ?? null, lineCsd: d?.csdStatus ?? d?.csdRequired ?? null, lineDd: d?.ddStatus ?? d?.ddRequired ?? null,
+    } as Row;
+  });
+}
+
+/** The GTP / CSD / drum drawing cell of a line row: the Make button where required; the docket row shows its lines' words. */
+const docCells = Object.fromEntries(DOCS.map((kind) => [
+  kind[0] === "GTP" ? "lineGtp" : kind[0] === "CSD" ? "lineCsd" : "lineDd",
+  (r: Row) => (r.__child ? <DocCell d={r.__doc as unknown as DocLine | undefined} kind={kind} onDone={() => {}} /> : <span>{str(r[kind[0] === "GTP" ? "lineGtp" : kind[0] === "CSD" ? "lineCsd" : "lineDd"])}</span>),
+])) as Record<string, (r: Row) => ReactNode>;
+
 /** Docket number with its parallel docket under it, in one column (Puja, 15-Dec-26). */
 const DOCKET_CELL = {
-  docketNumber: (r: Row) => (
+  docketNumber: (r: Row) => r.__child ? null : (
     <div className="grid gap-0.5">
       <span>{str(r.docketNumber)}</span>
       {str(r.parallelDocket) && <span className="text-label text-ink-2">{r.createdIn === "App" ? "Smartsheet" : "App"}: {str(r.parallelDocket)}</span>}
@@ -373,10 +370,10 @@ const DOCKET_CELL = {
   ),
 };
 
-const docketItems = (mayCost: boolean) => ({ label: "docket details", render: (r: Row) => <DocketItems r={r} mayCost={mayCost} /> });
+const docketItems = (mayCost: boolean) => ({ label: "item lines and docket details", children: loadLines, render: (r: Row) => <DocketPanel r={r} mayCost={mayCost} /> });
 const DOCKET_ITEMS = docketItems(false);
 
 /** The enquiry list for those who may not edit it: the same collapsible item lines, no edits. */
-export function EnquiriesReadTable({ props }: { props: ServerDataTableProps }) {
-  return <ServerDataTable {...props} expand={DOCKET_ITEMS} cells={DOCKET_CELL} />;
+export function EnquiriesReadTable({ props, belowStats }: { props: ServerDataTableProps; belowStats?: ReactNode }) {
+  return <ServerDataTable {...props} belowStats={belowStats} expand={DOCKET_ITEMS} cells={{ ...DOCKET_CELL, ...docCells }} />;
 }

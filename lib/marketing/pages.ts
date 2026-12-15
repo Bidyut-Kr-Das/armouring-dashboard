@@ -47,7 +47,7 @@ export const MARKETING_PAGES: MarketingPage[] = [
     panels: [{ table: "mkt-qr-lines", edit: "qr-line" }, { table: "mkt-qr-reports" }] },
   { slug: "credentials", label: "Credentials", icon: "book", needs: "mkt_financial_year", migration: M2,
     summary: "Credentials Master: turnover and net worth by year, and company certificates. Past supplies, type tests and performance history stay on their own pages, read from ERP and the ledgers.",
-    see: [{ label: "Supply history", href: "/quotation/supply-history" }, { label: "Type test", href: "/quotation/type-test" }, { label: "Performance history", href: "/quotation/performance" }],
+    see: [{ label: "Supply history", href: "/masters/supply-history" }, { label: "Type test", href: "/masters/type-test" }, { label: "Performance history", href: "/masters/performance" }],
     panels: [
       { table: "mkt-financial-years", edit: "financial-year", add: { register: "financial-year", label: "Add year" } },
       { table: "mkt-company-certs", edit: "company-certificate", add: { register: "company-certificate", label: "Add certificate" } },

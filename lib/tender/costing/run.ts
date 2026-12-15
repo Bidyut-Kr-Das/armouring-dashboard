@@ -108,7 +108,7 @@ export interface DraftResult { runId: number; docketNo: string; revision: number
 
 export async function draftCosting(db: Db, docketNo: string, actor: string, today: string): Promise<DraftResult> {
   const items = (await db.query(
-    `SELECT id, propose_erp_item, qty, unit, freight, gst_pct, mfg_pct, prof_pct, intt_pct, insp_pct, ttr_charges_pct, firm_pct,
+    `SELECT id, propose_erp_item, qty, unit, country, freight, gst_pct, mfg_pct, prof_pct, intt_pct, insp_pct, ttr_charges_pct, firm_pct,
             special_value_addition_pct, special_rate_approval_dvg, actual_non_chain_bom_id, duplicate_item, party_length, destination_pin_code,
             to_char(base_date, 'YYYY-MM-DD') AS base_date, base_date_source, offer_basis, pv_formula, pv_terms, pv_index_rule, pv_ceiling_pct
        FROM enquiry_item WHERE docket_no = $1 AND deleted_at IS NULL ORDER BY id`, [docketNo])).rows;
@@ -118,7 +118,8 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
   // The line's Offer basis column decides; a blank line follows the docket's price basis.
   const basis: string | null = (await db.query("SELECT price_basis FROM enquiry WHERE docket_no = $1", [docketNo])).rows[0]?.price_basis ?? null;
   const docketPolicy = /variation|variable|\bpv\b/i.test(basis ?? "") ? "PV" as const : "FIRM" as const;
-  const policyOf = (it: { offer_basis?: string | null }) => it.offer_basis === "VARIABLE" ? "PV" as const : it.offer_basis === "FIRM" ? "FIRM" as const : docketPolicy;
+  // Lines default to FIRM (Puja, 15-Dec-26), so a docket whose price basis says variation makes its lines variable too.
+  const policyOf = (it: { offer_basis?: string | null }) => it.offer_basis === "VARIABLE" || docketPolicy === "PV" ? "PV" as const : "FIRM" as const;
   const policies = [...new Set(items.map(policyOf))];
   const rmPolicy = policies.length === 1 ? policies[0] : "MIXED";
   const baseDates = [...new Set(items.filter(i => policyOf(i) === "PV").map(i => i.base_date).filter(Boolean))];
@@ -190,6 +191,16 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
         const drum = typedDrum != null && Number.isFinite(typedDrum)
           ? { perKm: typedDrum, note: `drum cost/km ${typedDrum} typed under Costing inputs${typed?.updated_by ? ` by ${typed.updated_by}` : ""}` }
           : await drumPerKm(db, it);
+        // Export costing (Puja, 14/15-Dec-26): an item line for a country other than India.
+        const exportTo: string | null = it.country && !/^\s*india\s*$/i.test(String(it.country)) ? String(it.country).trim() : null;
+        if (exportTo && drum.perKm > 0) {
+          // Export: drum cost includes outer lagging, plus 50 % extra drum cost on every export costing (Puja, 14-Dec-26).
+          const base = drum.perKm;
+          drum.perKm = Math.round(base * 1.5 * 100) / 100;
+          drum.note += `; EXPORT (${exportTo}): drum cost +50 % = ${drum.perKm}/km`;
+          warnings.push(`EXPORT (${exportTo}): drum cost +50 % applied (${base} -> ${drum.perKm} per km); outer lagging cost is NOT in the drum master - add it under Costing inputs`);
+        }
+        if (exportTo) warnings.push(`EXPORT (${exportTo}): FOB Rs 40,000 per 40 ft HQ container / Rs 35,000 per 20 ft container - container count not worked out yet: add FOB per km under Costing inputs (Laser is not an MSME: no MSME-only export benefits)`);
 
         // Item-list Intt % is a fraction; the engine wants credit days (1 % per 30 days).
         const intt = over("intt", it.intt_pct);

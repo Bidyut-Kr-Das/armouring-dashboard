@@ -127,7 +127,50 @@ const HeaderCell = memo(HeaderCellInner) as typeof HeaderCellInner;
 
 /* ---------------------------------- Rows ----------------------------------- */
 
-type Expand<Row> = { render: (row: Row) => ReactNode; label?: string; open: boolean; toggle: () => void };
+type Expand<Row> = { render?: (row: Row) => ReactNode; label?: string; children?: (row: Row) => Promise<Row[]>; open: boolean; toggle: () => void };
+
+/** An opened row's own lines, drawn as rows in the same columns (user, 15-Dec-26). Loaded when the row opens. */
+function ChildRows<Row>({ row, placed, load }: { row: Row; placed: Placed<Row>[]; load: (row: Row) => Promise<Row[]> }) {
+  const [lines, setLines] = useState<Row[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    load(row).then((r) => live && setLines(r), () => live && setFailed(true));
+    return () => { live = false; };
+  }, [row, load]);
+  if (failed || !lines || lines.length === 0)
+    return (
+      <tr>
+        <td colSpan={placed.length + 1} className="border-b bg-(--row-hover-bg) px-3 py-1.5 pl-9 text-label text-ink-2">
+          {failed ? "Could not load the lines." : !lines ? "Loading lines" : "No lines yet."}
+        </td>
+      </tr>
+    );
+  return (
+    <>
+      {lines.map((line, n) => (
+        <tr key={n} className="group/child">
+          {placed.map(({ column, left, isLastFrozen }, i) => (
+            <td
+              key={column.id}
+              style={left != null ? { left } : undefined}
+              className={cn(
+                "h-px border-b border-r bg-(--row-hover-bg) px-3 py-1.5 align-top text-label",
+                column.align === "right" && "text-right tabular-nums",
+                left != null && "sticky z-(--z-pinned)",
+                isLastFrozen && pinnedShadow,
+                i === 0 && "pl-9",
+              )}
+            >
+              {cellContent(column, line)}
+            </td>
+          ))}
+          <td aria-hidden className="border-b bg-(--row-hover-bg)" />
+        </tr>
+      ))}
+    </>
+  );
+}
 
 function RowInner<Row>({ row, placed, index, measure, onRowClick, expand }: { row: Row; placed: Placed<Row>[]; index: number; measure: (el: Element | null) => void; onRowClick?: (row: Row) => void; expand?: Expand<Row> }) {
   return (
@@ -170,7 +213,8 @@ function RowInner<Row>({ row, placed, index, measure, onRowClick, expand }: { ro
         ))}
         <td aria-hidden className="border-b bg-surface group-hover/row:bg-(--row-hover-bg)" />
       </tr>
-      {expand?.open && (
+      {expand?.open && expand.children && <ChildRows row={row} placed={placed} load={expand.children} />}
+      {expand?.open && expand.render && (
         <tr>
           <td colSpan={placed.length + 1} className="border-b bg-(--row-hover-bg) px-3 py-2">
             {expand.render(row)}
@@ -223,6 +267,7 @@ function BodyInner<Row>({ rows, getRowId, scrollRef, placed, loading, onRowClick
           expand={
             expand && {
               render: expand.render,
+              children: expand.children,
               label: expand.label,
               open: !!open[String(item.key)],
               toggle: () => setOpen((o) => ({ ...o, [String(item.key)]: !o[String(item.key)] })),
@@ -240,6 +285,31 @@ function BodyInner<Row>({ rows, getRowId, scrollRef, placed, loading, onRowClick
 }
 
 const Body = memo(BodyInner) as typeof BodyInner;
+
+/** A card's lines on a phone: each line a small card of its filled fields. */
+function CardChildren<Row>({ row, columns, load }: { row: Row; columns: DataTableColumn<Row>[]; load: (row: Row) => Promise<Row[]> }) {
+  const [lines, setLines] = useState<Row[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    load(row).then((r) => live && setLines(r), () => live && setLines([]));
+    return () => { live = false; };
+  }, [row, load]);
+  if (!lines) return <p className="border-t px-3 py-2 text-xs text-ink-2">Loading lines</p>;
+  return (
+    <div className="grid gap-1.5 border-t bg-(--row-hover-bg) p-2">
+      {lines.map((line, n) => (
+        <div key={n} className="grid gap-1 rounded-md bg-surface px-2 py-1.5">
+          {columns.filter((c) => (c.text ? c.text(line) : (line as Record<string, unknown>)[c.id]) != null && String(c.text ? c.text(line) : (line as Record<string, unknown>)[c.id]) !== "").map((c) => (
+            <div key={c.id} className="grid grid-cols-[minmax(6rem,40%)_1fr] gap-2 text-label">
+              <span className="text-ink-2">{c.header}</span>
+              <div className="min-w-0">{cellContent(c, line)}</div>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** Phones (user, 15-Dec-26): each row is a card of label and value lines, the nested part under it; no sideways scroll. */
 function CardList<Row>({ rows, getRowId, columns, loading, onRowClick, expand }: { rows: Row[]; getRowId: DataTableProps<Row>["getRowId"]; columns: DataTableColumn<Row>[]; loading: boolean; onRowClick?: (row: Row) => void; expand?: DataTableProps<Row>["expand"] }) {
@@ -273,7 +343,8 @@ function CardList<Row>({ rows, getRowId, columns, loading, onRowClick, expand }:
                   {isOpen ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
                   {isOpen ? "Hide" : "Show"} {expand.label ?? "details"}
                 </button>
-                {isOpen && <div className="border-t bg-(--row-hover-bg) px-3 py-2">{expand.render(row)}</div>}
+                {isOpen && expand.children && <CardChildren row={row} columns={columns} load={expand.children} />}
+                {isOpen && expand.render && <div className="border-t bg-(--row-hover-bg) px-3 py-2">{expand.render(row)}</div>}
               </>
             )}
           </li>

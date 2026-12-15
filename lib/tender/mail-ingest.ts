@@ -153,7 +153,7 @@ async function createFromMail(db: Db, t: FeedThread, r: ReadResult, ix: EnquiryI
     const pr = g.price;
     // enquiry.price_basis is an app column (not on the screen form): set here from the mail, the line Offer basis below
     if (pr?.offer_basis) await db.query(`UPDATE enquiry SET price_basis = $2 WHERE docket_no = $1 AND price_basis IS NULL`, [docketNo, pr.offer_basis.value === 'VARIABLE' ? 'Price Variation' : 'Firm']);
-    if (pr) await db.query(`UPDATE enquiry_item SET offer_basis = coalesce(offer_basis, $2), pv_formula = coalesce(pv_formula, $3), pv_terms = coalesce(pv_terms, $4),
+    if (pr) await db.query(`UPDATE enquiry_item SET offer_basis = coalesce($2, offer_basis), pv_formula = coalesce(pv_formula, $3), pv_terms = coalesce(pv_terms, $4),
         pv_index_rule = coalesce(pv_index_rule, $5), pv_ceiling_pct = coalesce(pv_ceiling_pct, $6::numeric),
         base_date = coalesce(base_date, $7::date), base_date_source = CASE WHEN base_date IS NULL AND $7::date IS NOT NULL THEN $8 ELSE base_date_source END
       WHERE docket_no = $1 AND deleted_at IS NULL`,

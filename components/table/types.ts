@@ -98,7 +98,8 @@ export interface DataTableProps<Row> {
   /** A click on a row (not on a link, button or field in it) opens it. */
   onRowClick?: (row: Row) => void;
   /** Collapsible detail under each row (e.g. a docket's item lines): a chevron in the first cell opens it. */
-  expand?: { render: (row: Row) => ReactNode; label?: string };
+  /** A row opens: `children` = its own lines as rows in the same columns (loaded on opening); `render` = a panel under them. */
+  expand?: { render?: (row: Row) => ReactNode; label?: string; children?: (row: Row) => Promise<Row[]> };
 }
 
 export function isFilterActive(state: FilterState | undefined): boolean {

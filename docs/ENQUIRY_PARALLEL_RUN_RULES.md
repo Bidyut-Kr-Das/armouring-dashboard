@@ -108,7 +108,29 @@ Decisions from the review of the enquiry-to-costing chain. Code: migration `2026
 - Each line shows Sunilji's past GTP: the Real GTP (GTP sheet's Drive links) of the docket's Smartsheet twin, else of the latest
   other docket with the same ERP item. Page: Enquiry > GTP, CSD and drum drawing.
 
-## 10. Working rules for changes
+## 10. Export costing (Puja, 14/15-Dec-26; Mozambique tender ENQ-22200)
+
+- A docket for a country other than India is an export costing.
+- Drum cost includes the outer lagging cost, plus 50 % extra drum cost on every export costing. The drum master has no lagging
+  cost yet: the costing adds the 50 % and flags the lagging to be entered.
+- FOB: Rs 40,000 per 40 ft HQ container, Rs 35,000 per 20 ft container. The container count is not worked out by the app yet:
+  the costing flags it and FOB per km is entered under Costing inputs.
+- Laser is not an MSME: MSME-only export benefits (such as interest subvention) do not apply.
+- Mozambique VA history for reference: 2021 costing 6 % conductor / 10 % AB cable; ENQ-7628 (2022) 8 % / 16 %;
+  ENQ-22200 R0 (Dec 2026) 4 % / 10 %; profit 0 in all.
+
+## 11. Pending dockets, enquiry list and costing comparison (Puja, 15-Dec-26)
+
+- Pending = no quotation no. (not quoted yet); no costing = not costed yet. Priority: 1 Laser Tender, 2 Purchase, 3 Tender,
+  4 Budgetary; newest first. Offer basis defaults to FIRM unless the enquiry says variable; PV columns only for variable.
+- Enquiry list: each item line's fields are columns; an opened docket shows each line as its own row; common fields once on the
+  docket row. Filters on line columns find every docket with a matching line. Quick-filter badges below the figures.
+- Status: last update date, time and who (short) under the comment; history kept; from the second update an AI next step.
+- Access: an account holder sees only their own dockets (matched to the sign-in by name); admin sees all.
+- Costing: the AI costing sheet (from these rules), the costing team's sheet (Google Sheet "Cost") and a column of the
+  differences with reasons; the same for GTP, CSD and drum drawing (AI document, existing document, differences).
+
+## 12. Working rules for changes
 
 - Errors found are fixed in this codebase; Claude asks Puja one point at a time before changing behaviour.
 - Item proposal (step 3) follows the rules in the LASER costing project: never mark "party item not clear"; propose from

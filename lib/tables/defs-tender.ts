@@ -208,15 +208,37 @@ export const TENDER_TABLES = {
                   ELSE 'Not costed' END AS "stage",
              (SELECT l.note FROM pending_run_log l WHERE l.docket_no = e.docket_no AND l.outcome = 'NOT COSTED') AS "notCostedWhy",
              -- last status update (audit_log has every status save: list edits and WhatsApp follow-ups) and the AI next step (Puja, 15-Dec-26)
-             (SELECT to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH24:MI') || coalesce(' by ' || a.actor, '') FROM audit_log a
+             (SELECT to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'DD Mon, HH24:MI')
+                     || coalesce(' · ' || initcap(split_part(split_part(replace(a.actor, ' (WhatsApp follow-up)', ''), '@', 1), '.', 1))
+                     || CASE WHEN a.actor ILIKE '%(WhatsApp follow-up)%' THEN ' (WA)' ELSE '' END, '') FROM audit_log a
                WHERE a.table_name = 'SmartsheetTender' AND a.pk = e.docket_no AND a.changes ? 'status' ORDER BY a.at DESC, a.id DESC LIMIT 1) AS "statusUpdated",
              (SELECT g.suggestion FROM status_suggestion g WHERE g.docket_no = e.docket_no ORDER BY g.id DESC LIMIT 1) AS "nextStep",
+             il."qtys" AS "lineQty", il.std_lengths AS "lineStdLength", il.prices AS "linePrice",
+             array_to_string(coalesce(il.party_items, ARRAY[]::text[]), '; ') AS "linePartyItem", coalesce(il.party_items, ARRAY[]::text[]) AS "linePartyItemArr",
+             array_to_string(coalesce(il.erp_items, ARRAY[]::text[]), '; ') AS "lineErpItem", coalesce(il.erp_items, ARRAY[]::text[]) AS "lineErpItemArr",
+             array_to_string(coalesce(il.offer_bases, ARRAY[]::text[]), '; ') AS "lineOfferBasis", coalesce(il.offer_bases, ARRAY[]::text[]) AS "lineOfferBasisArr",
+             array_to_string(coalesce(il.gtp_req, ARRAY[]::text[]), '; ') AS "lineGtp", coalesce(il.gtp_req, ARRAY[]::text[]) AS "lineGtpArr",
+             array_to_string(coalesce(il.csd_req, ARRAY[]::text[]), '; ') AS "lineCsd", coalesce(il.csd_req, ARRAY[]::text[]) AS "lineCsdArr",
+             array_to_string(coalesce(il.dd_req, ARRAY[]::text[]), '; ') AS "lineDd", coalesce(il.dd_req, ARRAY[]::text[]) AS "lineDdArr",
              coalesce(nullif(btrim(e.smartsheet_docket_no), ''),
                (SELECT a.docket_no FROM enquiry a WHERE a.smartsheet_docket_no = btrim(e.docket_no) AND a.deleted_at IS NULL LIMIT 1)) AS "parallelDocket"
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
       LEFT JOIN LATERAL (
         SELECT string_agg(coalesce(nullif(btrim(i.propose_erp_item), ''), nullif(btrim(i.party_item_name), ''), '-'), '; ' ORDER BY i.id) AS "items",
-               string_agg(coalesce(trim(to_char(i.qty, 'FM999999990.###')) || coalesce(' ' || nullif(btrim(i.unit), ''), ''), '-'), '; ' ORDER BY i.id) AS "qtys"
+               string_agg(coalesce(trim(to_char(i.qty, 'FM999999990.###')) || coalesce(' ' || nullif(btrim(i.unit), ''), ''), '-'), '; ' ORDER BY i.id) AS "qtys",
+               -- the nested lines' fields, one array per field, so the list filters dockets by any of their lines (Puja, 15-Dec-26)
+               string_agg(coalesce(nullif(btrim(i.std_length::text), ''), '-'), '; ' ORDER BY i.id) AS std_lengths,
+               string_agg(coalesce(trim(to_char(i.pv_ceiling_pct * 100, 'FM9990.##')), '-'), '; ' ORDER BY i.id) FILTER (WHERE i.pv_ceiling_pct IS NOT NULL) AS ceilings,
+               string_agg(coalesce(trim(to_char((SELECT c.price_ex_gst FROM item_costing c JOIN costing_run r ON r.id = c.run_id WHERE c.item_id = i.id ORDER BY r.revision DESC, c.id DESC LIMIT 1), 'FM99999999990.00')), '-'), '; ' ORDER BY i.id) AS prices,
+               array_remove(array_agg(DISTINCT nullif(btrim(i.party_item_name), '')), NULL) AS party_items,
+               array_remove(array_agg(DISTINCT nullif(btrim(i.propose_erp_item), '')), NULL) AS erp_items,
+               array_remove(array_agg(DISTINCT coalesce(i.offer_basis, CASE WHEN e.price_basis ~* '(variation|variable|(^|[^a-z])pv([^a-z]|$))' THEN 'VARIABLE' WHEN e.price_basis ~* 'firm' THEN 'FIRM' END)), NULL) AS offer_bases,
+               array_remove(array_agg(DISTINCT to_char(i.base_date, 'YYYY-MM-DD')), NULL) AS base_dates,
+               array_remove(array_agg(DISTINCT i.pv_formula), NULL) AS pv_formulas,
+               array_remove(array_agg(DISTINCT nullif(btrim(concat_ws(' / ', nullif(btrim(i.pv_terms), ''), nullif(btrim(i.pv_index_rule), ''))), '')), NULL) AS pv_terms,
+               array_remove(array_agg(DISTINCT CASE WHEN ${Prisma.raw(requiredSql("GTP"))} THEN 'Required' ELSE 'Not required' END), NULL) AS gtp_req,
+               array_remove(array_agg(DISTINCT CASE WHEN ${Prisma.raw(requiredSql("CSD"))} THEN 'Required' ELSE 'Not required' END), NULL) AS csd_req,
+               array_remove(array_agg(DISTINCT CASE WHEN ${Prisma.raw(requiredSql("DD"))} THEN 'Required' ELSE 'Not required' END), NULL) AS dd_req
         FROM enquiry_item i WHERE i.docket_no = e.docket_no AND i.deleted_at IS NULL) il ON true
       WHERE e.deleted_at IS NULL) t`,
     columns: [
@@ -231,12 +253,23 @@ export const TENDER_TABLES = {
       text("accountHolder", "Account Holder"),
       // laser-tender app/page.tsx:1652-1960: the list's own edits (lib/tender/enquiry-edit.ts EDIT_COLUMNS); the page gives the names.
       text("allocatedTo", "Allocated To", { edit: [], array: true }),
-      text("status", "Status", { editText: "multiline" }),
-      text("statusUpdated", "Status updated", { search: false }),
+      text("status", "Status", { editText: "multiline", note: "statusUpdated" }), // last update, short, under the comment (Puja, 15-Dec-26)
       text("nextStep", "Next step (AI)", { search: false }),
       text("contactNo", "Contact No", { editText: true }),
       text("reverseAuction", "Reverse Auction", { search: false, edit: ["yes", "no", CLEAR_EDIT] }),
       text("tenderPurchase", "Tender / Purchase / Budgetary / Laser Tender", { search: false, edit: ["Laser Tender", "Purchase", "Tender", "Budgetary", CLEAR_EDIT] }),
+      // Each item line's own fields, as columns (Puja, 15-Dec-26): the docket row shows all its lines' values (a value common to all
+      // lines once); opened, each line is its own row in these columns. A filter here finds every docket with a line that matches.
+      // No PV columns here (Puja, 15-Dec-26): a variable docket shows its lines' PV terms in its opened panel; a firm one shows none.
+      text("linePartyItem", "Party item", { array: true }),
+      text("lineQty", "Qty", { search: false }),
+      text("lineErpItem", "ERP item (proposed)", { array: true }),
+      text("lineStdLength", "Std length (m)", { search: false }),
+      text("lineOfferBasis", "Offer basis", { array: true, search: false, tones: { FIRM: "neutral", VARIABLE: "accent" } }),
+      text("linePrice", "Draft price ex GST", { search: false }),
+      text("lineGtp", "GTP", { array: true, search: false }),
+      text("lineCsd", "CSD", { array: true, search: false }),
+      text("lineDd", "Drum drawing", { array: true, search: false }),
       text("quotationNumber", "Quotation Number", { copy: true }),
       text("emailId", "Email Id", { editText: true }),
       text("emailSubjectLine", "Email Subject Line", { editText: true }),
@@ -244,7 +277,7 @@ export const TENDER_TABLES = {
       { key: "itemName", label: "Item Name", kind: "text", hidden: true }, { key: "tenderQty", label: "Tender Qty", kind: "text", hidden: true },
       { key: "attachment", label: "Attachment", kind: "text", hidden: true }, { key: "priceBasis", label: "Price Basis", kind: "text", hidden: true },
       { key: "rawMaterials", label: "Raw Materials / Rate (₹/kg)", kind: "text", hidden: true }, { key: "cvaValue", label: "CVA Value", kind: "text", hidden: true },
-      { key: "notCostedWhy", label: "Why not costed", kind: "text", hidden: true }, { key: "createdIn", label: "Created in", kind: "text", hidden: true },
+      { key: "notCostedWhy", label: "Why not costed", kind: "text", hidden: true }, { key: "statusUpdated", label: "Status updated", kind: "text", hidden: true }, { key: "createdIn", label: "Created in", kind: "text", hidden: true },
       { key: "parallelDocket", label: "Parallel docket (App / Smartsheet)", kind: "text", hidden: true }, // shown under the docket number (Puja, 15-Dec-26)
     ],
     defaultOrder: Prisma.sql`"enquiryDate" DESC NULLS LAST`,

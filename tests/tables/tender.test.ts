@@ -41,7 +41,11 @@ describe("enquiry → quotation desk (laser-tender merge)", () => {
     const side = tenderSide("quotation");
     const all = side.flatMap((s) => (s.children ? s.children : [s])).map((s) => s.path);
     expect(all).toEqual(TENDER_PAGES.filter((p) => p.stage === "quotation").map((p) => `/quotation/${p.slug}`));
-    expect(side.find((s) => s.label === "Masters")?.children?.length).toBe(5);
+    // The Quotation desk keeps only follow-up and price triggers; the rest is on the Masters desk, master data first (user, 15-Dec-26).
+    expect(all).toEqual(["/quotation/history", "/quotation/pv-realisation", "/quotation/price-move"]);
+    const masters = tenderSide("masters");
+    expect(masters.slice(0, 6).map((s) => s.path)).toEqual(["rates", "bom-master", "dd-master", "drums-per-truck", "item-master", "spec-master"].map((x) => `/masters/${x}`));
+    expect(masters.slice(6).map((s) => s.label)).toEqual(["Quotation tools", "Attachments and Approvals", "Supply and Performance"]);
   });
 });
 

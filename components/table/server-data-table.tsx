@@ -123,6 +123,32 @@ function Cell({ column, value }: { column: ClientColumn; value: Row[string] | un
   );
 }
 
+/** A child row (a line under an opened row, `__child`): its value as plain text, never an edit box or a copy button; a custom cell
+ *  of the page still gets it (it can tell by `__child`). */
+function childAware(column: ClientColumn, custom: ((r: Row) => ReactNode) | undefined, cell: (r: Row) => ReactNode): (r: Row) => ReactNode {
+  return function ChildAwareCell(r) {
+    if (!r.__child) return cell(r);
+    if (custom) return custom(r);
+    return <Cell column={column} value={r[column.key]} />;
+  };
+}
+
+/** A column with `note`: the cell, then that other column's value small under it (also under an edit box). */
+function withNote(column: ClientColumn, cell: (r: Row) => ReactNode): (r: Row) => ReactNode {
+  if (!column.note) return cell;
+  const key = column.note;
+  return function NoteCell(r) {
+    const n = r[key];
+    if (n === null || n === undefined || n === "") return cell(r);
+    return (
+      <span className="grid gap-0.5">
+        {cell(r)}
+        <span className="text-xs text-ink-3">{String(n)}</span>
+      </span>
+    );
+  };
+}
+
 /** A column with `copy`: the cell, then a copy button. The click stays on the button: it never opens the row or a link around it. */
 function withCopy(column: ClientColumn, cell: (r: Row) => ReactNode): (r: Row) => ReactNode {
   if (!column.copy) return cell;
@@ -279,9 +305,12 @@ export function ServerDataTable({
   cells,
   rowActions,
   expand,
+  belowStats,
 }: ServerDataTableProps & {
   /** Collapsible detail under each row (a page's own "use client" wrapper; functions cannot come from the server). */
-  expand?: { render: (row: Row) => ReactNode; label?: string };
+  expand?: { render?: (row: Row) => ReactNode; label?: string; children?: (row: Row) => Promise<Row[]> };
+  /** Shown between the table's figures and the table, e.g. a page's quick-filter badges (user, 15-Dec-26). */
+  belowStats?: ReactNode;
   edit?: EditSpec;
   /** Column key -> its cell, replacing the default one. */
   cells?: Record<string, (row: Row) => ReactNode>;
@@ -358,7 +387,7 @@ export function ServerDataTable({
         filter:
           c.kind === "text" ? { type: "select" } : c.kind === "bool" ? { type: "boolean", words: c.words } : c.kind === "day" ? { type: "dateRange" } : c.kind === "number" ? { type: "numberRange" } : undefined,
         optionLabel: (v) => optionLabel(c, v),
-        cell: withCopy(c,
+        cell: childAware(c, cells?.[c.key], withNote(c, withCopy(c,
           cells?.[c.key] ??
           ((r) => {
             const options = edit?.options?.[c.key] ?? c.edit;
@@ -371,7 +400,7 @@ export function ServerDataTable({
             // Keyed by row id and value, so a new page or a reload shows the stored value.
             const key = `${String(r[edit.key])}:${String(r[c.key])}`;
             return <EditCell key={key} column={c} row={r} plant={linkPlant} options={options} save={save} />;
-          })),
+          })))),
       })),
       ...(rowActions ? [{ id: "__actions", header: rowActions.header, width: rowActions.width ?? 140, sortable: false, cell: rowActions.cell }] : []),
     ],
@@ -421,6 +450,7 @@ export function ServerDataTable({
           ))}
         </div>
       )}
+      {belowStats && <div className="mb-3 grid gap-2">{belowStats}</div>}
       <DataTable<Row>
         caption={title}
         expand={expand}
