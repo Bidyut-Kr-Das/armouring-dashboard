@@ -62,7 +62,8 @@ async function editEnquiryType(actor: string, docketNumber: string, value: strin
     const sql = prismaDb(db);
     const before = (await sql.query(`SELECT master, enquiry_category FROM enquiry WHERE docket_no = $1 AND deleted_at IS NULL`, [docketNumber])).rows[0];
     if (!before) return { success: false, error: "Record not found" };
-    if (before.master !== "dashboard") return { success: false, error: "This docket is still owned by Smartsheet: change its type there." };
+    // A Smartsheet docket: only a blank type may be picked here (kept by the import until Smartsheet gives one).
+    if (before.master !== "dashboard" && String(before.enquiry_category ?? "").trim()) return { success: false, error: "This docket's type comes from Smartsheet: change it there." };
     await sql.query(`UPDATE enquiry SET enquiry_category = $2, updated_at = now(), updated_by = $3 WHERE docket_no = $1`, [docketNumber, value || null, actor]);
     await sql.query(`INSERT INTO audit_log (actor, action, table_name, pk, changes) VALUES ($1, 'UPDATE', 'enquiry', $2, $3::jsonb)`,
       [actor, docketNumber, JSON.stringify({ enquiry_category: { old: before.enquiry_category ?? null, new: value || null } })]);
@@ -115,9 +116,19 @@ export async function costPendingAction(): Promise<{ success: boolean; text: str
   try {
     const { processPending } = await import("@/lib/tender/pending");
     const { todayIst } = await import("@/lib/tender/logistics-data");
-    const r = await processPending(prismaDb(db, 280_000), { today: todayIst(), budgetMs: 230_000, actor, types: ["Purchase", "Laser Tender"], sinceDays: 30, recost: true });
+    // Every pending docket, any type (Puja, 15-Dec-26: costing not generated): first those never costed, in the priority order
+    // (Laser Tender, Purchase, Tender, Budgetary, blank; newest first); then, if time is left, re-cost the last month's at today's rates.
+    const sql = prismaDb(db, 280_000), today = todayIst(), t0 = Date.now();
+    const r = await processPending(sql, { today, budgetMs: 200_000, actor, recost: false });
+    let recosted = 0, more = r.stoppedAtBudget;
+    if (!more) {
+      const r2 = await processPending(sql, { today, budgetMs: Math.max(0, 200_000 - (Date.now() - t0)), actor, sinceDays: 30, recost: true });
+      recosted = r2.costed;
+      more = r2.stoppedAtBudget;
+    }
     changed();
-    return { success: true, text: `${r.costed} costed, ${r.failed.length} not costed${r.stoppedAtBudget ? "; more left - click again" : "; all done"}` };
+    const why = r.failed.length ? `; not costed: ${[...new Set(r.failed.map((f) => f.reason))].slice(0, 3).join(" / ")}` : "";
+    return { success: true, text: `${r.costed} costed, ${recosted} re-costed at today's rates, ${r.failed.length} not costed${why}${more ? "; more left - click again" : "; all done"}` };
   } catch (err) {
     console.error("[CostPending] Error:", err);
     return { success: false, text: err instanceof Error ? err.message : "Could not cost the pending dockets." };

@@ -89,7 +89,9 @@ export async function upsertEnquiry(db: Db, sourceSheetId: string, m: MappedRow)
   const names = [...cols, "smartsheet_row_id", "source_sheet_id", "legacy"];
   const vals = [...cols.map((c) => m.record[c]), m.smartsheetRowId, sourceSheetId, JSON.stringify(m.legacy)];
   const ph = names.map((n, i) => (n === "legacy" ? `$${i + 1}::jsonb` : `$${i + 1}`));
-  const sets = names.filter((n) => !IMPORT_SKIP_ON_UPDATE.has(n)).map((n) => `${n} = EXCLUDED.${n}`).join(", ");
+  // A type picked in the app for a docket Smartsheet left blank stays until Smartsheet gives one (Puja, 15-Dec-26).
+  const sets = names.filter((n) => !IMPORT_SKIP_ON_UPDATE.has(n))
+    .map((n) => (n === "enquiry_category" ? `${n} = coalesce(nullif(btrim(EXCLUDED.${n}), ''), enquiry.${n})` : `${n} = EXCLUDED.${n}`)).join(", ");
   const r = await db.query(
     `INSERT INTO enquiry (${names.join(", ")}) VALUES (${ph.join(", ")})
      ON CONFLICT (docket_no) DO UPDATE SET ${sets}, updated_at = now(), row_version = enquiry.row_version + 1
