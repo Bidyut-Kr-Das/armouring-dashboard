@@ -221,8 +221,19 @@ export const TENDER_TABLES = {
              array_to_string(coalesce(il.csd_req, ARRAY[]::text[]), '; ') AS "lineCsd", coalesce(il.csd_req, ARRAY[]::text[]) AS "lineCsdArr",
              array_to_string(coalesce(il.dd_req, ARRAY[]::text[]), '; ') AS "lineDd", coalesce(il.dd_req, ARRAY[]::text[]) AS "lineDdArr",
              coalesce(nullif(btrim(e.smartsheet_docket_no), ''),
-               (SELECT a.docket_no FROM enquiry a WHERE a.smartsheet_docket_no = btrim(e.docket_no) AND a.deleted_at IS NULL LIMIT 1)) AS "parallelDocket"
+               (SELECT a.docket_no FROM enquiry a WHERE a.smartsheet_docket_no = btrim(e.docket_no) AND a.deleted_at IS NULL LIMIT 1)) AS "parallelDocket",
+             -- costing comparison (Puja, 15-Dec-26): the AI sheet, the costing team's sheet ("Cost" upload) and the differences with reasons
+             (SELECT '/api/costing-run/' || r.id || '/xlsx' FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCosting",
+             (SELECT 'Rev ' || r.revision || ', ' || to_char(r.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY') FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCostingNote",
+             (SELECT btrim(u.data->>'Upload Costing Sheet') FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost'
+               AND upper(btrim(u.data->>'ENQ Docket No')) = upper(btrim(e.docket_no)) AND btrim(coalesce(u.data->>'Upload Costing Sheet', '')) <> '' ORDER BY u.row_no DESC LIMIT 1) AS "teamCosting",
+             (SELECT u.data->>'Timestamp' FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost'
+               AND upper(btrim(u.data->>'ENQ Docket No')) = upper(btrim(e.docket_no)) AND btrim(coalesce(u.data->>'Upload Costing Sheet', '')) <> '' ORDER BY u.row_no DESC LIMIT 1) AS "teamCostingNote",
+             cc.summary AS "costingDiff",
+             CASE WHEN cc.status = 'error' THEN 'Not read' WHEN cc.max_diff_pct IS NULL THEN NULL WHEN abs(cc.max_diff_pct) <= 0.005 THEN 'Within 0.5%'
+                  WHEN abs(cc.max_diff_pct) <= 0.03 THEN 'Within 3%' ELSE 'Over 3%' END AS "costingGap"
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
+      LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
       LEFT JOIN LATERAL (
         SELECT string_agg(coalesce(nullif(btrim(i.propose_erp_item), ''), nullif(btrim(i.party_item_name), ''), '-'), '; ' ORDER BY i.id) AS "items",
                string_agg(coalesce(trim(to_char(i.qty, 'FM999999990.###')) || coalesce(' ' || nullif(btrim(i.unit), ''), ''), '-'), '; ' ORDER BY i.id) AS "qtys",
@@ -271,6 +282,11 @@ export const TENDER_TABLES = {
       text("lineGtp", "GTP", { array: true, search: false }),
       text("lineCsd", "CSD", { array: true, search: false }),
       text("lineDd", "Drum drawing", { array: true, search: false }),
+      text("aiCosting", "AI costing sheet", { search: false, link: true, note: "aiCostingNote" }),
+      text("teamCosting", "Costing team sheet (Cost)", { search: false, link: true, note: "teamCostingNote" }),
+      text("costingGap", "Costing gap", { search: false, tones: { "Within 0.5%": "good", "Within 3%": "accent", "Over 3%": "warning", "Not read": "neutral" } }),
+      text("costingDiff", "Costing differences and reasons", { wrap: true }),
+      { key: "aiCostingNote", label: "AI costing revision", kind: "text", hidden: true }, { key: "teamCostingNote", label: "Team sheet uploaded", kind: "text", hidden: true },
       text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
       text("emailId", "Email Id", { editText: true }),
       text("emailSubjectLine", "Email Subject Line", { editText: true }),

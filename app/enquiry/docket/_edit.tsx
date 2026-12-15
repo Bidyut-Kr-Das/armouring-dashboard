@@ -212,3 +212,29 @@ export function AllocateButton() {
     </span>
   );
 }
+
+/** A button that runs one server job (Cost pending, Compare costings) and shows its one-line result. */
+export function JobButton({ label, busy, run }: { label: string; busy: string; run: () => Promise<{ success: boolean; text: string }> }) {
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  return (
+    <span className="flex items-center gap-2">
+      {msg && (
+        <span role={msg.ok ? "status" : "alert"} className={`max-w-md text-label ${msg.ok ? "text-ink-2" : "text-critical"}`}>
+          {msg.text}
+        </span>
+      )}
+      <Button
+        loading={pending}
+        onClick={() =>
+          start(async () => {
+            const r = await run().catch(() => ({ success: false, text: "Could not finish. Try again." }));
+            setMsg({ ok: r.success, text: r.text });
+          })
+        }
+      >
+        {pending ? busy : label}
+      </Button>
+    </span>
+  );
+}

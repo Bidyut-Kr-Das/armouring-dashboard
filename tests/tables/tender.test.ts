@@ -107,7 +107,7 @@ describe("contract, logistics and asset desks (laser-tender merge, part 2)", () 
     expect(links("tq-mail-documents")).toEqual(["Drive link", "Mail link"]);
     expect(links("tq-costing-sheets")).toEqual(["Claude costing sheet", "Touhid costing sheet"]);
     expect(links("tq-performance")).toEqual(["Certificate file"]);
-    expect(links("tq-enquiries")).toEqual([]); // the attachment is shown in the nested part under each docket (user, 15-Dec-26)
+    expect(links("tq-enquiries")).toEqual(["AI costing sheet", "Costing team sheet (Cost)"]); // attachment nested under each docket; costing sheets compared (user, 15-Dec-26)
     expect(sheetRows([{ key: "u", label: "Drive link", kind: "text", link: true }], [{ u: "https://example.com/a" }])[1]).toEqual(["https://example.com/a"]);
   });
 

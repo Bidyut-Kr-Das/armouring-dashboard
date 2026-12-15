@@ -104,3 +104,39 @@ export async function allocateTendersAction(): Promise<{ success: boolean; error
     return { success: false, error: err instanceof Error ? err.message : "Failed to allocate tenders." };
   }
 }
+
+/**
+ * "Cost pending" (Puja, 15-Dec-26): every pending Purchase and Laser Tender docket of the last month costed as on today, those already
+ * costed included (a new revision at today's rates unless costed today). As much as fits in the page's time; a second click carries on.
+ */
+export async function costPendingAction(): Promise<{ success: boolean; text: string }> {
+  const actor = await editor();
+  if (!actor) return { success: false, text: DENIED.error! };
+  try {
+    const { processPending } = await import("@/lib/tender/pending");
+    const { todayIst } = await import("@/lib/tender/logistics-data");
+    const r = await processPending(prismaDb(db, 280_000), { today: todayIst(), budgetMs: 230_000, actor, types: ["Purchase", "Laser Tender"], sinceDays: 30, recost: true });
+    changed();
+    return { success: true, text: `${r.costed} costed, ${r.failed.length} not costed${r.stoppedAtBudget ? "; more left - click again" : "; all done"}` };
+  } catch (err) {
+    console.error("[CostPending] Error:", err);
+    return { success: false, text: err instanceof Error ? err.message : "Could not cost the pending dockets." };
+  }
+}
+
+/** "Compare costings": the AI costing against the costing team's sheet ("Cost" upload) for every docket of the last month. */
+export async function compareCostingsAction(): Promise<{ success: boolean; text: string }> {
+  const actor = await editor();
+  if (!actor) return { success: false, text: DENIED.error! };
+  try {
+    const { compareCostings } = await import("@/lib/tender/costing-compare");
+    const { todayIst } = await import("@/lib/tender/logistics-data");
+    const r = await compareCostings(prismaDb(db, 280_000), { today: todayIst(), days: 30, limit: 150 });
+    changed();
+    const err = r.errors[0] ? `; first error (${r.errors[0].docket}): ${r.errors[0].error}` : "";
+    return { success: r.errors.length === 0 || r.compared > 0, text: `${r.compared} compared, ${r.errors.length} could not be read${err}` };
+  } catch (err) {
+    console.error("[CompareCostings] Error:", err);
+    return { success: false, text: err instanceof Error ? err.message : "Could not compare the costings." };
+  }
+}

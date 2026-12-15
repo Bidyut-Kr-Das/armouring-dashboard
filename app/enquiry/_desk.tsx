@@ -16,7 +16,8 @@ import { TENDER_PAGES, tenderPage, type TenderStage } from "@/lib/tender/pages";
 import { requireFlowUser } from "../flow/_auth";
 import { FlowFrame } from "../flow/_frame";
 import { can } from "@/lib/access/roles";
-import { AllocateButton, RefreshButton } from "./docket/_edit";
+import { AllocateButton, JobButton, RefreshButton } from "./docket/_edit";
+import { compareCostingsAction, costPendingAction } from "./docket/actions";
 import { db } from "@/lib/db";
 import { readPageSummaries, summaryKey } from "@/lib/tender/page-summary";
 import { LogisticsGate } from "../logistics/_gate";
@@ -65,7 +66,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
         title={page.label}
         subtitle={(await readPageSummaries(db))[summaryKey(page)] ?? page.summary}
         updated={(await deskFreshness(db, page.table)) || undefined}
-        actions={mayEdit || mayWrite ? <>{mayWrite && <NewEnquiry />}{mayEdit && <><RefreshButton /><AllocateButton /></>}</> : undefined}
+        actions={mayEdit || mayWrite ? <>{mayWrite && <NewEnquiry />}{mayEdit && <><RefreshButton /><AllocateButton /><JobButton label="Cost pending" busy="Costing…" run={costPendingAction} /><JobButton label="Compare costings" busy="Comparing…" run={compareCostingsAction} /></>}</> : undefined}
       >
         {enquiries && <AssignedTenders path={`/${stage}/${slug}`} current={typeof allocatedTo === "string" ? allocatedTo : ALL} />}
         {stage === "logistics" ? <LogisticsGate>{table}</LogisticsGate> : table}

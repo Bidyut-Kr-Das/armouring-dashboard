@@ -16,14 +16,21 @@ const ORDER = `CASE WHEN e.enquiry_category ILIKE 'laser tender' THEN 1 WHEN e.e
 
 export interface PendingResult { pending: number; notCosted: number; done: number; costed: number; failed: { docket: string; reason: string }[]; stoppedAtBudget: boolean }
 
-export async function processPending(db: Db, opts: { today: string; budgetMs?: number; limit?: number; actor?: string }): Promise<PendingResult> {
+/**
+ * opts.types: only these enquiry types (e.g. Purchase, Laser Tender); opts.sinceDays: enquiry date within that many days;
+ * opts.recost: also re-cost dockets already costed, at today's rates, unless costed today ("update all pending costings as on date", Puja, 15-Dec-26).
+ */
+export async function processPending(db: Db, opts: { today: string; budgetMs?: number; limit?: number; actor?: string; types?: string[]; sinceDays?: number; recost?: boolean }): Promise<PendingResult> {
   const t0 = Date.now(), budget = opts.budgetMs ?? 240_000, actor = opts.actor ?? 'pending-run';
   const counts = (await db.query(`SELECT count(*)::int AS pending, count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no))::int AS not_costed
       FROM enquiry e WHERE ${PENDING_WHERE}`)).rows[0];
   const dockets = (await db.query(`SELECT e.docket_no, e.master FROM enquiry e
-      WHERE ${PENDING_WHERE} AND NOT EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no)
+      WHERE ${PENDING_WHERE}
+        AND NOT EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no AND (NOT $2 OR (r.created_at AT TIME ZONE 'Asia/Kolkata')::date >= $5::date))
         AND NOT EXISTS (SELECT 1 FROM pending_run_log l WHERE l.docket_no = e.docket_no AND l.outcome = 'NOT COSTED' AND l.run_at > now() - interval '1 day')
-      ORDER BY ${ORDER} LIMIT $1`, [opts.limit ?? 500])).rows as { docket_no: string; master: string }[];
+        AND ($3::text[] IS NULL OR lower(btrim(e.enquiry_category)) = ANY ($3::text[]))
+        AND ($4::int IS NULL OR e.enquiry_date >= $5::date - $4::int)
+      ORDER BY ${ORDER} LIMIT $1`, [opts.limit ?? 500, !!opts.recost, opts.types?.map(t => t.trim().toLowerCase()) ?? null, opts.sinceDays ?? null, opts.today])).rows as { docket_no: string; master: string }[];
   const res: PendingResult = { pending: counts.pending, notCosted: counts.not_costed, done: 0, costed: 0, failed: [], stoppedAtBudget: false };
   for (const d of dockets) {
     if (Date.now() - t0 > budget) { res.stoppedAtBudget = true; break; }

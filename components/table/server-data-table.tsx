@@ -79,9 +79,10 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
       </span>
     );
   // laser-tender app/reports/page.tsx:95-99: a cell that is only a web link opens in a new tab.
-  if (column.link && isWebLink(value))
+  // also the app's own file links ("/api/costing-run/12/xlsx")
+  if (column.link && (isWebLink(value) || /^\/[\w-]/.test(String(value ?? ""))))
     return (
-      <a href={value.trim()} target="_blank" rel="noopener noreferrer" title={value} className="whitespace-nowrap font-medium text-accent-ink hover:underline">
+      <a href={String(value).trim()} target="_blank" rel="noopener noreferrer" title={String(value)} className="whitespace-nowrap font-medium text-accent-ink hover:underline">
         Open<span aria-hidden> ↗</span>
         <span className="sr-only">
           {" "}

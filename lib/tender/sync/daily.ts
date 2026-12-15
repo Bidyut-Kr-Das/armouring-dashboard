@@ -22,6 +22,7 @@ export interface DailyResult {
   allocate: { status: "ok" | "skipped" | "failed"; reason?: string; updated?: number; matched?: number; perPerson?: Record<string, number> };
   attachments?: unknown;
   pending?: unknown;
+  costingCompare?: unknown;
   sheets?: { status: "ok" | "partial" | "failed"; reason?: string } & Partial<GsheetsResult>;
   supply?: { status: "ok" | "failed"; reason?: string } & Partial<SupplyCounts>;
   logistics?: { status: "ok" | "partial" | "failed"; reason?: string } & Partial<LogisticsResult>;
@@ -96,6 +97,16 @@ export async function runTenderDaily(client: PrismaClient, opts: { allocate?: bo
       } catch (err) {
         result.pending = { error: msg(err) };
         console.error("[TenderDaily] Pending run failed:", msg(err));
+      }
+      // AI costing vs the costing team's sheet ("Cost" upload), last month (Puja, 15-Dec-26).
+      try {
+        const { compareCostings } = await import("../costing-compare.ts");
+        const { todayIst } = await import("../logistics-data.ts");
+        const c = await compareCostings(db, { today: todayIst(), days: 30, limit: 60 });
+        result.costingCompare = { ...c, errors: c.errors.slice(0, 10) };
+      } catch (err) {
+        result.costingCompare = { error: msg(err) };
+        console.error("[TenderDaily] Costing compare failed:", msg(err));
       }
     }
 
