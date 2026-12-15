@@ -72,7 +72,7 @@ it("a 'no response' reply is saved to Status, the next docket goes at once, the 
 
   // Not before 9 am; then ENQ-1 comes back ahead of ENQ-2 (which is asked again later).
   await runFollowups({ db, publish, save, now: new Date("2026-12-16T03:00:00Z") });
-  expect(published).toHaveLength(2); // ENQ-2 re-sent (15 minutes gone), ENQ-1 still parked
+  expect(published).toHaveLength(2); // ENQ-2 re-sent (20 minutes gone), ENQ-1 still parked
   expect(published[1].text).toMatch(/ENQ-2/);
   await runFollowups({ db, publish, save, now: new Date("2026-12-16T03:31:00Z") });
   expect(published[2].text).toMatch(/^\*Follow-up needed: ENQ-1\*/);
@@ -99,4 +99,21 @@ it("a reply that comes just before a re-send of the same docket still answers it
   const out = await readReplies(d, queue([rec("m1", "919830600932@s.whatsapp.net", "Quoted on 10 Dec", "2026-12-15T06:59:30Z")]));
   expect(out.answered).toHaveLength(1);
   expect((await db.query(`SELECT state FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "answered" });
+});
+
+it("no reply: the same docket again after 20 minutes, then 20 minutes later Puja is told once, and no third message (user, 15-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName") VALUES ('t1', now(), 'ENQ-1', 'ASMITA', 'ACME')`);
+  const published: string[] = [];
+  const publish = async (m: { recipient: { to: string }; text: string }) => (published.push(`${m.recipient.to} ${m.text.split("\n")[0]}`), true);
+  const at = (min: number) => runFollowups({ db, publish, save: async () => ({ success: true }), now: new Date(Date.parse("2026-12-15T10:00:00Z") + min * 60_000) });
+  for (const min of [0, 19, 20, 39, 40, 60, 120]) await at(min);
+  expect(published).toEqual([
+    "919830600932 *Follow-up needed: ENQ-1*", // minute 0
+    "919830600932 *Follow-up needed: ENQ-1*", // minute 20
+    "918820044755 *Enquiry follow-up: please check*", // minute 40: Puja
+  ]);
 });

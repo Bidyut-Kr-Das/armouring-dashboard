@@ -1,6 +1,7 @@
 // Enquiry follow-up asks and WhatsApp replies (user, 15-Dec-26). Each person is asked about ONE docket (readFollowups) and the next
 // is asked only after a reply that a small model judges a real answer. Every ask is a row of enquiry_followup (the record). Each
-// job run re-sends a waiting ask once 15 minutes have passed; when it has gone twice unanswered the manager is told once.
+// job run re-sends a waiting ask once 20 minutes have passed with no reply; when that second message also has no reply for 20
+// minutes the manager is told once, and it is not sent a third time (user, 15-Dec-26).
 // Replies are read by each job run from Evolution's RabbitMQ queue of the reminder-bot WhatsApp the asks go out on (readReplies),
 // or posted to /api/whatsapp/inbound; the status they give is saved to the docket with updateField.
 import Anthropic from "@anthropic-ai/sdk";
@@ -18,7 +19,7 @@ export type Save = (actor: string, docket: string, field: "status" | "reverseAuc
 export interface Deps { db: Db; publish: Publish; save: Save; now?: Date }
 export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; first_sent_at: Date; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null };
 
-const RESEND_MS = 15 * 60_000;
+const RESEND_MS = 20 * 60_000;
 /** 9 am India time the next day: the follow-up job's first run then (no runs on Sunday, so Monday's). */
 export function nextDayMorning(now: Date): Date {
   const ist = new Date(now.getTime() + 330 * 60_000);
@@ -39,7 +40,7 @@ async function escalate(d: Deps, now: Date, ask: Ask, why: string, party: string
 }
 
 /**
- * One job run: per person, re-send the waiting ask (15 minutes after the last send; escalated once when it would go a 3rd time),
+ * One job run: per person, re-send the waiting ask (20 minutes after the first send; 20 minutes after the second the manager is told, no third send),
  * or ask about the next docket. `to` (with `only`) = a test to another number: its asks are kept apart (test = true).
  */
 export async function runFollowups(d: Deps, opt: { only?: string; to?: string | null } = {}) {
@@ -73,7 +74,11 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
     if (!to) { run.noPhone.push(m.name); continue; }
     if (ask && ask.resend_after && now < new Date(ask.resend_after)) { run.waiting.push(label); continue; } // "no response": tomorrow
     if (ask && now.getTime() - new Date(ask.last_sent_at).getTime() < RESEND_MS) { run.waiting.push(label); continue; }
-    if (ask && ask.sends >= 2 && !ask.escalated_at && (await escalate(d, now, ask, "no reply after 2 messages", m.party))) run.escalated.push(label);
+    if (ask && ask.sends >= 2) {
+      if (!ask.escalated_at && (await escalate(d, now, ask, "no reply after 2 messages", m.party))) run.escalated.push(label);
+      else run.waiting.push(label); // told already: it waits for their reply, no third message
+      continue;
+    }
     if (!(await d.publish(whatsapp(to, m.text)))) { run.failed.push(label); continue; }
     if (ask) await d.db.query(`UPDATE enquiry_followup SET sends = sends + 1, last_sent_at = $2, phone = $3 WHERE id = $1`, [ask.id, now, to]);
     else await d.db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, sends, first_sent_at, last_sent_at, test) VALUES ($1, $2, $3, $4, 1, $5, $5, $6)`, [randomUUID(), m.name, to, m.docket, now, test]);
