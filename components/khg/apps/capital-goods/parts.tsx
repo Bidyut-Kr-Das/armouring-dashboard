@@ -14,7 +14,7 @@ export function SiteProvider({ sites, children }: { sites: Record<string, string
   return <SiteCtx.Provider value={{ sites, editing, setEditing }}>{children}</SiteCtx.Provider>;
 }
 
-/** "📍 Plant / site" of a requirement, with its editor. Saving writes the sheet, so Save is switched off in this pass. */
+/** "Plant / site" of a requirement, with its editor. Saving writes the sheet, so Save is switched off in this pass. */
 export function SiteLine({ k }: { k: string }) {
   const { sites, editing, setEditing } = useContext(SiteCtx);
   const v = sites[k] || "";
@@ -22,7 +22,7 @@ export function SiteLine({ k }: { k: string }) {
     const other = v && !SITES.includes(v);
     return (
       <div className="pdef site" style={{ margin: "4px 0 8px", display: "grid", gap: 6 }}>
-        <b>📍 Which plant / site is this requirement for?</b>
+        <b>Which plant / site is this requirement for?</b>
         <select defaultValue={other ? "Other" : v} aria-label="Plant / site">
           {["", ...SITES, "Other"].map((o) => (
             <option key={o} value={o}>
@@ -44,9 +44,9 @@ export function SiteLine({ k }: { k: string }) {
   }
   return (
     <p className="m site" style={{ margin: "2px 0 8px" }}>
-      📍 Plant / site: <b>{v || <span style={{ color: "#c77700" }}>not set</span>}</b>{" "}
+      Plant / site: <b>{v || <span style={{ color: "var(--warn)" }}>not set</span>}</b>{" "}
       <button type="button" className="btn g" style={{ padding: "2px 10px", fontSize: 13, minHeight: 0 }} onClick={() => setEditing(k)}>
-        ✏️ {v ? "Change" : "Add"}
+        {v ? "Change" : "Add"}
       </button>
     </p>
   );
@@ -77,7 +77,7 @@ export function Rep({ t }: { t: string }) {
   );
 }
 
-/** "✉️ Open mail" of a Gmail thread, in the purchase3 mailbox. */
+/** "Open mail" of a Gmail thread, in the purchase3 mailbox. */
 export const MailLink = ({ k, children, className }: { k: string; children: ReactNode; className?: string }) => (
   <a className={className} href={GMAIL + k} target="_blank" rel="noopener">
     {children}
@@ -91,7 +91,7 @@ export const OffLink = ({ children, color }: { children: ReactNode; color?: stri
   </a>
 );
 
-const mailState = (x: ItemRow) => (x.ms ? (x.ms === 2 ? "💬 Replied" : "✉️ Mailed – awaiting reply") : "Not mailed yet");
+const mailState = (x: ItemRow) => (x.ms ? (x.ms === 2 ? "Replied" : "Mailed – awaiting reply") : "Not mailed yet");
 const shown = (ph: string) => ph && !/^not found/i.test(ph);
 
 /** A vendor tile of a search result: which list it is from, where, what, phone, email, mail status. */
@@ -102,10 +102,10 @@ export function FoundTile({ lab, x }: { lab: string; x: ItemRow }) {
         {lab}
       </span>
       <span className="vn">{x.n}</span>
-      {(x.c || x.addr) && <span className="vm">📍 {x.c || x.addr}</span>}
+      {(x.c || x.addr) && <span className="vm">{x.c || x.addr}</span>}
       {x.m && <span className="vm">{x.m.slice(0, 90)}</span>}
-      {shown(x.ph) && <span className="vm">📞 {x.ph}</span>}
-      {x.em.includes("@") && <span className="vm">✉️ {x.em}</span>}
+      {shown(x.ph) && <span className="vm">{x.ph}</span>}
+      {x.em.includes("@") && <span className="vm">{x.em}</span>}
       <span className="vm">{mailState(x)}</span>
     </div>
   );
@@ -117,10 +117,10 @@ export function ContactTile({ x, dist }: { x: ItemRow; dist: boolean }) {
     <div className="tile vt">
       <ContactBadge k={x.cs} />
       <span className="vn">{x.n}</span>
-      {x.c && <span className="vm">📍 {x.c}</span>}
-      {dist && x.km && <span className="vm">🚚 {x.km}</span>}
-      {shown(x.ph) && <span className="vm">📞 {x.ph}</span>}
-      {x.em.includes("@") && <span className="vm">✉️ {x.em}</span>}
+      {x.c && <span className="vm">{x.c}</span>}
+      {dist && x.km && <span className="vm">{x.km}</span>}
+      {shown(x.ph) && <span className="vm">{x.ph}</span>}
+      {x.em.includes("@") && <span className="vm">{x.em}</span>}
       {x.m && <span className="vm">{x.m.slice(0, 90)}</span>}
     </div>
   );
@@ -132,10 +132,10 @@ export function RegionTile({ x }: { x: ItemRow }) {
     <div className="tile vt">
       <RegionBadge z={x.z} />
       <span className="vn">{x.n}</span>
-      {(x.c || x.addr) && <span className="vm">📍 {x.c || x.addr}</span>}
+      {(x.c || x.addr) && <span className="vm">{x.c || x.addr}</span>}
       {x.m && <span className="vm">{x.m.slice(0, 90)}</span>}
-      {x.cp && !/not found/i.test(x.cp) && <span className="vm">👤 {x.cp}</span>}
-      {shown(x.ph) && <span className="vm">📞 {x.ph}</span>}
+      {x.cp && !/not found/i.test(x.cp) && <span className="vm">{x.cp}</span>}
+      {shown(x.ph) && <span className="vm">{x.ph}</span>}
       {/^https:\/\//.test(x.w) && (
         <a className="vm" href={x.w} target="_blank" rel="noopener">
           website

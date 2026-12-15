@@ -103,7 +103,7 @@ export function Gpt() {
   const copy = async (i: number, pre: HTMLElement | null) => {
     try {
       await navigator.clipboard.writeText(GPTS[i].x);
-      setDone((d) => ({ ...d, [i]: "✅ Copied – now paste in ChatGPT" }));
+      setDone((d) => ({ ...d, [i]: "Copied – now paste in ChatGPT" }));
     } catch {
       if (pre) {
         const r = document.createRange();
@@ -117,7 +117,7 @@ export function Gpt() {
   };
   return (
     <>
-      <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>🤖 ChatGPT commands</h2>
+      <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>ChatGPT commands</h2>
       <p className="sub" style={{ marginBottom: 12 }}>
         Tap Copy, open ChatGPT, paste and send. Bring ChatGPT&apos;s table back to Claude to merge into the sheet.
       </p>
@@ -128,7 +128,7 @@ export function Gpt() {
               {g.t}
             </p>
             <button className="btn" type="button" style={{ margin: "6px 0" }} onClick={(e) => copy(i, e.currentTarget.parentElement?.querySelector("pre") ?? null)}>
-              {done[i] ?? "📋 Copy command"}
+              {done[i] ?? "Copy command"}
             </button>
             <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 13, maxHeight: 260, overflow: "auto", background: "#f5f7fa", borderRadius: 8, padding: 8, userSelect: "text", WebkitUserSelect: "text" }}>{g.x}</pre>
           </div>

@@ -1,4 +1,5 @@
 "use client";
+import { ArrowLeft, Bell, ExternalLink, Construction, MessageSquareText, Phone } from "lucide-react";
 
 import { useState, type ReactNode } from "react";
 import { CALL_LIST_HREF, SHEET_URL, callsDue, decOf, isAppr, isStopped, type CapData, type PType, type Vendor } from "@/lib/khg/apps/capital-goods";
@@ -19,7 +20,7 @@ const NAV: [View, string][] = [
 ];
 
 /**
- * The Capital goods purchase app: header, the screens (Home, Vendors, Purchase / Service Items, Vendors all, Pending,
+ * The Capital goods purchase app: the screens (Home, Vendors, Purchase / Service Items, Vendors all, Pending,
  * Compare offers, ChatGPT commands), the vendor sheet and the bottom nav. All state is the view; nothing is written.
  */
 export function CapitalApp({ data, compareTable }: { data: CapData; compareTable: ReactNode }) {
@@ -47,7 +48,8 @@ export function CapitalApp({ data, compareTable }: { data: CapData; compareTable
   };
   const back = (
     <button className="btn g back" type="button" onClick={() => show("home")}>
-      ← Home
+      <ArrowLeft aria-hidden size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+      Home
     </button>
   );
 
@@ -67,19 +69,6 @@ export function CapitalApp({ data, compareTable }: { data: CapData; compareTable
 
   return (
     <SiteProvider sites={data.sites}>
-      <header>
-        <h1>
-          <button type="button" style={{ all: "unset", cursor: "pointer" }} onClick={() => show("home")}>
-            Capital goods purchase
-          </button>
-        </h1>
-        <p className="sub">Kharagpur capacity expansion · RFQs from purchase3 · saved to the Capital Goods Vendor Master sheet</p>
-        <p style={{ margin: "6px 0 0" }}>
-          <a className="btn" style={{ display: "inline-block", textDecoration: "none" }} href={SHEET_URL} target="_blank" rel="noopener">
-            📊 Open vendor sheet
-          </a>
-        </p>
-      </header>
       <div className="kmain">
         <p className={loaded ? "state" : "state err"}>{loaded ? `Live from the sheet · refreshed ${data.at}` : data.error}</p>
 
@@ -87,31 +76,31 @@ export function CapitalApp({ data, compareTable }: { data: CapData; compareTable
           <section>
             <div className="tiles">
               <button type="button" className="tile it" style={cssVar("--tc", "#10a37f")} onClick={() => show("gpt")}>
-                <span className="ic">🤖</span>
+                <span className="ic"><MessageSquareText aria-hidden size={18} /></span>
                 <span className="tl">ChatGPT commands</span>
                 <span className="tm">Copy and paste in ChatGPT</span>
               </button>
               <button type="button" className="tile it" style={cssVar("--tc", "#c2410c")} onClick={openCrane}>
-                <span className="ic">🏗️</span>
+                <span className="ic"><Construction aria-hidden size={18} /></span>
                 <span className="tl">Crane RFQ</span>
                 <span className="tm">{craneText}</span>
               </button>
               <a className="tile it" style={cssVar("--tc", "#0369a1", { textDecoration: "none" })} href={CALL_LIST_HREF}>
-                <span className="ic">📞</span>
+                <span className="ic"><Phone aria-hidden size={18} /></span>
                 <span className="tl">Call list (purchase team)</span>
                 <span className="tm">{due ? `${due} calls due · opens the app` : "Opens the call-list app"}</span>
               </a>
               <button type="button" className="tile it" style={cssVar("--tc", "#b45309")} aria-expanded={clOpen} onClick={() => setClOpen(!clOpen)}>
-                <span className="ic">🔔</span>
+                <span className="ic"><Bell aria-hidden size={18} /></span>
                 <span className="tl">Alerts and Stop switch</span>
-                <span className="tm">{!loaded ? "Call list job" : cl ? `${isStopped(cl.sw) ? "⛔ STOPPED" : "✅ Running"} · ${cl.al.length} alerts` : "Could not read the call sheet"}</span>
+                <span className="tm">{!loaded ? "Call list job" : cl ? `${isStopped(cl.sw) ? "STOPPED" : "Running"} · ${cl.al.length} alerts` : "Could not read the call sheet"}</span>
               </button>
             </div>
             {clOpen &&
               (cl ? (
                 <CallListBox cl={cl} />
               ) : (
-                <div style={{ background: "#fff", border: "1px solid #e2e5ea", borderRadius: 12, padding: 14, margin: "10px 0" }}>
+                <div style={{ background: "var(--card)", border: "1px solid var(--line-strong)", borderRadius: 8, padding: 14, margin: "10px 0" }}>
                   <p className="sub">Could not read the call sheet</p>
                 </div>
               ))}
@@ -200,6 +189,10 @@ export function CapitalApp({ data, compareTable }: { data: CapData; compareTable
             {label}
           </button>
         ))}
+        <a className="btn g sheet" href={SHEET_URL} target="_blank" rel="noopener">
+          Open vendor sheet
+          <ExternalLink aria-hidden size={14} />
+        </a>
       </nav>
 
       <VendorDialog

@@ -34,36 +34,36 @@ export const PST: readonly string[] = [ "Open", "In progress", "Waiting for MD",
 export const OFFER: ReadonlySet<string> = new Set([ "Offer received", "Under evaluation", "Shortlisted", "Negotiation", "PO placed" ]);
 export const SC: readonly string[] = [ "Not decided", "Mail only", "WhatsApp only", "Mail + WhatsApp", "Skip" ];
 export type PType = "reply" | "remind" | "own";
-export const PT: readonly (readonly [PType, string, string])[] = [ [ "reply", "Vendor asked us – we must reply", "💬" ], [ "remind", "No reply from vendor – send reminder", "⏰" ], [ "own", "Our own work", "🛠" ] ];
+export const PT: readonly (readonly [PType, string, string])[] = [ [ "reply", "Vendor asked us – we must reply", "" ], [ "remind", "No reply from vendor – send reminder", "" ], [ "own", "Our own work", "" ] ];
 export const PCOL: readonly string[] = [ "#d93025", "#1a73e8", "#188038", "#e37400", "#8430ce", "#00838f", "#c2185b", "#5d4037", "#3949ab", "#7cb342", "#f4511e", "#00897b", "#6d4c41", "#ad1457", "#0277bd", "#558b2f" ];
-export const PSYM: Record<string, string> = { "Premium": "🏭", "MGM": "🔩", "Altra": "⚡", "Supertec": "🛞", "Sai Extrumech": "🔧", "Sokhi": "🌀", "U.B.R": "🏗️", "Electro Dies": "📮" };
+export const PSYM: Record<string, string> = { "Premium": "", "MGM": "", "Altra": "", "Supertec": "", "Sai Extrumech": "", "Sokhi": "", "U.B.R": "", "Electro Dies": "" };
 export const BASE: readonly string[] = [ "Cable Machinery", "Geared Motors", "Spoolers – DIN 500", "EOT Cranes", "PEB Shed Vendors – Lean-to", "Civil Contractors – Kharagpur", "Electrical Construction Contractors", "Email Found – Batch 2", "No Email – 72", "Call List – Avirup", "Cable Machinery – Excluded", "Geared Motors – Excluded" ];
 export const SITES: readonly string[] = [ "Kharagpur", "Dhulagarh – Polypark (Kanduah)", "GMD" ];
 export type Item = { n: string; t: string; g?: string; f?: string; rfq?: string; ic?: string; c?: string; cs?: 1; dist?: 1; d?: string; ref?: 1 };
 export const ITEMS: readonly Item[] = [
-  { "n": "25 HP inline helical geared motor", "t": "Geared Motors", "g": "parts", "rfq": "Geared Motor 25 HP", "ic": "⚙️", "c": "#2f6fd6" },
-  { "n": "Spooler DIN 500 (standalone)", "t": "Spoolers – DIN 500", "g": "cable", "rfq": "Spooler DIN 500", "ic": "🧵", "c": "#8a3ffc" },
-  { "n": "Spooler (cable machinery makers)", "t": "Cable Machinery", "f": "Spooler", "g": "cable", "rfq": "Spooler DIN 500", "ic": "🧵", "c": "#a56eff" },
+  { "n": "25 HP inline helical geared motor", "t": "Geared Motors", "g": "parts", "rfq": "Geared Motor 25 HP", "ic": "", "c": "#2f6fd6" },
+  { "n": "Spooler DIN 500 (standalone)", "t": "Spoolers – DIN 500", "g": "cable", "rfq": "Spooler DIN 500", "ic": "", "c": "#8a3ffc" },
+  { "n": "Spooler (cable machinery makers)", "t": "Cable Machinery", "f": "Spooler", "g": "cable", "rfq": "Spooler DIN 500", "ic": "", "c": "#a56eff" },
   { "n": "Take-up (incl. portal take-up)", "t": "Cable Machinery", "f": "Take-up", "g": "cable", "rfq": "Caterpillar + Portal", "ic": "TU", "c": "#0f9d8a" },
   { "n": "Pay-off (incl. portal pay-off)", "t": "Cable Machinery", "f": "Pay-off", "g": "cable", "rfq": "Caterpillar + Portal", "ic": "PO", "c": "#12a150" },
-  { "n": "Cable and conductor machinery (all)", "t": "Cable Machinery", "g": "cable", "ic": "🏭", "c": "#5b6b7a" },
-  { "n": "EOT cranes", "t": "EOT Cranes", "g": "plant", "ic": "🏗️", "c": "#e8a000" },
+  { "n": "Cable and conductor machinery (all)", "t": "Cable Machinery", "g": "cable", "ic": "", "c": "#5b6b7a" },
+  { "n": "EOT cranes", "t": "EOT Cranes", "g": "plant", "ic": "", "c": "#e8a000" },
   { "n": "PEB shed (lean-to)", "t": "PEB Shed Vendors – Lean-to", "g": "plant", "ic": "PEB", "c": "#d2601a" },
-  { "n": "Civil contractors, Kharagpur", "t": "Civil Contractors – Kharagpur", "g": "plant", "ic": "🧱", "c": "#a0522d" },
-  { "n": "Electrical construction contractors", "t": "Electrical Construction Contractors", "g": "plant", "ic": "⚡", "c": "#c9a100" },
-  { "n": "Extruder service engineers", "t": "Extruder Service Engineers", "g": "svc", "ic": "👷", "c": "#9c2f6b", "cs": 1 },
-  { "n": "Extruder assembly vendors", "t": "Extruder Repair Vendors", "g": "svc", "ic": "🔧", "c": "#455a64", "cs": 1 },
-  { "n": "Precast boundary wall vendors", "t": "Precast Boundary Wall Vendors", "g": "plant", "ic": "🧱", "c": "#6d4c41", "cs": 1, "dist": 1, "d": "Precast RCC compound wall makers – Kharagpur, West Bengal, Odisha, Jharkhand first · RFQ mailed 13-Dec, reply by 23-Dec" },
-  { "n": "Drum twisters", "t": "Drum Twisters", "ic": "🌀", "c": "#3949ab", "g": "cable" },
-  { "n": "Cable stranding machines", "t": "Cable Stranding Machines", "ic": "🪢", "c": "#00838f", "g": "cable" },
-  { "n": "Cable taping machines", "t": "Cable Taping Machines", "ic": "🎞️", "c": "#6a1b9a", "g": "cable" },
-  { "n": "Spark and diameter testers", "t": "Cable Spark and Diameter Testers", "ic": "⚡", "c": "#c62828", "g": "cable" },
+  { "n": "Civil contractors, Kharagpur", "t": "Civil Contractors – Kharagpur", "g": "plant", "ic": "", "c": "#a0522d" },
+  { "n": "Electrical construction contractors", "t": "Electrical Construction Contractors", "g": "plant", "ic": "", "c": "#c9a100" },
+  { "n": "Extruder service engineers", "t": "Extruder Service Engineers", "g": "svc", "ic": "", "c": "#9c2f6b", "cs": 1 },
+  { "n": "Extruder assembly vendors", "t": "Extruder Repair Vendors", "g": "svc", "ic": "", "c": "#455a64", "cs": 1 },
+  { "n": "Precast boundary wall vendors", "t": "Precast Boundary Wall Vendors", "g": "plant", "ic": "", "c": "#6d4c41", "cs": 1, "dist": 1, "d": "Precast RCC compound wall makers – Kharagpur, West Bengal, Odisha, Jharkhand first · RFQ mailed 13-Dec, reply by 23-Dec" },
+  { "n": "Drum twisters", "t": "Drum Twisters", "ic": "", "c": "#3949ab", "g": "cable" },
+  { "n": "Cable stranding machines", "t": "Cable Stranding Machines", "ic": "", "c": "#00838f", "g": "cable" },
+  { "n": "Cable taping machines", "t": "Cable Taping Machines", "ic": "", "c": "#6a1b9a", "g": "cable" },
+  { "n": "Spark and diameter testers", "t": "Cable Spark and Diameter Testers", "ic": "", "c": "#c62828", "g": "cable" },
   { "n": "HV test set – AC resonant", "t": "HV Test Set – AC Resonant", "ic": "HV", "c": "#b71c1c", "g": "cable", "d": "AC series resonant test system for HT XLPE cable (11/22/33 kV), Kharagpur · RFQ list from MD mail 11-Dec · NTPL already quoted" },
   { "n": "HV test set – VLF 0.1 Hz", "t": "HV Test Set – VLF 0.1 Hz", "ic": "VLF", "c": "#880e4f", "g": "cable", "d": "VLF 0.1 Hz AC HV test set for 11 kV in-process checks, Kharagpur · RFQ list from MD mail 11-Dec · not to NTPL / Motwane" },
-  { "n": "Extruder screw barrels", "t": "Extruder Screw Barrels", "ic": "🔩", "c": "#37474f", "g": "parts" },
-  { "n": "Extruder barrel heaters", "t": "Extruder Barrel Heaters", "ic": "🔥", "c": "#e65100", "g": "parts" },
-  { "n": "Ready precast drain vendors", "t": "Ready Drain Vendors", "ic": "🚰", "c": "#0277bd", "g": "plant" },
-  { "n": "Trade fairs (exhibitor lists)", "t": "Trade Fairs", "ic": "🎪", "c": "#795548", "g": "ref", "ref": 1 },
+  { "n": "Extruder screw barrels", "t": "Extruder Screw Barrels", "ic": "", "c": "#37474f", "g": "parts" },
+  { "n": "Extruder barrel heaters", "t": "Extruder Barrel Heaters", "ic": "", "c": "#e65100", "g": "parts" },
+  { "n": "Ready precast drain vendors", "t": "Ready Drain Vendors", "ic": "", "c": "#0277bd", "g": "plant" },
+  { "n": "Trade fairs (exhibitor lists)", "t": "Trade Fairs", "ic": "", "c": "#795548", "g": "ref", "ref": 1 },
 ];
 export const GROUPS: readonly (readonly [string, string])[] = [ [ "cable", "Cable machinery" ], [ "parts", "Extruder parts" ], [ "plant", "Plant and building" ], [ "svc", "Service vendors" ], [ "ref", "Reference" ], [ "new", "New tabs (added in the sheet)" ] ];
 export const WA_SENT: readonly string[] = [ "chadha", "swadhas", "modern extrusion", "kishor mhadeshwar", "badal mechanic", "terbopower" ];
@@ -83,7 +83,7 @@ export const GPT_SV = "You are helping the purchase team of Laser Power & Infra 
 export const GPT_VERIFY = "You are a vendor-research assistant for Laser Power & Infra Ltd, a power cable and conductor manufacturer in West Bengal, India (plants at Dhulagarh, Howrah and Kharagpur).\n\nSHEET: \"Capital Goods Vendor Master\"\nhttps://docs.google.com/spreadsheets/d/1P3jGiGkRa4I_MLQy1l4OEd8cq5tOSa3tdZywUzscdD0/edit\n\nWHY THIS UPDATE\nOur purchase team phoned vendors from this sheet and many said \"this is not our item\". The earlier search added companies only because a directory (JustDial, IndiaMART category page, trade-fair list) put them under a broad heading like \"cable machinery\". Many of them actually make wire-drawing machines, dies, general fabrication, or only trade. That is not good enough. From now on a vendor goes in only if we can SEE that they make the exact item.\n\nWHAT WE BUY (the exact items)\n- Caterpillar / belt haul-off (capstan) for cable extrusion / sheathing lines, cable dia 20–120 mm\n- Portal (gantry) pay-off and portal take-up for cable drums (flange up to 2600–3000 mm)\n- Spooler for DIN 500 spools (wire / strip rewinding)\n- Other tabs: only the item named in that tab (e.g. geared motors, EOT cranes, HV test sets)\n\nSTEP 1 – CHECK EVERY EXISTING ROW (most important)\nFor each company already in tab \"Cable Machinery\" (and any other tab I name):\n1. Open the company's OWN website (or its own product page on IndiaMART / TradeIndia / Made-in-China, not a category or city listing).\n2. Look for a product page, photo, catalogue or data sheet that shows THEM making the exact item (caterpillar, portal pay-off, portal take-up, DIN 500 spooler).\n3. Give a verdict:\n   - \"Verified – makes <item>\" + the product page link\n   - \"Not their item – they make <what they really make>\" + the link that shows it\n   - \"Trader / dealer only\" + link\n   - \"Unclear – no product page found\"\n4. Also read the \"Call Log\" tab of this second sheet; any company our team marked \"Not their item\" is final – mark it \"Not their item (confirmed by phone)\":\n   https://docs.google.com/spreadsheets/d/174Ba3ki1kPju6G8zBIA8-RZ122hPlJAaRmjjsZFPN2I/edit\n\nSTEP 2 – FIND NEW VENDORS (only after Step 1)\nFind up to 15 NEW real manufacturers of the exact items above (India first, Eastern India on top; China only if I ask). Do not repeat anyone already in the sheet (match on name, website, phone or email).\n\nSTRICT RULES (both steps)\n- A company counts ONLY if its own product page / catalogue / photo shows the exact item. A directory heading, a city listing, a trade-fair exhibitor list, or the word \"cable machinery\" alone is NOT evidence.\n- Wire-drawing machine makers, die makers, general fabricators, motor/gearbox sellers and pure traders are NOT cable-line machinery makers unless their own page shows the exact item.\n- Never invent a company, phone number, email, person or link. If something is not found, write \"Not found\".\n- Phone: +91 XXXXX XXXXX for mobiles; mark landlines (L). Skip IndiaMART virtual numbers (they start 080 / 079 and forward calls).\n- Copy emails exactly as written on the vendor's page.\n- Every row you add or check must carry one evidence link that opens to the product itself.\n\nHOW TO GIVE THE RESULT\nIf you can edit the sheet: in tab \"Cable Machinery\" write the verdict in column N \"Background check\", the evidence link in column M \"Machine evidence\", correct columns J–L (Spooler / Take-up / Pay-off = Yes / No / Not stated), and put \"ChatGPT – verified\" in column O \"Added by\". Do NOT delete any row. Add new vendors at the bottom with the same columns.\nIf you cannot edit the sheet: return two tables I can paste.\n  Table 1 \"Check of existing rows\": Company | Verdict | What they really make | Evidence link | Spooler | Take-up | Pay-off | Caterpillar\n  Table 2 \"New vendors\" in the tab's column order: S.No (blank) | Company | City | State | Machines made | Phone | Email | Website | Source | Spooler | Take-up | Pay-off | Machine evidence | Background check | Added by (= ChatGPT)\nEnd with one line: \"Checked: <n> (verified <n>, not their item <n>, trader <n>, unclear <n>). New: <n>.\"\n";
 /** The ChatGPT commands screen: title and the text to copy. */
 export const GPTS: readonly { t: string; x: string }[] = [
-  { t: "⭐ NEW 14-Dec – Verify vendors first (removes \"not their item\" companies), then find new ones – USE THIS", x: GPT_VERIFY },
+  { t: "NEW 14-Dec – Verify vendors first (removes \"not their item\" companies), then find new ones – USE THIS", x: GPT_VERIFY },
   { t: "1. All vendor tabs – find new vendors (old – use only after the verify command)", x: GPT_ALL },
   { t: "2. China cable machinery makers (pay-off, take-up, caterpillar, spooler)", x: "You are a vendor-search assistant for Laser Power & Infra, a power cable and conductor manufacturer in West Bengal, India.\n\nSHEET: \"Capital Goods Vendor Master\", tab \"Cable Machinery\"\nhttps://docs.google.com/spreadsheets/d/1P3jGiGkRa4I_MLQy1l4OEd8cq5tOSa3tdZywUzscdD0/edit\nFirst read the China companies already listed in that tab. Do NOT repeat any company already there (match on company name, website or email).\n\nTASK: Find NEW real China manufacturers (not traders) of these cable-plant machines: pay-off / portal pay-off, take-up, caterpillar (haul-off), cutter-puller, spooler / bobbin take-up (DIN 500 / DIN 630), and extrusion line accessories. Aim for 15 to 20 new companies. Also fill any missing details for the China companies already in the tab, but show those in a separate table titled \"Updates to existing\".\n\nWHERE TO SEARCH: company websites, Made-in-China, Alibaba, Global Sources, Wire & Cable China exhibitor lists, Wire Düsseldorf exhibitor lists, LinkedIn company pages.\n\nCOLUMNS (in this exact order):\nS.No | Company | City | State (write Province) | Machines made | Phone | Email | Website | Source | Spooler | Take-up | Pay-off | Machine evidence | Background check | Added by\n(Spooler / Take-up / Pay-off = Yes / No / Not stated. Machine evidence = page link that shows the machine. Added by = ChatGPT.)\n\nRULES\n- Only real companies you actually found on a web page. Never invent phone numbers, emails or names.\n- Source = exact URL where you found the company, one link per company.\n- If a field is not found, write \"Not found\". Do not guess.\n- Phone format: +86 followed by the number. WhatsApp number if shown, mark it (WA).\n- Leave S.No blank.\n- Prefer companies that show an export email address and photos of the machine.\n- No duplicates within your answer or against the sheet.\n\nOUTPUT\n- One table \"New China vendors\" and one table \"Updates to existing\", columns exactly as above, ready to paste into the tab.\n- After the tables, one line: \"New: <n>, updated: <n>\".\n" },
   { t: "3. China / overseas EOT crane makers", x: "You are a vendor-search assistant for Laser Power & Infra, a power cable and conductor manufacturer in West Bengal, India.\n\nSHEET: \"Capital Goods Vendor Master\", tab \"EOT Cranes\"\nhttps://docs.google.com/spreadsheets/d/1P3jGiGkRa4I_MLQy1l4OEd8cq5tOSa3tdZywUzscdD0/edit\nFirst read the companies already listed in that tab. Do NOT repeat any company already there (match on company name, website or email).\n\nTASK: Find NEW real manufacturers (not traders) of EOT / overhead travelling cranes, single and double girder, 5 T, 7.5 T and 15 T, with VFD, overload limiter and radio remote, who export to India. Search China first (aim for 15 to 20 companies), then Taiwan, Korea and Europe (about 5 more). Show China companies first.\n\nWHERE TO SEARCH: company websites, Made-in-China, Alibaba, Global Sources, LinkedIn company pages, exhibitor lists of Bauma and Hannover Messe, and export references in India.\n\nCOLUMNS (in this exact order):\nS.No | Company | City | What they make (as stated) | Phone | Email | Website | Source | Found via | Priority | Status | Remarks | Added by\n(Status = \"New lead\". Priority = High / Medium / Low. Remarks = country, any India installations, and whether they show 5 T / 7.5 T / 15 T. Added by = ChatGPT.)\n\nRULES\n- Only real companies you actually found on a web page. Never invent phone numbers, emails or names.\n- Source = exact URL where you found the company, one link per company. Found via = site name.\n- If a field is not found, write \"Not found\". Do not guess.\n- Phone: international format, WhatsApp number marked (WA).\n- Leave S.No blank.\n- No duplicates within your answer or against the sheet.\n\nOUTPUT\n- One table titled \"EOT Cranes\", columns exactly as above, ready to paste into the tab.\n- After the table, one line: \"New: <n> (China <n>, others <n>)\".\n" },
@@ -386,16 +386,16 @@ export function homeStats(vendors: readonly Vendor[], pi: readonly Pending[]) {
 }
 /** RFQ tile icon and colour; any new RFQ gets the box and #5b6b7a. */
 export const RFQ_ICON: Record<string, readonly [string, string]> = {
-  "China – Caterpillar / Portal / Spooler": ["🇨🇳", "#c62828"],
-  "EOT Cranes (CCV building)": ["🏗️", "#e37400"],
-  "Extruder installers (intro)": ["🔧", "#455a64"],
-  "Geared Motor 25 HP": ["⚙️", "#2f6fd6"],
-  "Spooler DIN 500": ["🧵", "#8a3ffc"],
-  "Caterpillar + Portal": ["🛞", "#0f9d8a"],
-  "HV test set – AC resonant": ["⚡", "#b71c1c"],
-  "HV test set – VLF 0.1 Hz": ["🔌", "#880e4f"],
+  "China – Caterpillar / Portal / Spooler": ["", "#c62828"],
+  "EOT Cranes (CCV building)": ["", "#e37400"],
+  "Extruder installers (intro)": ["", "#455a64"],
+  "Geared Motor 25 HP": ["", "#2f6fd6"],
+  "Spooler DIN 500": ["", "#8a3ffc"],
+  "Caterpillar + Portal": ["", "#0f9d8a"],
+  "HV test set – AC resonant": ["", "#b71c1c"],
+  "HV test set – VLF 0.1 Hz": ["", "#880e4f"],
 };
-export const rfqIcon = (k: string): readonly [string, string] => RFQ_ICON[k] ?? ["📦", "#5b6b7a"];
+export const rfqIcon = (k: string): readonly [string, string] => RFQ_ICON[k] ?? ["", "#5b6b7a"];
 /** Vendors of an RFQ who replied on or after the day its reminder went (null: no reminder date to compare with). */
 export function repliedAfter(vendors: readonly Vendor[], k: string, remd: Remd | undefined): Vendor[] | null {
   if (!remd) return null;
@@ -421,16 +421,16 @@ export const docOf = (r: Pending) => (`${r.note} ${r.mail}`.match(/https:\/\/cla
 export function decOf(r: Pending): string {
   const e = r.status,
     m = r.decision;
-  if (/^dropped/i.test(e)) return "🗑️ Dropped";
-  if (/^done/i.test(e)) return "✔️ Done";
-  if (/^reminder sent|^sent/i.test(e)) return "📤 Sent";
-  if (/^SEND/i.test(m)) return '✅ Approved to send – waiting for your final "send" word';
-  if (/^RE-MAIL/i.test(m)) return "🔁 Re-mail approved";
-  if (/SUGGESTION/i.test(m)) return "💡 Your suggestion given – Claude to redraft";
-  if (/^REDRAFT/i.test(m)) return "✏️ Redraft asked";
-  if (/^NO FURTHER/i.test(m)) return "🚫 No further reminder";
-  if (/^APPROVED/i.test(m)) return '✅ Approved – waiting for your final "send" word';
-  if (/^HOLD/i.test(m)) return "⏸️ On hold";
+  if (/^dropped/i.test(e)) return "Dropped";
+  if (/^done/i.test(e)) return "Done";
+  if (/^reminder sent|^sent/i.test(e)) return "Sent";
+  if (/^SEND/i.test(m)) return 'Approved to send – waiting for your final "send" word';
+  if (/^RE-MAIL/i.test(m)) return "Re-mail approved";
+  if (/SUGGESTION/i.test(m)) return "Your suggestion given – Claude to redraft";
+  if (/^REDRAFT/i.test(m)) return "Redraft asked";
+  if (/^NO FURTHER/i.test(m)) return "No further reminder";
+  if (/^APPROVED/i.test(m)) return 'Approved – waiting for your final "send" word';
+  if (/^HOLD/i.test(m)) return "On hold";
   return "";
 }
 /** Card name, icon and colour of a pending item (the colour rotates through PCOL by its number). */
@@ -447,16 +447,16 @@ export function pItem(r: Pending): [string, string, string] {
   let nm: string;
   if (/asked us/i.test(r.type)) {
     nm = "Answer " + (v || "vendor");
-    ic = ic || "💬";
+    ic = ic || "";
   } else if (/reminder/i.test(r.type)) {
     nm = "Reminder – " + (r.subject || r.rfq || "");
-    ic = ic || (/spool/i.test(r.rfq) ? "🧵" : /cater/i.test(r.rfq) ? "🛞" : /geared/i.test(r.rfq) ? "⚙️" : "🔔");
+    ic = ic || (/spool/i.test(r.rfq) ? "" : /cater/i.test(r.rfq) ? "" : /geared/i.test(r.rfq) ? "" : "");
   } else if (isAppr(r)) {
     nm = r.item.split(/[:(]/)[0].slice(0, 80);
-    ic = ic || "🏗️";
+    ic = ic || "";
   } else {
     nm = /call list/i.test(r.item) ? "Fix call list" : /comparison/i.test(r.item) ? "Offer comparison" : /resend/i.test(r.item) ? "Resend RFQ – " + v : /service vendors|extruder/i.test(r.item) ? "Extruder service vendors" : /tile/i.test(r.item) ? "Home tiles reminder count" : r.item.split(/[:(–]/)[0].slice(0, 50);
-    ic = ic || (/call/i.test(r.item) ? "📞" : /comparison/i.test(r.item) ? "📊" : /vendor/i.test(r.item) ? "🔍" : "🛠️");
+    ic = ic || (/call/i.test(r.item) ? "" : /comparison/i.test(r.item) ? "" : /vendor/i.test(r.item) ? "" : "");
   }
   return [nm, ic, co];
 }
@@ -479,7 +479,7 @@ export const aboutOf = (r: Pending) => {
 export const mainLabel = (r: Pending) => {
   if (!needsMd(r)) return "Open";
   const k = kindOf(r);
-  return k === "appr" ? "✅ Approve" : k === "ans" ? "💬 Answer" : "👉 Decide";
+  return k === "appr" ? "Approve" : k === "ans" ? "Answer" : "Decide";
 };
 export const ticked = (r: Check) => /^(yes|true)$/i.test(r.ticked);
 

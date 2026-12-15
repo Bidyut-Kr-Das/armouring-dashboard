@@ -21,6 +21,12 @@
 - Badges are `rounded-full` or `rounded-sm`, and coloured with a soft tint (`bg-*-soft` + matching text), never a solid
   colour background.
 
+# No emoji (hard rule, user 15-Dec-26)
+
+- Never use emoji anywhere on the website: labels, buttons, cards, badges, messages, data strings shown on a page. Use words,
+  or a lucide-react icon where an icon is needed.
+- No text arrows either (←, →, ▶, ->): use lucide-react arrows / chevrons.
+
 # One table per page (hard rule, user 15-Dec-26)
 
 - A page shows at most ONE data table. Never stack tables on top of each other.

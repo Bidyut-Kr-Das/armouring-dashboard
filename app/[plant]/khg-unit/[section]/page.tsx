@@ -177,15 +177,13 @@ export default async function KhgUnitSection({ params, searchParams }: { params:
     ...(x.groups ?? []).map((g) => trackerTab(g, T)),
     ...(x.purchase
       ? [
-          P("pending", "Pending items", "Pending items", "App – Pending Items. Needs the MD = open with no decision yet. Approve is not send: nothing is sent from here", T("khg-pending")),
           P("checklist", "MD checklist", "MD checklist", "App – MD Checklist: G = given by MD, R = MD to come back", T("khg-checklist")),
           P("requirements", "Requirements", "Requirements", "RFQs with their plant / site (App – Requirement Site); mails and replies from the Mail Log", T("khg-requirements")),
-          P("items", "Items", "Purchase / service items", "One row per vendor tab: vendors · mailed · replied", T("khg-items")),
           P("offers", "Offers", "Offers", "App – RFQ Vendors: our status, total offer, terms", T("khg-offers")),
           P("compare", "Compare", "Compare – rate per piece", "Item-wise prices (Rs each, ex-GST), lowest first per item", T("khg-compare")),
           P("quotations", "Quotation files", "Quotation files", "App – Quotations (Drive folder Capital Goods RFQ – Vendor Quotations)", T("khg-quotations")),
+          // Pending items, Items and Vendors are the app's own screens (first tab); not repeated here (user, 15-Dec-26).
           P("mails", "Mails sent", "Mails sent", "Mail Log (written by n8n only), from purchase3", T("khg-mails")),
-          P("vendors", "Vendors", "Vendors", "Every vendor tab; one row per company per tab. IndiaMART call-forward numbers are not shown", T("khg-vendors")),
         ]
       : []),
     ...(x.tabs

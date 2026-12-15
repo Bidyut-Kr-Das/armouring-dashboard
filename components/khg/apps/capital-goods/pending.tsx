@@ -38,7 +38,7 @@ const Off = ({ g, children }: { g?: boolean; children: ReactNode }) => (
 const BOX = { whiteSpace: "pre-wrap", fontSize: 14, background: "var(--bg,#f5f7fa)", borderRadius: 8, padding: 10, margin: "6px 0" } as const;
 const ROW = { gap: 6, flexWrap: "wrap" } as const;
 
-/** 📝 MD Checklist: what the MD has given, and what he still has to come back on. The ticks are his: switched off here. */
+/** MD Checklist: what the MD has given, and what he still has to come back on. The ticks are his: switched off here. */
 function Checklist({ rows }: { rows: Check[] }) {
   if (!rows.length) return null;
   const part = (p: string, ic: string, hint: string) => {
@@ -71,20 +71,20 @@ function Checklist({ rows }: { rows: Check[] }) {
   return (
     <details className="pdef" style={{ marginBottom: 12 }}>
       <summary>
-        <b>📝 MD Checklist: Given and To Reply</b>
+        <b>MD Checklist: Given and To Reply</b>
       </summary>
       <p className="m" style={{ margin: "6px 0 0" }}>
         For your memory: what you have given us, and what you still have to come back to us on. Tick saves to the sheet (tab App – MD Checklist).
       </p>
-      {part("Given by MD", "📤", "given / decided by you")}
-      {part("MD to come back", "↩️", "you still have to tell us")}
+      {part("Given by MD", "", "given / decided by you")}
+      {part("MD to come back", "", "you still have to tell us")}
     </details>
   );
 }
 
 const Draft = ({ text }: { text: string }) => (
   <details className="vd">
-    <summary>📄 View draft</summary>
+    <summary>View draft</summary>
     <pre>{text}</pre>
   </details>
 );
@@ -132,41 +132,40 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
       </p>
       {dropped && (
         <p className="pdef" style={{ margin: "6px 0" }}>
-          🗑️ <b>Dropped</b>
-          {r.decision ? " – " + r.decision : ""} <Off g>↩️ Undo drop</Off>
+          <b>Dropped</b>
+          {r.decision ? " – " + r.decision : ""} <Off g>Undo drop</Off>
         </p>
       )}
       {/needs md input/i.test(r.note) && !dropped && (
         <p className="chip due" style={{ display: "inline-block", margin: "6px 0" }}>
-          ⚠️ Needs your input – fill the [MD INPUT] parts with “Give my suggestion”
+          Needs your input – fill the [MD INPUT] parts with “Give my suggestion”
         </p>
       )}
       {isAppr(r) ? (
         <div className="draft">
-          <p className="dh">📄 Draft for your approval (not sent)</p>
+          <p className="dh">Draft for your approval (not sent)</p>
           {d && (
             <p>
               <a className="btn" style={{ display: "inline-block", textDecoration: "none" }} href={href} {...(href === d ? { target: "_blank", rel: "noopener" } : {})}>
-                📄 Open the full RFQ
+                Open the full RFQ
               </a>
             </p>
           )}
           {r.mail && <div style={BOX}>{r.mail}</div>}
           {r.wa && (
             <>
-              <p className="dh">💬 WhatsApp – draft (not sent)</p>
+              <p className="dh">WhatsApp – draft (not sent)</p>
               <div style={BOX}>{r.wa}</div>
             </>
           )}
           <p className="dh">Your decision on this draft:</p>
           <Recorded r={r} />
           <div className="row" style={ROW}>
-            <Off>✅ Approve</Off>
-            <Off g>✏️ Redraft</Off>
-            <Off g>💡 Give my suggestion</Off>
-            <Off g>⏸️ Hold</Off>
+            <Off>Approve</Off>
+            <Off g>Redraft</Off>
+            <Off g>Give my suggestion</Off>
+            <Off g>Hold</Off>
           </div>
-          <p className="m">Approve only records your yes. Nothing goes to any vendor until you say &quot;send&quot; in words.</p>
         </div>
       ) : r.mail || r.wa ? (
         <div className="draft">
@@ -176,13 +175,13 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
             </p>
           )}
           <p className="dh">
-            ✉️ {asked ? "Reply mail" : "Reminder mail"}
+            {asked ? "Reply mail" : "Reminder mail"}
             {sent ? " (as sent)" : " – draft (not sent)"}
           </p>
           <Draft text={r.mail} />
           {r.wa && (
             <>
-              <p className="dh">💬 WhatsApp – draft (not sent)</p>
+              <p className="dh">WhatsApp – draft (not sent)</p>
               <Draft text={r.wa} />
             </>
           )}
@@ -194,18 +193,17 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
               </button>
             ))}
           </div>
-          <p className="m">Vendor list: sheet tab &quot;App – Reminder List&quot;.</p>
           <p className="dh">Your decision on this draft:</p>
           <Recorded r={r} />
           <div className="row" style={ROW}>
-            <Off>📤 {asked ? "Send reply" : "Send reminder"}</Off>
-            {!asked && <Off>🔁 Re-mail</Off>}
-            <Off g>✏️ Redraft</Off>
-            <Off g>💡 Give my suggestion</Off>
-            <Off g>{asked ? "🗑️ Drop this query" : "🚫 No further reminder"}</Off>
+            <Off>{asked ? "Send reply" : "Send reminder"}</Off>
+            {!asked && <Off>Re-mail</Off>}
+            <Off g>Redraft</Off>
+            <Off g>Give my suggestion</Off>
+            <Off g>{asked ? "Drop this query" : "No further reminder"}</Off>
             {!asked && (
               <button className="btn g" type="button" aria-expanded={noq} onClick={() => setNoq(!noq)}>
-                📭 Replied, no quotation ({noReply.length})
+                Replied, no quotation ({noReply.length})
               </button>
             )}
           </div>
@@ -223,7 +221,7 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
                         {v.rep && (
                           <>
                             <br />
-                            <span className="m">👤 {v.rep}</span>
+                            <span className="m">{v.rep}</span>
                           </>
                         )}
                         {v.reply && (
@@ -246,8 +244,7 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
                 )}
                 {noReply.length > 0 && (
                   <>
-                    <Off>✏️ Ask Claude to draft a quotation chaser</Off>
-                    <p className="m">Draft only – nothing is sent without your approval.</p>
+                    <Off>Ask Claude to draft a quotation chaser</Off>
                   </>
                 )}
               </div>
@@ -266,9 +263,6 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
         Decision / note
       </label>
       <textarea id={noteId} defaultValue={r.note} readOnly title={OFF_TITLE} />
-      <p className="m" style={{ marginTop: 6 }}>
-        Every tap saves at once – no Save button needed. Note saves when you leave the box.
-      </p>
       <span className="state" />
     </div>
   );
@@ -351,24 +345,23 @@ export function Pending({ pending, checklist, vendors, ptype, setPtype, open, to
       </div>
     );
   };
-  const sec = (t: string, L: P[], hint: string) =>
+  const sec = (t: string, L: P[]) =>
     L.length ? (
       <details className="psec">
         <summary>
           {t} ({L.length})
         </summary>
-        <p className="m">{hint}</p>
         {L.map(cc)}
       </details>
     ) : null;
   return (
     <div id="plist">
-      <p className="need">{N.length ? `👉 ${N.length} thing${N.length > 1 ? "s" : ""} need${N.length > 1 ? "" : "s"} you today` : "✅ Nothing needs you today"}</p>
+      <p className="need">{N.length ? `${N.length} thing${N.length > 1 ? "s" : ""} need${N.length > 1 ? "" : "s"} you today` : "Nothing needs you today"}</p>
       {N.length ? N.map(cc) : <p className="empty">All caught up.</p>}
       <h3 style={{ margin: "22px 0 6px" }}>Everything else</h3>
-      {sec("⏳ Waiting for vendors", W, "We sent a mail or reply; waiting for the vendor.")}
-      {sec("🛠️ Our own work", O, "Work we are doing ourselves. Nothing needed from you now.")}
-      {sec("✅ Already decided / Done", D, "You have decided these, or they are finished.")}
+      {sec("Waiting for vendors", W)}
+      {sec("Our own work", O)}
+      {sec("Already decided / Done", D)}
       <Checklist rows={checklist} />
     </div>
   );
