@@ -16,6 +16,7 @@ import { plantOf } from "@/lib/plant-request";
 import { ServerTable, tableProps } from "@/components/table/server-table";
 import { DoneTable, HeldTable } from "./_order-tables";
 import type { PlantId } from "@/lib/plants";
+import { fullAccess } from "@/lib/access/roles";
 
 // New-order inbox (plan of 23-Nov, Part 4): every Kharagpur order without a decision, with stock, lot proposals and
 // their checks, dates and effect on other lots. Only the MD decides.
@@ -51,7 +52,7 @@ export default async function ClubRunInboxPage({ params, searchParams }: { param
   await connection();
   const plant = await plantOf(params);
   const [session, data, { unapprovedSetting, finishLines, stockCount, stock }] = await Promise.all([auth(), clubData(plant), inboxData(plant)]);
-  const isMd = session?.user?.role === "admin";
+  const isMd = fullAccess(session?.user?.role);
   const { orders, profiles, views, etas, lines, today } = data;
   const unapproved = (unapprovedSetting?.value ?? []) as { prodOrder: string; party: string | null; cable: string | null; orderDate: string | null }[];
 

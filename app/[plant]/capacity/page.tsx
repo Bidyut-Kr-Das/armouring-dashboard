@@ -14,6 +14,7 @@ import { Field, Input, Select } from "@/components/ui/field";
 import { SettingsSheet } from "@/components/ui/sheet";
 import type { SideItem } from "@/lib/nav";
 import { confirmMachine, saveSettings } from "../_dhulagori-actions";
+import { fullAccess } from "@/lib/access/roles";
 
 export const metadata = { title: "Capacity" };
 export const instant = false;
@@ -28,7 +29,7 @@ type View = (typeof VIEWS)[number]["key"];
 export default async function CapacityPage({ params, searchParams }: { params: Promise<{ plant: string }>; searchParams: Promise<{ view?: string | string[] }> }) {
   await connection();
   const [plant, d, session, last, sp] = await Promise.all([plantWithTab(params, "/capacity"), plantData(), auth(), db.dgCapacitySetting.findFirst({ orderBy: { at: "desc" } }), searchParams]);
-  const isMd = session?.user?.role === "admin";
+  const isMd = fullAccess(session?.user?.role);
   const set = d.settings;
   // One table at a time, picked in the sidebar (user, 10-Dec-26); per machine needs no query.
   const view: View = VIEWS.find((v) => v.key === sp.view)?.key ?? "machines";

@@ -11,6 +11,7 @@ import { failed, isStock, lotChecks, newLotDate, suggestLots } from "@/lib/club/
 import { isPolyPark, loadClub, plantToday, ppCounts, ppLotMachine } from "@/lib/club/load";
 import { COUNT_MAX, PP_COUNTS } from "@/lib/club/polypark";
 import { runClub } from "@/lib/club/run";
+import { fullAccess } from "@/lib/access/roles";
 
 const yesNo = (v: string) => (v === "true" ? true : v === "false" ? false : null);
 
@@ -29,7 +30,7 @@ export async function editClubLot(lotNo: string, key: string, value: string): Pr
   if (!lot) return `No lot ${lotNo}.`;
   let data: Record<string, unknown>;
   if (key === "approvedByMd") {
-    if (role !== "admin") return "Only the MD can approve a lot.";
+    if (!fullAccess(role)) return "Only the MD can approve a lot.";
     // Poly Park: the wire / strip counts are asked first, then the armouring machine is decided and kept on the lot.
     const pp = v && (await isPolyPark(db)) ? await ppLotMachine(db, lot.lotNo) : null;
     if (pp && "error" in pp) return pp.error;
@@ -41,7 +42,7 @@ export async function editClubLot(lotNo: string, key: string, value: string): Pr
     if (!why) changed();
     return why;
   } else if (key === "sentToPlant") {
-    if (role !== "admin" && role !== "plant") return "Only the plant or the MD can tick Sent to plant.";
+    if (!fullAccess(role) && role !== "plant") return "Only the plant or the MD can tick Sent to plant.";
     if (v && !lot.approvedByMd) return `Lot ${lotNo} is not approved by the MD yet.`;
     data = { sentToPlant: v };
   } else return `${key} cannot be changed here.`;
@@ -54,7 +55,7 @@ export async function editClubLot(lotNo: string, key: string, value: string): Pr
 export async function editClubOrder(prodOrder: string, key: string, value: string): Promise<string | null> {
   const db = await actionDb();
   const user = (await auth())?.user;
-  if (user?.role !== "admin") return "Only the MD can change an order.";
+  if (!user || !fullAccess(user.role)) return "Only the MD can change an order.";
   if (key !== "supplyFrom" || !(SUPPLY_FROM as readonly string[]).includes(value)) return `Cannot set ${key} to "${value}".`;
   if (!(await changeClub(db, user.email ?? "unknown", "order", String(prodOrder), { supplyFrom: value }))) return `No order ${prodOrder}.`;
   changed();
@@ -79,7 +80,7 @@ export async function runClubNow(): Promise<string | null> {
 export async function acceptSfg(prodOrder: string): Promise<string | null> {
   const db = await actionDb();
   const user = (await auth())?.user;
-  if (user?.role !== "admin") return "Only the MD can accept SFG figures.";
+  if (!user || !fullAccess(user.role)) return "Only the MD can accept SFG figures.";
   const o = await db.kgpOrder.findUnique({ where: { prodOrder } });
   if (!o?.toConfirm) return `Nothing to confirm on ${prodOrder}.`;
   const sfg = o.toConfirm as Record<string, number>;
@@ -93,7 +94,7 @@ export async function acceptSfg(prodOrder: string): Promise<string | null> {
 
 const md = async () => {
   const user = (await auth())?.user;
-  return user?.role === "admin" ? (user.email ?? "unknown") : null;
+  return user && fullAccess(user.role) ? (user.email ?? "unknown") : null;
 };
 const NOT_MD = "Only the MD can do this.";
 

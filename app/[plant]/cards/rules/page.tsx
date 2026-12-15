@@ -8,6 +8,7 @@ import { Field, Input, Select } from "@/components/ui/field";
 import { editCard1Rules } from "./actions";
 import { plantOf } from "@/lib/plant-request";
 import { ServerTable } from "@/components/table/server-table";
+import { fullAccess } from "@/lib/access/roles";
 
 // The MD's Card 1 rules (guide v4): read by everyone, changed by the MD only. Every change is a new version with
 // who, when and why; old values stay in the history. The same edits are MCP tools (lib/mcp/server.ts).
@@ -18,7 +19,7 @@ export default async function Card1RulesPage({ params, searchParams }: PageProps
   const plant = await plantOf(params);
   const db = dbFor(plant);
   const [sp, session, cur] = await Promise.all([searchParams, auth(), latestRules(db)]);
-  const isMd = session?.user?.role === "admin";
+  const isMd = fullAccess(session?.user?.role);
   const machines = cur.rules.machines.map((m) => m.machine);
   const why = <Field label="Why (MD's reason)"><Input name="why" required maxLength={1000} /></Field>;
   const machineSelect = (only?: string[]) => (

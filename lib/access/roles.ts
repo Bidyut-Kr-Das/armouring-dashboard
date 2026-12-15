@@ -54,7 +54,8 @@ export const ROLE_DEFS: readonly RoleDef[] = [
   { key: "technical", label: "Technical", who: "Soumyashree Samanta, Soumitra Dey", description: "Item proposal and GTP / CSD review edit; costing view.", permissions: ["view.costing", "edit.itemProposal", "edit.gtp"] },
   { key: "tender", label: "Tender", who: "Chandan Paul", description: "Tender quotations update; the rest view only.", permissions: ["view.costing", "edit.tender"] },
   { key: "enquiry", label: "Enquiry entry", who: "Marketing and laser entry staff", description: "Enquiry entry and the marketing-input columns only.", permissions: ["edit.enquiry", "edit.marketingInput"] },
-  { key: "it", label: "IT", who: "Bidyut, Asmita, Minmoy, Mohanish", description: "System set-up and data connections; business data view only.", permissions: ["edit.system", "edit.connections"] },
+  // Puja 15-Dec-26: the developers code the app, so they have every right, as the admin (was the "it" role).
+  { key: "developer", label: "Developer", who: "Bidyut, Asmita, Minmoy, Mohanish", description: "Codes the app: view and change everything, as the admin.", permissions: ALL },
   // laser-tender ASSET role (proxy.ts:1): car maintenance only; every other signed-in page and table is closed to it.
   { key: "asset", label: "Asset", who: "Car maintenance staff", description: "Car maintenance only (Asset pages); nothing else.", permissions: ["view.asset"] },
   // Distribution Projects (guide section 6, MD mail 14-Dec-26). A HOD is the user named on a project, a follow-up owner the user named on a bill:
@@ -77,6 +78,9 @@ export const ROLE_DEFS: readonly RoleDef[] = [
 ];
 
 export const ROLE_KEYS = ROLE_DEFS.map((r) => r.key);
+/** The roles with every right: the admin, and the developers who code the app (Puja 15-Dec-26). Code that checks for the admin asks this. */
+export const FULL_ACCESS: readonly string[] = ["admin", "developer"];
+export const fullAccess = (role: string | null | undefined) => FULL_ACCESS.includes(role ?? "");
 export const isRole = (s: string) => ROLE_KEYS.includes(s);
 export const roleDef = (role: string | null | undefined): RoleDef => ROLE_DEFS.find((r) => r.key === role) ?? ROLE_DEFS.find((r) => r.key === "viewer")!;
 /** "Director (draft – MD Sir to confirm)"; a role from before 10-Dec-26 is shown by its name only. */

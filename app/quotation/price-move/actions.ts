@@ -9,6 +9,7 @@ import { plantToday } from "@/lib/club/load";
 import { db } from "@/lib/db";
 import { RULE_KEYS, SETTING_COLUMN, SETTING_SHEET, SETTING_TAB, alPriceOn, approveDraft, bomAluminium, markupFactor, priceListAluminium, rejectDraft, sheetId } from "@/lib/tender/price-move";
 import { PATH } from "./shared";
+import { fullAccess } from "@/lib/access/roles";
 
 const back = (msg: string, ok = false): never => redirect(`${PATH}?${ok ? "ok" : "error"}=${encodeURIComponent(msg)}`);
 const email = (v: FormDataEntryValue | null) => { const s = String(v ?? "").trim().toLowerCase(); return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(s) ? s : null; };
@@ -61,7 +62,7 @@ export async function addQuoteAction(f: FormData) {
 
 /** Where the aluminium price is read (section 2). Admins only. laser actions/priceMove.ts:270 */
 export async function saveSettingsAction(f: FormData) {
-  if ((await user()).role !== "admin") back("Only an admin can change the price sheet");
+  if (!fullAccess((await user()).role)) back("Only an admin can change the price sheet");
   const url = String(f.get("sheet_url") ?? "").trim(), tab = String(f.get("tab") ?? "").trim(), column = String(f.get("column") ?? "").trim();
   if (!sheetId(url)) back("That is not a Google Sheet link");
   if (!tab || !column) back("Tab and column are required");
@@ -72,7 +73,7 @@ export async function saveSettingsAction(f: FormData) {
 
 /** Trigger %, discount share %, life cycle months, auto-send and always-CC. Admins only. laser actions/priceMove.ts:283 */
 export async function saveRulesAction(f: FormData) {
-  if ((await user()).role !== "admin") back("Only an admin can change the rules");
+  if (!fullAccess((await user()).role)) back("Only an admin can change the rules");
   const n = (k: string, max: number) => { const x = Number(String(f.get(k) ?? "").trim()); return Number.isFinite(x) && x > 0 && x <= max ? String(x) : null; };
   const trigger = n("trigger", 100), share = n("discount_share", 100), months = n("life_months", 24);
   if (!trigger || !share || !months || !Number.isInteger(Number(months))) back("Trigger and discount share are percentages (above 0, up to 100); life cycle is whole months");
@@ -88,7 +89,7 @@ export async function saveRulesAction(f: FormData) {
 /** Approve (send) or reject a drafted party mail. Admins only (Puja). laser actions/priceMove.ts:300 */
 export async function decideDraftAction(f: FormData) {
   const u = await user();
-  if (u.role !== "admin") back("Only an admin can approve or reject a draft");
+  if (!fullAccess(u.role)) back("Only an admin can approve or reject a draft");
   const id = Number(f.get("event_id")), approve = f.get("decision") === "approve";
   let msg = "";
   try {

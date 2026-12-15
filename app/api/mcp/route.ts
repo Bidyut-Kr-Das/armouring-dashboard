@@ -5,6 +5,7 @@ import { CLAUDE_WHO, isMcpWrite } from "@/lib/access/usage";
 import { logUsage } from "@/lib/access/usage-log";
 import { originOf, verify } from "@/lib/mcp/oauth";
 import { handleRpc } from "@/lib/mcp/server";
+import { fullAccess } from "@/lib/access/roles";
 
 // generate_cards syncs every source and plans the cards: as long as the scheduled sync.
 export const maxDuration = 300;
@@ -14,7 +15,7 @@ export async function POST(req: Request) {
   const claims = verify(req.headers.get("authorization")?.replace(/^Bearer /i, ""), "access");
   // Looked up on every call, so taking away the admin role cuts the connection at once.
   const user = claims && (await db.user.findUnique({ where: { id: claims.sub }, select: { id: true, role: true, email: true } }));
-  if (user?.role !== "admin") {
+  if (!user || !fullAccess(user.role)) {
     return new Response(null, {
       status: 401,
       headers: { "WWW-Authenticate": `Bearer resource_metadata="${originOf(req)}/.well-known/oauth-protected-resource"` },

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ask, asker } from "@/lib/assistant/ask";
 import { AI_MODEL, aiBudget, askAi } from "@/lib/assistant/ai";
 import { db } from "@/lib/db";
+import { fullAccess } from "@/lib/access/roles";
 
 // Typed and spoken questions go to the LLM. open=false (everyone): answers only from the app's data, held to the
 // user's role. open=true (AI mode, admin only): may also use general knowledge. Read only either way.
@@ -22,7 +23,7 @@ export async function POST(req: Request) {
   const body = Body.safeParse(await req.json().catch(() => null));
   if (!body.success) return Response.json({ reply: "Ask a question." }, { status: 400 });
   const { text, path, search, source, open } = body.data;
-  if (open && user.role !== "admin") return Response.json({ reply: "AI mode is for the MD only." }, { status: 403 });
+  if (open && !fullAccess(user.role)) return Response.json({ reply: "AI mode is for the MD only." }, { status: 403 });
 
   const key = process.env.CLAUDE_API_KEY;
   const { spent, cap } = await aiBudget();

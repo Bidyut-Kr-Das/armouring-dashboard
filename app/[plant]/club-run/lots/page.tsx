@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import type { SideItem } from "@/lib/nav";
 import { plantOf } from "@/lib/plant-request";
 import type { PlantId } from "@/lib/plants";
+import { fullAccess } from "@/lib/access/roles";
 
 // Club & Run lots and orders, kept in the dashboard (the sheet's one-time sync is retired, user 12-Dec-26).
 export const metadata = { title: "Club & Run – Lots & orders" };
@@ -57,7 +58,7 @@ export default async function ClubRunLotsPage({ params, searchParams }: { params
                   <span className="num">{o.prodOrder}</span>
                   <span className="text-ink-2">{o.party}</span>
                   <span className="num text-ink-2">{Object.entries(o.toConfirm as Record<string, number>).map(([k, v]) => `${k} → ${v}`).join(", ")}</span>
-                  {role === "admin" && <AcceptSfgButton prodOrder={o.prodOrder} />}
+                  {fullAccess(role) && <AcceptSfgButton prodOrder={o.prodOrder} />}
                 </li>
               ))}
             </ul>
@@ -66,11 +67,11 @@ export default async function ClubRunLotsPage({ params, searchParams }: { params
         {/* The tables are plant-wide; the machine code only satisfies the shared table API. */}
         {view === "lots" ? (
           <Panel id="lots" title="Lots" subtitle="Clubbed lots in run order, with the MD's approval">
-            <ServerTable name="club-lots" machineCode={plant.toUpperCase()} edit={role === "admin" || role === "plant" ? { key: "lotNo", save: editClubLot } : undefined} />
+            <ServerTable name="club-lots" machineCode={plant.toUpperCase()} edit={fullAccess(role) || role === "plant" ? { key: "lotNo", save: editClubLot } : undefined} />
           </Panel>
         ) : (
           <Panel id="orders" title="Orders" subtitle="Every order with its stage balances (from SFG) and lot">
-            <ServerTable name="club-orders" machineCode={plant.toUpperCase()} edit={role === "admin" ? { key: "prodOrder", save: editClubOrder } : undefined} />
+            <ServerTable name="club-orders" machineCode={plant.toUpperCase()} edit={fullAccess(role) ? { key: "prodOrder", save: editClubOrder } : undefined} />
           </Panel>
         )}
       </main>

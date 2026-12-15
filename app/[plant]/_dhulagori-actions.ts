@@ -6,11 +6,12 @@ import { db } from "@/lib/db";
 import { syncAll } from "@/lib/dhulagori/sync";
 import { plantData } from "@/lib/dhulagori/data";
 import { BASES } from "@/lib/dhulagori/capacity";
+import { fullAccess } from "@/lib/access/roles";
 
 /** Only the MD (admin) confirms machines and changes rules. Returns who did it, for the record. */
 async function md() {
   const s = await auth();
-  if (s?.user?.role !== "admin") throw new Error("Only the MD (admin) can do this");
+  if (!s?.user || !fullAccess(s.user.role)) throw new Error("Only the MD (admin) can do this");
   return s.user.name || s.user.email || s.user.id;
 }
 

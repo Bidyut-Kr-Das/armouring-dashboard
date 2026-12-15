@@ -10,6 +10,7 @@ import { Shell } from "@/components/dhulagori/shell";
 import { Panel } from "@/components/dhulagori/ui";
 import type { SideItem } from "@/lib/nav";
 import { ConductorRules } from "./_conductor";
+import { fullAccess } from "@/lib/access/roles";
 
 export const metadata = { title: "Series & machines" };
 export const instant = false;
@@ -41,7 +42,7 @@ export default async function MachinesPage({ params, searchParams }: { params: P
       views={views}
       updated={d.sync.erp?.finishedAt ? dateTime(d.sync.erp.finishedAt) : undefined}
       actions={
-        session?.user?.role === "admin" && (
+        fullAccess(session?.user?.role) && (
           <form action={syncNow}>
             <Button type="submit">Load data now</Button>
           </form>
