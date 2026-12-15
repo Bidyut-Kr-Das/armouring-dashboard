@@ -9,7 +9,7 @@ const reading = (over: Partial<MailReading> = {}): MailReading => ({
   mail_type: 'new_enquiry', product: 'cables_or_conductors', type_confidence: 'high', summary: 'Alpha asks for HT cable.', party_company: 'Alpha EPC', category: 'Purchase', category_confidence: 'medium',
   party_enquiry_no: { value: 'ALP/RFQ/2026/118', quote: 'RFQ No.: ALP/RFQ/2026/118' }, due_date: { value: '2026-12-05', quote: 'Offers to reach us by 05-Dec-2026' },
   utility: { value: 'OPTCL', quote: 'End client: OPTCL' }, project_name: null, contact_person: 'Ravi', contact_no: { value: '9830012345', quote: 'Contact: 98300 12345' },
-  gtp_required: null, csd_required: null, drum_drawing_required: null, type_test_required: null, sample_required: null, terms: null,
+  gtp_required: null, csd_required: null, drum_drawing_required: null, type_test_required: null, sample_required: null, terms: null, price: null,
   items: [{ name: '11kV 3C x 300 sqmm XLPE cable', qty: 12.5, unit: 'KM', quote: '11kV 3C x 300 sqmm XLPE cable - 12.5 KM' }], ...over,
 });
 const thread: FeedThread = {

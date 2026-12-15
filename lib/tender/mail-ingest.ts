@@ -6,6 +6,9 @@ import type { PrismaClient } from '../generated/prisma/client.ts';
 import { inTransaction, prismaDb, type Db } from './sql.ts';
 import { addItem, createEnquiry, type Values } from './enquiry-write.ts';
 import { buildIndex, matchThread, partyOf, type EnquiryIndex, type FeedThread, type KnownEnquiry, type Match } from './mail-match.ts';
+import { compareWithSmartsheet, proposeItems } from './item-propose.ts';
+import { draftCosting } from './costing/run.ts';
+import { ensureBaseDates } from './pv-base-date.ts';
 import { anthropicClient, readConfigFromEnv, readMail, type MailReading, type ReadResult } from './mail-extract.ts';
 
 export const MAIL_ACTOR = 'mail-ingest';
@@ -41,6 +44,15 @@ export function httpFeed(): Feed {
     },
   };
 }
+
+/** First day of the parallel run (setting ENQUIRY_PARALLEL_FROM, YYYY-MM-DD). From that day a mail is matched only against app
+ *  dockets and older Smartsheet enquiries: a newer Smartsheet enquiry does not stop the app issuing its own docket, it is paired. */
+export const parallelFrom = () => {
+  const v = (process.env.ENQUIRY_PARALLEL_FROM || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '2026-12-15';
+};
+const ingestKnown = (db: Db) =>
+  loadKnown(db, `AND (master = 'dashboard' OR enquiry_date IS NULL OR enquiry_date < DATE '${parallelFrom()}')`);
 
 export async function loadKnown(db: Db, where = ''): Promise<KnownEnquiry[]> {
   return (await db.query(`SELECT docket_no, email_subject, enquiry_from_email, party_name, enquiry_date::text AS enquiry_date FROM enquiry WHERE deleted_at IS NULL ${where}`)).rows;
@@ -126,10 +138,40 @@ async function createFromMail(db: Db, t: FeedThread, r: ReadResult, ix: EnquiryI
   const docketNo: string = orphan?.docket_no ?? (await createEnquiry(db, values, MAIL_ACTOR)).docketNo;
   await db.query(`WITH e AS (UPDATE enquiry SET field_source = $2::jsonb WHERE docket_no = $1)
     UPDATE enquiry_mail SET status = 'created', docket_no = $1, reason = $3, updated_at = now() WHERE thread_id = $4`, [docketNo, JSON.stringify(sources), reason, t.thread_id]);
+  // the client's contact details from the mail (Smartsheet "CONTACT LIST OF AC HOLDER", Puja 15-Dec-26: the account's contact person)
+  const g = r.reading!, contact = [g.contact_person || displayName(t.first_from), g.contact_no?.value, t.first_from_email].filter(Boolean).join(' | ');
+  if (!orphan && contact) await db.query(`UPDATE enquiry SET acc_holder_contact_list = $2 WHERE docket_no = $1`, [docketNo, contact]);
   if (!orphan) for (const it of r.reading!.items) {
     // the existing rule refuses a second line with the same item name in one docket: such a line is skipped, the rest go in
     try { await addItem(db, docketNo, { party_item_name: it.name, ...(it.qty != null ? { qty: it.qty } : {}), ...(it.unit ? { unit: it.unit } : {}) }, MAIL_ACTOR); }
     catch (e) { if (!/Duplicate item line/.test((e as Error).message)) throw e; }
+  }
+  // Same run, no approval in between (Puja, 15-Dec-26): PV terms on each line, the base date (checked twice, client asked only if
+  // both checks find none), then the ERP items, then the draft costing for Touhid's review.
+  if (!orphan) {
+    const notes: string[] = [];
+    const pr = g.price;
+    // enquiry.price_basis is an app column (not on the screen form): set here from the mail, the line Offer basis below
+    if (pr?.offer_basis) await db.query(`UPDATE enquiry SET price_basis = $2 WHERE docket_no = $1 AND price_basis IS NULL`, [docketNo, pr.offer_basis.value === 'VARIABLE' ? 'Price Variation' : 'Firm']);
+    if (pr) await db.query(`UPDATE enquiry_item SET offer_basis = coalesce(offer_basis, $2), pv_formula = coalesce(pv_formula, $3), pv_terms = coalesce(pv_terms, $4),
+        pv_index_rule = coalesce(pv_index_rule, $5), pv_ceiling_pct = coalesce(pv_ceiling_pct, $6::numeric),
+        base_date = coalesce(base_date, $7::date), base_date_source = CASE WHEN base_date IS NULL AND $7::date IS NOT NULL THEN $8 ELSE base_date_source END
+      WHERE docket_no = $1 AND deleted_at IS NULL`,
+      [docketNo, pr.offer_basis?.value ?? null, pr.pv_formula?.value ?? null, pr.pv_terms?.value ?? null, pr.pv_index_rule?.value ?? null,
+        pr.ceiling_pct?.value ?? null, pr.base_date?.value ?? null, pr.base_date ? `mail: "${pr.base_date.quote}"` : null]);
+    try {
+      const b = await ensureBaseDates(db, docketNo, t, { client: process.env.CLAUDE_API_KEY ? anthropicClient() : undefined });
+      if (b.status !== 'NOT_NEEDED') notes.push(`base date: ${b.status} - ${b.note}`);
+    } catch (e) { notes.push(`base date check stopped: ${(e as Error).message}`); }
+    try {
+      const p = await proposeItems(db, docketNo);
+      notes.push(`items proposed ${p.filter(x => x.item).length}/${p.length}`);
+      if (p.some(x => x.item)) {
+        const c = await draftCosting(db as unknown as Parameters<typeof draftCosting>[0], docketNo, MAIL_ACTOR, today);
+        notes.push(`draft costing rev ${c.revision}`);
+      }
+    } catch (e) { notes.push(`auto proposal/costing stopped: ${(e as Error).message}`); }
+    await db.query(`UPDATE enquiry_mail SET reason = coalesce(reason, '') || ' | ' || $2, updated_at = now() WHERE thread_id = $1`, [t.thread_id, notes.join('; ')]);
   }
   return docketNo;
 }
@@ -163,7 +205,7 @@ async function readWaiting(db: Db, deps: IngestDeps, ix: EnquiryIndex, out: Inge
 
 export async function ingestMail(db: Db, deps: IngestDeps): Promise<IngestResult> {
   const out: IngestResult = { dryRun: !!deps.dryRun, scanned: 0, stored: 0, linked: 0, review: 0, waiting: 0, read: 0, created: 0, escalated: 0, cost_usd: 0, errors: [], dockets: [] };
-  const ix = buildIndex(await loadKnown(db), deps.today);
+  const ix = buildIndex(await ingestKnown(db), deps.today);
 
   let known = new Set<string>(), since: string | null = null;
   try {
@@ -213,7 +255,7 @@ export async function processOne(db: Db, threadId: string, deps: Pick<IngestDeps
   const m = (await db.query(`SELECT ${MAIL_SELECT}, status, docket_no FROM enquiry_mail WHERE thread_id = $1`, [threadId])).rows[0];
   if (!m) throw new Error('Mail not found');
   if (m.docket_no) throw new Error(`This mail already belongs to ${m.docket_no}`);
-  const t = rowToThread(m), ix = buildIndex(await loadKnown(db), deps.today);
+  const t = rowToThread(m), ix = buildIndex(await ingestKnown(db), deps.today);
   const r = await deps.read(t);
   await saveReading(db, threadId, r);
   const d = decide(r);
@@ -225,47 +267,47 @@ export async function processOne(db: Db, threadId: string, deps: Pick<IngestDeps
 }
 
 /**
- * Late duplicates: the team may enter in Smartsheet an enquiry the dashboard already created from mail. Run after every Smartsheet sync.
- * An untouched PENDING enquiry is retired and its mail linked to the Smartsheet docket; one a person has edited is only flagged.
+ * Parallel run (Puja, 15-Dec-26): the app issues its own docket (ENQ-<n>-<fy>-A) from every enquiry mail, and for a few days
+ * the team keeps entering the same enquiries in Smartsheet. When a Smartsheet enquiry matches an app docket's mail, its ENQ
+ * number is stored on the app docket (enquiry.smartsheet_docket_no). Nothing is retired: both rows stay, to study the gaps.
+ * Run after every Smartsheet sync and after every mail run.
  */
-export async function reconcileMailEnquiries(db: Db, today: string): Promise<{ retired: string[]; flagged: string[] }> {
-  const out = { retired: [] as string[], flagged: [] as string[] };
+export async function reconcileMailEnquiries(db: Db, today: string): Promise<{ paired: string[] }> {
+  const out = { paired: [] as string[] };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- raw DB row, untyped as in laser-tender
   let mails: any[];
   try {
-    mails = (await db.query(`SELECT ${mailSelect('m.')}, m.docket_no, e.row_version
+    mails = (await db.query(`SELECT ${mailSelect('m.')}, m.docket_no
       FROM enquiry_mail m JOIN enquiry e ON e.docket_no = m.docket_no AND e.deleted_at IS NULL AND e.master = 'dashboard'
-      WHERE m.status = 'created' AND m.docket_no LIKE 'PENDING-%'`)).rows;
+      WHERE m.status = 'created' AND e.smartsheet_docket_no IS NULL`)).rows;
   } catch (e) { if (missingTable(e)) return out; throw e; }
-  if (!mails.length) return out;
-  const ix = buildIndex(await loadKnown(db, `AND master = 'smartsheet'`), today);
+  // a Smartsheet docket already paired with another app docket is not offered again
+  const ix = buildIndex(await loadKnown(db, `AND master = 'smartsheet' AND NOT EXISTS (SELECT 1 FROM enquiry a WHERE a.smartsheet_docket_no = enquiry.docket_no AND a.deleted_at IS NULL)`), today);
+  const taken = new Set<string>();
   for (const m of mails) {
     const match = matchThread(rowToThread(m), ix);
-    if (match.status !== 'linked') continue;
-    if (Number(m.row_version) === 1) {
-      // laser used BEGIN/COMMIT here; inTransaction is the same on PGlite and a Prisma transaction on ours
-      await inTransaction(db, async () => {
-        await db.query(`UPDATE enquiry_item SET deleted_at = now() WHERE docket_no = $1 AND deleted_at IS NULL`, [m.docket_no]);
-        await db.query(`UPDATE enquiry SET deleted_at = now(), updated_by = $2 WHERE docket_no = $1`, [m.docket_no, MAIL_ACTOR]);
-        await db.query(`UPDATE enquiry_mail SET status = 'linked', docket_no = $2, reason = $3, updated_at = now() WHERE thread_id = $1`,
-          [m.thread_id, match.docket_no, `${m.docket_no} retired: the team entered this enquiry in Smartsheet as ${match.docket_no}`]);
-        await db.query('INSERT INTO audit_log (actor, action, table_name, pk, changes) VALUES ($1, $2, $3, $4, $5::jsonb)',
-          [MAIL_ACTOR, 'UPDATE', 'enquiry', m.docket_no, JSON.stringify({ deleted_at: { old: null, new: 'retired: duplicate of ' + match.docket_no } })]);
-      });
-      out.retired.push(m.docket_no);
-    } else {
-      await db.query(`UPDATE enquiry_mail SET status = 'review', reason = $2, candidates = $3::jsonb, updated_at = now() WHERE thread_id = $1`,
-        [m.thread_id, `also entered in Smartsheet as ${match.docket_no}; ${m.docket_no} has been edited here, so merge it by hand`, JSON.stringify([match.docket_no])]);
-      out.flagged.push(m.docket_no);
-    }
+    if (match.status !== 'linked' || taken.has(match.docket_no)) continue;
+    taken.add(match.docket_no);
+    await inTransaction(db, async () => {
+      await db.query(`UPDATE enquiry SET smartsheet_docket_no = $2 WHERE docket_no = $1`, [m.docket_no, match.docket_no]);
+      await db.query('INSERT INTO audit_log (actor, action, table_name, pk, changes) VALUES ($1, $2, $3, $4, $5::jsonb)',
+        [MAIL_ACTOR, 'UPDATE', 'enquiry', m.docket_no, JSON.stringify({ smartsheet_docket_no: { old: null, new: match.docket_no } })]);
+    });
+    out.paired.push(m.docket_no);
   }
+  // the item check: refresh the reasons on paired app dockets of the last 45 days (Smartsheet lines keep changing during the run)
+  try {
+    const recent = (await db.query(`SELECT docket_no FROM enquiry WHERE master = 'dashboard' AND deleted_at IS NULL AND smartsheet_docket_no IS NOT NULL
+        AND created_at > now() - interval '45 days'`)).rows;
+    for (const r of recent) await compareWithSmartsheet(db, r.docket_no);
+  } catch (e) { console.warn('[MailIngest] item check:', (e as Error).message); }
   return out;
 }
 
 // ---------------------------------------------------------------- laser-tender lib/mailRun.ts (the app's run)
 // On globalThis as in laser-tender lib/mailRun.ts:6: a run already in progress is joined, not doubled.
 const g = globalThis as unknown as { mailRun?: Promise<MailRunResult> | null };
-export type MailRunResult = IngestResult & { retired: string[]; flagged: string[]; ai: boolean };
+export type MailRunResult = IngestResult & { paired: string[]; ai: boolean };
 
 /** laser-tender lib/mailRun.ts:17. Read the feed, link, read with AI, create; then retire late duplicates. Fails with "... not set" without the feed settings. */
 export function runMailIngest(client: PrismaClient): Promise<MailRunResult> {

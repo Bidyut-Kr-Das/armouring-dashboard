@@ -13,6 +13,7 @@ export async function inTransaction<T>(db: Db, fn: (db: Db) => Promise<T>): Prom
 // Draft costing of one docket: enquiry_item + typed rate tables -> costing_run / item_costing / rm_detail.
 // DRAFT ONLY (BUILD_BRIEF §6): reads enquiry / enquiry_item, never writes them, never touches quotation_no.
 import { costItem, type ItemInput } from "./engine.ts";
+import { pvClauseSummary } from "../pv.ts";
 import type { ConsumptionSource, RateRow } from "./rules.ts";
 
 export const NO_CONSUMPTION = "consumption not available - ask Soumitra Dey / Soumyashree Samanta";
@@ -109,21 +110,25 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
   const items = (await db.query(
     `SELECT id, propose_erp_item, qty, unit, freight, gst_pct, mfg_pct, prof_pct, intt_pct, insp_pct, ttr_charges_pct, firm_pct,
             special_value_addition_pct, special_rate_approval_dvg, actual_non_chain_bom_id, duplicate_item, party_length, destination_pin_code,
-            to_char(base_date, 'YYYY-MM-DD') AS base_date
+            to_char(base_date, 'YYYY-MM-DD') AS base_date, base_date_source, offer_basis, pv_formula, pv_terms, pv_index_rule, pv_ceiling_pct
        FROM enquiry_item WHERE docket_no = $1 AND deleted_at IS NULL ORDER BY id`, [docketNo])).rows;
   if (!items.length) throw new Error(`No live items for docket ${docketNo}`);
 
-  // FIRM -> today's rates; price variation -> rates on the item's Base Date; not stated -> firm (COSTING_RULES §3).
+  // FIRM -> today's rates; VARIABLE -> DAILY RM RATES on the line's own base date = the base rate (Puja, 15-Dec-26); not stated -> firm (COSTING_RULES §3).
+  // The line's Offer basis column decides; a blank line follows the docket's price basis.
   const basis: string | null = (await db.query("SELECT price_basis FROM enquiry WHERE docket_no = $1", [docketNo])).rows[0]?.price_basis ?? null;
-  const rmPolicy = /variation|\bpv\b/i.test(basis ?? "") ? "PV" as const : "FIRM" as const;
-  const baseDates = [...new Set(items.map(i => i.base_date).filter(Boolean))];
+  const docketPolicy = /variation|variable|\bpv\b/i.test(basis ?? "") ? "PV" as const : "FIRM" as const;
+  const policyOf = (it: { offer_basis?: string | null }) => it.offer_basis === "VARIABLE" ? "PV" as const : it.offer_basis === "FIRM" ? "FIRM" as const : docketPolicy;
+  const policies = [...new Set(items.map(policyOf))];
+  const rmPolicy = policies.length === 1 ? policies[0] : "MIXED";
+  const baseDates = [...new Set(items.filter(i => policyOf(i) === "PV").map(i => i.base_date).filter(Boolean))];
   const typedInputs = await readTypedInputs(db, items.map(i => String(i.id)));
 
   return inTransaction(db, async (db) => {   // the run's own connection / transaction
     const rev = Number((await db.query("SELECT coalesce(max(revision), 0) + 1 AS n FROM costing_run WHERE docket_no = $1", [docketNo])).rows[0].n);
     const runId = Number((await db.query(
       `INSERT INTO costing_run (docket_no, revision, status, rm_rate_policy, rm_base_date, created_by) VALUES ($1, $2, 'DRAFT', $3, $4, $5) RETURNING id`,
-      [docketNo, rev, rmPolicy, rmPolicy === "PV" && baseDates.length === 1 ? baseDates[0] : null, actor])).rows[0].id);
+      [docketNo, rev, rmPolicy, rmPolicy !== "FIRM" && baseDates.length === 1 ? baseDates[0] : null, actor])).rows[0].id);
     const allWarnings: string[] = [];
 
     for (const [n, it] of items.entries()) {
@@ -143,6 +148,14 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
         : bomId ? (await db.query("SELECT rm_name, consumption, unit FROM non_chain_bom WHERE bom_id = $1 ORDER BY rm_name", [bomId])).rows : [];
       const rateTab = design ? DESIGN_RATE_TAB : RATE_TAB;
       const warnings: string[] = [];
+      const linePolicy = policyOf(it);
+      if (linePolicy === "PV") {
+        const pvRate = typeof it.pv_ceiling_pct === "string" || typeof it.pv_ceiling_pct === "number" ? Number(it.pv_ceiling_pct) : undefined;
+        warnings.push(...pvClauseSummary({ basis: it.pv_formula === "CACMAI" ? "CACMAI" : "IEEMA", baseDate: it.base_date, terms: it.pv_terms, pvDaysCode: it.pv_index_rule, ceilingPct: pvRate }));
+        if (!it.pv_formula) warnings.push("PV formula (IEEMA / CACMAI) not stated: IEEMA shown in the summary only as a label - confirm");
+        if (!it.base_date) warnings.push("VARIABLE line without a base date: costed at TODAY's rates for now; re-cost when the base date comes (see Base date check)");
+        else warnings.push(`base date ${it.base_date}${it.base_date_source ? ` (${it.base_date_source})` : ""}`);
+      }
       if (String(it.duplicate_item ?? "").trim()) warnings.push(`item line is marked DUPLICATE ITEM ("${it.duplicate_item}") - do not count twice`);
 
       let inputs: object = { item: it, today }, out: ReturnType<typeof costItem> | null = null;
@@ -156,7 +169,7 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
             WHERE source_tab = $1 AND rate_date <= $2::date
               AND lower(regexp_replace(btrim(rm_name), '\\s+', ' ', 'g')) IN (SELECT jsonb_array_elements_text($3::jsonb))
             ORDER BY rm_name, rate_date DESC`,
-          [rateTab, rmPolicy === "PV" && baseDate ? baseDate : today, JSON.stringify(bom.map(l => norm(l.rm_name)))])).rows;
+          [rateTab, linePolicy === "PV" && baseDate ? baseDate : today, JSON.stringify(bom.map(l => norm(l.rm_name)))])).rows;
         const rmRates: RateRow[] = rates.map(r => ({ rate_date: r.rate_date, rate: Number(r.rate), rm_name: bom.find(l => norm(l.rm_name) === norm(r.rm_name))!.rm_name }));
 
         // A % typed under Costing inputs overrides the item list's column.
@@ -183,7 +196,7 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
         if (intt == null) warnings.push("FLAG: Intt % blank: interest 0 used - the default rule (< Rs 50 lakh advance / above = 60-day LC) is NOT applied; check payment terms and enter it under Costing inputs");
 
         warnings.push(
-          `RM rate policy ${rmPolicy} (enquiry price basis: ${basis ?? "not stated"}); rates from ${rateTab}`,
+          `RM rate policy ${linePolicy === "PV" ? "VARIABLE (base rate = rates on the base date)" : "FIRM"} (line offer basis: ${it.offer_basis ?? "blank"}; enquiry price basis: ${basis ?? "not stated"}); rates from ${rateTab}`,
           design
             ? `consumption = layer weights (kg/km) from ${layerSrc}, priced at ${DESIGN_RATE_TAB}`
             : `consumption taken as-is from NON CHAIN BOM ${bomId} (the sheet states no unit / per-what basis) - verify against item unit ${it.unit ?? "?"}; this is the ACTUAL costing from the BOM (DAILY MKT CP), the main costing uses price-list / typed layer weights at DAILY RM RATES`,
@@ -205,7 +218,7 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
             source_ref: design ? layerSrc : `MASTER_BOM_ACTUAL / NON CHAIN BOM, BOM Code ${bomId}`,
             formula: design ? `consumption = layer weight "${l.rm_name}" (kg/km)` : `consumption = NON CHAIN BOM ${bomId}, column "${l.rm_name}"`,
           })),
-          rmRates, rmPolicy, baseDate, today,
+          rmRates, rmPolicy: linePolicy, baseDate, today,
           drumCostPerUnit: drum.perKm, freightPerUnit: 0,
           pct: { mfg: pct.mfg ?? 0, profit: pct.profit ?? 0, insp: pct.insp ?? 0, ttr: pct.ttr ?? 0, gst: pct.gst ?? 0, extra: pct.extra ?? 0 },
           interest: { statedCreditDays: Math.round((intt ?? 0) * 3000 * 1e6) / 1e6, orderValueRupees: 0 },
@@ -218,15 +231,15 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
 
       const icId = (await db.query(
         `INSERT INTO item_costing (run_id, item_id, it_code, erp_item, qty, unit, bom_id, bom_match_note,
-                                   rm_cost, drum_cost, freight, ex_works, price_ex_gst, gst, price_incl_gst, inputs, breakdown)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb) RETURNING id`,
+                                   rm_cost, drum_cost, freight, ex_works, price_ex_gst, gst, price_incl_gst, inputs, breakdown, rm_rate_policy, rm_base_date)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18,$19) RETURNING id`,
         [runId, it.id, itCode, it.propose_erp_item, it.qty, it.unit, bomId || null,
           design ? `layer weights from ${typedLayers.length ? "Costing inputs" : "the price list"}` : out ? null : bomId ? `BOM ${bomId} not found in NON CHAIN BOM` : "no weights in the price list, no ACTUAL NON CHAIN BOM ID and no layer weights under Costing inputs",
           // an RM without a rate would understate every price: keep the RM detail, store no totals
           ...(out && out.rm_detail.every(d => d.amount != null)
             ? [out.rm_cost, out.drum_cost, out.freight, out.ex_works, out.price_ex_gst, out.gst, out.price_incl_gst]
             : [null, null, null, null, null, null, null]),
-          JSON.stringify(inputs), JSON.stringify({ ...out, warnings })])).rows[0].id;
+          JSON.stringify(inputs), JSON.stringify({ ...out, warnings }), linePolicy, linePolicy === "PV" ? it.base_date ?? null : null])).rows[0].id;
       for (const d of out?.rm_detail ?? []) {
         await db.query(
           `INSERT INTO rm_detail (item_costing_id, rm_name, consumption, unit, rate, rate_date, amount, consumption_source, source_ref, formula)
@@ -245,6 +258,9 @@ export interface ItemCostingView {
   rm_cost: string | null; drum_cost: string | null; freight: string | null; ex_works: string | null; price_ex_gst: string | null; gst: string | null; price_incl_gst: string | null;
   warnings: string[]; rm: RmDetailView[];
   pct: { mfg: number; profit: number; insp: number; ttr: number; gst: number; extra?: number } | null; intt_pct: string | null; va_pct: string | null;   // Intt in %, VA a fraction
+  /** Rate basis this line was costed on (FIRM = today, PV = rates on its base date) and the line's PV clause (Puja, 15-Dec-26). */
+  rm_rate_policy?: string | null; rm_base_date?: string | null;
+  offer_basis?: string | null; pv_formula?: string | null; base_date_source?: string | null; pv_terms?: string | null; pv_index_rule?: string | null; pv_ceiling_pct?: string | null;
 }
 export interface CostingRunView { id: string; docket_no: string; revision: number; status: string; rm_rate_policy: string; rm_base_date: string | null; created_by: string | null; created_at: string; items: ItemCostingView[] }
 
@@ -256,10 +272,11 @@ export async function readCostingRuns(db: Db, by: "docket_no" | "id", value: str
        FROM costing_run WHERE ${by}::text = $1 ORDER BY revision DESC`, [value])).rows;
   for (const r of runs) {
     r.items = (await db.query(
-      `SELECT id::text, it_code, erp_item, qty::text, unit, bom_id, bom_match_note, rm_cost::text, drum_cost::text, freight::text, ex_works::text,
-              price_ex_gst::text, gst::text, price_incl_gst::text, coalesce(breakdown->'warnings', '[]'::jsonb) AS warnings,
-              inputs->'pct' AS pct, breakdown->'interest'->>'pct' AS intt_pct, inputs->>'specialVaPct' AS va_pct
-         FROM item_costing WHERE run_id = $1 ORDER BY id`, [r.id])).rows;
+      `SELECT c.id::text, c.it_code, c.erp_item, c.qty::text, c.unit, c.bom_id, c.bom_match_note, c.rm_cost::text, c.drum_cost::text, c.freight::text, c.ex_works::text,
+              c.price_ex_gst::text, c.gst::text, c.price_incl_gst::text, coalesce(c.breakdown->'warnings', '[]'::jsonb) AS warnings,
+              c.inputs->'pct' AS pct, c.breakdown->'interest'->>'pct' AS intt_pct, c.inputs->>'specialVaPct' AS va_pct,
+              c.rm_rate_policy, to_char(c.rm_base_date, 'YYYY-MM-DD') AS rm_base_date, i.offer_basis, i.pv_formula, i.base_date_source, i.pv_terms, i.pv_index_rule, i.pv_ceiling_pct::text
+         FROM item_costing c LEFT JOIN enquiry_item i ON i.id = c.item_id WHERE c.run_id = $1 ORDER BY c.id`, [r.id])).rows;
     for (const it of r.items) {
       it.rm = (await db.query(
         `SELECT rm_name, consumption::text, unit, rate::text, to_char(rate_date, 'YYYY-MM-DD') AS rate_date, amount::text, consumption_source, source_ref, formula
@@ -272,12 +289,12 @@ export async function readCostingRuns(db: Db, by: "docket_no" | "id", value: str
 export const RECOST_ACTOR = "Claude (draft) - daily recost";
 
 /** Puja, 10 Dec 2026 (item 5): an offer not sent yet (Quotation No. blank) is recosted at the current DAILY RM RATES, as a draft.
- *  Dockets whose latest run is FIRM (a PV offer keeps its base-date rates); sent offers are never touched.
+ *  Dockets whose latest run is FIRM or MIXED (a VARIABLE line keeps its base-date rates); sent offers are never touched.
  *  A new revision is kept only when an item's price changed. A Db without `tx` must be one connection (BEGIN/COMMIT). */
 export async function recostUnsent(db: Db, today: string): Promise<{ checked: number; revised: string[]; unchanged: number; failed: string[] }> {
   const latest = (await db.query(
     `SELECT * FROM (SELECT DISTINCT ON (r.docket_no) r.docket_no, r.id, r.rm_rate_policy FROM costing_run r ORDER BY r.docket_no, r.revision DESC) l
-      WHERE l.rm_rate_policy = 'FIRM'
+      WHERE l.rm_rate_policy <> 'PV'   -- MIXED re-costs too: its VARIABLE lines keep their base-date rates in draftCosting
         AND EXISTS (SELECT 1 FROM enquiry e WHERE e.docket_no = l.docket_no AND btrim(coalesce(e.quotation_no, '')) = '')`)).rows as { docket_no: string; id: string }[];
   const prices = async (runId: string | number) => JSON.stringify((await db.query(
     "SELECT it_code, ex_works::text, price_incl_gst::text FROM item_costing WHERE run_id = $1 ORDER BY it_code", [runId])).rows);

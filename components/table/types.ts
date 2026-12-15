@@ -97,6 +97,8 @@ export interface DataTableProps<Row> {
   caption?: string;
   /** A click on a row (not on a link, button or field in it) opens it. */
   onRowClick?: (row: Row) => void;
+  /** Collapsible detail under each row (e.g. a docket's item lines): a chevron in the first cell opens it. */
+  expand?: { render: (row: Row) => ReactNode; label?: string };
 }
 
 export function isFilterActive(state: FilterState | undefined): boolean {

@@ -31,8 +31,8 @@ export default async function NewEnquiryPage() {
         <Panel title="Add an enquiry">
           {/* laser-tender app/enquiries/new/page.tsx:33-36, reworded: the mirror to Smartsheet (its sync/mirror_to_smartsheet.ts) is not ported */}
           <p className="mb-4 text-label text-ink-2">
-            The enquiry is saved with a temporary docket number (PENDING-n) and keeps it. Sending enquiries made here to Smartsheet, which issues the real docket number, is not
-            switched on.
+            The enquiry gets its docket number from the app: the next number in the Smartsheet series with the suffix -A (for example ENQ-22484-25-26-A).
+            During the parallel run the team also enters it in Smartsheet; that ENQ number is then shown beside it as the parallel docket.
           </p>
           {mayWrite ? <EnquiryForm fields={fields} options={options} target={{ op: "createEnquiry" }} submitLabel="Create enquiry" /> : <p className="text-label text-ink-2">{NO_ENQUIRY_WRITE}</p>}
         </Panel>

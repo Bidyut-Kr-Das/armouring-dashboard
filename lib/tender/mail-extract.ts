@@ -32,6 +32,15 @@ export const MailReading = z.object({
   type_test_required: z.boolean().nullable(),
   sample_required: z.boolean().nullable(),
   terms: z.string().nullable(),
+  // Price basis and PV clause (Puja, 15-Dec-26): each with the mail's own words; null when the mail does not say it.
+  price: z.object({
+    offer_basis: quoted(z.enum(['FIRM', 'VARIABLE'])),
+    pv_formula: quoted(z.enum(['IEEMA', 'CACMAI', 'OTHER'])),
+    base_date: quoted(z.string()),              // YYYY-MM-DD
+    pv_terms: quoted(z.string()),
+    pv_index_rule: quoted(z.string()),
+    ceiling_pct: quoted(z.number()),            // fraction: 20 % = 0.2
+  }).nullable(),
   items: z.array(z.object({ name: z.string(), qty: z.number().nullable(), unit: z.string().nullable(), quote: z.string() })),
 });
 export type MailReading = z.infer<typeof MailReading>;
@@ -64,6 +73,14 @@ party_enquiry_no: the sender's own enquiry, RFQ, tender, NIT or bid number. util
 gtp_required, csd_required, drum_drawing_required, type_test_required, sample_required: true only if the mail or tender text asks for it to be submitted (GTP = guaranteed technical particulars; CSD = cross-section drawing); false only if it says it is not needed; otherwise null.
 
 terms: payment, delivery and price-basis terms stated by the sender, in one or two short sentences, or null.
+
+price (null if the mail says nothing about price basis):
+- offer_basis: "FIRM" when a firm / fixed price is asked; "VARIABLE" when the price is to be subject to price variation (PV, PVC, price variation clause, IEEMA, CACMAI, variable price). Quote the words.
+- pv_formula: "IEEMA" or "CACMAI" only when named; "OTHER" when another formula or index is named.
+- base_date: the PV base date (also called base price date, base month, index base date; for example "base date: 01.10.2026" or "IEEMA of the month prior to bid opening"). Only an actual date; if only a rule is given (a month relative to some event), return null here and put the rule in pv_index_rule.
+- pv_terms: what event fixes the applicable index (offer / inspection call, dispatch, delivery, scheduled delivery date), as written.
+- pv_index_rule: the index rule as written (for example "one month prior to date of dispatch", "IEEMA of 1st working day of previous month").
+- ceiling_pct: the PV ceiling or cap as a fraction (20 % = 0.2), only if stated.
 
 items: one entry per material line asked for, with the description as the sender wrote it (do not rewrite or standardise it), the quantity as a number and its unit. Do not merge or split lines. If the items are only in an attachment that is not included in the text, return an empty list.
 
@@ -121,8 +138,8 @@ export function matchUtility(stated: string, list: string[]): string | null {
 /** Discard values whose proof is not in the mail. Returns the cleaned reading and the names of what was dropped. */
 export function verify(r: MailReading, source: string): { reading: MailReading; dropped: string[] } {
   const dropped: string[] = [];
-  const keep = <T extends { value: string; quote: string } | null>(name: string, f: T, needValue: boolean): T | null => {
-    if (!f) return f;
+  const keep = <T extends { value: string; quote: string } | null | undefined>(name: string, f: T, needValue: boolean): T | null => {
+    if (!f) return null;
     if (proven(f.quote, source, needValue ? f.value : undefined)) return f;
     dropped.push(name);
     return null;
@@ -137,6 +154,14 @@ export function verify(r: MailReading, source: string): { reading: MailReading; 
       due_date: keep('due_date', due, false),
       utility: keep('utility', r.utility, false),
       contact_no: keep('contact_no', r.contact_no, true),
+      price: r.price ? {
+        offer_basis: keep('offer_basis', r.price.offer_basis, false),
+        pv_formula: keep('pv_formula', r.price.pv_formula, false),
+        base_date: keep('base_date', r.price.base_date && /^\d{4}-\d{2}-\d{2}$/.test(r.price.base_date.value) && !Number.isNaN(Date.parse(r.price.base_date.value)) ? r.price.base_date : (r.price.base_date && dropped.push('base_date'), null), false),
+        pv_terms: keep('pv_terms', r.price.pv_terms, false),
+        pv_index_rule: keep('pv_index_rule', r.price.pv_index_rule, false),
+        ceiling_pct: r.price.ceiling_pct && proven(r.price.ceiling_pct.quote, source) ? r.price.ceiling_pct : (r.price.ceiling_pct && dropped.push('ceiling_pct'), null),
+      } : null,
     },
   };
 }

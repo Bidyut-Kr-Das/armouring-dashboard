@@ -3,7 +3,7 @@
 // PV FACTOR MASTER, PV DATE RULE MAP, PV INDEX MONTHLY) and checked against contract RC25Y-00088 (PV 11,015/km reproduced exactly).
 //
 //   PV per unit  =  SUM_k  factor_k x ( index_k(applicable date) - index_k(base date) )          [IEEMA cable-style linear formula]
-//   capped by the contract ceiling (default 20% of base price) when the base price is known.
+//   capped by the contract ceiling only when one is stated (Puja, 15-Dec-26: no ceiling stated = no ceiling) and the base price is known.
 //
 // What is VERIFIED against the sheet: the linear formula, the ceiling column, the date-rule table, the "offer now vs wait" columns.
 // What is TO VERIFY: CACMAI/conductor formulas (they use WA/WAL weights, ratio forms may differ), which metals count as "main metals" for
@@ -107,7 +107,7 @@ export interface PvComponent { name: string; factor: number; indexKey: IndexKey 
 export interface PvInput {
   components: PvComponent[]; baseSpec: IndexSpec; applicableSpec: IndexSpec; series: IndexSeries;
   basePrice?: number | null;                // per unit, without freight/GST (column N of PV PROV)
-  ceilingPct?: number;                      // default 0.20
+  ceilingPct?: number;                      // fraction; not stated = no ceiling (Puja, 15-Dec-26)
 }
 export interface PvOutput {
   pv: number | null; pvCapped: number | null; pctPv: number | null; status: 'OK' | 'BASE PRICE PENDING' | 'INDEX MISSING' | 'CEILING APPLIED';
@@ -125,7 +125,8 @@ export function pvValue(i: PvInput): PvOutput {
   if (missing) return { pv: null, pvCapped: null, pctPv: null, status: 'INDEX MISSING', parts, notes, provisionalUsed };
   const pv = Math.round(sum);
   if (!i.basePrice) return { pv, pvCapped: pv, pctPv: null, status: 'BASE PRICE PENDING', parts, notes: [...notes, 'base price missing: ceiling not applied'], provisionalUsed };
-  const cap = (i.ceilingPct ?? 0.2) * i.basePrice;
+  if (i.ceilingPct == null) return { pv, pvCapped: pv, pctPv: pv / i.basePrice, status: 'OK', parts, notes: [...notes, 'no ceiling stated: no ceiling applied'], provisionalUsed };
+  const cap = i.ceilingPct * i.basePrice;
   const capped = Math.abs(pv) > cap ? Math.sign(pv) * Math.round(cap) : pv;     // negative side capped too: TO VERIFY
   return { pv, pvCapped: capped, pctPv: capped / i.basePrice, status: capped !== pv ? 'CEILING APPLIED' : 'OK', parts, notes, provisionalUsed };
 }
@@ -160,5 +161,5 @@ export function pvClauseSummary(o: { basis: 'IEEMA' | 'CACMAI'; baseDate: string
   if (!o.baseDate) w.push('PV base date missing in docket - ASK, do not assume (FLAG)');
   if (!o.terms) w.push('PV terms (offer/dispatch/delivery basis) missing (FLAG)');
   if (!o.pvDaysCode) w.push('PV days code missing (FLAG)');
-  return [`${o.basis} PV; base date ${o.baseDate ?? '?'}; terms ${o.terms ?? '?'}; index rule ${o.pvDaysCode ?? '?'}; ceiling ${(o.ceilingPct ?? 0.2) * 100}%`, ...w];
+  return [`${o.basis} PV; base date ${o.baseDate ?? '?'}; terms ${o.terms ?? '?'}; index rule ${o.pvDaysCode ?? '?'}; ceiling ${o.ceilingPct == null ? 'none stated (no ceiling)' : `${o.ceilingPct * 100}%`}`, ...w];
 }

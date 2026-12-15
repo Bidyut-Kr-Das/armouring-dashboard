@@ -1,8 +1,8 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, ListFilter, SearchX, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, ListFilter, SearchX, X } from "lucide-react";
 import { ColumnFilterPanel, summarizeFilter } from "./column-filter";
 import { Button, CheckMark, Clamp, cn, Dash, EmptyState, FIELD, IconButton, Input, Popover, Spinner } from "./ui";
 import { isFilterActive, type DataTableColumn, type DataTableProps } from "./types";
@@ -124,31 +124,57 @@ const HeaderCell = memo(HeaderCellInner) as typeof HeaderCellInner;
 
 /* ---------------------------------- Rows ----------------------------------- */
 
-function RowInner<Row>({ row, placed, index, measure, onRowClick }: { row: Row; placed: Placed<Row>[]; index: number; measure: (el: Element | null) => void; onRowClick?: (row: Row) => void }) {
+type Expand<Row> = { render: (row: Row) => ReactNode; label?: string; open: boolean; toggle: () => void };
+
+function RowInner<Row>({ row, placed, index, measure, onRowClick, expand }: { row: Row; placed: Placed<Row>[]; index: number; measure: (el: Element | null) => void; onRowClick?: (row: Row) => void; expand?: Expand<Row> }) {
   return (
-    <tr
-      ref={measure}
-      data-index={index}
-      className={cn("group/row", onRowClick && "cursor-pointer")}
-      // A click on the row opens it; links, buttons and fields inside keep their own click.
-      onClick={onRowClick && ((e) => !(e.target as HTMLElement).closest("a,button,input,select,textarea,label") && onRowClick(row))}
-    >
-      {placed.map(({ column, left, isLastFrozen }) => (
-        <td
-          key={column.id}
-          style={left != null ? { left } : undefined}
-          className={cn(
-            "h-px border-b border-r bg-surface px-3 py-2 align-top group-hover/row:bg-(--row-hover-bg)",
-            column.align === "right" && "text-right tabular-nums",
-            left != null && "sticky z-(--z-pinned)",
-            isLastFrozen && pinnedShadow,
-          )}
-        >
-          {cellContent(column, row)}
-        </td>
-      ))}
-      <td aria-hidden className="border-b bg-surface group-hover/row:bg-(--row-hover-bg)" />
-    </tr>
+    <Fragment>
+      <tr
+        ref={measure}
+        data-index={index}
+        className={cn("group/row", onRowClick && "cursor-pointer")}
+        // A click on the row opens it; links, buttons and fields inside keep their own click.
+        onClick={onRowClick && ((e) => !(e.target as HTMLElement).closest("a,button,input,select,textarea,label") && onRowClick(row))}
+      >
+        {placed.map(({ column, left, isLastFrozen }, i) => (
+          <td
+            key={column.id}
+            style={left != null ? { left } : undefined}
+            className={cn(
+              "h-px border-b border-r bg-surface px-3 py-2 align-top group-hover/row:bg-(--row-hover-bg)",
+              column.align === "right" && "text-right tabular-nums",
+              left != null && "sticky z-(--z-pinned)",
+              isLastFrozen && pinnedShadow,
+            )}
+          >
+            {i === 0 && expand ? (
+              <div className="flex items-start gap-1">
+                <button
+                  type="button"
+                  aria-expanded={expand.open}
+                  aria-label={`${expand.open ? "Hide" : "Show"} ${expand.label ?? "details"}`}
+                  onClick={expand.toggle}
+                  className="press -ml-1 inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-ink-2 hover:bg-(--row-hover-bg) hover:text-ink"
+                >
+                  {expand.open ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
+                </button>
+                <div className="min-w-0 flex-1">{cellContent(column, row)}</div>
+              </div>
+            ) : (
+              cellContent(column, row)
+            )}
+          </td>
+        ))}
+        <td aria-hidden className="border-b bg-surface group-hover/row:bg-(--row-hover-bg)" />
+      </tr>
+      {expand?.open && (
+        <tr>
+          <td colSpan={placed.length + 1} className="border-b bg-(--row-hover-bg) px-3 py-2">
+            {expand.render(row)}
+          </td>
+        </tr>
+      )}
+    </Fragment>
   );
 }
 
@@ -162,7 +188,8 @@ function cellContent<Row>(column: DataTableColumn<Row>, row: Row) {
 }
 
 /** Owns the virtualizer, so a scroll re-renders the rows only. */
-function BodyInner<Row>({ rows, getRowId, scrollRef, placed, loading, onRowClick }: { rows: Row[]; getRowId: DataTableProps<Row>["getRowId"]; scrollRef: RefObject<HTMLDivElement | null>; placed: Placed<Row>[]; loading: boolean; onRowClick?: (row: Row) => void }) {
+function BodyInner<Row>({ rows, getRowId, scrollRef, placed, loading, onRowClick, expand }: { rows: Row[]; getRowId: DataTableProps<Row>["getRowId"]; scrollRef: RefObject<HTMLDivElement | null>; placed: Placed<Row>[]; loading: boolean; onRowClick?: (row: Row) => void; expand?: DataTableProps<Row>["expand"] }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -183,7 +210,22 @@ function BodyInner<Row>({ rows, getRowId, scrollRef, placed, loading, onRowClick
         </tr>
       )}
       {items.map((item) => (
-        <RowView key={item.key} row={rows[item.index]} index={item.index} placed={placed} measure={virtualizer.measureElement} onRowClick={onRowClick} />
+        <RowView
+          key={item.key}
+          row={rows[item.index]}
+          index={item.index}
+          placed={placed}
+          measure={virtualizer.measureElement}
+          onRowClick={onRowClick}
+          expand={
+            expand && {
+              render: expand.render,
+              label: expand.label,
+              open: !!open[String(item.key)],
+              toggle: () => setOpen((o) => ({ ...o, [String(item.key)]: !o[String(item.key)] })),
+            }
+          }
+        />
       ))}
       {padBottom > 0 && (
         <tr aria-hidden>
@@ -354,6 +396,7 @@ export function DataTable<Row>({
   noun = "rows",
   caption,
   onRowClick,
+  expand,
 }: DataTableProps<Row>) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [widths, setWidths] = useState<Record<string, number>>({});
@@ -517,7 +560,7 @@ export function DataTable<Row>({
                 <th aria-hidden className="sticky top-0 z-(--z-header) border-b bg-accent p-0" />
               </tr>
             </thead>
-            <Body rows={rows} getRowId={getRowId} scrollRef={scrollRef} placed={placed} loading={loading} onRowClick={onRowClick} />
+            <Body rows={rows} getRowId={getRowId} scrollRef={scrollRef} placed={placed} loading={loading} onRowClick={onRowClick} expand={expand} />
           </table>
         </div>
         {error ? (

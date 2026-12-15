@@ -10,6 +10,7 @@ import { GTP_FILE_MAX_BYTES, isExcelName, isGtpFilePath, parseGtpFilePath } from
 import type { GenerateResult, GtpSource } from "./generate-for-record.ts";
 import { gtpEnv } from "./env.ts";
 import { compareGtp, realGtpRows, type CompareSummary } from "./compare.ts";
+import type { ErpItem } from "./auto/sources.ts";
 import { docxBlocks, DOCX_MAX_BYTES } from "./preview.ts";
 import { isSheetFile, xlsxBlocks } from "./xlsx.ts";
 
@@ -234,10 +235,12 @@ export async function latestRun(db: Db, recordId: string): Promise<GtpRun | null
   return r.rows[0] ?? null;
 }
 
-export type AutoJob = { runId: string; recordId: string; record: { docketNumber: string; utility: string } };
+/** `items`: the docket's lines when they are not in a Smartsheet item list (app dockets); `onlyCodes`: make the GTP of these ERP codes only
+ *  (a GTP asked for one item line, Puja 15-Dec-26). */
+export type AutoJob = { runId: string; recordId: string; record: { docketNumber: string; utility: string; items?: ErpItem[]; onlyCodes?: string[] } };
 
 /** Starts a run; a second click while one is running returns that one (`job` null: nothing to start). */
-export async function startAutoRun(db: Db, user: GtpUser, recordId: unknown): Promise<{ ok: true; run: GtpRun; job: AutoJob | null } | Fail> {
+export async function startAutoRun(db: Db, user: GtpUser, recordId: unknown, opts: { items?: ErpItem[]; onlyCodes?: string[] } = {}): Promise<{ ok: true; run: GtpRun; job: AutoJob | null } | Fail> {
   const no = writeBlock(user);
   if (no) return no;
   if (!recordId || typeof recordId !== "string") return fail("Missing recordId");
@@ -245,9 +248,10 @@ export async function startAutoRun(db: Db, user: GtpUser, recordId: unknown): Pr
   if (!record?.docketNumber) return fail("Record has no docket number", 404);
   const current = await latestRun(db, recordId);
   if (current?.status === "running") return { ok: true, run: current, job: null };
-  const made = await db.query(`INSERT INTO gtp_auto_run ("id", "recordId", "step", "startedBy", "createdAt") VALUES (${NEW_ID}, $1, 'Starting', $2, ${UTC_NOW}) RETURNING "id"`, [recordId, user!.email]);
+  const made = await db.query(`INSERT INTO gtp_auto_run ("id", "recordId", "step", "startedBy", "createdAt") VALUES (${NEW_ID}, $1, $3, $2, ${UTC_NOW}) RETURNING "id"`,
+    [recordId, user!.email, opts.onlyCodes?.length ? `Starting (item ${opts.onlyCodes.join(", ")})` : "Starting"]);
   const run = (await latestRun(db, recordId))!;
-  return { ok: true, run, job: { runId: made.rows[0].id, recordId, record: { docketNumber: record.docketNumber, utility: record.utility ?? "" } } };
+  return { ok: true, run, job: { runId: made.rows[0].id, recordId, record: { docketNumber: record.docketNumber, utility: record.utility ?? "", ...(opts.items ? { items: opts.items } : {}), ...(opts.onlyCodes?.length ? { onlyCodes: opts.onlyCodes } : {}) } } };
 }
 
 type Build = (record: AutoJob["record"], onStep: (step: string) => Promise<void>, previous?: never) => Promise<{ counts: unknown; pages: unknown; [k: string]: unknown }>;

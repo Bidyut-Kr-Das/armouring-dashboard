@@ -56,7 +56,7 @@ export const normTitle = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCas
 
 export interface MappedRow { record: Record<string, unknown>; legacy: Record<string, unknown>; unmappedTitles: string[]; smartsheetRowId: string; modifiedAt: string | null }
 
-export function mapRow(kind: SheetKind, sheet: SsSheet, row: SsRow, cols: ColMap[] = loadColumns()[kind]): MappedRow {
+export function mapRow(kind: SheetKind, sheet: SsSheet, row: SsRow, cols: ColMap[] = loadColumns()[kind].filter((c) => !c.app_only)): MappedRow {
   const byTitle = new Map(cols.map((c) => [normTitle(c.smartsheet_title), c]));
   const colById = new Map<string, SsColumn>(sheet.columns.map((c) => [String(c.id), c]));
   const record: Record<string, unknown> = {};
@@ -84,7 +84,7 @@ export function mapRow(kind: SheetKind, sheet: SsSheet, row: SsRow, cols: ColMap
 const IMPORT_SKIP_ON_UPDATE = new Set(["docket_no"]);
 
 export async function upsertEnquiry(db: Db, sourceSheetId: string, m: MappedRow): Promise<"inserted" | "updated" | "skipped"> {
-  const cols = loadColumns().sales_enquiry.map((c) => c.db_column);
+  const cols = loadColumns().sales_enquiry.filter((c) => !c.app_only).map((c) => c.db_column);
   if (!m.record.docket_no) return "skipped";
   const names = [...cols, "smartsheet_row_id", "source_sheet_id", "legacy"];
   const vals = [...cols.map((c) => m.record[c]), m.smartsheetRowId, sourceSheetId, JSON.stringify(m.legacy)];
@@ -102,7 +102,7 @@ export async function upsertEnquiry(db: Db, sourceSheetId: string, m: MappedRow)
 }
 
 export async function upsertItem(db: Db, sourceSheetId: string, itemList: string, m: MappedRow): Promise<"inserted" | "updated" | "skipped"> {
-  const cols = loadColumns().item_list.map((c) => c.db_column);
+  const cols = loadColumns().item_list.filter((c) => !c.app_only).map((c) => c.db_column); // app-only PV columns are never blanked by the import
   if (!m.record.docket_no) return "skipped";
   const names = [...cols, "item_list", "smartsheet_row_id", "source_sheet_id", "legacy"];
   const vals = [...cols.map((c) => m.record[c]), itemList, m.smartsheetRowId, sourceSheetId, JSON.stringify(m.legacy)];
@@ -294,7 +294,7 @@ export async function upsertSmartsheetTenders(db: Db, records: TenderRecord[], d
 // laser-tender lib/smartsheet-sync.ts:119 – on globalThis: one sync at a time across every bundled copy.
 const globalForSync = globalThis as unknown as { tenderSmartsheetSync?: Promise<unknown> | null };
 
-export interface SmartsheetRun { tender?: TenderUpsert; enquiry?: Record<string, SyncResult & { current?: number }>; enquiryError?: string; reconcile?: { retired: string[]; flagged: string[] } }
+export interface SmartsheetRun { tender?: TenderUpsert; enquiry?: Record<string, SyncResult & { current?: number }>; enquiryError?: string; reconcile?: { paired: string[] } }
 
 /** What "Refresh data" on the enquiry list tells the user: the counts, or why nothing was refreshed (laser-tender app/page.tsx:465-472 only alerted on an error). */
 export function refreshSummary(run: SmartsheetRun): { success: boolean; text: string } {
@@ -338,7 +338,7 @@ export async function syncSmartsheet(db: Db, opts: { full?: boolean; dryRun?: bo
         const { istToday, reconcileMailEnquiries } = await import("../mail-ingest.ts");
         const late = await reconcileMailEnquiries(db, istToday());
         out.reconcile = late;
-        if (late.retired.length || late.flagged.length) console.log("[MailIngest] late duplicates:", JSON.stringify(late));
+        if (late.paired.length) console.log("[MailIngest] paired with Smartsheet dockets:", JSON.stringify(late));
       }
     } catch (err) {
       out.enquiryError = err instanceof Error ? err.message : String(err);

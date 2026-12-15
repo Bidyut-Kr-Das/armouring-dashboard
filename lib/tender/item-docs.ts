@@ -1,0 +1,66 @@
+// GTP, CSD and drum drawing (DD) per item line (Puja, 15-Dec-26).
+// A document is made only when the line needs it (the line's own "required" column, else the docket's GTP / CSD / DD requirement),
+// and only when someone clicks. A GTP click starts AUTO GTP for that one ERP item; the run's own status is the line's status.
+// CSD and drum drawings have no generator in this app yet: a click is recorded as NOT BUILT, so the need is visible and nothing is faked.
+import type { Db } from './sql.ts';
+import type { ErpItem } from '../gtp/auto/sources.ts';
+import { splitNameCode } from '../gtp/auto/parse-item.ts';
+import { startAutoRun, type AutoJob, type GtpUser } from '../gtp/desk.ts';
+
+import { COLS, isRequired, type DocKind } from './item-docs-rules.ts';
+export { DOC_KINDS, isRequired, requiredSql, type DocKind } from './item-docs-rules.ts';
+
+export type Fail = { ok: false; status: number; error: string };
+export type ItemDocResult = { ok: true; kind: DocKind; status: 'GENERATING' | 'NOT BUILT'; note: string; job: AutoJob | null; documentId: string };
+
+/** One click on a line: checks the need, then starts the GTP for that item (or records that the CSD / DD generator is not built). */
+export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown, kind: unknown): Promise<ItemDocResult | Fail> {
+  if (!user?.email) return { ok: false, status: 401, error: 'Sign in first' };
+  if (kind !== 'GTP' && kind !== 'CSD' && kind !== 'DD') return { ok: false, status: 400, error: 'Unknown document kind' };
+  if (itemId == null || !/^\d+$/.test(String(itemId))) return { ok: false, status: 400, error: 'Missing item line' };
+  const c = COLS[kind];
+  const line = (await db.query(
+    `SELECT i.id::text, i.docket_no, i.propose_erp_item, i.party_item_name, i.conductor, i.armouring, i.voltage_grade, i.std_length::text AS std_length,
+            i.qty::text AS qty, i.unit, i.${c.line} AS line_req, e.${c.docket} AS docket_req, e.master, e.utility, e.party_name
+       FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no
+      WHERE i.id::text = $1 AND i.deleted_at IS NULL AND e.deleted_at IS NULL`, [String(itemId)])).rows[0];
+  if (!line) return { ok: false, status: 404, error: 'Item line not found' };
+  if (!isRequired(line.line_req, line.docket_req))
+    return { ok: false, status: 409, error: `${c.label} is not required for this line. Set "${c.label} required" on the line (or the docket) first.` };
+
+  const record = (status: string, note: string, gtp?: { recordId: string; runId: string }) => db.query(
+    `INSERT INTO item_document (item_id, docket_no, kind, status, gtp_record_id, gtp_run_id, note, requested_by) VALUES ($1::bigint,$2,$3,$4,$5,$6,$7,$8) RETURNING id::text`,
+    [line.id, line.docket_no, kind, status, gtp?.recordId ?? null, gtp?.runId ?? null, note, user.email]).then(r => String(r.rows[0].id));
+
+  if (kind !== 'GTP') {
+    const note = `${c.label} generator is not built in the app yet: request recorded`;
+    return { ok: true, kind, status: 'NOT BUILT', note, job: null, documentId: await record('NOT BUILT', note) };
+  }
+
+  const { code } = splitNameCode(String(line.propose_erp_item ?? ''));
+  if (!code) return { ok: false, status: 409, error: 'No ERP item proposed on this line yet: the GTP needs the ERP item' };
+
+  // the GTP tool's record of the docket; an app docket gets one on its first GTP
+  let recordId: string | undefined = (await db.query(`SELECT "id" FROM gtp_docket WHERE "docketNumber" = $1 ORDER BY "createdAt" LIMIT 1`, [line.docket_no])).rows[0]?.id;
+  if (!recordId) recordId = (await db.query(
+    `INSERT INTO gtp_docket ("id", "docketNumber", "utility", "partyName", "createdAt", "updatedAt") VALUES (gen_random_uuid()::text, $1, $2, $3, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC') RETURNING "id"`,
+    [line.docket_no, line.utility ?? null, line.party_name ?? null])).rows[0].id;
+
+  // App dockets are not in a Smartsheet item list: their lines go to the run from here.
+  const items: ErpItem[] | undefined = line.master === 'dashboard' ? (await db.query(
+    `SELECT id::text, propose_erp_item, party_item_name, conductor, armouring, voltage_grade, std_length::text AS std_length, qty::text AS qty, unit, duplicate_item
+       FROM enquiry_item WHERE docket_no = $1 AND deleted_at IS NULL ORDER BY id`, [line.docket_no])).rows.map(r => {
+    const s = splitNameCode(String(r.propose_erp_item ?? ''));
+    const dup = r.duplicate_item && !/^(false|no|0)$/i.test(String(r.duplicate_item));
+    return { ref: `app line ${r.id}`, partyItemName: r.party_item_name ?? '', erpName: s.name, erpCode: s.code, conductor: r.conductor ?? '', armouring: r.armouring ?? '',
+      voltage: r.voltage_grade ?? '', stdLength: r.std_length ?? '', qty: r.qty ?? '', unit: r.unit ?? '',
+      ...(dup ? { skipped: 'Marked DUPLICATE ITEM' } : !s.name ? { skipped: 'No ERP item proposed' } : {}) };
+  }) : undefined;
+
+  const started = await startAutoRun(db, user, recordId, { items, onlyCodes: [code] });
+  if (!started.ok) return started;
+  if (!started.job) return { ok: false, status: 409, error: 'An AUTO GTP run of this docket is already running: wait for it to finish, then click again' };
+  const note = `AUTO GTP started for ${code}`;
+  const documentId = await record('GENERATING', note, { recordId: started.job.recordId, runId: started.run.id });
+  return { ok: true, kind, status: 'GENERATING', note, job: started.job, documentId };
+}

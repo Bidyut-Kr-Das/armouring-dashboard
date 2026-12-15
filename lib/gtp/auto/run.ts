@@ -3,7 +3,7 @@ import { createHash } from "crypto";
 import { parseItem } from "./parse-item.ts";
 import {
   fetchItems, fetchRowAttachments, fetchOfficeFiles, fetchMasterRows, fetchSfgBoms,
-  pickSpecRow, rowsWithCode, type SourceFile,
+  pickSpecRow, rowsWithCode, type SourceFile, type ErpItem,
 } from "./sources.ts";
 import { fileToPages, classifyFiles, extractFromFile, type TenderFile, type Extraction, type Meter } from "./tender.ts";
 import { buildItem, isVerified, countValues, type GtpItem, type Requirement, type ClientFormatRow } from "./draft.ts";
@@ -123,7 +123,7 @@ async function loadTenderFiles(candidates: SourceFile[]): Promise<TenderFile[]> 
 
 /** Builds the draft GTP of a docket from its sources. `onStep` gets a short progress line. */
 export async function buildDraft(
-  record: { docketNumber: string; utility: string },
+  record: { docketNumber: string; utility: string; items?: ErpItem[]; onlyCodes?: string[] },
   onStep: (step: string) => void | Promise<void> = () => {},
   previous?: AiCache
 ): Promise<DraftResult> {
@@ -134,7 +134,7 @@ export async function buildDraft(
 
   await onStep("Reading items");
   const [allItems, rowFiles, office, sfg] = await Promise.all([
-    fetchItems(record.docketNumber),
+    record.items ?? fetchItems(record.docketNumber),
     fetchRowAttachments(record.docketNumber),
     fetchOfficeFiles(record.docketNumber),
     fetchSfgBoms(),
@@ -142,6 +142,12 @@ export async function buildDraft(
   notes.push(...office.notes);
   if (allItems.length === 0) throw new Error("This docket has no rows in the ERP item lists");
   let erpItems = allItems.filter((i) => !i.skipped);
+  if (record.onlyCodes?.length) {
+    // one item line's GTP: only that ERP item
+    const want = new Set(record.onlyCodes.map((c) => c.trim().toUpperCase()));
+    erpItems = erpItems.filter((i) => want.has(i.erpCode.trim().toUpperCase()));
+    if (erpItems.length === 0) throw new Error(`Item ${record.onlyCodes.join(", ")} is not a proposed ERP item of this docket`);
+  }
   if (erpItems.length === 0) {
     // No ERP item proposed anywhere on the docket: draft from the party's item names, with the tender's values only.
     erpItems = allItems.filter((i) => i.unproposed);

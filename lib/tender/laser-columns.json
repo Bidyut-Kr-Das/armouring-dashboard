@@ -314,7 +314,8 @@
    "pg_type": "text",
    "is_picklist": true,
    "hidden": false,
-   "owner_hint": "Marketing Team"
+   "owner_hint": "Marketing Team",
+   "display_title": "AI-generated GTP (attachment)"
   },
   {
    "index": 26,
@@ -338,7 +339,8 @@
    "pg_type": "text",
    "is_picklist": true,
    "hidden": false,
-   "owner_hint": "Marketing Team"
+   "owner_hint": "Marketing Team",
+   "display_title": "GTP required (AI-generated on a click)"
   },
   {
    "index": 28,
@@ -350,7 +352,8 @@
    "pg_type": "text",
    "is_picklist": true,
    "hidden": false,
-   "owner_hint": "Marketing Team"
+   "owner_hint": "Marketing Team",
+   "display_title": "CSD required (AI-generated on a click)"
   },
   {
    "index": 29,
@@ -362,7 +365,8 @@
    "pg_type": "text",
    "is_picklist": true,
    "hidden": false,
-   "owner_hint": "Marketing Team"
+   "owner_hint": "Marketing Team",
+   "display_title": "Drum drawing required (AI-generated on a click)"
   },
   {
    "index": 30,
@@ -494,7 +498,8 @@
    "pg_type": "text",
    "is_picklist": true,
    "hidden": false,
-   "owner_hint": "Shilpa"
+   "owner_hint": "Shilpa",
+   "display_title": "AI-generated CSD (attachment)"
   },
   {
    "index": 41,
@@ -506,7 +511,8 @@
    "pg_type": "text",
    "is_picklist": true,
    "hidden": false,
-   "owner_hint": "Shilpa"
+   "owner_hint": "Shilpa",
+   "display_title": "AI-generated CSD (status)"
   },
   {
    "index": 42,
@@ -518,7 +524,8 @@
    "pg_type": "text",
    "is_picklist": true,
    "hidden": false,
-   "owner_hint": "Shilpa"
+   "owner_hint": "Shilpa",
+   "display_title": "AI-generated drum drawing (attachment)"
   },
   {
    "index": 43,
@@ -530,7 +537,8 @@
    "pg_type": "text",
    "is_picklist": true,
    "hidden": false,
-   "owner_hint": "Shilpa"
+   "owner_hint": "Shilpa",
+   "display_title": "AI-generated drum drawing (status)"
   },
   {
    "index": 44,
@@ -870,7 +878,7 @@
    "db_column": "ah_update_ts_attached",
    "pg_type": "text",
    "is_picklist": true,
-   "hidden": false,
+   "hidden": true,
    "owner_hint": "TS ATTACHED"
   },
   {
@@ -882,7 +890,7 @@
    "db_column": "ah_update_gtp_attached",
    "pg_type": "text",
    "is_picklist": true,
-   "hidden": false,
+   "hidden": true,
    "owner_hint": "GTP ATTACHED"
   },
   {
@@ -1355,6 +1363,123 @@
    "is_picklist": false,
    "hidden": false,
    "owner_hint": null
+  },
+  {
+   "index": 49,
+   "smartsheet_title": "Offer basis (FIRM / VARIABLE)",
+   "smartsheet_column_id": null,
+   "smartsheet_type": null,
+   "system_column": null,
+   "db_column": "offer_basis",
+   "pg_type": "text",
+   "is_picklist": true,
+   "hidden": false,
+   "owner_hint": "PV",
+   "app_only": true
+  },
+  {
+   "index": 50,
+   "smartsheet_title": "PV formula (IEEMA / CACMAI)",
+   "smartsheet_column_id": null,
+   "smartsheet_type": null,
+   "system_column": null,
+   "db_column": "pv_formula",
+   "pg_type": "text",
+   "is_picklist": true,
+   "hidden": false,
+   "owner_hint": "PV",
+   "app_only": true
+  },
+  {
+   "index": 51,
+   "smartsheet_title": "PV terms (offer / dispatch / delivery basis)",
+   "smartsheet_column_id": null,
+   "smartsheet_type": null,
+   "system_column": null,
+   "db_column": "pv_terms",
+   "pg_type": "text",
+   "is_picklist": false,
+   "hidden": false,
+   "owner_hint": "PV",
+   "app_only": true
+  },
+  {
+   "index": 52,
+   "smartsheet_title": "PV index rule (days code)",
+   "smartsheet_column_id": null,
+   "smartsheet_type": null,
+   "system_column": null,
+   "db_column": "pv_index_rule",
+   "pg_type": "text",
+   "is_picklist": false,
+   "hidden": false,
+   "owner_hint": "PV",
+   "app_only": true
+  },
+  {
+   "index": 53,
+   "smartsheet_title": "PV ceiling (fraction: 20 % = 0.2)",
+   "smartsheet_column_id": null,
+   "smartsheet_type": null,
+   "system_column": null,
+   "db_column": "pv_ceiling_pct",
+   "pg_type": "numeric",
+   "is_picklist": false,
+   "hidden": false,
+   "owner_hint": "PV",
+   "app_only": true
+  },
+  {
+   "index": 54,
+   "smartsheet_title": "Base date source",
+   "smartsheet_column_id": null,
+   "smartsheet_type": null,
+   "system_column": null,
+   "db_column": "base_date_source",
+   "pg_type": "text",
+   "is_picklist": false,
+   "hidden": false,
+   "owner_hint": "PV",
+   "app_only": true
+  },
+  {
+   "index": 55,
+   "smartsheet_title": "GTP required (blank = docket's GTP requirement)",
+   "smartsheet_column_id": null,
+   "smartsheet_type": null,
+   "system_column": null,
+   "db_column": "gtp_required",
+   "pg_type": "text",
+   "is_picklist": true,
+   "hidden": false,
+   "owner_hint": "Documents",
+   "app_only": true
+  },
+  {
+   "index": 56,
+   "smartsheet_title": "CSD required (blank = docket's CSD requirement)",
+   "smartsheet_column_id": null,
+   "smartsheet_type": null,
+   "system_column": null,
+   "db_column": "csd_required",
+   "pg_type": "text",
+   "is_picklist": true,
+   "hidden": false,
+   "owner_hint": "Documents",
+   "app_only": true
+  },
+  {
+   "index": 57,
+   "smartsheet_title": "Drum drawing required (blank = docket's DD requirement)",
+   "smartsheet_column_id": null,
+   "smartsheet_type": null,
+   "system_column": null,
+   "db_column": "dd_required",
+   "pg_type": "text",
+   "is_picklist": true,
+   "hidden": false,
+   "owner_hint": "Documents",
+   "app_only": true
   }
  ]
 }

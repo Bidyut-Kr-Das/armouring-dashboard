@@ -287,7 +287,10 @@ export function ServerDataTable({
   edit,
   cells,
   rowActions,
+  expand,
 }: ServerDataTableProps & {
+  /** Collapsible detail under each row (a page's own "use client" wrapper; functions cannot come from the server). */
+  expand?: { render: (row: Row) => ReactNode; label?: string };
   edit?: EditSpec;
   /** Column key -> its cell, replacing the default one. */
   cells?: Record<string, (row: Row) => ReactNode>;
@@ -429,6 +432,7 @@ export function ServerDataTable({
       )}
       <DataTable<Row>
         caption={title}
+        expand={expand}
         onRowClick={
           rowLink
             ? (r) => r[rowLink.key] != null && r[rowLink.key] !== "" && router.push(`${rowLink.path}/${encodeURIComponent(String(r[rowLink.key]))}`)

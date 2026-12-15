@@ -71,7 +71,9 @@ test("MVCC / conductor / CACMAI rows are not computed", () => {
 test("a different sheet value is reported as DIFFER; ceiling; summary line", () => {
   const [d] = mapPvRows([{ ...contracts[0], "PV VALUE": "11,500" }], factors, index, TODAY);
   assert.equal(d.status, "DIFFER"); assert.equal(d.diff, -485);
-  const [c] = mapPvRows([{ ...contracts[0], "BASE PRICE/ PO PRICE WITHOUT FREIGHT/ GST": "40,000" }], factors, index, TODAY);
+  const [u] = mapPvRows([{ ...contracts[0], "BASE PRICE/ PO PRICE WITHOUT FREIGHT/ GST": "40,000" }], factors, index, TODAY);
+  assert.equal(u.pvCapped, 11015); assert.equal(u.ceilingApplied, false);                       // blank CEILING LIMIT = no ceiling
+  const [c] = mapPvRows([{ ...contracts[0], "BASE PRICE/ PO PRICE WITHOUT FREIGHT/ GST": "40,000", "CEILING LIMIT": "20%" }], factors, index, TODAY);
   assert.equal(c.pvCapped, 8000); assert.equal(c.ceilingApplied, true); assert.equal(c.status, "MATCH"); assert.equal(c.pctPv, 0.2);
   assert.equal(summarizePvRows(rows), "5 rows, 3 match the sheet, 0 differ, 2 not computed");
 });

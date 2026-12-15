@@ -45,10 +45,19 @@ export async function GET(_request: Request, { params }: { params: Promise<{ run
       r.consumption_source, r.source_ref ?? "", r.formula ?? ""])),
   ];
 
+  // Firm / variable per line and the PV clause in separate columns (Puja, 15-Dec-26).
+  const pv = [
+    ["Item", "ERP item", "Offer basis", "Rates taken", "Base date", "Base date source", "PV formula", "PV terms", "Index rule (days code)", "Ceiling"],
+    ...run.items.map(it => [it.it_code, it.erp_item ?? "", it.offer_basis ?? (it.rm_rate_policy === "PV" ? "VARIABLE" : "FIRM"),
+      it.rm_rate_policy === "PV" ? (it.rm_base_date ? `DAILY RM RATES on ${it.rm_base_date} (base rate)` : "today (base date awaited)") : "today",
+      it.rm_base_date ?? "", it.base_date_source ?? "", it.pv_formula ?? "", it.pv_terms ?? "", it.pv_index_rule ?? "", it.pv_ceiling_pct == null ? "" : Number(it.pv_ceiling_pct)]),
+  ];
+
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summary), "SUMMARY");
   XLSX.utils.book_append_sheet(wb, sheet.ws, "COSTING");
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rm), "RM DETAIL");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(pv), "OFFER BASIS AND PV");
   const buffer: Buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
 
   const fileName = `${run.docket_no}_Costing_DRAFT_rev${run.revision}.xlsx`;
