@@ -16,7 +16,7 @@ import type { Db } from "./sql.ts";
 export type Publish = (payload: WhatsAppNotification) => Promise<boolean>;
 export type Save = (actor: string, docket: string, field: "status" | "reverseAuction" | "lostStillScope", value: string) => Promise<{ success: boolean; error?: string }>;
 export interface Deps { db: Db; publish: Publish; save: Save; now?: Date }
-export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null };
+export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; first_sent_at: Date; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null };
 
 const RESEND_MS = 15 * 60_000;
 /** 9 am India time the next day: the follow-up job's first run then (no runs on Sunday, so Monday's). */
@@ -50,6 +50,15 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   await d.db.query(`UPDATE enquiry_followup f SET state = 'closed' FROM "SmartsheetTender" t
                      WHERE f.state = 'waiting' AND t."docketNumber" = f.docket AND NULLIF(btrim(t.status), '') IS NOT NULL
                        AND (f.resend_after IS NULL OR btrim(t.status) IS DISTINCT FROM btrim(f.reply_text))`);
+  // A docket parked by a "no response" reply comes back the next morning ahead of the one the person is on (that one is asked
+  // again later); not when its Status has been changed from that reply meanwhile, nor after a second "no response" (user, 15-Dec-26).
+  const back = (await d.db.query(`SELECT f.id, f.person FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
+                                    WHERE f.state = 'closed' AND f.test = $1 AND f.verdict = 'no_response' AND f.no_response_count = 1
+                                      AND f.resend_after <= $2 AND btrim(t.status) = btrim(f.reply_text)`, [test, now])).rows as { id: string; person: string }[];
+  for (const b of back) {
+    await d.db.query(`UPDATE enquiry_followup SET state = 'closed' WHERE state = 'waiting' AND test = $1 AND person = $2`, [test, b.person]);
+    await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0 WHERE id = $1`, [b.id]);
+  }
   const asks = new Map(((await d.db.query(`SELECT * FROM enquiry_followup WHERE state = 'waiting' AND test = $1`, [test])).rows as Ask[]).map((a) => [a.person, a]));
   const due = (await followupMessages(d.db, new Map([...asks].map(([p, a]) => [p, a.docket])))).filter((m) => !opt.only || m.name === opt.only);
   const run = { people: due.length, sent: [] as string[], waiting: [] as string[], escalated: [] as string[], failed: [] as string[], noPhone: [] as string[] };
@@ -161,8 +170,9 @@ export async function handleReply(
   if (msg.messageId && (await d.db.query(`SELECT 1 FROM enquiry_followup WHERE reply_message_id = $1`, [msg.messageId])).rows.length) return { matched: true, duplicate: true };
   const ask = await waitingAsk(d.db, msg.from);
   if (!ask) return { matched: false };
-  // Sent before this ask went out, or before the reply already judged: not an answer to it (or read already).
-  if (msg.at && (msg.at <= new Date(ask.last_sent_at) || (ask.reply_at && msg.at <= new Date(ask.reply_at)))) return { matched: true, duplicate: true };
+  // Sent before this ask first went out, or before the reply already judged: not an answer to it (or read already). The first
+  // send, not the last: a reply that comes just before a re-send of the same docket still answers it (user, 15-Dec-26).
+  if (msg.at && (msg.at <= new Date(ask.first_sent_at ?? ask.last_sent_at) || (ask.reply_at && msg.at <= new Date(ask.reply_at)))) return { matched: true, duplicate: true };
   const now = d.now ?? new Date();
   const party = ((await d.db.query(`SELECT "partyName" AS party FROM "SmartsheetTender" WHERE "docketNumber" = $1`, [ask.docket])).rows[0]?.party as string | null) ?? null;
   const reply = msg.text.slice(0, MAX_TEXT);
@@ -178,8 +188,10 @@ export async function handleReply(
     if (!r.success) return { matched: true, docket: ask.docket, verdict: v.verdict, error: `status not saved: ${r.error}` };
     const count = Number(ask.no_response_count ?? 0) + 1;
     if (count < 2) {
-      await d.db.query(`UPDATE enquiry_followup SET no_response_count = $2, resend_after = $3 WHERE id = $1`, [ask.id, count, nextDayMorning(now)]);
-      return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note, again: nextDayMorning(now) };
+      // Parked till the morning (runFollowups brings it back); the person gets their next docket now (user, 15-Dec-26).
+      await d.db.query(`UPDATE enquiry_followup SET no_response_count = $2, resend_after = $3, state = 'closed' WHERE id = $1`, [ask.id, count, nextDayMorning(now)]);
+      const next = await d.notify((publish) => runFollowups({ ...d, publish, now }, { only: ask.person, to: ask.test ? ask.phone : null }));
+      return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note, again: nextDayMorning(now), next };
     }
     await d.db.query(`UPDATE enquiry_followup SET no_response_count = $2, state = 'closed' WHERE id = $1`, [ask.id, count]);
     const next = await d.notify(async (publish) => {

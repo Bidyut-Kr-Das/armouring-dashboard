@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 process.env.TZ = "UTC"; // PGlite reads TIMESTAMP back as local time; Prisma and Vercel read it as UTC
 import { PGlite } from "@electric-sql/pglite";
 import type { Db } from "../../lib/tender/sql";
-import { readReplies } from "../../lib/tender/followup";
+import { readReplies, runFollowups } from "../../lib/tender/followup";
 import type { MessagesClient } from "../../lib/tender/mail-extract";
 import { schemaSql } from "./_schema";
 
@@ -42,39 +42,61 @@ it("readReplies: the reply after the ask is judged and saved once; older, own an
   expect((await readReplies(d, queue([rec("m5", "919830600932@s.whatsapp.net", "another", "2026-12-15T10:30:00Z")]))).answered).toEqual([]); // ask answered: nothing waits for it
 });
 
-it("a 'no response' reply is saved to Status and asked again next morning; the second goes to the manager", async () => {
+it("a 'no response' reply is saved to Status, the next docket goes at once, the parked one comes back next morning; the second goes to the manager", async () => {
   const pg = new PGlite();
   await pg.exec(schemaSql());
   const db = pg as unknown as Db;
   const sent = new Date("2026-12-15T10:00:00Z"); // 3:30 pm India time
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
   await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at) VALUES ('a1', 'ASMITA', '919830600932', 'ENQ-1', $1, $1)`, [sent]);
-  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName") VALUES ('t1', now(), 'ENQ-1', 'ASMITA', 'ACME')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName") VALUES ('t1', now(), 'ENQ-1', 'ASMITA', 'ACME'), ('t2', now(), 'ENQ-2', 'ASMITA', 'BETA')`);
   const saved: string[] = [], published: Array<{ to: string; text: string }> = [];
   const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "no_response", status: "NR", reverseAuction: null, lostStillScope: null, note: "client not reached" } }) } })) as unknown as () => MessagesClient;
-  const d = (now: string) => ({
-    db, client, now: new Date(now),
-    save: async (_a: string, docket: string, field: string, value: string) => {
-      saved.push(`${docket} ${field}=${value}`);
-      await db.query(`UPDATE "SmartsheetTender" SET status = $2 WHERE "docketNumber" = $1`, [docket, value]);
-      return { success: true };
-    },
-    notify: async <T,>(fn: (p: (m: { recipient: { to: string }; text: string }) => Promise<boolean>) => Promise<T>) =>
-      fn(async (m) => (published.push({ to: m.recipient.to, text: m.text }), true)),
-  });
+  const publish = async (m: { recipient: { to: string }; text: string }) => (published.push({ to: m.recipient.to, text: m.text }), true);
+  const save = async (_a: string, docket: string, field: string, value: string) => {
+    saved.push(`${docket} ${field}=${value}`);
+    await db.query(`UPDATE "SmartsheetTender" SET status = $2 WHERE "docketNumber" = $1`, [docket, value]);
+    return { success: true };
+  };
+  const d = (now: string) => ({ db, client, now: new Date(now), save, notify: async <T,>(fn: (p: typeof publish) => Promise<T>) => fn(publish) });
   const reply = (id: string, at: string) => ({ event: "messages.upsert", data: { key: { id, remoteJid: "919830600932@s.whatsapp.net" }, message: { conversation: "NR, switched off" }, messageTimestamp: Math.floor(Date.parse(at) / 1000) } });
   const once = (m: unknown) => async (each: (b: unknown) => Promise<void>) => (await each(m), 1);
+  const asks = async () => (await db.query(`SELECT docket, state, no_response_count FROM enquiry_followup ORDER BY docket`)).rows;
 
   await readReplies(d("2026-12-15T10:05:00Z") as never, once(reply("r1", "2026-12-15T10:04:00Z")));
   expect(saved).toEqual(["ENQ-1 status=NR, switched off"]); // their words as the latest update
-  let row = (await db.query(`SELECT state, no_response_count, resend_after FROM enquiry_followup WHERE id = 'a1'`)).rows[0] as { state: string; no_response_count: number; resend_after: Date };
-  expect([row.state, row.no_response_count, row.resend_after.toISOString()]).toEqual(["waiting", 1, "2026-12-16T03:30:00.000Z"]); // 9 am India time
-  expect(published).toEqual([]);
+  const parked = (await db.query(`SELECT resend_after FROM enquiry_followup WHERE id = 'a1'`)).rows[0] as { resend_after: Date };
+  expect(parked.resend_after.toISOString()).toBe("2026-12-16T03:30:00.000Z"); // 9 am India time
+  expect(published.map((p) => p.text.split("\n")[0])).toEqual(["*Follow-up needed: ENQ-2*"]); // the next docket, at once
+  expect(await asks()).toEqual([{ docket: "ENQ-1", state: "closed", no_response_count: 1 }, { docket: "ENQ-2", state: "waiting", no_response_count: 0 }]);
 
-  // Next morning it is asked again (sent by the job), and the same answer comes back: the manager is told, the ask is closed.
-  await db.query(`UPDATE enquiry_followup SET sends = 2, last_sent_at = $1 WHERE id = 'a1'`, [new Date("2026-12-16T03:30:00Z")]);
+  // Not before 9 am; then ENQ-1 comes back ahead of ENQ-2 (which is asked again later).
+  await runFollowups({ db, publish, save, now: new Date("2026-12-16T03:00:00Z") });
+  expect(published).toHaveLength(2); // ENQ-2 re-sent (15 minutes gone), ENQ-1 still parked
+  expect(published[1].text).toMatch(/ENQ-2/);
+  await runFollowups({ db, publish, save, now: new Date("2026-12-16T03:31:00Z") });
+  expect(published[2].text).toMatch(/^\*Follow-up needed: ENQ-1\*/);
+  expect(published[2].text).toMatch(/Last update: "NR, switched off"/);
+  expect(await asks()).toEqual([{ docket: "ENQ-1", state: "waiting", no_response_count: 1 }, { docket: "ENQ-2", state: "closed", no_response_count: 0 }]);
+
+  // The same answer again: the manager is told, ENQ-1 is closed for good, and the person moves on to ENQ-2.
   await readReplies(d("2026-12-16T03:40:00Z") as never, once(reply("r2", "2026-12-16T03:35:00Z")));
-  row = (await db.query(`SELECT state, no_response_count FROM enquiry_followup WHERE id = 'a1'`)).rows[0] as typeof row;
-  expect([row.state, row.no_response_count]).toEqual(["closed", 2]);
-  expect(published.map((p) => p.to)).toEqual(["918820044755"]);
-  expect(published[0].text).toMatch(/no response from the client twice/);
+  expect((await db.query(`SELECT state, no_response_count FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "closed", no_response_count: 2 });
+  expect(published.slice(3).map((p) => p.to)).toEqual(["918820044755", "919830600932"]);
+  expect(published[3].text).toMatch(/no response from the client twice/);
+  expect(published[4].text).toMatch(/ENQ-2/);
+  await runFollowups({ db, publish, save, now: new Date("2026-12-17T03:31:00Z") }); // never parked again
+  expect(published.slice(5).every((p) => !/ENQ-1/.test(p.text))).toBe(true);
+});
+
+it("a reply that comes just before a re-send of the same docket still answers it", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, sends, first_sent_at, last_sent_at) VALUES ('a1', 'ASMITA', '919830600932', 'ENQ-1', 2, $1, $2)`, [new Date("2026-12-15T06:41:00Z"), new Date("2026-12-15T06:59:59Z")]);
+  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "update", status: "Quoted", reverseAuction: null, lostStillScope: null, note: "clear" } }) } })) as unknown as () => MessagesClient;
+  const d = { db, client, now: new Date("2026-12-15T07:20:00Z"), save: async () => ({ success: true }), notify: async <T,>() => ({}) as T };
+  const out = await readReplies(d, queue([rec("m1", "919830600932@s.whatsapp.net", "Quoted on 10 Dec", "2026-12-15T06:59:30Z")]));
+  expect(out.answered).toHaveLength(1);
+  expect((await db.query(`SELECT state FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "answered" });
 });
