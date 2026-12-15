@@ -1,6 +1,6 @@
 // Cable mfg unit new – the KHG website database (schema khg, the MD's khg-website-db.sh of 14-Dec-26), loaded from the
 // Capital Goods Vendor Master by npm run khg:sync. Read only here: no approve, send or edit (MD rule: nothing goes to a
-// vendor without his word; the sheet stays the source of truth). Admin and directors only.
+// vendor without his word; the sheet stays the source of truth). Admin and directors only; the Capital goods purchase tables also "capgoods".
 // Tables scoped by vendor tab take `scope.key` = tab names joined by "|" (blank = every tab).
 import { Prisma } from "../generated/prisma/client.ts";
 import type { ColumnDef, SqlTableDef, TableScope } from "./defs.ts";
@@ -8,6 +8,10 @@ import { KHG_LAYOUT_TABLES, KHG_SITE_TABLES } from "./defs-khg-sites.ts";
 
 const ROLES = ["admin", "director"] as const;
 const def = (d: Omit<SqlTableDef, "roles">): SqlTableDef => ({ ...d, roles: ROLES });
+// The Capital goods purchase page (/kgp/khg-unit/capital-goods) also opens to the view-only "capgoods" login (Puja, 14-Dec-26):
+// only the tables that page shows. Every other KHG table stays admin and directors.
+export const KHG_PURCHASE_ROLES = [...ROLES, "capgoods"] as const;
+const purchase = (d: Omit<SqlTableDef, "roles">): SqlTableDef => ({ ...d, roles: KHG_PURCHASE_ROLES });
 const tabs = (s: TableScope) => s.key ?? "";
 /** Vendors listed in the scope's tabs (all vendors when the scope is blank). */
 const inTabs = (s: TableScope) =>
@@ -18,7 +22,7 @@ const istDay = (col: string) => Prisma.raw(`to_char(${col} AT TIME ZONE 'Asia/Ko
 const REPLY_TONES = { Replied: "good", "Awaiting reply": "warning", Bounced: "critical", "Not applicable": "neutral" } as const;
 
 export const KHG_TABLES = {
-  "khg-items": def({
+  "khg-items": purchase({
     name: "khg-items",
     title: "Purchase / service items (vendor tabs)",
     source: () => Prisma.sql`(SELECT tab_name AS tab, grp AS "group", vendors::int, mailed::int, replied::int, coalesce(note, '') AS note FROM khg.v_item_tiles) t`,
@@ -35,7 +39,7 @@ export const KHG_TABLES = {
     tiebreak: Prisma.sql`"tab" ASC`,
     defaultSize: 25,
   }),
-  "khg-vendors": def({
+  "khg-vendors": purchase({
     name: "khg-vendors",
     title: "Vendors",
     source: (s) => Prisma.sql`(
@@ -67,7 +71,7 @@ export const KHG_TABLES = {
     tiebreak: Prisma.sql`"id" ASC`,
     defaultSize: 25,
   }),
-  "khg-mails": def({
+  "khg-mails": purchase({
     name: "khg-mails",
     title: "Mails sent (Mail Log)",
     source: (s) => Prisma.sql`(
@@ -94,7 +98,7 @@ export const KHG_TABLES = {
     tiebreak: Prisma.sql`"id" DESC`,
     defaultSize: 25,
   }),
-  "khg-offers": def({
+  "khg-offers": purchase({
     name: "khg-offers",
     title: "Offers (RFQ vendors)",
     source: () => Prisma.sql`(
@@ -121,7 +125,7 @@ export const KHG_TABLES = {
     tiebreak: Prisma.sql`"id" ASC`,
     defaultSize: 25,
   }),
-  "khg-compare": def({
+  "khg-compare": purchase({
     name: "khg-compare",
     title: "Compare – rate per piece",
     source: () => Prisma.sql`(
@@ -147,7 +151,7 @@ export const KHG_TABLES = {
     tiebreak: Prisma.sql`"id" ASC`,
     defaultSize: 25,
   }),
-  "khg-pending": def({
+  "khg-pending": purchase({
     name: "khg-pending",
     title: "Pending items",
     source: () => Prisma.sql`(
@@ -175,7 +179,7 @@ export const KHG_TABLES = {
     tiebreak: Prisma.sql`"id" ASC`,
     defaultSize: 25,
   }),
-  "khg-checklist": def({
+  "khg-checklist": purchase({
     name: "khg-checklist",
     title: "MD checklist",
     source: () => Prisma.sql`(
@@ -195,7 +199,7 @@ export const KHG_TABLES = {
     tiebreak: Prisma.sql`"id" ASC`,
     defaultSize: 25,
   }),
-  "khg-quotations": def({
+  "khg-quotations": purchase({
     name: "khg-quotations",
     title: "Quotation files",
     source: () => Prisma.sql`(
@@ -216,7 +220,7 @@ export const KHG_TABLES = {
     tiebreak: Prisma.sql`"id" ASC`,
     defaultSize: 25,
   }),
-  "khg-requirements": def({
+  "khg-requirements": purchase({
     name: "khg-requirements",
     title: "Requirements (RFQs)",
     source: () => Prisma.sql`(

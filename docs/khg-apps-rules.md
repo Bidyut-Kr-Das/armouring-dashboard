@@ -100,7 +100,49 @@ each app. These rules are binding on the code (server side, not only the UI).
 - Tests write only to the TEST_CAPGOODS_ID copy, never a live sheet; n8n webhooks are mocked; every rule L1–L16
   once, a failed second write rolls back the first, every send block returns an error and calls nothing.
 
-## 7. Open points (14-Dec-26, waiting for Puja)
+## 7. Exact look per app (Task 1 add-on, Puja 14-Dec-26: "must match, not similar")
+
+- Each app's `<style>` block is copied as it is, scoped under a wrapper class (`.khg-capital`, `.khg-calllist`,
+  `.khg-shed`, `.khg-shed-discussion`, `.khg-extruder`, `.khg-landfill`, `.khg-lintu`, `.khg-cages`). Never converted
+  to the dashboard theme (app/v3.css), Tailwind colours or shadcn defaults.
+- **Light mode only** on every KHG page (the MD finds dark screens hard to read): the first value of each
+  `light-dark(...)` pair; no `color-scheme: dark`.
+- Each app's own Google Font with the same weights. Emoji icons, tile and chip colours, left-border accents,
+  radius (cards 12–14 px, chips 20 px) and the mobile bottom nav exactly as in the source.
+
+| App | Font | Colours |
+|---|---|---|
+| Capital goods purchase | Geist 400/500/700 | --bg #f2f4f7, --card #fff, --ink #0b0b0c, --mute #5b5f66, --line #d3d5d9, --acc #ff4f00, --ok #0a7a45, --warn #b3261e |
+| Vendor call list | Geist | --bg #f2f4f7, --card #fff, --ink #0b0b0c, --mute #5b5f66, --line #d3d5d9, --acc #ff4f00, --ok #1f8a4c, --warn #c77700; error text #b42318; KPI tile border #9aa6b2, tags #eef0f3, grey button #e6e8ec |
+| Shed A/B/C full layout, Layout discussion | Red Hat Display 600/700 (headings), Red Hat Text 400/500/600 | --bg #f4f6fb, --panel #fff, --ink #0e1530, --mute #4f5872, --line #d6dbe8, --band #0b1f4b, --acc #e0115f, --ok #0f6e56 / soft #e3f4ee, --wait #8a5a00 / soft #fbf1dc, accent soft #fde7ef |
+| Extruder assembly | Figtree 400/600/800 | --bg #ffffff, --card #f6f7f9, --ink #111418, --mute #5b6470, --line #e3e6ea, --blue #0a5cff, --red #e6261f, --amb #ffb400, --grn #00a05a |
+| Land filling and barricading | Geist | --bg #f2f4f7, --card #fff, --ink #0b0b0c, --mute #5b5f66, --line #d3d5d9, --acc #ff4f00, --ok #0a7a45, --bad #b3261e, --amb #b37400; also #8d6e3f, #455a64, #2a6fdb |
+| Lintu shed, Drum storage cages | Manrope 400/600/700/800 | --bg #f4f5f7, --card #fff, --ink #101418, --mute #5b6168, --line #d5d8dc, --acc #1f5fbf, --ok #0a7a45, --bad #c0261c, --amb #f2c14e; also #b35c00, #8e44ad, #455a64 |
+
+Per app details:
+- **Capital goods:** RFQ tiles China #c62828, EOT cranes #e37400, Extruder installers #455a64, Geared motor #2f6fd6,
+  Spooler #8a3ffc, Caterpillar + Portal #0f9d8a, HV test AC #b71c1c, HV test VLF #880e4f, any new RFQ #5b6b7a.
+  Region badges Bengal #1f8a4c, India (outside Bengal) #2a6fdb, Outside India #8a3ffc, Location unknown #8a8f98.
+  Quote chips: received --ok, awaited #e0a100 (black text), no reply --warn, not quoting --line. Reminder bar
+  #e8a33d. KPI hot border --acc. Pending cards rotate through the source's PCOL list; closed pending cards grey
+  #9e9e9e + grayscale.
+- **Shed drawings (SVG fill / stroke):** Machine #cfe0ff / #2f5bd3; Store / WIP #eceef3 / #4f5872; CCV line
+  #fde7ef / #e0115f; Suggested #e3f4ee / #0f6e56 dashed; To decide #e0115f at 12 % fill, dashed #e0115f; Drum
+  handling (portals, rails) #fff2d6 / #8a5a00; Gate #8a5a00, new gate dashed #8a5a00; selected / hover block stroke
+  #e0115f.
+- **Extruder:** status tags Completed --grn, In progress --blue, Blocked --red, Waiting (gate check) bg #fff1c7 text
+  #5a4300 border #ffd66b, Warn --red, Verified #00a05a, Note --amb text #2b1d00; selected gate button --blue, white
+  text.
+- **Land filling:** chips ok --ok, bad --bad, amber #f2c14e (black text), grey #dfe2e6; selected segment --ink,
+  white text.
+- **Lintu / Cages:** chips ok --ok, bad --bad, amber --amb (black text), blue --acc, default #e8eaed; late tile
+  background #fdecea; empty stage step #dfe2e6.
+
+**Check (Task 1 Step 4):** for every page, open the reference HTML and the new page with Playwright and compare
+`getComputedStyle` of body background, card background, heading font, accent button, one chip of each status and one
+tile of each RFQ / legend colour. Every value must equal the source; mismatches are fixed before the page is shown.
+
+## 8. Open points (14-Dec-26, waiting for Puja)
 
 1. Service account must be Editor on CAPGOODS, CALLLIST, EXTRUDER before any write; LANDFILL, LINTUCIV, LINTUBOQ
    not shared yet.
@@ -111,3 +153,6 @@ each app. These rules are binding on the code (server side, not only the UI).
    proposed fixes as in section 4.
 5. Typed-in content (questions for Deepak ji, cage handover dates, Lintu KPIs) goes stale if ported as is.
 6. Links to apps not in the zip: rough layout rev 2, full crane RFQ.
+7. Tables inside the apps (compare heat map, saved calls, all blocks …) vs the project rule "every data table is the
+   shared table" (CLAUDE.md). Proposed: the shared table, styled with the app's exact colours and fonts under the
+   wrapper class, so the look matches and search / filters / export stay; or an exception for these 8 pages.

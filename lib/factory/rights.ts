@@ -26,7 +26,7 @@ export const ROLE_RIGHTS: Record<string, Right[]> = {
 
 /** The user's rights: admin always has all; else their own list, else their role's. */
 export function rightsOf(user: { role?: string | null; factoryRights?: string[] | null } | null | undefined): Right[] {
-  // The view-only cards login (Puja, 14-Dec-26) enters nothing, even if rights were ticked on its user.
+  // A view-only login ("cards", "capgoods"; Puja, 14-Dec-26) enters nothing, even if rights were ticked on its user.
   if (!user || viewOnly(user)) return [];
   if (user.role === "admin") return ALL;
   if (user.factoryRights) return user.factoryRights.filter(isRight);

@@ -92,7 +92,7 @@ export default async function KhgUnitSection({ params }: { params: Promise<{ pla
   const key = tabsKey(x);
   const T = (name: KhgTable, scope?: string) => <ServerTable name={name} machineCode="KGP" scopeKey={scope || undefined} />;
   return (
-    <KhgShell plant={plant} title={x.label}>
+    <KhgShell plant={plant} section={x.slug} title={x.label}>
       <SubjectPanel s={s} />
       {x.layout && (
         <>

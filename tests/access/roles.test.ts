@@ -50,6 +50,9 @@ describe("roles and permissions (draft)", () => {
     expect(onlyPath("asset")).toBe("/asset");
     expect(onlyPath("cards")).toBe("/dhulagori/cards");
     expect(permissionsOf("cards")).toEqual([]);
+    expect(onlyPath("capgoods")).toBe("/kgp/khg-unit/capital-goods");
+    expect(permissionsOf("capgoods")).toEqual([]);
+    expect(isRole("capgoods")).toBe(true);
     for (const r of ["admin", "director", "viewer", null]) expect(onlyPath(r)).toBeNull();
   });
 

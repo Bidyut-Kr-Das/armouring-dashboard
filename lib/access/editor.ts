@@ -4,7 +4,7 @@ import { auth } from "@/auth";
 import { VIEW_ONLY, viewOnly } from "./roles.ts";
 
 // Writes outside the cards pages (Puja, 14-Dec-26): an action that lets "anyone signed in" change data asks requireEditor()
-// first, so the view-only "cards" login is refused there too. Stricter checks (can(user, "..."), admin only) stay after it.
+// first, so the view-only logins ("cards", "capgoods") are refused there too. Stricter checks (can(user, "..."), admin only) stay after it.
 
 export const SIGN_IN = "Sign in first.";
 

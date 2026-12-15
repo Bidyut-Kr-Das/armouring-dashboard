@@ -95,7 +95,8 @@ describe("card edit guard", () => {
   it("refuses signed out and the view-only cards role, lets an admin and other roles through", async () => {
     expect(cardEditRefusal(null)).toMatch(/Sign in/);
     expect(cardEditRefusal({ role: "cards" })).toBe(VIEW_ONLY_MESSAGE);
-    expect(VIEW_ONLY_MESSAGE).toBe("View only: your login can view and download the cards, not change anything.");
+    expect(cardEditRefusal({ role: "capgoods" })).toBe(VIEW_ONLY_MESSAGE); // the Capital goods view-only login too
+    expect(VIEW_ONLY_MESSAGE).toBe("View only: your login can view and download, not change anything.");
     expect(cardEditRefusal({ role: "admin" })).toBeNull();
     expect(cardEditRefusal({ role: "viewer" })).toBeNull();
     who.user = CARDS;
@@ -127,6 +128,15 @@ describe("the cards role changes nothing", () => {
     expect(await saveReason({ day: "2026-12-14", shift: "D", machine: "Extruder 22", prodOrder: "P1", stage: "Insulation", reason: "Power cut", remark: "" })).toBe(VIEW_ONLY_MESSAGE);
     expect(await reopenEntry({ day: "2026-12-14", shift: "D", machine: "*", hours: 2, note: "" })).toBe(VIEW_ONLY_MESSAGE);
     expect(await redirected(() => editCard1Rules(rulesForm()))).toBe(`/kgp/cards/rules?err=${encodeURIComponent(VIEW_ONLY_MESSAGE)}`);
+    expect(writes).toEqual([]);
+  });
+});
+
+describe("the capgoods role changes no card either", () => {
+  it("confirmIssue and saveReason refuse it", async () => {
+    who.user = { email: "purchase3@laser.test", name: "Purchase", role: "capgoods" };
+    await expect(confirmIssue(1)).rejects.toThrow(VIEW_ONLY_MESSAGE);
+    expect(await saveReason({ day: "2026-12-14", shift: "D", machine: "Extruder 22", prodOrder: "P1", stage: "Insulation", reason: "Power cut", remark: "" })).toBe(VIEW_ONLY_MESSAGE);
     expect(writes).toEqual([]);
   });
 });

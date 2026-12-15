@@ -1,21 +1,25 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { auth } from "@/auth";
 import { MainNav } from "@/components/dash/main-nav";
 import { Panel } from "@/components/ui/panel";
 import { PageHeader } from "@/components/ui/page-header";
-import { can } from "@/lib/access/roles";
 import { ddMonYy } from "@/lib/cards/calendar";
+import { khgHomeOf, mayOpenKhgSection } from "@/lib/khg-unit/access";
 import { KHG_UNIT, type Subject } from "@/lib/khg-unit/data";
 import type { PlantId } from "@/lib/plants";
 
 /**
  * Top bar and header of the Cable Manufacturing unit New pages (the MD's Kharagpur expansion brief); its pages are in the
- * sidebar (lib/nav.ts). Admin and directors only: the brief carries vendor quotes and internal decisions.
+ * sidebar (lib/nav.ts). Admin and directors only: the brief carries vendor quotes and internal decisions. The view-only
+ * "capgoods" login opens the Capital goods purchase section only; any other section sends it there (lib/khg-unit/access.ts).
  */
-export async function KhgShell({ plant, title, children }: { plant: PlantId; title: string; children: ReactNode }) {
+export async function KhgShell({ plant, section, title, children }: { plant: PlantId; section: string; title: string; children: ReactNode }) {
   const user = (await auth())?.user;
-  const allowed = can(user, "view.all");
+  const allowed = mayOpenKhgSection(user, section);
+  const home = allowed ? null : khgHomeOf(user);
+  if (home) redirect(home);
   return (
     <>
       <header className="sticky top-(--bar,0px) z-20 border-b border-line-2 bg-surface print:static">

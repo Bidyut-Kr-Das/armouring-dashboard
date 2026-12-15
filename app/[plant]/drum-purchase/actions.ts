@@ -22,7 +22,7 @@ const log = (by: string, tbl: string, key: string, field: string, oldValue: unkn
 
 async function mayApprove() {
   const me = await who();
-  // The view-only cards login never approves, even if its address were put on the approvers list.
+  // A view-only login ("cards", "capgoods") never approves, even if its address were put on the approvers list.
   if (!me || viewOnly(me.user)) return null;
   const s = await dpSettings();
   return can(me.user, "approve") || s.approvers.map((a) => a.toLowerCase()).includes(me.email.toLowerCase()) ? me : null;

@@ -50,7 +50,7 @@ async function NewVersion({ plant, nextNo }: { plant: PlantId; nextNo: number })
   return <RegenerateButton nextNo={nextNo} snapshots={await cachedSnapshots(plant)} days={SFG_PICK_DAYS} />;
 }
 
-/** Its children only for a reader who may change the cards: signed in and not the view-only "cards" role (the actions refuse the rest). */
+/** Its children only for a reader who may change the cards: signed in and not a view-only login (cardEditRefusal; the actions refuse the rest). */
 async function EditOnly({ children }: { children: ReactNode }) {
   return cardEditRefusal((await auth())?.user) ? null : <>{children}</>;
 }

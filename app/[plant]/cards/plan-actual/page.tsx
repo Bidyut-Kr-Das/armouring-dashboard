@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { auth } from "@/auth";
-import { VIEW_ONLY_ROLE } from "@/lib/cards/edit-guard";
+import { viewOnly as isViewOnly } from "@/lib/access/roles";
 import { MainNav } from "@/components/dash/main-nav";
 import { Button } from "@/components/ui/button";
 import { DownloadButton } from "@/components/ui/download";
@@ -58,7 +58,7 @@ export default async function PlanVsActual({ params, searchParams }: { params: P
   const machines = pvaMachinesFor(user, await accessRow(db, user.email));
   if (!machines.length && !canEditAccess(user)) return shell(<p className="text-md">No machines are given to {user.email} for Plan vs Actual. The MD gives them in Production Cards → Who sees which parts.</p>);
   const head = isPvaHead(machines);
-  const viewOnly = user.role === VIEW_ONLY_ROLE; // the "cards" role reads the reasons, never enters them
+  const viewOnly = isViewOnly(user); // a view-only login ("cards", "capgoods") reads the reasons, never enters them
 
   const sp = await searchParams;
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");

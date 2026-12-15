@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { VIEW_ONLY, viewOnly } from "../../lib/access/roles.ts";
 import { rightsOf } from "../../lib/factory/rights.ts";
 
-// The view-only "cards" login (Puja, 14-Dec-26) is signed in, but every write outside the cards pages must refuse it.
+// The view-only logins (Puja, 14-Dec-26: "cards", "capgoods") are signed in, but every write outside their desk must refuse them.
 // Tests cannot resolve "@/": each "@/..." import of the code under test is mocked here, the helper by its real file.
 
 const state = vi.hoisted(() => ({
@@ -51,8 +51,11 @@ beforeEach(() => {
 });
 
 describe("viewOnly / editor helper", () => {
-  it("knows the cards role only", () => {
+  it("knows the view-only roles only: cards and capgoods", () => {
     expect(viewOnly({ role: "cards" })).toBe(true);
+    expect(viewOnly({ role: "capgoods" })).toBe(true);
+    expect(VIEW_ONLY).toBe("View only: your login can view and download, not change anything.");
+    for (const r of ["admin", "director", "viewer", "asset", null]) expect(viewOnly({ role: r }), String(r)).toBe(false);
     expect(viewOnly({ role: "admin" })).toBe(false);
     expect(viewOnly(null)).toBe(false);
   });
@@ -62,6 +65,7 @@ describe("viewOnly / editor helper", () => {
     expect(editorRefusal(null)).toBe(SIGN_IN);
     expect(editorRefusal(undefined, "Sign in to add photos.")).toBe("Sign in to add photos.");
     expect(editorRefusal({ role: "cards" })).toBe(VIEW_ONLY);
+    expect(editorRefusal({ role: "capgoods" })).toBe(VIEW_ONLY);
     expect(editorRefusal({ role: "admin" })).toBeNull();
     expect(editorRefusal({ role: "viewer" })).toBeNull();
   });
@@ -71,6 +75,8 @@ describe("viewOnly / editor helper", () => {
     expect(await requireEditor()).toBe(SIGN_IN);
     as("cards");
     expect(await requireEditor()).toBe(VIEW_ONLY);
+    as("capgoods");
+    expect(await requireEditor()).toBe(VIEW_ONLY);
     as("admin");
     expect(await requireEditor()).toMatchObject({ role: "admin", email: "admin@example.test" });
   });
@@ -78,6 +84,7 @@ describe("viewOnly / editor helper", () => {
   it("Factory rights: none for the cards login, even when ticked on its user", () => {
     expect(rightsOf({ role: "cards" })).toEqual([]);
     expect(rightsOf({ role: "cards", factoryRights: ["material", "steel"] })).toEqual([]);
+    expect(rightsOf({ role: "capgoods", factoryRights: ["material"] })).toEqual([]);
     expect(rightsOf({ role: "admin" }).length).toBeGreaterThan(0);
   });
 });
@@ -86,6 +93,8 @@ describe("write paths refuse the cards login", () => {
   it("price move: adding a quotation", async () => {
     const { addQuoteAction } = await import("../../app/quotation/price-move/actions.ts");
     as("cards");
+    await expect(addQuoteAction(new FormData())).rejects.toThrow(VIEW_ONLY);
+    as("capgoods");
     await expect(addQuoteAction(new FormData())).rejects.toThrow(VIEW_ONLY);
     // The admin gets past the guard to the form's own checks.
     as("admin");

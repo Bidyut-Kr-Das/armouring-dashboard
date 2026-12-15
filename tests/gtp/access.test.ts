@@ -46,7 +46,7 @@ describe("GTP access", () => {
     for (const { key: role } of ROLE_DEFS) {
       const user = { email: "someone@example.com", role };
       expect(mayWriteGtp(user), role).toBe(can(user, "edit.gtp") && role !== "asset");
-      expect(mayViewGtp(user), role).toBe(role !== "asset" && role !== "cards"); // one-desk roles: asset, the cards view-only login
+      expect(mayViewGtp(user), role).toBe(!["asset", "cards", "capgoods"].includes(role)); // one-desk roles: asset, the view-only cards and capgoods logins
     }
     expect(mayViewGtp({ role: "admin" })).toBe(false); // no email: not signed in
   });

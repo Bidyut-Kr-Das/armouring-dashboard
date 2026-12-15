@@ -63,6 +63,8 @@ export const ROLE_DEFS: readonly RoleDef[] = [
   { key: "audit", label: "Audit", who: "Meghdut Bhattacharya (internal audit)", description: "Distribution Projects: view everything; change nothing except an audit remark on a flag.", permissions: ["view.dist", "edit.distAudit"] },
   // Puja 14-Dec-26: view and download the Kharagpur and Poly Park production cards only; every card action refuses it (lib/cards/edit-guard.ts).
   { key: "cards", label: "Cards (view only)", who: "Jayanta Ghosh (Poly Park)", description: "Kharagpur and Poly Park production cards: view and download only; no edit, nothing else.", permissions: [] },
+  // Puja 14-Dec-26: the Capital goods purchase page of Cable mfg unit new (/kgp/khg-unit/capital-goods) and its tables only, view only.
+  { key: "capgoods", label: "Capital goods (purchase)", who: "Avirup (purchase3), Arpan (UIC)", description: "Cable mfg unit new – Capital goods purchase page and its tables: view and download only; no edit, nothing else.", permissions: [] },
   { key: "viewer", label: "Viewer", who: "Anyone else signed in", description: "Read only.", permissions: [] },
   // Before 10-Dec-26: what they may enter is their Factory rights (lib/factory/rights.ts); Club & Run and the assistant read the role itself.
   { key: "planner", label: "Planner", who: "", description: "Factory: drawings, order mails, offers. Assistant: planning questions.", permissions: [], legacy: true },
@@ -86,9 +88,11 @@ export const permissionsOf = (role: string | null | undefined): readonly Permiss
 /** May this user do it? Signed out: nothing. The one check pages and actions use. */
 export const can = (user: { role?: string | null } | null | undefined, permission: Permission) => !!user && permissionsOf(user.role).includes(permission);
 
-/** A view-only login (role "cards", Puja 14-Dec-26): signed in, but every write action must refuse it. */
-export const viewOnly = (user: { role?: string | null } | null | undefined) => user?.role === "cards";
-export const VIEW_ONLY = "View only: your login can view and download the cards, not change anything.";
+/** The view-only one-desk roles (Puja 14-Dec-26): "cards" (production cards), "capgoods" (Capital goods purchase page). */
+export const VIEW_ONLY_ROLES: readonly string[] = ["cards", "capgoods"];
+/** A view-only login: signed in, but every write action must refuse it. */
+export const viewOnly = (user: { role?: string | null } | null | undefined) => !!user?.role && VIEW_ONLY_ROLES.includes(user.role);
+export const VIEW_ONLY = "View only: your login can view and download, not change anything.";
 
 /** The answer when the permission is missing. */
 export const NO_PERMISSION = (permission: Permission) =>
@@ -97,8 +101,9 @@ export const NO_PERMISSION = (permission: Permission) =>
 /** The roles that have a permission, for table `roles` lists (lib/tables). */
 export const rolesWith = (permission: Permission) => ROLE_DEFS.filter((r) => r.permissions.includes(permission)).map((r) => r.key);
 
+const ONLY_PATHS: Record<string, string> = { asset: "/asset", cards: "/dhulagori/cards", capgoods: "/kgp/khg-unit/capital-goods" };
 /** A role kept to one desk (laser-tender proxy.ts:7-13): its path, or null when the role is not limited. */
-export const onlyPath = (role: string | null | undefined): string | null => (role === "asset" ? "/asset" : role === "cards" ? "/dhulagori/cards" : null);
+export const onlyPath = (role: string | null | undefined): string | null => ONLY_PATHS[role ?? ""] ?? null;
 
 /** /admin pages (proxy.ts): the usage log for those who may view it, every other admin page for those who manage users. */
 export const adminPermission = (pathname: string): Permission => (pathname === "/admin/usage" || pathname.startsWith("/admin/usage/") ? "view.usage" : "edit.users");
