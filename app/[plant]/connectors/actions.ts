@@ -5,6 +5,10 @@ import { auth } from "@/auth";
 import { noSources, PLANTS } from "@/lib/plants";
 import { actionDb, actionPlant } from "@/lib/plant-request";
 import { syncSources } from "@/lib/cards/load";
+import { readSfg } from "@/lib/cards/clone";
+import { syncPolyPark } from "@/lib/dhulagori/polypark-sync";
+import { syncAll } from "@/lib/dhulagori/sync";
+import { db as kgpDb } from "@/lib/db";
 import { fullAccess } from "@/lib/access/roles";
 
 /** Sync every connected sheet and SFG now, as the scheduled job does. Data only: no card version is made. The admin and the developers only (user, 15-Dec-26). */
@@ -12,6 +16,20 @@ export async function syncNow(): Promise<string | null> {
   const db = await actionDb();
   if (!fullAccess((await auth())?.user?.role)) return "Only the admin or a developer can start a sync. Sign in again.";
   const plant = await actionPlant();
+  // Poly Park: the same sync as npm run sync:polypark (user, 15-Dec-26), and the ERP / Grid pull.
+  if (plant === "dhulagori") {
+    try {
+      const c = await readSfg();
+      if (!c) return "SFG_DATA_API_URL is not set.";
+      await syncPolyPark(db, c, { cards: true });
+      await syncAll(kgpDb); // ERP / Grid runs are kept in Kharagpur's database (lib/dhulagori/sync.ts)
+    } catch (e) {
+      changed();
+      return (e as Error).message;
+    }
+    changed();
+    return null;
+  }
   if (!PLANTS[plant].sources) return noSources(plant);
   try {
     await syncSources(db);

@@ -39,11 +39,11 @@ export default async function ConnectorsPage({ params }: { params: Promise<{ pla
           title="Connected sheets"
           subtitle={
             plant === "dhulagori"
-              ? "What the Poly Park sync reads (npm run sync:polypark, from the SFG Data API). Last refreshed is the last read without error (IST)."
+              ? "What the Poly Park sync reads from the SFG Data API (Sync now or npm run sync:polypark: the same sync; a new card version only when the plan changed). Last refreshed is the last read without error (IST)."
               : `Google Sheets the sync reads. Last refreshed is the last time a sheet was read without error (IST). The sheets also sync on a schedule${canSync ? "" : "; sign in as the admin or a developer to sync now"}.`
           }
           actions={
-            sources &&
+            (sources || plant === "dhulagori") &&
             canSync && <SyncButton estimateMs={estimateMs} />
           }
         />
