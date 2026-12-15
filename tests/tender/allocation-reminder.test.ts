@@ -48,18 +48,18 @@ it("phone number normalisation", () => {
   expect(toWhatsAppNumber(null)).toBeNull();
 });
 
-it("follow-up: one docket per person whose Status is empty, Purchase first then oldest; signed link; send run", async () => {
+it("follow-up: one docket per person whose Status is empty, Purchase first then latest; signed link; send run", async () => {
   const pg = new PGlite();
   await pg.exec(schemaSql());
   const db = pg as unknown as Db;
   await db.query(`INSERT INTO enquiry (docket_no, enquiry_date, enquiry_category) VALUES
-    ('ENQ-1', '2026-11-01', 'Tender'), ('ENQ-2', '2026-12-05', 'Purchase'), ('ENQ-3', '2026-12-01', 'Purchase'), ('ENQ-4', '2026-10-01', 'Purchase')`);
+    ('ENQ-1', '2026-11-01', 'Tender'), ('ENQ-2', '2026-11-25', 'Purchase'), ('ENQ-3', '2026-12-01', 'Purchase'), ('ENQ-4', '2026-10-01', 'Purchase')`);
   await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", status, "partyName", "contactNo") VALUES
     ('a', now(), 'ENQ-1', 'PRITIKANA, TASHMITA', NULL, 'Old Tender Co', NULL),
     ('b', now(), 'ENQ-2', 'PRITIKANA', NULL, 'New Buyer', NULL),
     ('c', now(), 'ENQ-3', 'Pritikana', '', 'ABC Ltd', NULL),
     ('d', now(), 'ENQ-4', 'PRITIKANA', 'quoted', 'Done Co', NULL)`);
-  // ENQ-4 (the oldest Purchase) has a Status: not due, whatever else is empty. ENQ-3: Lost / Still Scope is not asked once a contract exists.
+  // ENQ-3 is the latest Purchase with no Status (ENQ-2 is older, ENQ-1 is a Tender). ENQ-4 has a Status: not due, whatever else is empty. ENQ-3: Lost / Still Scope is not asked once a contract exists.
   await db.query(`UPDATE "SmartsheetTender" SET "contractNo" = 'C-1' WHERE "docketNumber" = 'ENQ-3'`);
   await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('PRITIKANA', '+91 98300-00000'), ('TASHMITA', NULL) ON CONFLICT (name) DO UPDATE SET phone = excluded.phone`);
 

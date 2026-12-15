@@ -83,7 +83,7 @@ export interface Followup { name: string; docket: string; category: string | nul
 
 /**
  * Per allocated person, the one enquiry to ask about now: of those whose Status is empty (user, 15-Dec-26: only those are due),
- * Purchase first, then the oldest enquiry date (no date last), then docket. `missing` names what the message asks for. Filling
+ * Purchase first, then the latest enquiry date (no date last; user, 15-Dec-26), then the higher docket. `missing` names what the message asks for. Filling
  * the Status drops it, so the next run asks about the next one: no state kept.
  */
 export async function readFollowups(db: Db): Promise<Followup[]> {
@@ -97,7 +97,7 @@ export async function readFollowups(db: Db): Promise<Followup[]> {
   }
   const purchase = (r: Row) => (classifyTenderPurchase(r.category) === "purchase" ? 0 : 1);
   return [...byPerson].map(([name, rows]) => {
-    const [top] = rows.sort((a, b) => purchase(a) - purchase(b) || (a.date ?? "9").localeCompare(b.date ?? "9") || a.docket.localeCompare(b.docket, undefined, { numeric: true }));
+    const [top] = rows.sort((a, b) => purchase(a) - purchase(b) || (b.date ?? "").localeCompare(a.date ?? "") || b.docket.localeCompare(a.docket, undefined, { numeric: true }));
     return { name, docket: top.docket, category: top.category, party: top.party, dateLabel: top.dateLabel, missing: top.missing, more: rows.length - 1 };
   });
 }
