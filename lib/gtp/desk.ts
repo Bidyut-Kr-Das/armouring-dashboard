@@ -10,10 +10,10 @@ import { GTP_RUN_STALE_MINUTES } from "../tables/defs-gtp.ts";
 import { GTP_FILE_MAX_BYTES, isExcelName, isGtpFilePath, parseGtpFilePath } from "./files.ts";
 import type { GenerateResult, GtpSource } from "./generate-for-record.ts";
 import { gtpEnv } from "./env.ts";
-import { compareGtp, labelKey, realGtpRows, type CompareSummary } from "./compare.ts";
+import { compareGtp, labelKey, realGtpRows, valueKey, type CompareSummary } from "./compare.ts";
 import type { ErpItem } from "./auto/sources.ts";
 import { docxBlocks, DOCX_MAX_BYTES, type DocxBlock } from "./preview.ts";
-import { pairLabels, readAnyGtp } from "./read-any.ts";
+import { pairLabels, readAnyGtp, sameValues } from "./read-any.ts";
 import { isSheetFile, xlsxBlocks } from "./xlsx.ts";
 
 export type GtpUser = { email?: string | null; name?: string | null; role?: string | null } | null | undefined;
@@ -189,6 +189,7 @@ export async function runCompare(
   load: (fileId: string, maxBytes: number) => Promise<Uint8Array | null>,
   readAny: (name: string, bytes: Uint8Array) => Promise<DocxBlock[]> = readAnyGtp,
   pair: (real: string[], auto: string[]) => Promise<Record<string, string>> = pairLabels,
+  same: (list: { label: string; real: string; auto: string }[]) => Promise<number[]> = sameValues,
 ): Promise<{ ok: true; compare: GtpCompare } | Fail> {
   const no = writeBlock(user);
   if (no) return no;
@@ -227,7 +228,17 @@ export async function runCompare(
     console.error("[GTP] compare: row pairing:", e);
     pairNote = "Rows worded differently could not be paired this time: only rows with the same wording are compared. Compare again to retry.";
   }
-  const { rows, summary } = compareGtp(real, draft, aliases);
+  let { rows, summary } = compareGtp(real, draft, aliases);
+  // Values the code finds different but that say the same thing in other words ("1.1 KV" / "1100 V") are matches, and so
+  // are not shown (user, 15-Dec-26). The AI is asked about those pairs only; if it fails, they stay as differences.
+  const differ = rows.filter((r) => r.result === "Different").map((r) => ({ label: r.particulars, real: r.offered || r.required, auto: r.auto }));
+  try {
+    const alike = differ.length ? await same(differ) : [];
+    if (alike.length) ({ rows, summary } = compareGtp(real, draft, aliases, new Set(alike.map((i) => valueKey(differ[i].auto, differ[i].real)))));
+  } catch (e) {
+    console.error("[GTP] compare: value check:", e);
+    summary.notes.unshift("Values that say the same in other words could not be checked this time: they are shown as different. Compare again to retry.");
+  }
   if (pairNote) summary.notes.unshift(pairNote);
   await db.query(
     `INSERT INTO gtp_compare ("id", "recordId", "fileId", "fileName", "runId", "summary", "rows", "createdBy", "createdAt") VALUES (${NEW_ID}, $1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, ${UTC_NOW})`,

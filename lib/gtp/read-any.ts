@@ -136,3 +136,36 @@ ${list(auto)}
   }
   return out;
 }
+
+const verdicts = z.object({ same: z.array(z.number().describe("Index of a pair whose two values say the same thing")) });
+
+/**
+ * Which value pairs say the same thing in other words ("1.1 KV" / "1100 V", "IS 14255" / "IS:14255-1995", a misspelling),
+ * user 15-Dec-26. Only pairs the code found different are sent. Gives the indices of the pairs that are the same.
+ */
+export async function sameValues(list: { label: string; real: string; auto: string }[], client?: Pick<Anthropic, "beta">): Promise<number[]> {
+  if (!list.length) return [];
+  client ??= new Anthropic(gtpEnv("ANTHROPIC_API_KEY") ? { apiKey: gtpEnv("ANTHROPIC_API_KEY") } : undefined);
+  const message = await client.beta.messages
+    .stream({
+      model: "claude-opus-5-5",
+      max_tokens: 8000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      messages: [{
+        role: "user",
+        content: `Each line is one parameter of a cable's Guaranteed Technical Particulars, with the value in the Real GTP and the value in
+the AUTO GTP draft. List the pairs whose two values say the same thing: the same figure in another unit or format ("1.1 KV" and
+"1100 V", "500" and "500 m"), the same standard written differently ("IS 14255" and "IS:14255-1995"), the same words spelt or
+ordered differently, or one value that holds the other in full with nothing that contradicts it. A different figure, tolerance,
+material, standard or a value that adds a real requirement the other lacks is NOT the same. When unsure, leave it out.
+
+${list.map((p, i) => `${i}: ${p.label} | Real: ${p.real} | AUTO: ${p.auto}`).join("\n")}`,
+      }],
+      output_config: { effort: "low", format: zodOutputFormat(verdicts) },
+    })
+    .finalMessage();
+  if (message.stop_reason === "refusal" || message.stop_reason === "max_tokens") throw new Error(`The value check stopped early (${message.stop_reason}).`);
+  const picked = verdicts.parse(JSON.parse(message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""))).same;
+  return picked.filter((i) => Number.isInteger(i) && i >= 0 && i < list.length);
+}

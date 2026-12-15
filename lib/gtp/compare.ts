@@ -166,11 +166,15 @@ export function flagWords(flag: unknown): string {
   return `AUTO's note: ${text}${/[.!?]$/.test(text) ? "" : "."}`;
 }
 
+/** Text values match whatever their case and spacing ("WEST BENGAL- 721301" / "West Bengal -721301"); digits and dots still count. */
+const soft = (s: string) => s.toLowerCase().replace(/\s+/g, "").replace(/\.$/, "");
+/** A Real value and an AUTO value the AI found to say the same thing ("1.1 KV" / "1100 V"), user 15-Dec-26. */
+export const valueKey = (auto: string, real: string) => `${soft(auto)}\u0000${soft(real)}`;
 const number = (s: string) => (/^[-+]?(\d[\d,]*\.?\d*|\.\d+)$/.test(s) ? Number(s.replace(/,/g, "")) : null);
 const round = (n: number, digits: number) => String(Number(n.toFixed(digits)));
 
 /** One Real row against the draft value on the same row (null: the draft has no such row). */
-function compareRow(real: RealRow, v: DraftValue | null): CompareRow {
+function compareRow(real: RealRow, v: DraftValue | null, alike: ReadonlySet<string> = new Set()): CompareRow {
   const base = { product: real.product, particulars: real.description, unit: real.unit, required: real.required, offered: real.offered };
   if (!v) return { ...base, auto: "", result: "Only in Real", reason: "This row of the Real GTP is not in the AUTO draft." };
   const auto = clean(v.value);
@@ -183,9 +187,10 @@ function compareRow(real: RealRow, v: DraftValue | null): CompareRow {
   if (!theirs) return { ...base, auto, result: "Blank in Real", reason: flag ? `${flag}${from ? ` From ${from}.` : ""}` : `The Real GTP gives no value here; AUTO's value is from ${from || "a source the draft did not record"}.` };
   const a = number(auto);
   const b = number(theirs);
-  if (a !== null && b !== null ? a === b : auto.toLowerCase() === theirs.toLowerCase()) {
+  if (a !== null && b !== null ? a === b : soft(auto) === soft(theirs)) {
     return { ...base, auto, result: "Match", reason: `Same as the Real GTP's ${real.offered ? "offered" : "required"} value.${also}` };
   }
+  if (alike.has(valueKey(auto, theirs))) return { ...base, auto, result: "Match", reason: `Says the same as the Real GTP's ${real.offered ? "offered" : "required"} value, in other words.${also}` };
   const took = `AUTO took ${auto}${from ? ` from ${from}` : ""}; the Real GTP ${says} ${theirs}`;
   if (a === null || b === null) return { ...base, auto, result: "Different", reason: `${took}.${also}` };
   const gap = `${round(Math.abs(a - b), 6)} ${a > b ? "more" : "less"}`;
@@ -199,7 +204,7 @@ function compareRow(real: RealRow, v: DraftValue | null): CompareRow {
  * Labels are the same but for case, spaces and punctuation, or paired in `aliases`. Products also pair by their cores × sizes,
  * or when each side has just one.
  */
-export function compareGtp(real: RealRow[], draft: Draft, aliases: Record<string, string> = {}): { rows: CompareRow[]; summary: CompareSummary } {
+export function compareGtp(real: RealRow[], draft: Draft, aliases: Record<string, string> = {}, alike: ReadonlySet<string> = new Set()): { rows: CompareRow[]; summary: CompareSummary } {
   // Same row: the same label, or one the AI paired with it (lib/gtp/read-any.ts pairLabels), user 15-Dec-26.
   const same = (realLabel: string, draftLabel: unknown) => norm(realLabel) === norm(draftLabel) || (Object.hasOwn(aliases, norm(realLabel)) && aliases[norm(realLabel)] === norm(draftLabel));
   const items = arr<DraftItem>(draft?.items).map((item) => ({ title: clean(item.title), flags: Array.isArray(item.flags) ? item.flags.map(clean).filter(Boolean) : [], values: arr<DraftValue>(item.values) }));
@@ -238,7 +243,7 @@ export function compareGtp(real: RealRow[], draft: Draft, aliases: Record<string
       // The exact label first, then the one the AI paired.
       let at = left.findIndex((v) => norm(v.particulars) === norm(r.description));
       if (at < 0) at = left.findIndex((v) => same(r.description, v.particulars));
-      rows.push(compareRow(r, at < 0 ? null : left.splice(at, 1)[0]));
+      rows.push(compareRow(r, at < 0 ? null : left.splice(at, 1)[0], alike));
     }
     for (const v of left) rows.push(onlyAuto(p.name, v, "This row of the AUTO draft is not in the Real GTP."));
   });

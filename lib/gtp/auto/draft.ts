@@ -48,8 +48,12 @@ export interface ClientFormatRow {
 
 type ParamDef = [key: string, particulars: string, unit: string];
 
+/** Laser's name and works, as its own GTPs give them (user, 15-Dec-26). */
+export const MANUFACTURER =
+  "LASER POWER & INFRA PVT LTD WORKS 1: -NH-6, POLY PARK, DHULOGORI, HOWRAH-711302, WEST BENGAL (INDIA) WORKS 2: VIDYASAGAR INDUSTRIAL PARK, KHARAGPUR, PASCHIM MEDINIPUR, WEST BENGAL- 721301";
+
 const CABLE_PARAMS: ParamDef[] = [
-  ["manufacturer", "Name of manufacturer", ""],
+  ["manufacturer", "Name & Address of the manufacturer", ""],
   ["standard", "Applicable standard", ""],
   ["type", "Type / designation of cable", ""],
   ["kv", "Rated voltage", ""],
@@ -84,7 +88,7 @@ const CABLE_PARAMS: ParamDef[] = [
 ];
 
 const CONDUCTOR_PARAMS: ParamDef[] = [
-  ["manufacturer", "Name of manufacturer", ""],
+  ["manufacturer", "Name & Address of the manufacturer", ""],
   ["standard", "Applicable standard", ""],
   ["code_name", "Code name / size of conductor", ""],
   ["stranding", "Stranding: no. of wires / wire diameter", "Nos. / mm"],
@@ -197,7 +201,8 @@ function fill(key: string, d: ItemData, now: number): Fill | undefined {
 
   switch (key) {
     case "manufacturer":
-      return { value: "Laser Power & Infra Limited", sourceType: "CONSTANT", sourceRef: "Company name" };
+      // As Laser writes it in its own GTPs (user, 15-Dec-26).
+      return { value: MANUFACTURER, sourceType: "CONSTANT", sourceRef: "Company name and works" };
     case "standard": {
       const value = defaultStandard(family);
       return value ? { value, sourceType: "CONSTANT", sourceRef: "By item type (spec v1.1 §4.1)" } : undefined;
