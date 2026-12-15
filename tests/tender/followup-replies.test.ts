@@ -1,4 +1,4 @@
-// Replies read from Evolution (readReplies): only messages sent after the ask, from its phone, each judged once.
+// Replies read from Evolution's RabbitMQ queue (readReplies): only messages sent after the ask, from its phone, each judged once.
 import { expect, it } from "vitest";
 process.env.TZ = "UTC"; // PGlite reads TIMESTAMP back as local time; Prisma and Vercel read it as UTC
 import { PGlite } from "@electric-sql/pglite";
@@ -7,8 +7,9 @@ import { readReplies } from "../../lib/tender/followup";
 import type { MessagesClient } from "../../lib/tender/mail-extract";
 import { schemaSql } from "./_schema";
 
-const rec = (id: string, jid: string, text: string, at: string, fromMe = false) =>
-  ({ key: { id, remoteJid: jid, fromMe }, message: { conversation: text }, messageTimestamp: Math.floor(Date.parse(at) / 1000) });
+const rec = (id: string, jid: string, text: string, at: string, fromMe = false) => ({ event: "messages.upsert", instance: "reminder-bot",
+  data: { key: { id, remoteJid: jid, fromMe }, message: { conversation: text }, messageTimestamp: Math.floor(Date.parse(at) / 1000) } });
+const queue = (msgs: unknown[]) => async (each: (body: unknown) => Promise<void>) => { for (const m of msgs) await each(m); return msgs.length; };
 
 it("readReplies: the reply after the ask is judged and saved once; older, own and other phones are not", async () => {
   const pg = new PGlite();
@@ -32,11 +33,11 @@ it("readReplies: the reply after the ask is judged and saved once; older, own an
     rec("m3", "919999999999@s.whatsapp.net", "someone else", "2026-12-15T10:07:00Z"),
     rec("m4", "120363431318894759@g.us", "a group", "2026-12-15T10:08:00Z"),
   ];
-  const out = await readReplies(d, async () => msgs);
+  const out = await readReplies(d, queue(msgs));
   expect(out.answered).toHaveLength(1);
   expect(judged).toEqual(["Quotation sent"]);
   expect(saved).toEqual(["ENQ-1 status=Quotation sent"]);
   const row = (await db.query(`SELECT state, reply_text, reply_message_id FROM enquiry_followup WHERE id = 'a1'`)).rows[0];
   expect(row).toEqual({ state: "answered", reply_text: "Quotation sent", reply_message_id: "m1" });
-  expect((await readReplies(d, async () => msgs)).read).toBe(0); // nothing waiting: Evolution is not asked again
+  expect((await readReplies(d, queue([rec("m5", "919830600932@s.whatsapp.net", "another", "2026-12-15T10:30:00Z")]))).answered).toEqual([]); // ask answered: nothing waits for it
 });
