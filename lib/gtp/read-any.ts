@@ -6,6 +6,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import JSZip from "jszip";
 import { z } from "zod";
 import { gtpEnv } from "./env.ts";
+import { labelKey } from "./compare.ts";
 import type { DocxBlock } from "./preview.ts";
 
 const IMAGE: Record<string, "image/png" | "image/jpeg" | "image/gif" | "image/webp"> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
@@ -85,4 +86,53 @@ export async function readAnyGtp(name: string, bytes: Uint8Array, client?: Pick<
   if (message.stop_reason === "refusal" || message.stop_reason === "max_tokens") throw new Error(`The reader stopped early (${message.stop_reason}).`);
   const text = message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
   return aiBlocks(tables.parse(JSON.parse(text)));
+}
+
+const pairs = z.object({
+  pairs: z.array(z.object({ real: z.number().describe("Index in the Real GTP list"), auto: z.number().describe("Index in the AUTO GTP list") })),
+});
+
+/**
+ * Pairs the Real GTP's row labels with the AUTO draft's labels that ask for the same thing in other words ("Name of
+ * manufacturer" / "Manufacturer"), user 15-Dec-26. Only labels are sent, never values: the values are compared by code.
+ * Gives { labelKey(real): labelKey(auto) }.
+ */
+export async function pairLabels(real: string[], auto: string[], client?: Pick<Anthropic, "beta">): Promise<Record<string, string>> {
+  if (!real.length || !auto.length) return {};
+  client ??= new Anthropic(gtpEnv("ANTHROPIC_API_KEY") ? { apiKey: gtpEnv("ANTHROPIC_API_KEY") } : undefined);
+  const list = (xs: string[]) => xs.map((x, i) => `${i}: ${x}`).join("\n");
+  const message = await client.beta.messages
+    .stream({
+      model: "claude-opus-5-5",
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      messages: [{
+        role: "user",
+        content: `Two Guaranteed Technical Particulars (GTP) sheets for the same cable list their parameters in different words.
+Pair each Real GTP parameter with the AUTO GTP parameter that asks for the same thing, e.g. "Name of manufacturer" and
+"Manufacturer", "Max. DC resistance of conductor at 20 °C" and "Maximum DC resistance at 20 deg C". A pair must be the same
+quantity of the same part of the cable: the messenger wire's conductor is not the phase conductor, insulation thickness is not
+sheath thickness. Each AUTO parameter is used once at most. Leave out any parameter with no clear partner.
+
+<real>
+${list(real)}
+</real>
+
+<auto>
+${list(auto)}
+</auto>`,
+      }],
+      output_config: { effort: "low", format: zodOutputFormat(pairs) },
+    })
+    .finalMessage();
+  if (message.stop_reason === "refusal" || message.stop_reason === "max_tokens") throw new Error(`The row pairing stopped early (${message.stop_reason}).`);
+  const out: Record<string, string> = {};
+  const used = new Set<number>();
+  for (const p of pairs.parse(JSON.parse(message.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""))).pairs) {
+    if (real[p.real] === undefined || auto[p.auto] === undefined || used.has(p.auto)) continue; // an index the lists do not have is dropped
+    used.add(p.auto);
+    out[labelKey(real[p.real])] = labelKey(auto[p.auto]);
+  }
+  return out;
 }

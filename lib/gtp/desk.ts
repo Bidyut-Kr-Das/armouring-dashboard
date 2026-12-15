@@ -10,9 +10,9 @@ import { GTP_RUN_STALE_MINUTES } from "../tables/defs-gtp.ts";
 import { GTP_FILE_MAX_BYTES, isExcelName, isGtpFilePath, parseGtpFilePath } from "./files.ts";
 import type { GenerateResult, GtpSource } from "./generate-for-record.ts";
 import { gtpEnv } from "./env.ts";
-import { compareGtp, realGtpRows, type CompareSummary } from "./compare.ts";
+import { compareGtp, labelKey, realGtpRows, type CompareSummary } from "./compare.ts";
 import { docxBlocks, DOCX_MAX_BYTES, type DocxBlock } from "./preview.ts";
-import { readAnyGtp } from "./read-any.ts";
+import { pairLabels, readAnyGtp } from "./read-any.ts";
 import { isSheetFile, xlsxBlocks } from "./xlsx.ts";
 
 export type GtpUser = { email?: string | null; name?: string | null; role?: string | null } | null | undefined;
@@ -187,6 +187,7 @@ export async function runCompare(
   body: Record<string, unknown>,
   load: (fileId: string, maxBytes: number) => Promise<Uint8Array | null>,
   readAny: (name: string, bytes: Uint8Array) => Promise<DocxBlock[]> = readAnyGtp,
+  pair: (real: string[], auto: string[]) => Promise<Record<string, string>> = pairLabels,
 ): Promise<{ ok: true; compare: GtpCompare } | Fail> {
   const no = writeBlock(user);
   if (no) return no;
@@ -209,7 +210,24 @@ export async function runCompare(
     return fail(`This file could not be read.${e instanceof Error && e.message ? ` ${e.message}` : ""}`, 422);
   }
   if (!real.length) return fail("No GTP table was found in this file: it needs a table with a Description column and a Required, Offered or Guaranteed value column.", 422);
-  const { rows, summary } = compareGtp(real, typeof run.result === "string" ? JSON.parse(run.result) : run.result);
+  const draft = typeof run.result === "string" ? JSON.parse(run.result) : run.result;
+  // Labels worded differently on the two sides ("Name of manufacturer" / "Manufacturer") are paired by the AI; only the
+  // labels without an exact partner are sent. If that fails the comparison still runs, on exact labels, and says so.
+  const autoLabels: string[] = (Array.isArray(draft?.items) ? draft.items : []).flatMap((i: { values?: { particulars?: unknown }[] }) => (Array.isArray(i?.values) ? i.values : []).map((v) => String(v?.particulars ?? "")));
+  const autoKeys = new Set(autoLabels.map(labelKey));
+  const realKeys = new Set(real.map((r) => labelKey(r.description)));
+  const realOpen = [...new Set(real.map((r) => r.description))].filter((d) => !autoKeys.has(labelKey(d)));
+  const autoOpen = [...new Set(autoLabels)].filter((d) => d && !realKeys.has(labelKey(d)));
+  let aliases: Record<string, string> = {};
+  let pairNote = "";
+  try {
+    aliases = realOpen.length && autoOpen.length ? await pair(realOpen, autoOpen) : {};
+  } catch (e) {
+    console.error("[GTP] compare: row pairing:", e);
+    pairNote = "Rows worded differently could not be paired this time: only rows with the same wording are compared. Compare again to retry.";
+  }
+  const { rows, summary } = compareGtp(real, draft, aliases);
+  if (pairNote) summary.notes.unshift(pairNote);
   await db.query(
     `INSERT INTO gtp_compare ("id", "recordId", "fileId", "fileName", "runId", "summary", "rows", "createdBy", "createdAt") VALUES (${NEW_ID}, $1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, ${UTC_NOW})`,
     [recordId, fileId, name, run.id, json(summary), json(rows), user!.email],
