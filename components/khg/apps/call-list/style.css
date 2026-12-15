@@ -1,0 +1,70 @@
+/*
+ * Vendor call list – the <style> block of reference/khg-apps/call-list.html, copied as it is and scoped under
+ * .khg-calllist (docs/khg-apps-rules.md section 7). Light mode only. Not converted to the dashboard theme.
+ * Changes from the source, nothing else:
+ *   :root and body        → .khg-calllist
+ *   header, main          → .khg-calllist > header, .khg-calllist > .main (the dashboard already has the page's <main>)
+ *   Geist                 → var(--font-khg-calllist) (the same Geist 400/500/700, loaded by next/font on the wrapper)
+ */
+
+/* Browser defaults the source relies on, which the dashboard's global CSS resets. :where() keeps them weaker than
+   every rule copied below. */
+.khg-calllist :where(h1,h2,h3){font-weight:700;text-wrap:wrap}
+.khg-calllist :where(p){margin:1em 0}
+.khg-calllist :where(a){color:LinkText;text-decoration:underline}
+.khg-calllist :where(button){cursor:default}
+.khg-calllist :where(summary){list-style:disclosure-closed inside}
+.khg-calllist :where(details[open] > summary){list-style-type:disclosure-open}
+.khg-calllist :where(summary)::-webkit-details-marker{display:revert}
+.khg-calllist :where(textarea){resize:both}
+.khg-calllist ::placeholder{color:darkgray;opacity:1}
+.khg-calllist :where(*){accent-color:auto;caret-color:auto;scrollbar-width:auto;scrollbar-color:auto}
+.khg-calllist :focus-visible{outline:auto;outline-offset:0}
+
+/* ── the source, scoped ── */
+.khg-calllist{color-scheme:light;--bg:#f2f4f7;--card:#fff;--ink:#0b0b0c;--mute:#5b5f66;--line:#d3d5d9;--acc:#ff4f00;--ok:#1f8a4c;--warn:#c77700}
+.khg-calllist,.khg-calllist *{box-sizing:border-box;min-width:0}
+.khg-calllist{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--font-khg-calllist),system-ui,sans-serif}
+.khg-calllist > header,.khg-calllist > .main{max-width:900px;margin:0 auto;padding:16px max(14px,4vw) 0}
+.khg-calllist > .main{padding-bottom:80px}
+.khg-calllist h1{font-size:clamp(26px,6vw,36px);line-height:1.1;margin:0 0 4px}
+.khg-calllist .sub{color:var(--mute);font-size:14px;margin:0}
+.khg-calllist .state{color:var(--mute);font-size:14px;margin:8px 0}
+.khg-calllist .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.khg-calllist input,.khg-calllist select,.khg-calllist textarea{font:inherit;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+.khg-calllist .chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
+.khg-calllist .chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font:500 14px var(--font-khg-calllist),system-ui,sans-serif;color:var(--ink);cursor:pointer}
+.khg-calllist .chip[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.khg-calllist .big{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:6px 0 12px}
+.khg-calllist .big div{background:var(--card);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--mute);border-left:5px solid #9aa6b2}
+.khg-calllist .big div.hot{border-left-color:var(--acc)}.khg-calllist .big div.ok{border-left-color:var(--ok)}
+.khg-calllist .big strong{display:block;font-size:28px;line-height:1.05;color:var(--ink)}
+.khg-calllist .card{background:var(--card);border-radius:14px;padding:14px;margin:0 0 12px;box-shadow:0 1px 3px rgba(0,0,0,.08);border-left:6px solid var(--acc)}
+.khg-calllist .card.done{border-left-color:var(--ok);opacity:.75}
+.khg-calllist .card.nophone{border-left-color:var(--warn)}
+.khg-calllist .tag{display:inline-block;font-size:12px;font-weight:700;background:#eef0f3;border-radius:6px;padding:2px 8px;margin:0 6px 4px 0}
+.khg-calllist .card h2{margin:2px 0 2px;font-size:19px;line-height:1.25}
+.khg-calllist .why{font-size:14px;color:var(--warn);font-weight:600;margin:2px 0 8px}
+.khg-calllist .ph{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.khg-calllist a.call{display:inline-block;background:var(--ok);color:#fff;text-decoration:none;font-weight:700;border-radius:10px;padding:9px 14px}
+.khg-calllist .ref{background:#f7f8fa;border-radius:10px;padding:10px 12px;font-size:14px;margin:8px 0}
+.khg-calllist .ref b{display:block;font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.khg-calllist details{margin:6px 0}.khg-calllist summary{cursor:pointer;font-weight:600;font-size:14px}
+.khg-calllist .say{font-size:15px;background:#fff8f3;border:1px dashed #f3b08a;border-radius:10px;padding:10px 12px;margin-top:6px}
+.khg-calllist .res{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.khg-calllist .res button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 10px;font:500 14px var(--font-khg-calllist),system-ui,sans-serif;color:var(--ink)}
+.khg-calllist .res button.sel{background:var(--ink);color:#fff}
+.khg-calllist .form{display:grid;gap:8px;margin-top:10px;background:#f7f8fa;border-radius:10px;padding:10px}
+.khg-calllist .btn{border:0;background:var(--acc);color:#fff;font:700 15px var(--font-khg-calllist),system-ui,sans-serif;border-radius:10px;padding:10px 14px}
+.khg-calllist .btn.g{background:#e6e8ec;color:var(--ink)}
+.khg-calllist .last{font-size:13px;color:var(--mute)}
+.khg-calllist h3{margin:18px 0 8px;font-size:17px}
+.khg-calllist button:focus-visible,.khg-calllist input:focus-visible,.khg-calllist a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.khg-calllist .tabs{display:flex;gap:6px;margin:8px 0 12px;border-bottom:2px solid var(--line)}
+.khg-calllist .tabs button{border:0;background:none;font:700 15px var(--font-khg-calllist),system-ui,sans-serif;color:var(--mute);padding:8px 12px;border-bottom:3px solid transparent;margin-bottom:-2px;cursor:pointer}
+.khg-calllist .tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--acc)}
+.khg-calllist .tw{overflow-x:auto;background:var(--card);border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.khg-calllist table.t{border-collapse:collapse;width:100%;font-size:14px}
+.khg-calllist table.t th,.khg-calllist table.t td{padding:8px 10px;border-bottom:1px solid #eceef1;text-align:left;vertical-align:top}
+.khg-calllist table.t th{background:#f7f8fa;font-size:12px;text-transform:uppercase;letter-spacing:.03em;color:var(--mute);white-space:nowrap}
+.khg-calllist .err{color:#b42318;font-weight:600;font-size:14px;margin:0}
