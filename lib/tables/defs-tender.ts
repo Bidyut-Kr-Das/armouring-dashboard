@@ -185,7 +185,7 @@ export const TENDER_TABLES = {
     name: "tq-enquiries",
     title: "Enquiries",
     source: () => Prisma.sql`(
-      SELECT btrim(e.docket_no) AS "docketNumber", ${ymd("e.enquiry_date")} AS "enquiryDate", nullif(btrim(e.party_name), '') AS "partyName",
+      SELECT btrim(e.docket_no) AS "docketNumber", ${ymd("e.enquiry_date")} AS "enquiryDate", to_char(e.enquiry_date, 'DD Mon YYYY') AS "enquiryDateShort", nullif(btrim(e.party_name), '') AS "partyName",
              nullif(btrim(e.utility), '') AS "utility", nullif(btrim(e.quotation_no), '') AS "quotationNumber", t."contractNo" AS "contractNo",
              -- laser-tender app/page.tsx:100-111,157-163: a contract makes it "Awarded", whatever was set.
              CASE WHEN nullif(btrim(t."contractNo"), '') IS NOT NULL THEN 'Awarded' ELSE nullif(btrim(t."LostStillScope"), '') END AS "lostStillScope", ${ymd("e.quotation_date")} AS "quotationDate", nullif(btrim(e.account_holder), '') AS "accountHolder",
@@ -242,9 +242,10 @@ export const TENDER_TABLES = {
         FROM enquiry_item i WHERE i.docket_no = e.docket_no AND i.deleted_at IS NULL) il ON true
       WHERE e.deleted_at IS NULL) t`,
     columns: [
-      dayCol("enquiryDate", "Enquiry Date"),
+      // Docket number and enquiry date in one column (Puja, 15-Dec-26): the date small under the docket (and its parallel docket).
+      text("docketNumber", "Docket Number / Enquiry Date", { copy: true, note: "enquiryDateShort" }),
+      { key: "enquiryDate", label: "Enquiry Date", kind: "day", hidden: true }, { key: "enquiryDateShort", label: "Enquiry date", kind: "text", hidden: true },
       text("partyName", "Party Name", { copy: true }),
-      text("docketNumber", "Docket Number", { copy: true }),
       text("stage", "Stage", { search: false, tones: { Quoted: "good", "Costed, not quoted": "accent", "Not costed": "warning" } }),
       text("utility", "Location / Utility"),
       { key: "contractNo", label: "Contract Number", kind: "text", hidden: true }, // not required on the list (Puja, 15-Dec-26)
