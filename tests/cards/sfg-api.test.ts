@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readSfgApi } from "../../lib/cards/clone.ts";
 
 const API = "http://api.test/";
-const CLONE = "http://clone.test/";
 
 function serve(routes: Record<string, unknown>) {
   const calls: string[] = [];
@@ -27,21 +26,11 @@ describe("SFG Data API source", () => {
     [`${API}ed-prod/sums`]: { cfg: { KHARAGPUR: true }, sums: [] },
     [`${API}load-splits`]: { splits: { k: [] } },
   };
-  const clone = { [`${CLONE}data/ed-prod_sums.json`]: { cfg: { KHARAGPUR: false }, sums: [] }, [`${CLONE}data/load-splits.json`]: { splits: {} } };
   const without = (r: Record<string, unknown>, ...ks: string[]) => Object.fromEntries(Object.entries(r).filter(([k]) => !ks.includes(k)));
-
-  it("reads ED sums and split lines from the API's own routes, the clone only when the API cannot give them", async () => {
-    serve({ ...routes, ...clone });
-    expect((await readSfgApi(API, CLONE, "")).ed.cfg.KHARAGPUR).toBe(true);
-    serve({ ...without(routes, `${API}ed-prod/sums`, `${API}load-splits`), ...clone });
-    const c = await readSfgApi(API, CLONE, "");
-    expect(c.ed.cfg.KHARAGPUR).toBe(false);
-    expect(c.splits).toEqual({});
-  });
 
   it("reads the five tables from the API and the feed load time in IST", async () => {
     const calls = serve(routes);
-    const c = await readSfgApi(API, CLONE, "");
+    const c = await readSfgApi(API, "");
     expect(c.pulledAt).toBe("2026-11-30 16:22 IST");
     expect(c.feed[0].PORD_NO).toBe("P726Y-00299");
     expect(c.rmStock).toHaveLength(1);
@@ -54,12 +43,12 @@ describe("SFG Data API source", () => {
   it("asks the API to sync first when a key is set, and still reads when that fails", async () => {
     const calls = serve(routes);
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await readSfgApi(API, CLONE, "k");
+    await readSfgApi(API, "k");
     expect(calls[0]).toBe(`POST ${API}api/scheduler/sfg-sync`);
   });
 
-  it("refuses to read when neither the API nor the clone gives ED sums, so done qty is never short", async () => {
+  it("refuses to read when the API does not give ED sums, so done qty is never short (no other source)", async () => {
     serve(without(routes, `${API}ed-prod/sums`));
-    await expect(readSfgApi(API, undefined, "")).rejects.toThrow(/ed-prod\/sums: HTTP 404, and no SFG_CLONE_URL/);
+    await expect(readSfgApi(API, "")).rejects.toThrow(/ed-prod\/sums: HTTP 404/);
   });
 });

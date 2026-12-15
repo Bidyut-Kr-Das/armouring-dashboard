@@ -6,7 +6,7 @@
    Restyled to the dashboard design system (user, 15-Dec-26: "as per our design system, do not change structure layout,
    just the cards, colours, tabs"): the colour variables map to app/v3.css tokens, cards are surface boxes with a hairline,
    badges are soft tints (never a solid fill), figures are title size, the bottom nav is the page's tab row at the top.
-   Markup and layout unchanged. */
+   Markup and layout unchanged. The card bars keep the app's own colours (user, 15-Dec-26). */
 
 /* The source page had no CSS reset. The dashboard has one (Tailwind preflight, globals.css), so the browser's own
    look of these elements is put back first; the app's rules below then apply as they did in the source. */
@@ -37,9 +37,9 @@ div.khg-capital :where(:focus-visible):not(:where(.kc-table,.kc-table *)){outlin
 .khg-capital .rfq p:not(:where(.kc-table,.kc-table *)){margin:0 0 12px;color:var(--mute);font-size:14px}
 .khg-capital .scale:not(:where(.kc-table,.kc-table *)){display:grid;gap:6px}
 .khg-capital .bar:not(:where(.kc-table,.kc-table *)){display:grid;grid-template-columns:7.5em minmax(0,1fr) 3em;align-items:center;gap:8px;font-size:14px}
-.khg-capital .track:not(:where(.kc-table,.kc-table *)){height:8px;background:var(--sunken);border-radius:999px;overflow:hidden}
-.khg-capital .fill:not(:where(.kc-table,.kc-table *)){height:100%;background:var(--ink-3)}
-.khg-capital .fill.o:not(:where(.kc-table,.kc-table *)){background:var(--acc)}
+.khg-capital .track:not(:where(.kc-table,.kc-table *)){height:12px;background:var(--sunken);border-radius:6px;overflow:hidden}
+.khg-capital .fill:not(:where(.kc-table,.kc-table *)){height:100%;background:#0b0b0c}
+.khg-capital .fill.o:not(:where(.kc-table,.kc-table *)){background:#ff4f00}
 .khg-capital .bar b:not(:where(.kc-table,.kc-table *)){text-align:right}
 .khg-capital .big:not(:where(.kc-table,.kc-table *)){display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin:4px 0 16px}
 .khg-capital .big div:not(:where(.kc-table,.kc-table *)){font-size:12px;color:var(--mute);background:var(--card);border-radius:var(--r-card);padding:14px 16px;box-shadow:var(--card-edge)}

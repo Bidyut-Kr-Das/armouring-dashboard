@@ -17,10 +17,13 @@ let memo: { key: string; value: HtLoad } | null = null;
  * Worked out per request from small reads; the same inputs give the same plan, kept until any of them changes. `d0`:
  * the first plan day (default the plant's today); a card made again on the same data keeps the day of that data.
  */
-export async function loadHtPlan(now = new Date(), d0Of?: string): Promise<HtLoad> {
+export async function loadHtPlan(now = new Date(), d0Of?: string, at?: Date): Promise<HtLoad> {
   const db = dbFor("dhulagori");
   const [inp, appLots, appOrders, counts, sheetRow, trRow] = await Promise.all([
-    db.setting.findUnique({ where: { key: PP_HT_INPUT }, select: { value: true, updatedAt: true } }),
+    // `at`: the HT input in force then (the newest stored read taken at or before it), else the latest.
+    at
+      ? db.sourceSnapshot.findFirst({ where: { takenAt: { lte: at } }, orderBy: { takenAt: "desc" }, select: { data: true, takenAt: true } }).then((s) => s && { value: s.data, updatedAt: s.takenAt })
+      : db.setting.findUnique({ where: { key: PP_HT_INPUT }, select: { value: true, updatedAt: true } }),
     db.kgpLot.findMany({ select: { lotNo: true, runOrder: true, approvedByMd: true } }),
     db.kgpOrder.findMany({ select: { prodOrder: true, lotNo: true, runOrderInLot: true } }),
     ppCounts(db),

@@ -186,7 +186,7 @@ async function sync(db: PrismaClient, now: Date, read: () => Promise<Grids>, tri
     return null;
   });
   // The sheets no longer give order lines (S8 dropped): without the clone there is nothing to plan from.
-  if (!old && !clone && !grids.lines.length) throw new Error("Cards not built: SFG could not be read (SFG_DATA_API_URL / SFG_CLONE_URL). See SFG on the Connectors page.");
+  if (!old && !clone && !grids.lines.length) throw new Error("Cards not built: SFG could not be read (SFG_DATA_API_URL). See SFG on the Connectors page.");
   // Club & Run only: the 18-hour rule is not applied; the issue still carries the true SFG pull time.
   const pull = old ? { pulledAt: last!.sfgPulledAt ?? "", problem: null } : pullCheck(clone?.pulledAt ?? grids.readme, now);
   const sheet = parseSources(grids);

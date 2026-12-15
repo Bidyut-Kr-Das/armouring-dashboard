@@ -4,6 +4,7 @@
 // and stage on what the stage before finished up to the day before (J2). Long runs on CCV Line, Sioplass-01 and
 // Sioplass Line 2 (E5). Core made at Kharagpur is not planned here and is taken as available (E2, J4). A stage whose
 // machine or rate is to confirm is not planned and is listed with its code.
+import { createHash } from "node:crypto";
 import type { PrismaClient } from "../generated/prisma/client.ts";
 import { addDays } from "../cards/calendar.ts";
 import { doneOf, lineKey, stageOf, type Clone } from "../cards/clone.ts";
@@ -69,13 +70,22 @@ export function htInputFromClone(c: Clone): HtInput {
   return { pulledAt: c.pulledAt, orders: orders.sort((a, b) => (a.prodOrder < b.prodOrder ? -1 : 1)) };
 }
 
-export async function storeHtInput(db: Pick<PrismaClient, "setting">, input: HtInput) {
-  const value = JSON.parse(JSON.stringify(input));
+/**
+ * Stores the HT input, and keeps every read as a snapshot so a card can be made "as of a date & time" (as Kharagpur's
+ * source_snapshots): the same data as the newest snapshot only moves its last_seen_at.
+ */
+export async function storeHtInput(db: Pick<PrismaClient, "setting" | "sourceSnapshot">, input: HtInput) {
+  const json = JSON.stringify(input);
+  const value = JSON.parse(json);
   await db.setting.upsert({
     where: { key: PP_HT_INPUT },
     create: { key: PP_HT_INPUT, value, description: "Poly Park HT cable orders from SFG: stage lines, done, HOD and BOM (HT plan input, MD rules 12-Dec-26)", updatedBy: "sync" },
     update: { value, updatedBy: "sync" },
   });
+  const fingerprint = createHash("sha256").update(json).digest("hex");
+  const last = await db.sourceSnapshot.findFirst({ orderBy: { takenAt: "desc" }, select: { id: true, fingerprint: true } });
+  if (last?.fingerprint === fingerprint) await db.sourceSnapshot.update({ where: { id: last.id }, data: { lastSeenAt: new Date() } });
+  else await db.sourceSnapshot.create({ data: { trigger: "sync", sfgPulledAt: input.pulledAt ?? null, fingerprint, data: value } });
 }
 
 export type PlanLot = { lotNo: string; runOrder: number; approvedByMd: boolean };

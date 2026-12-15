@@ -16,7 +16,7 @@ for (const f of [".env.local", ".env"]) {
   } catch {}
 }
 const c = await readSfg();
-if (!c) throw new Error("Set SFG_DATA_API_URL (or SFG_CLONE_URL) in .env");
+if (!c) throw new Error("Set SFG_DATA_API_URL in .env");
 if (process.argv.includes("--dry")) {
   const t = polyParkTables(c);
   console.log({ pulledAt: c.pulledAt, orders: t.orders.length, approved: t.orders.filter((o) => o.approved).length, lines: t.lines.length, bomLines: t.bom.length, leftOut: t.left });
