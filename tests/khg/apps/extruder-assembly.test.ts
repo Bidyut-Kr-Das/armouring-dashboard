@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { records, type LiveRead } from "../../../lib/khg/live.ts";
 import {
   AF, IF, NF, activitiesOf, dataOf, doneOf, filterActs, filterItems, filterNotes, filtersOf, gatesOf, gcClass, itemColour, itemsOf, linkedNotes,
-  messageOf, newNoteId, noteColour, noteCount, noteIds, noteTagText, notesOf, pctOf, peopleOf, phaseTag, ragClass, sheetDate, stClass, vendorsDiscussed,
+  messageOf, noteColour, noteCount, noteIds, noteTagText, notesOf, pctOf, peopleOf, phaseTag, ragClass, sheetDate, stClass, vendorsDiscussed,
 } from "../../../lib/khg/apps/extruder-assembly.ts";
 
 const TRACKER_HEAD = [
@@ -195,11 +195,6 @@ describe("extruder assembly: filters", () => {
 });
 
 describe("extruder assembly: new note sheet", () => {
-  it("next note id as the app shows it", () => {
-    expect(newNoteId(0)).toBe("D01");
-    expect(newNoteId(3)).toBe("D04");
-    expect(newNoteId(11)).toBe("D12");
-  });
   it("today as the sheet stores dates, d-Mon-yy in IST", () => {
     expect(sheetDate(new Date("2026-12-15T04:35:00Z"))).toBe("15-Dec-26");
     expect(sheetDate(new Date("2026-12-04T20:00:00Z"))).toBe("5-Dec-26"); // 01:30 IST next day

@@ -22,8 +22,8 @@ const figtree = Figtree({
 
 /**
  * Extruder assembly – the claude.ai app (reference/khg-apps/extruder-assembly.html) inside the dashboard, same look.
- * Read only: the EXTRUDER sheet live (Tracker, Items Required, Discussion Notes, Responsible Person Master); Save is
- * shown but switched off. A failed read shows the reader's reason line and the app with no rows.
+* The EXTRUDER sheet live (Tracker, Items Required, Discussion Notes, Responsible Person Master); Save writes
+ * the sheet (actions.ts). A failed read shows the reader's reason line and the app with no rows.
  */
 export default async function App() {
   const [read, perms] = await Promise.all([
