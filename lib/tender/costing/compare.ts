@@ -26,10 +26,19 @@ export function compareItem(ai: AiItem | undefined, team: TeamItem | undefined):
   // RMs: rate and weight differences, priced at the AI side's other figure so the parts add up (rate effect at team kg, kg effect at AI rate)
   const teamRms = new Map(team.rms.map((r) => [rmKey(r.name), r]));
   const seen = new Set<string>();
+  // The two sheets name some RMs differently ("AL-59" / "ALUMIMIUM ALLOY", "Galvanised Steel Flat Strip" / "STEEL STRIP 4*0.80 MM"):
+  // an RM left without a name match is paired with the other sheet's unmatched RM of the same weight (within 1 %).
+  const unmatchedTeam = () => [...teamRms].filter(([k]) => !seen.has(k) && !ai.rms.some((a) => rmKey(a.name) === k));
   for (const a of ai.rms) {
-    const k = rmKey(a.name), t = teamRms.get(k);
+    let k = rmKey(a.name), t = teamRms.get(k), alias = "";
+    if (!t) {
+      const pair = unmatchedTeam().find(([, x]) => x.kg > 0 && Math.abs(x.kg - a.kg) / x.kg <= 0.01);
+      if (pair) { [k, t] = pair; alias = ` (team: ${t.name})`; }
+    }
     if (!t) { reasons.push({ what: `${a.name}: only in the AI costing (${a.kg} kg/km at ${a.rate ?? "no rate"})`, rsPerKm: a.kg * (a.rate ?? 0) }); continue; }
     seen.add(k);
+    if (alias && a.rate != null && t.rate != null && Math.abs(a.rate - t.rate) > 0.005) { reasons.push({ what: `${a.name}${alias} rate ${a.rate} vs ${t.rate} Rs/kg`, rsPerKm: (a.rate - t.rate) * t.kg }); if (Math.abs(a.kg - t.kg) > 0.005) reasons.push({ what: `${a.name}${alias} weight ${a.kg} vs ${t.kg} kg/km`, rsPerKm: (a.kg - t.kg) * a.rate }); continue; }
+    if (alias) continue;
     if (a.rate != null && t.rate != null && Math.abs(a.rate - t.rate) > 0.005) reasons.push({ what: `${a.name} rate ${a.rate} vs ${t.rate} Rs/kg`, rsPerKm: (a.rate - t.rate) * t.kg });
     if (Math.abs(a.kg - t.kg) > 0.005) reasons.push({ what: `${a.name} weight ${a.kg} vs ${t.kg} kg/km`, rsPerKm: (a.kg - t.kg) * (a.rate ?? t.rate ?? 0) });
   }

@@ -29,6 +29,14 @@ describe("costing team sheet vs AI costing (Puja, 15-Dec-26)", () => {
     expect(cmp.summary).toContain("AI 2,05,000 vs team 1,97,080");
     expect(cmp.maxAbsDiffPct).toBeCloseTo(0.0402, 3);
   });
+  it("pairs RMs the two sheets name differently by their weight", () => {
+    const ai: AiItem = { itCode: "IT001", itemCode: "FA2900008", erpName: "X", priceExGst: 200000, exWorks: 200000, rmCost: 0, drumPerKm: 4437, freight: 0,
+      pct: { extra: 0, mfg: 0.25, prof: 0, intt: 0.03, insp: 0.01, ttr: 0 },
+      rms: [{ name: "AL-59", kg: 273, rate: 323 }, { name: "Extruded semiconductive", kg: 46, rate: 235 }, { name: "HT-XLPE", kg: 123, rate: 171 }, { name: "UV & Track Resistant XLPE", kg: 92, rate: 270 }, { name: "Water Tight Compound", kg: 16, rate: 190 }] };
+    const r = compareCosting([ai], team.items).items[0].reasons;
+    expect(r[0].what).toBe("AL-59 (team: ALUMIMIUM ALLOY) rate 323 vs 320.28 Rs/kg");
+    expect(r.some((x) => x.what.includes("only in"))).toBe(false);
+  });
   it("lists lines found on one side only", () => {
     const cmp = compareCosting([], team.items);
     expect(cmp.items[0].note).toContain("team sheet only");

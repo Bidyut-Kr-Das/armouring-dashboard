@@ -65,7 +65,7 @@ export async function compareCostings(db: Db, opts: { today: string; days?: numb
        FROM enquiry e JOIN ai ON ai.docket_no = e.docket_no JOIN team ON team.docket = upper(btrim(e.docket_no))
        LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
       WHERE e.deleted_at IS NULL AND e.enquiry_date >= $1::date - $2::int
-        AND ($3 OR cc.docket_no IS NULL OR cc.status = 'error' OR cc.ai_run_id IS DISTINCT FROM ai.id OR cc.team_link IS DISTINCT FROM team.link)
+        AND ($3 OR cc.docket_no IS NULL OR cc.status = 'error' OR cc.compared_at < now() - interval '30 minutes' OR cc.ai_run_id IS DISTINCT FROM ai.id OR cc.team_link IS DISTINCT FROM team.link)
       ORDER BY e.enquiry_date DESC LIMIT $4`, [opts.today, opts.days ?? 30, !!opts.force, opts.limit ?? 200])).rows;
   const out: CompareRun = { compared: 0, errors: [], skipped: 0 };
   for (const t of todo) {
