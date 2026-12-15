@@ -214,6 +214,8 @@ export type ServerDataTableProps = {
   plant?: string;
   /** A row click opens `${path}/<the row's `key` value>` (e.g. an enquiry's docket page). */
   rowLink?: { path: string; key: string };
+  /** A row click tells the page: a window CustomEvent of this name with the row as `detail` (e.g. select it on a drawing). */
+  rowEvent?: string;
 };
 
 /**
@@ -236,6 +238,7 @@ export function ServerDataTable({
   start,
   plant,
   rowLink,
+  rowEvent,
   edit,
   cells,
   rowActions,
@@ -384,7 +387,13 @@ export function ServerDataTable({
       )}
       <DataTable<Row>
         caption={title}
-        onRowClick={rowLink && ((r) => r[rowLink.key] != null && r[rowLink.key] !== "" && router.push(`${rowLink.path}/${encodeURIComponent(String(r[rowLink.key]))}`))}
+        onRowClick={
+          rowLink
+            ? (r) => r[rowLink.key] != null && r[rowLink.key] !== "" && router.push(`${rowLink.path}/${encodeURIComponent(String(r[rowLink.key]))}`)
+            : rowEvent
+              ? (r) => window.dispatchEvent(new CustomEvent(rowEvent, { detail: r }))
+              : undefined
+        }
         columns={tableColumns}
         rows={rows}
         getRowId={(r, i) => (edit ? String(r[edit.key]) : String(i))}

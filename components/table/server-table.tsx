@@ -18,6 +18,8 @@ export type TableOptions = Which & {
   plant?: string;
   /** A row click opens `${path}/<row[key]>`. */
   rowLink?: { path: string; key: string };
+  /** A row click sends a window CustomEvent of this name with the row as `detail` (the page's own client part listens). */
+  rowEvent?: string;
 };
 
 /** Page 1 of a TABLES table for one starting view: the same for every viewer, so it is cached until the data changes. */
@@ -71,6 +73,7 @@ export async function tableProps(o: TableOptions): Promise<ServerDataTableProps>
     start,
     plant: o.plant ?? o.machineCode.toLowerCase(),
     ...(o.rowLink && { rowLink: o.rowLink }),
+    ...(o.rowEvent && { rowEvent: o.rowEvent }),
   };
 }
 
