@@ -130,7 +130,7 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
               Compared {new Date(stored.createdAt).toLocaleString()} by {stored.createdBy || "unknown"} · {stored.fileName} against the newest AUTO GTP draft of that time.
               {stored.stale && " A newer AUTO GTP draft has been made since: compare again to see it."}
             </p>
-            {(summary.notes ?? []).map((note) => (
+            {(summary.notes ?? []).filter((note) => !/^(AUTO.s note: )?AI usage:/i.test(note)).map((note) => (
               <p key={note} className={plain}>
                 {note}
               </p>

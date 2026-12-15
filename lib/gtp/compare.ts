@@ -112,6 +112,8 @@ export type CompareSummary = { rows: number; counts: Record<Result, number>; rea
 /** The stored draft is JSON written by an earlier run: every field is read as it may be missing. */
 type DraftValue = { particulars?: unknown; unit?: unknown; value?: unknown; sourceType?: unknown; sourceRef?: unknown; status?: unknown; flag?: unknown };
 type DraftItem = { title?: unknown; flags?: unknown; values?: unknown };
+/** The run's own "AI usage: … tokens, about $…" note (lib/gtp/auto/run.ts): kept in the draft, not shown in a comparison. */
+export const COST_NOTE = /^(AUTO's note: )?AI usage:/i;
 export type Draft = { items?: unknown; skipped?: unknown; notes?: unknown } | null | undefined;
 const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]).filter((x) => x && typeof x === "object") : []);
 
@@ -238,7 +240,8 @@ export function compareGtp(real: RealRow[], draft: Draft): { rows: CompareRow[];
   const notes = [
     ...(real.length && real.every((r) => !r.offered) ? [BLANK_FORMAT_NOTE] : real.some((r) => !r.offered) ? ["AUTO is compared with the Real GTP's offered value where it has one, otherwise with the required value."] : []),
     ...items.filter((i) => i.flags.length).map((i) => `AUTO's check on ${i.title || "an item"}: ${i.flags.join("; ")}.`),
-    ...draftNotes.map(clean).filter(Boolean).map((n) => `AUTO's note: ${n}`),
+    // what a run cost is not a reason for a mismatch (user, 15-Dec-26)
+    ...draftNotes.map(clean).filter((n) => n && !COST_NOTE.test(n)).map((n) => `AUTO's note: ${n}`),
   ].slice(0, 12);
   return { rows, summary: { rows: rows.length, counts, reasons, notes } };
 }
