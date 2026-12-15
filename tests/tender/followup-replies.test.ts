@@ -28,16 +28,16 @@ it("readReplies: the reply after the ask is judged and saved once; older, own an
   };
   const msgs = [
     rec("m0", "919830600932@s.whatsapp.net", "old message", "2026-12-15T09:59:00Z"),
-    rec("m1", "919830600932@s.whatsapp.net", "Quotation sent", "2026-12-15T10:05:00Z"),
+    rec("m1", "919830600932@s.whatsapp.net", "Quotation sent on 12 Dec, client reviewing", "2026-12-15T10:05:00Z"),
     rec("m2", "919830600932@s.whatsapp.net", "the bot's own", "2026-12-15T10:06:00Z", true),
     rec("m3", "919999999999@s.whatsapp.net", "someone else", "2026-12-15T10:07:00Z"),
     rec("m4", "120363431318894759@g.us", "a group", "2026-12-15T10:08:00Z"),
   ];
   const out = await readReplies(d, queue(msgs));
   expect(out.answered).toHaveLength(1);
-  expect(judged).toEqual(["Quotation sent"]);
-  expect(saved).toEqual(["ENQ-1 status=Quotation sent"]);
+  expect(judged).toEqual(["Quotation sent on 12 Dec, client reviewing"]);
+  expect(saved).toEqual(["ENQ-1 status=Quotation sent on 12 Dec, client reviewing"]); // their words, not the judge's "Quotation sent"
   const row = (await db.query(`SELECT state, reply_text, reply_message_id FROM enquiry_followup WHERE id = 'a1'`)).rows[0];
-  expect(row).toEqual({ state: "answered", reply_text: "Quotation sent", reply_message_id: "m1" });
+  expect(row).toEqual({ state: "answered", reply_text: "Quotation sent on 12 Dec, client reviewing", reply_message_id: "m1" });
   expect((await readReplies(d, queue([rec("m5", "919830600932@s.whatsapp.net", "another", "2026-12-15T10:30:00Z")]))).answered).toEqual([]); // ask answered: nothing waits for it
 });

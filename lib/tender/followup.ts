@@ -163,8 +163,8 @@ export async function handleReply(
   if (v.verdict === "no_reply") return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note };
 
   const actor = `${ask.person} (WhatsApp reply)`;
-  // Never an empty status: that would leave the docket due and ask it again.
-  const saves = [["status", (v.status?.trim() || reply).slice(0, MAX_TEXT)], ["reverseAuction", v.reverseAuction], ["lostStillScope", v.lostStillScope]] as const;
+  // Status = their reply as they wrote it (user, 15-Dec-26); the judge only fills Reverse Auction and Lost / Still Scope.
+  const saves = [["status", reply], ["reverseAuction", v.reverseAuction], ["lostStillScope", v.lostStillScope]] as const;
   for (const [field, value] of saves) {
     if (!value) continue;
     const r = await d.save(actor, ask.docket, field, value);
