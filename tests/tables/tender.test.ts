@@ -140,8 +140,11 @@ describe("enquiry list against the database (PGlite)", () => {
     expect(sheetRows(def.columns, page.rows).flat().join("|")).not.toContain("ENC1.");
     // laser-tender app/page.tsx:1073-1078: Tenders 2 (Tender, Laser Tender), Purchases 1, Unclassified 2 (Budgetary, blank), With Quotation 2 (" " is none)
     expect(page.stats).toEqual([
-      { label: "Total Records", value: 5 }, { label: "Tenders", value: 2, note: "incl. Laser Tender" }, { label: "Purchases", value: 1 },
-      { label: "Unclassified", value: 2, note: "Budgetary or blank type" }, { label: "With Quotation", value: 2 },
+      { label: "Total Records", value: 5, filter: { key: "tenderPurchase", values: [] } },
+      { label: "Tenders", value: 2, note: "incl. Laser Tender", filter: { key: "tenderPurchase", values: ["Laser Tender", "Tender"] } },
+      { label: "Purchases", value: 1, filter: { key: "tenderPurchase", values: ["Purchase"] } },
+      { label: "Unclassified", value: 2, note: "Budgetary or blank type", filter: { key: "tenderPurchase", values: ["Budgetary", "Bugetary", ""] } },
+      { label: "With Quotation", value: 2, filter: { key: "stage", values: ["Quoted"] } },
     ]);
     const tenders = await fetchRows(def, { ...defaultParams(def, "FLOW"), filters: { tenderPurchase: ["Tender"] } }, { client, since: new Date() });
     expect(tenders.stats?.map((s) => s.value)).toEqual([1, 1, 0, 0, 1]);

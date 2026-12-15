@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const MIGRATIONS = ["20261211120000_laser_tender_enquiry", "20261214120000_tender_assignee", "20261215130000_enquiry_followup", "20261215160000_app_docket_series", "20261215170000_pv_line_terms", "20261215180000_item_documents", "20261215200000_enquiry_followup_no_response", "20261215210000_pending_run", "20261215220000_status_suggestion", "20261215230000_offer_basis_firm", "20261215240000_costing_compare"];
+const MIGRATIONS = ["20261211120000_laser_tender_enquiry", "20261214120000_tender_assignee", "20261215130000_enquiry_followup", "20261215160000_app_docket_series", "20261215170000_pv_line_terms", "20261215180000_item_documents", "20261215200000_enquiry_followup_no_response", "20261215210000_pending_run", "20261215220000_status_suggestion", "20261215230000_offer_basis_firm", "20261215240000_costing_compare", "20261215250000_costing_drive_sheet"];
 
 export function schemaSql(): string {
   return MIGRATIONS.map((d) => fs.readFileSync(path.join(process.cwd(), "prisma", "migrations", d, "migration.sql"), "utf8")).join("\n");

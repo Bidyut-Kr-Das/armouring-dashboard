@@ -225,7 +225,7 @@ export const TENDER_TABLES = {
              coalesce(nullif(btrim(e.smartsheet_docket_no), ''),
                (SELECT a.docket_no FROM enquiry a WHERE a.smartsheet_docket_no = btrim(e.docket_no) AND a.deleted_at IS NULL LIMIT 1)) AS "parallelDocket",
              -- costing comparison (Puja, 15-Dec-26): the AI sheet, the costing team's sheet ("Cost" upload) and the differences with reasons
-             (SELECT '/api/costing-run/' || r.id || '/xlsx' FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCosting",
+             (SELECT '/api/costing-run/' || r.id || '/sheet' FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCosting",
              (SELECT 'Rev ' || r.revision || ', ' || to_char(r.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY') FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCostingNote",
              -- Why a docket has no AI costing (Puja, 15-Dec-26): the last pending run's reason, else not run yet.
              CASE WHEN EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no) THEN 'Costed'
@@ -310,11 +310,12 @@ export const TENDER_TABLES = {
     // laser-tender app/page.tsx:1073-1078,1090-1111: the type holds the word (so "Laser Tender" is a tender); Unclassified = the rest
     // (budgetary or blank), by subtraction as there. There over every enquiry; here over the rows that match, as every stats tile.
     stats: [
-      { label: "Total Records", sql: Prisma.sql`count(*)` },
-      { label: "Tenders", note: "incl. Laser Tender", sql: Prisma.sql`count(*) FILTER (WHERE "tenderPurchase" ILIKE '%tender%')` },
-      { label: "Purchases", sql: Prisma.sql`count(*) FILTER (WHERE "tenderPurchase" ILIKE '%purchase%')` },
-      { label: "Unclassified", note: "Budgetary or blank type", sql: Prisma.sql`count(*) - count(*) FILTER (WHERE "tenderPurchase" ILIKE '%tender%') - count(*) FILTER (WHERE "tenderPurchase" ILIKE '%purchase%')` },
-      { label: "With Quotation", sql: Prisma.sql`count(*) FILTER (WHERE "quotationNumber" <> '')` },
+      // A click on a figure filters the list (Puja, 15-Dec-26); Total Records clears those filters.
+      { label: "Total Records", sql: Prisma.sql`count(*)`, filter: { key: "tenderPurchase", values: [] } },
+      { label: "Tenders", note: "incl. Laser Tender", sql: Prisma.sql`count(*) FILTER (WHERE "tenderPurchase" ILIKE '%tender%')`, filter: { key: "tenderPurchase", values: ["Laser Tender", "Tender"] } },
+      { label: "Purchases", sql: Prisma.sql`count(*) FILTER (WHERE "tenderPurchase" ILIKE '%purchase%')`, filter: { key: "tenderPurchase", values: ["Purchase"] } },
+      { label: "Unclassified", note: "Budgetary or blank type", sql: Prisma.sql`count(*) - count(*) FILTER (WHERE "tenderPurchase" ILIKE '%tender%') - count(*) FILTER (WHERE "tenderPurchase" ILIKE '%purchase%')`, filter: { key: "tenderPurchase", values: ["Budgetary", "Bugetary", ""] } },
+      { label: "With Quotation", sql: Prisma.sql`count(*) FILTER (WHERE "quotationNumber" <> '')`, filter: { key: "stage", values: ["Quoted"] } },
     ],
   }),
   // app/enquiries/mails: one list, the page's views are the Status filter.
@@ -597,11 +598,13 @@ export const TENDER_TABLES = {
     title: "Quotation history",
     source: () => Prisma.sql`(
       SELECT e.quotation_no AS "quotationNo", ${ymd("e.quotation_date")} AS "quotationDate", e.docket_no AS "docket", e.party_name AS "party", e.utility,
-             e.account_holder AS "accountHolder", coalesce(f.fit, 'Capacity not recorded') AS "fit", f.schedule AS "fitSchedule"
+             e.account_holder AS "accountHolder", coalesce(f.fit, 'Capacity not recorded') AS "fit", f.schedule AS "fitSchedule",
+             nullif(btrim(e.enquiry_category), '') AS "enquiryType", ${ymd("e.enquiry_date")} AS "enquiryDate"
       FROM enquiry e LEFT JOIN (${Prisma.raw(docketFitSql("(now() AT TIME ZONE 'Asia/Kolkata')::date"))}) f ON f.docket_no = e.docket_no
       WHERE e.deleted_at IS NULL AND coalesce(btrim(e.quotation_no), '') <> '') t`,
     // Company interest (Puja, 15-Dec-26): the same colour as the item-schedule tiles, for the docket's best-fitting schedule.
-    columns: [text("quotationNo", "Quotation no.", { copy: true }), dayCol("quotationDate", "Quotation date"), text("docket", "Docket", { copy: true }), text("party", "Party", { copy: true }),
+    columns: [text("quotationNo", "Quotation no.", { copy: true }), dayCol("quotationDate", "Quotation date"), text("docket", "Docket", { copy: true }),
+      text("enquiryType", "Enquiry type", { search: false }), dayCol("enquiryDate", "Enquiry date"), text("party", "Party", { copy: true }),
       text("utility", "Utility"), text("accountHolder", "Account holder"),
       text("fit", "Company interest", { search: false, tones: FIT_TONES, note: "fitSchedule" }), { key: "fitSchedule", label: "Schedule (interest)", kind: "text", hidden: true }],
     defaultOrder: Prisma.sql`"quotationDate" DESC NULLS LAST`,

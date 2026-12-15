@@ -3,9 +3,19 @@ import { useRouter } from "next/navigation";
 
 export type QuickGroup = { key: string; label: string; current: string; options: { value: string; label: string; count?: number; href: string }[] };
 
-/** All quick filters in one row, each a dropdown (Puja, 15-Dec-26); a choice opens the list with that filter, the others kept. */
-export function QuickSelects({ groups }: { groups: QuickGroup[] }) {
+/** All quick filters in one row, each a dropdown (Puja, 15-Dec-26), then From / To of enquiry date and quotation date. */
+export function QuickSelects({ groups, path, dates, keep }: { groups: QuickGroup[]; path: string; dates: Record<string, string>; keep: Record<string, string> }) {
   const router = useRouter();
+  const setDate = (k: string, v: string) => {
+    const q = new URLSearchParams(keep);
+    for (const [dk, dv] of Object.entries({ ...dates, [k]: v })) if (dv) q.set(dk, dv);
+    const qs = q.toString();
+    router.push(qs ? `${path}?${qs}` : path);
+  };
+  const dateBox = (k: string) => (
+    <input type="date" value={dates[k] ?? ""} onChange={(e) => setDate(k, e.target.value)}
+      className={`h-8 rounded-sm border px-2 text-sm ${dates[k] ? "border-accent bg-accent-soft text-accent-ink" : "bg-surface text-ink"}`} />
+  );
   return (
     <div className="flex flex-wrap items-end gap-2">
       {groups.map((g) => (
@@ -21,6 +31,12 @@ export function QuickSelects({ groups }: { groups: QuickGroup[] }) {
             ))}
           </select>
         </label>
+      ))}
+      {([["Enquiry date", "eFrom", "eTo"], ["Quotation date", "qFrom", "qTo"]] as const).map(([label, from, to]) => (
+        <div key={label} className="grid gap-0.5 text-xs text-ink-2">
+          <span>{label} from / to</span>
+          <span className="flex items-center gap-1">{dateBox(from)}{dateBox(to)}</span>
+        </div>
       ))}
     </div>
   );

@@ -14,7 +14,7 @@ import { DataTable } from "./data-table";
 import { Button, cn, Dash, EditPencil, FIELD, Spinner } from "./ui";
 import type { ColumnFilterType, DataTableColumn, FilterOptions, FilterState } from "./types";
 
-type Page = { rows: Row[]; total: number; stats?: { label: string; value: number; note?: string }[] };
+type Page = { rows: Row[]; total: number; stats?: { label: string; value: number; note?: string; filter?: { key: string; values: readonly string[] } }[] };
 type State = Omit<TableParams, "machine">;
 type Facet = { options: FacetOption[]; hasMore: boolean; loading: boolean; failed: boolean; oq: string };
 
@@ -446,11 +446,29 @@ export function ServerDataTable({
       {stats && (
         // The table's own figures over the rows that match (e.g. Sales contract: laser-tender app/sales-contract/page.tsx:366-371).
         <div className="mb-3 grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2" role="status">
-          {stats.map((s) => (
-            <div key={s.label} className="rounded-md border border-line-2 bg-surface px-3 py-2">
-              <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
-            </div>
-          ))}
+          {stats.map((s) => {
+            // A figure with a filter is a button (Puja, 15-Dec-26): it filters the table, and the other figures follow (cascade).
+            const f = s.filter;
+            if (!f) return (
+              <div key={s.label} className="rounded-md border border-line-2 bg-surface px-3 py-2">
+                <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
+              </div>
+            );
+            const keys = [...new Set(stats.flatMap((x) => (x.filter ? [x.filter.key] : [])))];
+            const on = f.values.length > 0 && (state.filters[f.key] ?? []).join("\u0000") === [...f.values].join("\u0000");
+            const pick = () => setState((st) => {
+              const filters = { ...st.filters };
+              if (!f.values.length || on) for (const k of (f.values.length ? [f.key] : keys)) delete filters[k];
+              else filters[f.key] = [...f.values];
+              return { ...st, page: 1, filters };
+            });
+            return (
+              <button key={s.label} type="button" onClick={pick} aria-pressed={on}
+                className={cn("rounded-md border px-3 py-2 text-left hover:bg-hover", on ? "border-accent bg-accent-soft" : "border-line-2 bg-surface")}>
+                <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
+              </button>
+            );
+          })}
         </div>
       )}
       {belowStats && <div className="mb-3 grid gap-2">{belowStats}</div>}

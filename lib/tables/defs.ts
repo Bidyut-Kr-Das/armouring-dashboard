@@ -136,7 +136,9 @@ export type SqlTableDef = BaseDef & {
   /** Appended to every ORDER BY so paging is stable. Constant SQL. */
   tiebreak: Prisma.Sql;
   /** Figures over the rows that match (search and filters), shown as tiles above the table: an aggregate over `t`, constant SQL. */
-  stats?: readonly { label: string; sql: Prisma.Sql; /** A line under the figure. */ note?: string }[];
+  stats?: readonly { label: string; sql: Prisma.Sql; /** A line under the figure. */ note?: string;
+    /** A click on the figure filters the table: these values of this column (empty values = clear the columns of the other figures). */
+    filter?: { key: string; values: readonly string[] } }[];
 };
 
 export type RowsTableDef = BaseDef & {

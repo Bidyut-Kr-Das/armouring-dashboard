@@ -56,6 +56,8 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
     initialFilters: typeof status === "string" && status ? { status: [status] }
       : enquiries ? { ...(typeof allocatedTo === "string" ? { allocatedTo: [allocatedTo] } : {}), ...quickFilters(quick) } : undefined,
     rowLink: enquiries ? { path: "/enquiry/docket", key: "docketNumber" } : undefined,
+    // From / To of enquiry date and quotation date (Puja, 15-Dec-26), from the filter row above the list
+    initialRange: enquiries || page.table === "tq-quotations" ? dateRanges(sp) : undefined,
   };
   // Those who may edit edit in the rows, as in laser-tender's list; everyone else reads the same table.
   // "Draft costing" on the rows needs the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts): the admin, who may also edit.
@@ -70,6 +72,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
         updated={(await deskFreshness(db, page.table)) || undefined}
         actions={enquiries || mayEdit || mayWrite ? <>{enquiries && <Link href="/enquiry/schedules" className="press inline-flex h-8 items-center rounded-lg bg-surface px-3 text-md font-medium text-ink edge hover:bg-hover">Purchase by item schedule</Link>}{mayWrite && <NewEnquiry />}{mayEdit && <><RefreshButton /><AllocateButton /><JobButton label="Cost pending" busy="Costing…" run={costPendingAction} /><JobButton label="Compare costings" busy="Comparing…" run={compareCostingsAction} /></>}</> : undefined}
       >
+        {page.table === "tq-quotations" && <div className="mb-3"><DateBar path={`/${stage}/${slug}`} sp={sp} /></div>}
         {stage === "logistics" ? <LogisticsGate>{table}</LogisticsGate> : table}
       </FlowPage>
     </FlowFrame>
@@ -77,6 +80,17 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
 }
 
 const ALL = "*";
+
+const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+/** ?eFrom=&eTo= (enquiry date) and ?qFrom=&qTo= (quotation date) as the table's From / To bounds. */
+function dateRanges(sp: Record<string, string | string[] | undefined>) {
+  const r: Record<string, { ge?: string; le?: string }> = {};
+  for (const [key, from, to] of [["enquiryDate", "eFrom", "eTo"], ["quotationDate", "qFrom", "qTo"]] as const) {
+    const b = { ...(isDay(sp[from]) ? { ge: sp[from] as string } : {}), ...(isDay(sp[to]) ? { le: sp[to] as string } : {}) };
+    if (b.ge || b.le) r[key] = b;
+  }
+  return r;
+}
 
 // Quick filters under the list's figures (user, 15-Dec-26): badges, each group one URL key, each choice a table filter.
 const QUICK = [
@@ -133,7 +147,18 @@ async function QuickFilters({ path, sp, picks }: { path: string; sp: Record<stri
         options: [{ value: ALL, label: "All", href: href(g.key, null) }, ...opts.map((o) => ({ value: o.v, label: o.v || "Blank", count: o.n, href: href(g.key, o.v) }))] };
     }),
   ];
-  return <QuickSelects groups={groups} />;
+  return <QuickSelects groups={groups} path={path} {...dateParts(sp)} />;
+}
+
+function dateParts(sp: Record<string, string | string[] | undefined>) {
+  const dates = Object.fromEntries(["eFrom", "eTo", "qFrom", "qTo"].map((k) => [k, isDay(sp[k]) ? (sp[k] as string) : ""]));
+  const keep = Object.fromEntries(Object.entries(sp).filter(([k, v]) => typeof v === "string" && !(k in dates)) as [string, string][]);
+  return { dates, keep };
+}
+
+/** Quotation history (Puja, 15-Dec-26): From / To of enquiry date and quotation date above the list. */
+function DateBar({ path, sp }: { path: string; sp: Record<string, string | string[] | undefined> }) {
+  return <QuickSelects groups={[]} path={path} {...dateParts(sp)} />;
 }
 
 /** laser-tender app/enquiries/new/page.tsx, as a dialog: the form; on create it opens the new docket's edit page (EnquiryForm). */
