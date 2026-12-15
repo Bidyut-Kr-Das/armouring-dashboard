@@ -88,13 +88,14 @@ export interface Followup { name: string; docket: string; category: string | nul
  * Purchase first, then the latest enquiry date (no date last; user, 15-Dec-26), then the higher docket. `missing` names what the message asks for.
  * `keep` (person -> docket): the docket already asked of that person, picked again while still pending (one at a time, user, 15-Dec-26).
  */
-export async function readFollowups(db: Db, keep = new Map<string, string>()): Promise<Followup[]> {
+export async function readFollowups(db: Db, keep = new Map<string, string>(), skip = new Map<string, Set<string>>()): Promise<Followup[]> {
   type Row = Omit<Followup, "name" | "more" | "lastStatus"> & { allocated: string; date: string | null; status: string | null; no_status: boolean; quotation: string | null };
   const byPerson = new Map<string, Row[]>();
   for (const r of (await db.query(PENDING_SQL, [[...keep.values()]])).rows as Row[]) {
     if (!r.quotation) continue; // no quotation number yet: not asked (user, 15-Dec-26); noQuotation tells the manager after 2 days
     for (const name of r.allocated.split(",").map((n) => n.trim().toUpperCase()).filter(Boolean)) {
       if (!r.no_status && keep.get(name) !== r.docket) continue; // a filled Status is due only for whom it is asked again
+      if (skip.get(name)?.has(r.docket)) continue; // gone twice unanswered and told to the manager: not asked again
       if (!byPerson.has(name)) byPerson.set(name, []);
       byPerson.get(name)!.push(r);
     }
@@ -146,8 +147,8 @@ export type WhatsAppNotification = { id: string; version: 1; notification_platfo
 export interface FollowupMessage extends Followup { to: string | null; text: string }
 
 /** The messages due now; `to` is null when the person has no usable phone in tender_assignee. `keep` as in readFollowups. */
-export async function followupMessages(db: Db, keep?: Map<string, string>): Promise<FollowupMessage[]> {
+export async function followupMessages(db: Db, keep?: Map<string, string>, skip?: Map<string, Set<string>>): Promise<FollowupMessage[]> {
   const { rows } = await db.query(`SELECT name, phone FROM tender_assignee`);
   const phones = new Map((rows as Array<{ name: string; phone: string | null }>).map((r) => [r.name.trim().toUpperCase(), toWhatsAppNumber(r.phone)]));
-  return (await readFollowups(db, keep)).map((f) => ({ ...f, to: phones.get(f.name) ?? null, text: buildFollowupText(f) }));
+  return (await readFollowups(db, keep, skip)).map((f) => ({ ...f, to: phones.get(f.name) ?? null, text: buildFollowupText(f) }));
 }

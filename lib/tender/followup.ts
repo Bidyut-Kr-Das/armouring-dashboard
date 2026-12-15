@@ -61,8 +61,23 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
     await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0 WHERE id = $1`, [b.id]);
   }
   const asks = new Map(((await d.db.query(`SELECT * FROM enquiry_followup WHERE state = 'waiting' AND test = $1`, [test])).rows as Ask[]).map((a) => [a.person, a]));
-  const due = (await followupMessages(d.db, new Map([...asks].map(([p, a]) => [p, a.docket])))).filter((m) => !opt.only || m.name === opt.only);
-  const run = { people: due.length, sent: [] as string[], waiting: [] as string[], escalated: [] as string[], failed: [] as string[], noPhone: [] as string[], noQuotation: [] as string[] };
+  // Sent twice and 20 minutes more with no reply: the manager is told, that docket is dropped for the person and their next one
+  // goes now (user, 15-Dec-26). Not told (queue down): tried again next run.
+  const escalated: string[] = [];
+  for (const [person, a] of asks) {
+    if ((opt.only && person !== opt.only) || a.sends < 2 || now.getTime() - new Date(a.last_sent_at).getTime() < RESEND_MS) continue;
+    if (a.resend_after && now < new Date(a.resend_after)) continue;
+    const party = ((await d.db.query(`SELECT "partyName" AS party FROM "SmartsheetTender" WHERE "docketNumber" = $1`, [a.docket])).rows[0]?.party as string | null) ?? null;
+    if (!a.escalated_at && !(await escalate(d, now, a, NO_REPLY, party))) continue;
+    await d.db.query(`UPDATE enquiry_followup SET state = 'closed', escalation_note = $2 WHERE id = $1`, [a.id, NO_REPLY]);
+    escalated.push(`${person}: ${a.docket}`);
+    asks.delete(person);
+  }
+  const skip = new Map<string, Set<string>>();
+  for (const r of (await d.db.query(`SELECT person, docket FROM enquiry_followup WHERE state = 'closed' AND test = $1 AND escalation_note = $2`, [test, NO_REPLY])).rows as { person: string; docket: string }[])
+    skip.set(r.person, (skip.get(r.person) ?? new Set()).add(r.docket));
+  const due = (await followupMessages(d.db, new Map([...asks].map(([p, a]) => [p, a.docket])), skip)).filter((m) => !opt.only || m.name === opt.only);
+  const run = { people: due.length, sent: [] as string[], waiting: [] as string[], escalated, failed: [] as string[], noPhone: [] as string[], noQuotation: [] as string[] };
   for (const m of due) {
     let ask = asks.get(m.name);
     if (ask && ask.docket !== m.docket) {
@@ -74,11 +89,7 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
     if (!to) { run.noPhone.push(m.name); continue; }
     if (ask && ask.resend_after && now < new Date(ask.resend_after)) { run.waiting.push(label); continue; } // "no response": tomorrow
     if (ask && now.getTime() - new Date(ask.last_sent_at).getTime() < RESEND_MS) { run.waiting.push(label); continue; }
-    if (ask && ask.sends >= 2) {
-      if (!ask.escalated_at && (await escalate(d, now, ask, "no reply after 2 messages", m.party))) run.escalated.push(label);
-      else run.waiting.push(label); // told already: it waits for their reply, no third message
-      continue;
-    }
+    if (ask && ask.sends >= 2) { run.waiting.push(label); continue; } // never a third message (the manager could not be told yet)
     if (!(await d.publish(whatsapp(to, m.text)))) { run.failed.push(label); continue; }
     if (ask) await d.db.query(`UPDATE enquiry_followup SET sends = sends + 1, last_sent_at = $2, phone = $3 WHERE id = $1`, [ask.id, now, to]);
     else await d.db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, sends, first_sent_at, last_sent_at, test) VALUES ($1, $2, $3, $4, 1, $5, $5, $6)`, [randomUUID(), m.name, to, m.docket, now, test]);
@@ -89,6 +100,7 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
 }
 
 const NO_QUOTE = "no quotation number for 2 days";
+const NO_REPLY = "no reply after 2 messages";
 
 /**
  * Dockets with no quotation number 2 days after the enquiry date: one WhatsApp to the manager listing the new ones; each is told once

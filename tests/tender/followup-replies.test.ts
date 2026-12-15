@@ -102,12 +102,12 @@ it("a reply that comes just before a re-send of the same docket still answers it
   expect((await db.query(`SELECT state FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "answered" });
 });
 
-it("no reply: the same docket again after 20 minutes, then 20 minutes later Puja is told once, and no third message (user, 15-Dec-26)", async () => {
+it("no reply: the same docket again after 20 minutes, 20 minutes later Puja is told and the next docket goes; no third message (user, 15-Dec-26)", async () => {
   const pg = new PGlite();
   await pg.exec(schemaSql());
   const db = pg as unknown as Db;
   await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
-  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName") VALUES ('t1', now(), 'ENQ-1', 'ASMITA', 'ACME')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName") VALUES ('t1', now(), 'ENQ-1', 'ASMITA', 'ACME'), ('t2', now(), 'ENQ-0', 'ASMITA', 'BETA')`);
   await db.query(`UPDATE "SmartsheetTender" SET "quotationNumber" = 'Q-' || "docketNumber"`); // only quoted dockets are asked
   const published: string[] = [];
   const publish = async (m: { recipient: { to: string }; text: string }) => (published.push(`${m.recipient.to} ${m.text.split("\n")[0]}`), true);
@@ -117,5 +117,8 @@ it("no reply: the same docket again after 20 minutes, then 20 minutes later Puja
     "919830600932 *Follow-up needed: ENQ-1*", // minute 0
     "919830600932 *Follow-up needed: ENQ-1*", // minute 20
     "918820044755 *Enquiry follow-up: please check*", // minute 40: Puja
+    "919830600932 *Follow-up needed: ENQ-0*", // minute 40: the next docket at once
+    "919830600932 *Follow-up needed: ENQ-0*", // minute 60: ENQ-0 again (no reply); ENQ-1 is not asked again
+    "918820044755 *Enquiry follow-up: please check*", // minute 120: ENQ-0 told too; nothing left to ask
   ]);
 });
