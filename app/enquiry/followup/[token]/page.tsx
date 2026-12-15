@@ -2,6 +2,9 @@ import { connection } from "next/server";
 import { FlowPage } from "@/components/flow/page";
 import { flowThemeStyle } from "@/components/flow/theme";
 import { Badge, Panel } from "@/components/ui/panel";
+import { db } from "@/lib/db";
+import { readEnquiryDetail, readTenderRow } from "@/lib/tender/enquiry-detail";
+import { EnquiryDetails, formatDate } from "../../docket/_details";
 import { EditableFields } from "../../docket/_edit";
 import { followupOf } from "../_who";
 import { editFromFollowup } from "../actions";
@@ -10,13 +13,14 @@ export const metadata = { title: "Enquiry follow-up", robots: { index: false } }
 export const instant = false;
 
 /**
- * The form a WhatsApp follow-up links to (app/api/jobs/enquiry-followup): the docket's editable fields, as on the docket
- * page, for the person it is allocated to. No sign-in: the signed link is the permission, for that one docket, for a week.
+ * The form a WhatsApp follow-up links to (app/api/jobs/enquiry-followup): the follow-up fields (as on the docket page), then
+ * everything held for the enquiry (the docket page's details, full enquiry and items), for the person it is allocated to. No sign-in: the signed link is the permission, for that one docket, for a week.
  */
 export default async function FollowupPage({ params }: { params: Promise<{ token: string }> }) {
   await connection();
   const token = (await params).token;
   const who = await followupOf(token);
+  const [row, detail] = who ? await Promise.all([readTenderRow(db, who.docket), readEnquiryDetail(db, who.docket)]) : [null, null];
   return (
     <div className="flex flex-1 flex-col text-ink" style={flowThemeStyle}>
       {!who ? (
@@ -32,6 +36,7 @@ export default async function FollowupPage({ params }: { params: Promise<{ token
           actions={
             <span className="flex flex-wrap items-center gap-1.5">
               <Badge tone="neutral">{who.docket}</Badge>
+              {row?.enquiryDate && <Badge tone="neutral">{formatDate(row.enquiryDate)}</Badge>}
               {who.t.tenderPurchase && <Badge tone="neutral">{who.t.tenderPurchase}</Badge>}
             </span>
           }
@@ -54,6 +59,7 @@ export default async function FollowupPage({ params }: { params: Promise<{ token
               save={editFromFollowup.bind(null, token)}
             />
           </Panel>
+          {row && detail && <EnquiryDetails t={row} detail={detail} />}
         </FlowPage>
       )}
     </div>

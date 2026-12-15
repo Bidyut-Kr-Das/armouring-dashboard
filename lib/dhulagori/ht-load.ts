@@ -28,8 +28,7 @@ export async function loadHtPlan(now = new Date(), d0Of?: string): Promise<HtLoa
     db.setting.findUnique({ where: { key: PP_KGP_TRANSFERS }, select: { value: true } }),
   ]);
   const tr = (trRow?.value ?? null) as KgpTransfers | null;
-  const transfers = tr?.readAt ? tr.items : null;
-  const sheet = (sheetRow?.value ?? null) as SheetLots | null;
+    const sheet = (sheetRow?.value ?? null) as SheetLots | null;
   const fromSheet = !!sheet?.readAt;
   const lots = fromSheet ? sheet.lots : appLots;
   const orders = fromSheet ? sheet.orders : appOrders;
@@ -40,7 +39,8 @@ export async function loadHtPlan(now = new Date(), d0Of?: string): Promise<HtLoa
   const input = inp.value as unknown as HtInput;
   const key = JSON.stringify([inp.updatedAt, lots, orders, counts, d0, tr?.readAt]);
   if (memo?.key === key) return memo.value;
-  const value: HtLoad = { ...base, pulledAt: input.pulledAt, input, plan: planHt({ input, lots, orders, counts, d0, transfers }) };
+  const value: HtLoad = { ...base, pulledAt: input.pulledAt, input, plan: planHt({ input, lots, orders, counts, d0 }) };
+  // J4 (MD, 15-Dec-26): Kharagpur core is taken as available; the transfer-challan feed (developer's own rule) is not used.
   memo = { key, value };
   return value;
 }

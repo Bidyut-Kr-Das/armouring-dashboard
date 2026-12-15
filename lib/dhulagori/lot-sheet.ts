@@ -14,7 +14,9 @@ const S = HT_RULES.lotSheet;
 const cell = (v: unknown) => String(v ?? "").trim();
 const LOT = /^PL-?\s*(\d+)$/i;
 /** "P126Y-01037 (part 2)": a part of an order split over lots (B9). */
-const PART = /\s*\(part\s*\d+\)\s*$/i;
+const PART = /\s*\(part\s*(\d+)\)\s*$/i;
+/** The km column of the "Lot Orders" tab: a part's share of the order (B9). */
+const KM_HEAD = /armouring balance/i;
 /** Column K, counted from A. */
 const APPROVED_COL = S.approvedColumn.toUpperCase().charCodeAt(0) - 65;
 const ticked = (v: unknown) => v === true || /^(TRUE|YES|Y|APPROVED|✓|✔|☑)$/i.test(cell(v));
@@ -42,18 +44,25 @@ export function parseLotSheet(lotRows: unknown[][], orderRows: unknown[][], seri
   const skipped: string[] = [];
   const seen = new Set<string>();
   const inLot = new Map<string, number>();
+  const head = orderRows.find((r) => r.some((v) => KM_HEAD.test(cell(v))));
+  const kmCol = head ? head.findIndex((v) => KM_HEAD.test(cell(v))) : -1;
   orderRows.forEach((r, i) => {
     const l = lotOf(r);
     if (!l) return;
     const raw = r.map(cell).find((v) => order.test(v.replace(PART, "")));
     if (!raw) return void skipped.push(`Row ${i + 1}: ${l.lotNo} without a ${series} production order`);
-    const po = raw.replace(PART, "");
-    // B9: a large order split over lots ("P126Y-01037 (part 2)") is planned with its first lot; the other parts are listed.
-    if (seen.has(po.toUpperCase())) return void skipped.push(PART.test(raw) ? `${raw} in ${l.lotNo}: planned with its first lot` : `Row ${i + 1}: ${po} is in a lot already`);
-    seen.add(po.toUpperCase());
+    const po = raw.replace(PART, "").toUpperCase();
+    const part = PART.exec(raw);
+    // B9 (MD): a large order split over lots ("P126Y-01037 (part 2)") is planned part by part, each part in its own lot
+    // with its share (km column of the tab). An order written twice without "(part n)" is taken once.
+    const key = part ? `${po}|${part[1]}` : po;
+    if (seen.has(key) || (!part && seen.has(`${po}|*`))) return void skipped.push(`Row ${i + 1}: ${po} is in a lot already`);
+    seen.add(key);
+    seen.add(`${po}|*`);
     const n = (inLot.get(l.lotNo) ?? 0) + 1;
     inLot.set(l.lotNo, n);
-    orders.push({ prodOrder: po.toUpperCase(), lotNo: l.lotNo, runOrderInLot: n });
+    const km = kmCol >= 0 ? Number(cell(r[kmCol])) : NaN;
+    orders.push(part ? { prodOrder: po, lotNo: l.lotNo, runOrderInLot: n, part: Number(part[1]), partKm: Number.isFinite(km) ? km : null } : { prodOrder: po, lotNo: l.lotNo, runOrderInLot: n });
     if (!lots.has(l.lotNo)) skipped.push(`Row ${i + 1}: ${l.lotNo} is not on the "${S.lotsTab}" tab`);
   });
   return { lots: [...lots.values()].sort((a, b) => a.runOrder - b.runOrder), orders, skipped };
@@ -88,6 +97,10 @@ type ClubDb = Pick<PrismaClient, "kgpLot" | "kgpOrder" | "clubChange" | "$transa
  */
 export async function mirrorSheetLots(db: ClubDb, sheet: Pick<SheetLots, "lots" | "orders">, by = "sheet import") {
   const [lots, orders] = await Promise.all([db.kgpLot.findMany(), db.kgpOrder.findMany({ select: { prodOrder: true, lotNo: true, runOrderInLot: true } })]);
+  // The app's Club & Run tables hold one lot per order: a split order (B9) is placed with its first part there; the HT
+  // plan and the cards plan every part in its own lot.
+  const firstPart = new Set<string>();
+  sheet = { ...sheet, orders: sheet.orders.filter((o) => !firstPart.has(o.prodOrder) && !!firstPart.add(o.prodOrder)) };
   const lotNow = new Map(lots.map((l) => [l.lotNo, l]));
   const orderNow = new Map(orders.map((o) => [o.prodOrder, o]));
   const count = Map.groupBy(sheet.orders.filter((o) => orderNow.has(o.prodOrder)), (o) => o.lotNo);

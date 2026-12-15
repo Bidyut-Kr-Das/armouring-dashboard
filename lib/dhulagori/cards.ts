@@ -51,7 +51,7 @@ export function cardRows(plan: HtPlan, input: HtInput): { rows: PlanRow[]; halts
       const job = `${JOB[r.stage]}${r.stage === "INSULATION" && o?.kv ? ` ${o.kv} kV` : ""}${r.stage === "ARMOURING" && o?.armour ? ` · ${o.armour}` : ""}`;
       return {
         version: "", rowNo: i + 1, day: r.day, process: r.stage === "ARMOURING" ? "Armouring" : r.stage === "LAYING" ? "Laying" : (GROUP.get(r.machine) ?? STAGE_LABEL[r.stage]),
-        machine: r.machine, prodOrder: r.prodOrder, mc: mc.get(r.prodOrder) ?? "–", partyCable: `${customer} · ${cable}`, lot: r.lotNo, qty: r.qty,
+        machine: r.machine, prodOrder: r.prodOrder, mc: mc.get(r.prodOrder.replace(/ \(part \d+\)$/, "")) ?? "–", partyCable: `${customer} · ${cable}`, lot: r.lotNo, qty: r.qty,
         unit: CORE_STAGE.has(r.stage) ? "core km" : "km",
         sizeCore: r.stage === "INNER" ? "INNER sheath" : r.stage === "FINISH" ? "OUTER sheath" : CORE_STAGE.has(r.stage) && o?.sqmm ? `${o.sqmm} sq mm – ${o.kv ?? "?"} kV core` : "–",
         material: r.stage === "ARMOURING" && o?.armour ? o.armour : "–", feed: r.feed, feedStatus: "ok", job,

@@ -30,9 +30,18 @@ describe("A5: Club & Run working sheet", () => {
 });
 
 describe("A5: a large order split over lots (B9)", () => {
-  it("plans the order with its first lot and lists the other parts", () => {
-    const r = parseLotSheet([lotRow("PL-07", false), lotRow("PL-08", false)], [["PL-07", "P126Y-01037 (part 1)"], ["PL-08", "P126Y-01037 (part 2)"]], "P126Y");
-    expect(r.orders).toEqual([{ prodOrder: "P126Y-01037", lotNo: "PL-07", runOrderInLot: 1 }]);
-    expect(r.skipped).toEqual(["P126Y-01037 (part 2) in PL-08: planned with its first lot"]);
+  it("takes every part in its own lot, with its km from the tab (MD, 15-Dec-26)", () => {
+    const r = parseLotSheet(
+      [lotRow("PL-07", false), lotRow("PL-08", false), lotRow("PL-09", false)],
+      [["Lot No", "Prod. Order", "Armouring balance (km)"], ["PL-07", "P126Y-01037 (part 1)", 25], ["PL-08", "P126Y-01037 (part 2)", 25], ["PL-09", "P126Y-01037 (part 3)", 18], ["PL-09", "P126Y-01066", 8]],
+      "P126Y",
+    );
+    expect(r.orders).toEqual([
+      { prodOrder: "P126Y-01037", lotNo: "PL-07", runOrderInLot: 1, part: 1, partKm: 25 },
+      { prodOrder: "P126Y-01037", lotNo: "PL-08", runOrderInLot: 1, part: 2, partKm: 25 },
+      { prodOrder: "P126Y-01037", lotNo: "PL-09", runOrderInLot: 1, part: 3, partKm: 18 },
+      { prodOrder: "P126Y-01066", lotNo: "PL-09", runOrderInLot: 2 },
+    ]);
+    expect(r.skipped).toEqual([]);
   });
 });

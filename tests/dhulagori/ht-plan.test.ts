@@ -239,6 +239,21 @@ describe("J: the plan", () => {
     expect(tap[1]).toMatchObject({ d: 1, feed: "Core · Kharagpur · not at Poly Park yet (curing, truck load to confirm)" });
     expect(q.orders[0].core).toBe("Kharagpur (HOD MUKESH SHARMA) · at Poly Park by challan: 1.5 core km");
   });
+  it("B9 (MD, 15-Dec-26): an order split over lots is planned part by part, each in its own lot with its share", () => {
+    const o = order("S", C11, 6, { CONDUCTOR: 6, INSULATION: 6, TAPING: 6, LAYING: 6, INNER: 6, ARMOURING: 1 });
+    const lots = [{ lotNo: "PL-7", runOrder: 7, approvedByMd: true }, { lotNo: "PL-8", runOrder: 8, approvedByMd: true }, { lotNo: "PL-9", runOrder: 9, approvedByMd: false }];
+    const q = planHt({
+      input: { pulledAt: "x", orders: [o] }, lots,
+      orders: [{ prodOrder: "S", lotNo: "PL-7", runOrderInLot: 1, part: 1, partKm: 2 }, { prodOrder: "S", lotNo: "PL-8", runOrderInLot: 1, part: 2, partKm: 2 }, { prodOrder: "S", lotNo: "PL-9", runOrderInLot: 1, part: 3, partKm: 1 }],
+      counts: { [C11]: 30 }, d0: "2026-12-12", days: 60,
+    });
+    const arm = (po: string) => q.rows.filter((r) => r.prodOrder === po && r.stage === "ARMOURING").reduce((t, r) => t + r.qty, 0);
+    // 6 km shared 2 : 2 : 1 (2.4 / 2.4 / 1.2); the 1 km done fills part 1 first. Part 3's lot is not approved: not planned.
+    expect(arm("S (part 1)")).toBeCloseTo(1.4, 3);
+    expect(arm("S (part 2)")).toBeCloseTo(2.4, 3);
+    expect(arm("S (part 3)")).toBe(0);
+    expect(new Set(q.rows.filter((r) => r.prodOrder.startsWith("S")).map((r) => `${r.prodOrder} ${r.lotNo}`))).toEqual(new Set(["S (part 1) PL-7", "S (part 2) PL-8"]));
+  });
   it("E5: a long-run line finishes the ready core of its run group, then changes with half a day", () => {
     const gen = "185 SQ. MM. COMPACT CONDUCTOR - GENERAL";
     const is = "185 SQ. MM. COMPACT CONDUCTOR - IS";

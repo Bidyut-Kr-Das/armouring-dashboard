@@ -1,12 +1,12 @@
 {
   "ruleset": "Poly Park HT cable rules",
-  "version": 7,
-  "date": "2026-12-14",
+  "version": 8,
+  "date": "2026-12-15",
   "approvedBy": "Deepak Goel (MD)",
   "plant": "Poly Park (Dhulagarh)",
   "series": "P126Y",
   "source": "docs/polypark_ht_planning_rules_12-Dec-26.md",
-  "note": "Rules of the MD, version of 12-Dec-2026, section H revised by the MD on 14-Dec-2026 with Jayanta Ghosh's Extruder 59/60/36 routing list; v7 = the MD's corrections of 14-Dec-2026 (L13–L19): no Sioplas 3 / 4 (KGP) choice in the Poly Park plan (K1 answered), no curing day before taping, taping rates only on the allowed machines, Armouring No-6 / Multistrand 6 at 15, only MD-approved lots, Ext 36 rates. Section K is to confirm: shown, never applied as final logic.",
+  "note": "Rules of the MD, version of 12-Dec-2026, section H revised by the MD on 14-Dec-2026 with Jayanta Ghosh's Extruder 59/60/36 routing list; v7 = the MD's corrections of 14-Dec-2026 (L13–L19): no Sioplas 3 / 4 (KGP) choice in the Poly Park plan (K1 answered), no curing day before taping, taping rates only on the allowed machines, Armouring No-6 / Multistrand 6 at 15, only MD-approved lots, Ext 36 rates. Section K is to confirm: shown, never applied as final logic. v8 = the MD's corrections of 15-Dec-2026 (L20, L21): order 1037 planned part by part in its own lots as on the lot sheet (B9); Kharagpur core taken as available (J4) – the transfer-challan feed, a developer's rule, is not used.",
   "text": {
     "A": {
       "title": "Scope and sources",
@@ -78,7 +78,7 @@
         ],
         [
           "B9",
-          "Large order 1037 (Laser, UHBVN RDSS Haryana, 72 km): split into lots of about 25 km."
+          "Large order 1037 (Laser, UHBVN RDSS Haryana, 72 km): split into lots of about 25 km. Each part on the lot sheet (\"P126Y-01037 (part n)\") is planned in its own lot with its km share (MD, 15-Dec-26)."
         ],
         [
           "B10",
@@ -326,7 +326,7 @@
         ],
         [
           "J4",
-          "Kharagpur core: taken as available (arrival dates not given yet)."
+          "Kharagpur core: taken as available (arrival dates not given yet). No transfer-challan or curing wait is applied (MD, 15-Dec-26)."
         ],
         [
           "J5",
@@ -412,6 +412,14 @@
         [
           "L19",
           "Ext 36 rates: inner sheath 6; outer sheath up to 185 sq mm moved to Ext 36 = 4 (H5, H6)."
+        ],
+        [
+          "L20",
+          "1037 split as on the lot sheet: part 1 in PL-07, part 2 in PL-08, part 3 in PL-09, each with its km share; replaces \"planned with its first lot\" (developer's rule) (B9; MD 15-Dec-26)."
+        ],
+        [
+          "L21",
+          "Kharagpur core taken as available (J4); the transfer-challan feed and \"rest from the second plan day\" (developer's rule) removed (MD 15-Dec-26)."
         ]
       ]
     }
@@ -1509,7 +1517,7 @@
     "approvedColumn": "K"
   },
   "curing": {
-    "note": "Puja, 12-Dec-26 (not in the MD's rule text): Kharagpur core is cured at Kharagpur (recipe hours) with the hot set test, dispatched by transfer challan when a truck load is ready, delivered at Poly Park the same day (within 5 h). Poly Park core has no curing day before taping (MD, 14-Dec-26: that was not his rule).",
+    "note": "Kharagpur core: taken as available (J4, MD 15-Dec-26); the developer's challan / curing wait is not used. Poly Park core has no curing day before taping (MD, 14-Dec-26).",
     "kharagpur": {
       "lines": [
         "Sioplas 3 (KGP)",
