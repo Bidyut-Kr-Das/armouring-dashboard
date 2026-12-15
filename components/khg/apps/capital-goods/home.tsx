@@ -1,10 +1,10 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import {
   CALL_LIST_HREF,
   ITEMS,
-  OFF_TITLE,
   RFQD,
   SPEC,
   dband,
@@ -22,7 +22,10 @@ import {
   type DBand,
   type Vendor,
 } from "@/lib/khg/apps/capital-goods";
-import { MailLink, OffLink, SiteLine, cssVar } from "./parts";
+import { offTitle, useKhgPerms } from "../perms";
+import { dropPendingQuery, undoDropPendingQuery } from "./actions-pending";
+import { setCallListSwitch } from "./actions-vendor";
+import { MailLink, SiteLine, cssVar } from "./parts";
 
 const Bar = ({ label, pct, n, color, o }: { label: string; pct: number; n: number; color?: string; o?: boolean }) => (
   <div className="bar">
@@ -35,6 +38,46 @@ const Bar = ({ label, pct, n, color, o }: { label: string; pct: number; n: numbe
 );
 
 const UL = { paddingLeft: 18, margin: "6px 0" } as const;
+
+/**
+ * "🗑️ Drop this query" / "↩️ Undo drop" of a vendor's query, by its Gmail thread id (MD only, checked again on the
+ * server): the vendor's status and the matching "Vendor asked us" pending row change in one write. Others see the link
+ * switched off. A mail with no thread id cannot be dropped from here (rows are found by key, never by row number).
+ */
+function DropLink({ thread, undo, color, children }: { thread: string; undo?: boolean; color?: string; children: ReactNode }) {
+  const perms = useKhgPerms();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const keyed = !!thread && !thread.startsWith("row");
+  const off = !perms.md || !keyed;
+  const go = async () => {
+    if (off || busy) return;
+    setBusy(true);
+    setMsg("");
+    const r = await (undo ? undoDropPendingQuery : dropPendingQuery)({ actionId: crypto.randomUUID(), threadId: thread }).catch(() => null);
+    setBusy(false);
+    if (!r?.ok) return setMsg(` ⚠️ ${r?.message ?? "Not saved. Try again."}`);
+    router.refresh();
+  };
+  return (
+    <>
+      <a
+        href="#"
+        aria-disabled={off || busy}
+        title={!keyed ? "This mail has no Gmail thread ID, so it cannot be changed from here" : offTitle(perms, true)}
+        style={{ color, cursor: off ? "not-allowed" : "pointer" }}
+        onClick={(e) => {
+          e.preventDefault();
+          void go();
+        }}
+      >
+        {busy ? "Saving…" : children}
+      </a>
+      {msg && <span style={{ color: "#b3261e" }}>{msg}</span>}
+    </>
+  );
+}
 
 /** A vendor's name, when it replied, the start of its reply and its links (the query lists of an RFQ tile). */
 function ReplyItem({ v, cut, onOpen, children }: { v: Vendor; cut: number; onOpen: (v: Vendor) => void; children?: ReactNode }) {
@@ -64,9 +107,26 @@ function ReplyItem({ v, cut, onOpen, children }: { v: Vendor; cut: number; onOpe
   );
 }
 
-/** The Alerts and Stop switch box: the call list job, its switch (the MD's, switched off in this pass) and the alerts. */
+/**
+ * The Alerts and Stop switch box: the call list job, its switch and the alerts. The switch is the MD's alone (checked
+ * again on the server): it asks first, as in the app, then writes CALLLIST 'Control' and a row in App – Alerts.
+ */
 export function CallListBox({ cl }: { cl: CallList }) {
   const st = isStopped(cl.sw);
+  const off = offTitle(useKhgPerms(), true);
+  const router = useRouter();
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  async function change() {
+    setBusy(true);
+    const r = await setCallListSwitch({ actionId: crypto.randomUUID(), shown: cl.sw }).catch(() => null);
+    setBusy(false);
+    setAsk(false);
+    if (!r || !r.ok) return setMsg(r?.reason === "stale" ? r.message : `⚠️ Could not change the switch. Only Deepak ji can change it.${r ? ` (${r.message})` : ""}`);
+    setMsg("");
+    router.refresh();
+  }
   return (
     <div style={{ background: "#fff", border: "1px solid #e2e5ea", borderRadius: 12, padding: 14, margin: "10px 0" }}>
       <h3 style={{ margin: "0 0 6px" }}>📞 Call list job: {st ? "⛔ STOPPED" : "✅ Running"}</h3>
@@ -75,14 +135,33 @@ export function CallListBox({ cl }: { cl: CallList }) {
         {cl.on ? ` · switch last changed ${cl.on} by ${cl.by}` : ""}
       </p>
       <div className="row" style={{ margin: "8px 0" }}>
-        <button className={st ? "btn" : "btn g"} type="button" disabled title={OFF_TITLE}>
+        <button className={st ? "btn" : "btn g"} type="button" disabled={!!off || busy} title={off} onClick={() => setAsk(true)}>
           {st ? "▶️ Restart the job" : "⛔ Stop the job"}
         </button>
         <a className="btn g" href={CALL_LIST_HREF}>
           Open call list
         </a>
       </div>
-      <p className="sub" />
+      {ask && !off && (
+        <div className="pdef" style={{ margin: "10px 0", borderLeft: `6px solid ${st ? "#15803d" : "#b91c1c"}` }}>
+          <b>{st ? "Restart the call list job?" : "Stop the call list job?"}</b>
+          <p className="sub" style={{ color: "var(--ink)" }}>
+            <b>This {st ? "restarts" : "stops"}:</b> the daily 9 AM list refresh · copying of call results to the master sheet · any future automatic WhatsApp or mail sends from the call list.
+          </p>
+          <p className="sub" style={{ color: "var(--ink)" }}>
+            <b>This does not {st ? "change" : "stop"}:</b> the purchase team opening the call list and logging calls · mails already sent · the master vendor sheet · this app.
+          </p>
+          <div className="row" style={{ margin: "6px 0 0" }}>
+            <button className="btn" type="button" disabled={busy} onClick={change}>
+              {st ? "Yes, restart" : "Yes, stop"}
+            </button>
+            <button className="btn g" type="button" disabled={busy} onClick={() => setAsk(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      <p className="sub">{msg}</p>
       <h3 style={{ margin: "12px 0 6px" }}>🔔 Alerts · newest first</h3>
       {cl.al.length ? (
         cl.al.slice(0, 40).map((r, i) => (
@@ -238,7 +317,7 @@ export function Home({ data, hfil, setHfil, onVendors, onCompare, onOpen, onItem
                       {of(k, "Query – our reply due").map((v) => (
                         <ReplyItem key={v.key} v={v} cut={260} onOpen={onOpen}>
                           {" "}
-                          · <OffLink color="#b3261e">🗑️ Drop this query</OffLink>
+                          · <DropLink thread={v.key} color="#b3261e">🗑️ Drop this query</DropLink>
                         </ReplyItem>
                       ))}
                     </ul>
@@ -269,7 +348,7 @@ export function Home({ data, hfil, setHfil, onVendors, onCompare, onOpen, onItem
                     <ul style={UL}>
                       {of(k, "Query dropped").map((v) => (
                         <li key={v.key} style={{ marginBottom: 6 }}>
-                          <b>{v.name}</b> · <OffLink>↩️ Undo drop</OffLink>
+                          <b>{v.name}</b> · <DropLink thread={v.key} undo>↩️ Undo drop</DropLink>
                         </li>
                       ))}
                     </ul>

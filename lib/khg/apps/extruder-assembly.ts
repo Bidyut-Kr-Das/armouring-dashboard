@@ -1,7 +1,8 @@
 // Extruder assembly (Cable mfg unit new) – data and pure logic of the app ported from
-// reference/khg-apps/extruder-assembly.html. Read only: the EXTRUDER sheet's tabs Tracker, Items Required,
+// reference/khg-apps/extruder-assembly.html. Reads the EXTRUDER sheet's tabs Tracker, Items Required,
 // Discussion Notes and Responsible Person Master, live through lib/khg/live.ts, columns by HEADER NAME
-// (docs/khg-sheet-map.md). Dates stay as the sheet stores them (d-Mon-yy). Nothing here writes a sheet.
+// (docs/khg-sheet-map.md). Dates stay as the sheet stores them (d-Mon-yy). Nothing in this file writes a sheet:
+// Save is planned in lib/khg/links-tracker.ts and run by components/khg/apps/extruder-assembly/actions.ts.
 // No value import of lib/khg/live.ts here: the client components import this file, and the reader (googleapis) is
 // server only. The live read itself is made in components/khg/apps/extruder-assembly/index.tsx.
 import type { LiveRead } from "../live.ts";
@@ -10,7 +11,7 @@ import type { LiveRead } from "../live.ts";
 export const TABS = { tracker: "Tracker", items: "Items Required", notes: "Discussion Notes", people: "Responsible Person Master" } as const;
 
 // Hard-coded in the source, text unchanged.
-export const HEADER = { title: "Extruder assembly", sub: "CCV line · tap any card to open it. View only for now: changes are not saved to the tracker sheet." } as const;
+export const HEADER = { title: "Extruder assembly", sub: "CCV line · tap any card to update it. Changes save straight to the tracker sheet." } as const;
 /** Activity status buttons (source ST). */
 export const ST = ["Not Started", "In Progress", "Blocked", "On Hold", "Completed"] as const;
 /** Procurement status list (source PS). */
@@ -197,8 +198,6 @@ export function phaseTag(phase: string): { cls: "st-In" | "nn" | "gc-Wait"; text
   return { cls: p === "Current phase" ? "st-In" : p === "Next phase" ? "nn" : "gc-Wait", text: p && p !== "Not decided" ? p : "Phase not decided" };
 }
 
-/** The id the source shows on a new note: D + (number of notes + 1), two digits. Shown only; nothing is written in this pass. */
-export const newNoteId = (count: number): string => `D${String(count + 1).padStart(2, "0")}`;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 /** A day as the sheet stores it, d-Mon-yy, in IST (e.g. 5-Dec-26). */

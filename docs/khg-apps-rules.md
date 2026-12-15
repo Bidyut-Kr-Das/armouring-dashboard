@@ -4,7 +4,11 @@ Puja's briefs of 14-Dec-26 (Task 1 "rebuild the 8 apps", Task 2 "linked sheet up
 with her later answers the same day. Status (15-Dec-26): Task 1 built on branch `khg-apps-live`, one commit per app – the
 8 apps in their own look, READ ONLY (live read of the sheets, cached 30 s; every write / approve / send control shown
 but switched off; AI search hidden) – and merged to main on Puja's word ("push in main once done", 15-Dec-26). Task 2
-(writes, link rules, n8n sends) is not built: it waits for the service account as Editor and her OK per section 8.
+(started on Puja's word, 15-Dec-26) is in progress; its write side was merged to main on Puja's word ("and push to main", 15-Dec-26): the writes of Capital goods
+(L2–L4, L6, L10), Call list (L9) and Extruder (L12, L14) are built and were tested against a fake sheet only before the merge – no live write had been proven and nothing
+had been clicked in a browser; on the live site the buttons write the live sheets wherever the service account is set. Not built: every send (n8n – waits for her OK per workflow), AI, and
+L1 / L11 / L13 / L15 / L16 (the source apps have no control for them; L1 has a tested planner nothing calls). Until
+Puja rules otherwise, an L2 follow-up by a user who is not the MD writes the checklist note only, never the MD's tick.
 each app. These rules are binding on the code (server side, not only the UI).
 
 ## 1. Who may do what

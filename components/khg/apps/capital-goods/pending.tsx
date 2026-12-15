@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import {
   GMAIL,
   OFF_TITLE,
@@ -26,9 +27,27 @@ import {
   type Pending as P,
   type Vendor,
 } from "@/lib/khg/apps/capital-goods";
+import { statusNeedsMd, type Decision } from "@/lib/khg/links-pending";
+import type { WriteResult } from "@/lib/khg/write";
+import { offTitle, useKhgPerms } from "../perms";
+import { decidePending, savePendingNote, setPendingChoice, setPendingStatus, tickChecklist, undoDropPendingQuery } from "./actions-pending";
 import { cssVar } from "./parts";
 
-/** A button of the source that writes / approves / sends: shown as in the app, switched off in this pass. */
+// The Pending screen and the MD Checklist. Their controls write the sheet through ./actions-pending.ts (one action = one
+// write-set, checked on the server): the MD's decision buttons, the send choice, Drop / Undo drop and the checklist ticks
+// are the MD's alone; the status buttons and the note are for every writer. Nothing here sends: Send reply / Send
+// reminder, Re-mail and the quotation chaser stay switched off.
+
+/** One click = one action id; a call that never reached the server reads as a failed save. */
+async function act(fn: (actionId: string) => Promise<WriteResult>): Promise<WriteResult> {
+  try {
+    return await fn(crypto.randomUUID());
+  } catch {
+    return { ok: false, reason: "failed", message: "sheet error" };
+  }
+}
+
+/** A button of the source that sends (or asks Claude for a draft): shown as in the app, still switched off. */
 const Off = ({ g, children }: { g?: boolean; children: ReactNode }) => (
   <button className={g ? "btn g" : "btn"} type="button" disabled title={OFF_TITLE}>
     {children}
@@ -38,9 +57,25 @@ const Off = ({ g, children }: { g?: boolean; children: ReactNode }) => (
 const BOX = { whiteSpace: "pre-wrap", fontSize: 14, background: "var(--bg,#f5f7fa)", borderRadius: 8, padding: 10, margin: "6px 0" } as const;
 const ROW = { gap: 6, flexWrap: "wrap" } as const;
 
-/** 📝 MD Checklist: what the MD has given, and what he still has to come back on. The ticks are his: switched off here. */
+/** 📝 MD Checklist: what the MD has given, and what he still has to come back on. The ticks are his alone. */
 function Checklist({ rows }: { rows: Check[] }) {
+  const perms = useKhgPerms();
+  const router = useRouter();
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  /** Ticks just saved, until the page shows the sheet again: id → the cell it was made from and the new tick. */
+  const [saved, setSaved] = useState<Record<string, { from: string; to: boolean }>>({});
   if (!rows.length) return null;
+  const isOn = (r: Check) => (saved[r.id]?.from === r.ticked ? saved[r.id].to : ticked(r));
+  const tick = async (r: Check, to: boolean) => {
+    setBusy(r.id);
+    setErr("");
+    const res = await act((actionId) => tickChecklist({ actionId, id: r.id, ticked: to, shown: r.ticked }));
+    setBusy("");
+    if (!res.ok) return setErr(res.reason === "failed" ? "Could not save the tick – try again" : `Could not save the tick: ${res.message}`);
+    setSaved((m) => ({ ...m, [r.id]: { from: r.ticked, to } }));
+    router.refresh();
+  };
   const part = (p: string, ic: string, hint: string) => {
     const xs = rows.filter((x) => x.part === p);
     return (
@@ -48,14 +83,14 @@ function Checklist({ rows }: { rows: Check[] }) {
         <p className="dh" style={{ margin: "10px 0 4px" }}>
           {ic} {p}{" "}
           <span className="m">
-            ({xs.filter(ticked).length}/{xs.length} ticked) – {hint}
+            ({xs.filter(isOn).length}/{xs.length} ticked) – {hint}
           </span>
         </p>
         {xs.map((r, i) => (
           <label key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "8px 0", borderTop: "1px solid var(--line,#e3e7ee)" }}>
-            <input type="checkbox" checked={ticked(r)} disabled readOnly title={OFF_TITLE} style={{ width: 22, height: 22, flex: "none", marginTop: 1 }} />
+            <input type="checkbox" checked={isOn(r)} disabled={!perms.md || busy !== ""} title={offTitle(perms, true)} onChange={(e) => tick(r, e.target.checked)} style={{ width: 22, height: 22, flex: "none", marginTop: 1 }} />
             <span>
-              <b>{r.id}</b> · <span style={ticked(r) ? { textDecoration: "line-through", opacity: 0.6 } : undefined}>{r.item}</span>
+              <b>{r.id}</b> · <span style={isOn(r) ? { textDecoration: "line-through", opacity: 0.6 } : undefined}>{r.item}</span>
               <br />
               <span className="m">
                 {r.subject} · {r.date}
@@ -76,6 +111,7 @@ function Checklist({ rows }: { rows: Check[] }) {
       <p className="m" style={{ margin: "6px 0 0" }}>
         For your memory: what you have given us, and what you still have to come back to us on. Tick saves to the sheet (tab App – MD Checklist).
       </p>
+      {err && <p className="state err">{err}</p>}
       {part("Given by MD", "📤", "given / decided by you")}
       {part("MD to come back", "↩️", "you still have to tell us")}
     </details>
@@ -107,9 +143,114 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
     dropped = /^dropped/i.test(r.status);
   const noReply = vendors.filter((v) => v.rfq === r.rfq && v.st === "Replied – no offer");
   const [noq, setNoq] = useState(false);
-  const noteId = useId();
+  const noteId = useId(),
+    sugId = useId();
   const d = docOf(r),
     href = appHref(d);
+  const perms = useKhgPerms();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  /** The box under the decision buttons: a question before the write, the suggestion form, or the result. */
+  const [box, setBox] = useState<{ k: "confirm"; a: Exclude<Decision, "suggest"> } | { k: "suggest"; err?: boolean } | { k: "msg"; t: string; cls: string } | null>(null);
+  const [sug, setSug] = useState("");
+  /** The line under the note: the result of a status / send-choice / note tap. */
+  const [msg, setMsg] = useState<{ t: string; cls: string } | null>(null);
+  /** Cells just saved from this card, until the page shows the sheet again (kept only while the row is as it was). */
+  const [ov, setOv] = useState<{ sig: string; vals: Partial<P> } | null>(null);
+  const sig = [r.status, r.note, r.choice].join("\u0001");
+  const cur = ov?.sig === sig ? { ...r, ...ov.vals } : r;
+  const mdOff = !perms.md || busy;
+
+  const ask = (a: Decision) => {
+    setNoq(false);
+    setSug("");
+    setBox(a === "suggest" ? { k: "suggest" } : { k: "confirm", a });
+  };
+  const decide = async (decision: Decision) => {
+    const suggestion = sug.trim();
+    if (decision === "suggest" && !suggestion) return setBox({ k: "suggest", err: true });
+    setBusy(true);
+    setBox({ k: "msg", t: "Saving…", cls: "state" });
+    const res = await act((actionId) => decidePending({ actionId, id: r.id, decision, suggestion, shown: { status: cur.status, decision: r.decision } }));
+    setBusy(false);
+    setBox(res.ok ? { k: "msg", t: "✅ Saved. Nothing more to press.", cls: "state ok" } : { k: "msg", t: "Not saved: " + res.message, cls: "state err" });
+    if (res.ok) router.refresh();
+  };
+  const undo = async () => {
+    setBusy(true);
+    setMsg({ t: "Saving…", cls: "state" });
+    const res = await act((actionId) => undoDropPendingQuery({ actionId, pendingId: r.id, shownStatus: cur.status }));
+    setBusy(false);
+    setMsg(res.ok ? { t: "✅ Saved", cls: "state ok" } : { t: res.reason === "failed" ? "Could not undo – try again" : "Could not undo: " + res.message, cls: "state err" });
+    if (res.ok) router.refresh();
+  };
+  /** A tap that saves at once (status, send choice, note). */
+  const auto = async (vals: Partial<P>, fn: (actionId: string) => Promise<WriteResult>) => {
+    setBusy(true);
+    setMsg({ t: "Saving…", cls: "state" });
+    const res = await act(fn);
+    setBusy(false);
+    if (!res.ok) return setMsg({ t: `Not saved: ${res.message}${res.reason === "failed" ? " – tap again" : ""}`, cls: "state err" });
+    setOv({ sig, vals: { ...(ov?.sig === sig ? ov.vals : {}), ...vals } });
+    setMsg({ t: "✅ Saved", cls: "state ok" });
+    router.refresh();
+  };
+  /** One of the MD's decision buttons: live for the MD alone. */
+  const md = (a: Decision, label: string, g = true) => (
+    <button className={g ? "btn g" : "btn"} type="button" disabled={mdOff} title={offTitle(perms, true)} onClick={() => ask(a)}>
+      {label}
+    </button>
+  );
+  const daBox = (extra?: ReactNode) => (
+    <div style={{ marginTop: 8 }}>
+      {box?.k === "msg" ? (
+        <p className={box.cls}>{box.t}</p>
+      ) : box?.k === "suggest" ? (
+        <>
+          <label className="sub" htmlFor={sugId}>
+            Your suggestion for the draft
+          </label>
+          <textarea id={sugId} value={sug} onChange={(e) => setSug(e.target.value)} placeholder="e.g. make it shorter, add our phone number, change the date" />
+          <div className="row" style={{ marginTop: 8 }}>
+            <button className="btn" type="button" disabled={mdOff} onClick={() => decide("suggest")}>
+              Save suggestion
+            </button>
+          </div>
+          {box.err && <p className="state err">Please type your suggestion.</p>}
+        </>
+      ) : box?.k === "confirm" ? (
+        <div className="pdef">
+          {box.a === "approve" ? (
+            <>
+              <b>Approve this RFQ?</b> It is only recorded – nothing is sent until you say &quot;send&quot;.
+            </>
+          ) : box.a === "hold" ? (
+            <>
+              <b>Put this on hold?</b> Nothing is sent.
+            </>
+          ) : box.a === "redraft" ? (
+            "Ask Claude to redraft this draft?"
+          ) : asked ? (
+            <>
+              <b>Drop this query?</b> It leaves the open list and nothing is sent. History is kept and you can undo it.
+            </>
+          ) : (
+            "Stop reminders for this item (no further reminder)?"
+          )}
+          <div className="row" style={{ marginTop: 8, gap: 8 }}>
+            <button className="btn" type="button" disabled={mdOff} onClick={() => decide(box.a)}>
+              Yes
+            </button>
+            <button className="btn g" type="button" onClick={() => setBox(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        extra
+      )}
+    </div>
+  );
   return (
     <div className={dd ? "pi closed" : "pi"} style={cssVar("--ic", dd ? "#9e9e9e" : co)}>
       {dd && <p className="dbadge">{dd}</p>}
@@ -133,7 +274,10 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
       {dropped && (
         <p className="pdef" style={{ margin: "6px 0" }}>
           🗑️ <b>Dropped</b>
-          {r.decision ? " – " + r.decision : ""} <Off g>↩️ Undo drop</Off>
+          {r.decision ? " – " + r.decision : ""}{" "}
+          <button className="btn g" type="button" disabled={mdOff} title={offTitle(perms, true)} onClick={undo}>
+            ↩️ Undo drop
+          </button>
         </p>
       )}
       {/needs md input/i.test(r.note) && !dropped && (
@@ -161,12 +305,13 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
           <p className="dh">Your decision on this draft:</p>
           <Recorded r={r} />
           <div className="row" style={ROW}>
-            <Off>✅ Approve</Off>
-            <Off g>✏️ Redraft</Off>
-            <Off g>💡 Give my suggestion</Off>
-            <Off g>⏸️ Hold</Off>
+            {md("approve", "✅ Approve", false)}
+            {md("redraft", "✏️ Redraft")}
+            {md("suggest", "💡 Give my suggestion")}
+            {md("hold", "⏸️ Hold")}
           </div>
           <p className="m">Approve only records your yes. Nothing goes to any vendor until you say &quot;send&quot; in words.</p>
+          {daBox()}
         </div>
       ) : r.mail || r.wa ? (
         <div className="draft">
@@ -189,7 +334,16 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
           <p className="dh">Send this reminder by:</p>
           <div className="seg sc">
             {SC.map((c) => (
-              <button key={c} type="button" aria-pressed={(r.choice || "Not decided") === c} disabled title={OFF_TITLE}>
+              <button
+                key={c}
+                type="button"
+                aria-pressed={(cur.choice || "Not decided") === c}
+                disabled={mdOff}
+                title={offTitle(perms, true)}
+                onClick={() => {
+                  if ((cur.choice || "Not decided") !== c) auto({ choice: c }, (actionId) => setPendingChoice({ actionId, id: r.id, choice: c, shown: cur.choice }));
+                }}
+              >
                 {c}
               </button>
             ))}
@@ -200,17 +354,25 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
           <div className="row" style={ROW}>
             <Off>📤 {asked ? "Send reply" : "Send reminder"}</Off>
             {!asked && <Off>🔁 Re-mail</Off>}
-            <Off g>✏️ Redraft</Off>
-            <Off g>💡 Give my suggestion</Off>
-            <Off g>{asked ? "🗑️ Drop this query" : "🚫 No further reminder"}</Off>
+            {md("redraft", "✏️ Redraft")}
+            {md("suggest", "💡 Give my suggestion")}
+            {md("stop", asked ? "🗑️ Drop this query" : "🚫 No further reminder")}
             {!asked && (
-              <button className="btn g" type="button" aria-expanded={noq} onClick={() => setNoq(!noq)}>
+              <button
+                className="btn g"
+                type="button"
+                aria-expanded={noq && !box}
+                onClick={() => {
+                  setNoq(box ? true : !noq);
+                  setBox(null);
+                }}
+              >
                 📭 Replied, no quotation ({noReply.length})
               </button>
             )}
           </div>
-          <div style={{ marginTop: 8 }}>
-            {noq && (
+          {daBox(
+            noq && (
               <div className="pdef">
                 <b>
                   Replied but no quotation yet – {r.rfq || r.subject} ({noReply.length})
@@ -251,13 +413,22 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
                   </>
                 )}
               </div>
-            )}
-          </div>
+            ),
+          )}
         </div>
       ) : null}
       <div className="seg">
         {PST.map((s) => (
-          <button key={s} type="button" aria-pressed={(r.status || "Open") === s} disabled title={OFF_TITLE}>
+          <button
+            key={s}
+            type="button"
+            aria-pressed={(cur.status || "Open") === s}
+            disabled={busy || !(statusNeedsMd(cur.status, s) ? perms.md : perms.write)}
+            title={offTitle(perms, statusNeedsMd(cur.status, s))}
+            onClick={() => {
+              if (cur.status !== s) auto({ status: s }, (actionId) => setPendingStatus({ actionId, id: r.id, status: s, shown: cur.status }));
+            }}
+          >
             {s}
           </button>
         ))}
@@ -265,11 +436,20 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
       <label className="sub" htmlFor={noteId}>
         Decision / note
       </label>
-      <textarea id={noteId} defaultValue={r.note} readOnly title={OFF_TITLE} />
+      <textarea
+        id={noteId}
+        defaultValue={r.note}
+        readOnly={!perms.write}
+        title={offTitle(perms)}
+        onBlur={(e) => {
+          const note = e.target.value.trim();
+          if (perms.write && note !== cur.note.trim()) auto({ note }, (actionId) => savePendingNote({ actionId, id: r.id, note, shown: cur.note }));
+        }}
+      />
       <p className="m" style={{ marginTop: 6 }}>
         Every tap saves at once – no Save button needed. Note saves when you leave the box.
       </p>
-      <span className="state" />
+      <span className={msg?.cls ?? "state"}>{msg?.t}</span>
     </div>
   );
 }

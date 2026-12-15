@@ -29,13 +29,34 @@ async function fetchTabs(sheet: KhgSheet, tabs: readonly string[]): Promise<Live
   }
 }
 
-/** The named tabs of an allow-listed sheet, live, cached at most 30 s. Never throws; any other sheet key is refused. */
-export function liveTabs(sheet: KhgSheet, tabs: readonly string[]): Promise<LiveRead> {
-  if (!Object.hasOwn(KHG_SHEETS, sheet)) return Promise.resolve({ ok: false, reason: "error", message: "Sheet not on the allow-list." });
-  const k = `${sheet}\n${[...tabs].sort().join("\n")}`;
+/** The cookie a write leaves for a short time: this reader's next page loads read the sheet afresh, on any server. */
+export const FRESH_COOKIE = "khg-fresh";
+export const FRESH_SECONDS = 45;
+
+/** Did this reader just write? (Then the 30 s cache of whichever server answers is skipped.) Outside a request: no. */
+async function justWrote(): Promise<boolean> {
+  try {
+    const { cookies } = await import("next/headers");
+    return !!(await cookies()).get(FRESH_COOKIE);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The named tabs of an allow-listed sheet, live, cached at most 30 s – but never from the cache for a reader who has
+ * just written (FRESH_COOKIE), so the page shows their change at once whichever server answers. Never throws; any other
+ * sheet key is refused.
+ */
+export async function liveTabs(sheet: KhgSheet, tabs: readonly string[]): Promise<LiveRead> {
+  if (!Object.hasOwn(KHG_SHEETS, sheet)) return { ok: false, reason: "error", message: "Sheet not on the allow-list." };
+  const k = [sheet, ...[...tabs].sort()].join("|");
   const hit = cache.get(k);
-  if (hit && Date.now() - hit.at < LIVE_TTL_MS) return hit.value;
+  if (hit && Date.now() - hit.at < LIVE_TTL_MS && !(await justWrote())) return hit.value;
   const value = fetchTabs(sheet, tabs);
   cache.set(k, { at: Date.now(), value });
   return value;
 }
+
+/** Forget every cached read on this server: called after a write. */
+export const clearLive = () => cache.clear();
