@@ -124,14 +124,14 @@ export function VendorDialog({ v, onClose, onHome }: { v: Vendor | null; onClose
     try {
       r = await saveVendor({
         actionId: crypto.randomUUID(),
-        shown: { key: v.key, rfq: v.rfq, name: v.name, st: v.st, price: v.price, next: v.next, rem: v.rem, remind: v.remind, del: v.del, pay: v.pay },
+        shown: { key: v.key, rfq: v.rfq, st: v.st, price: v.price, next: v.next, rem: v.rem, remind: v.remind, del: v.del, pay: v.pay },
         input: { st: g("st"), price: g("price"), next: g("next"), rem: g("rem"), remind: g("remind"), del: g("del"), pay: g("pay") },
       });
     } catch {
       r = { ok: false, reason: "failed", message: "sheet error" };
     }
     setBusy(false);
-    if (!r.ok) return setMsg({ t: r.reason === "stale" || r.message.startsWith("Changed by someone else") ? r.message : `Not saved: ${r.message.replace(/\.$/, "")}. Try again.`, err: true, for: id });
+    if (!r.ok) return setMsg({ t: r.reason === "stale" || r.message.startsWith("Changed by someone else") ? r.message : `Not saved: ${r.message.replace(/\.$/, "")}.${r.reason === "failed" ? " Try again." : ""}`, err: true, for: id });
     setMsg({ t: "", for: "" });
     router.refresh();
     onClose();

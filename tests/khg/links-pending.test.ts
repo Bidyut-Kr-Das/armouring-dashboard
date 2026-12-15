@@ -1,7 +1,8 @@
 // Capital goods purchase – Pending screen and MD Checklist writes with their link rules L1–L4
 // (docs/khg-apps-rules.md section 5), run through the write engine on a fake sheet. Nothing here touches a real sheet.
+import { withAppend } from "./fake-sheet.ts";
 import { describe, expect, it } from "vitest";
-import { answeredFollowUps, choiceOps, decisionOps, dropOps, mdRequestOps, noteOps, statusFollowUps, statusNeedsMd, statusOps, tickOps, withFollowUp, type Fresh } from "../../lib/khg/links-pending.ts";
+import { answeredFollowUps, choiceOps, decisionOps, dropOps, mdRequestOps, mergeSets, threadsIn, noteOps, statusFollowUps, statusNeedsMd, statusOps, tickOps, withFollowUp, type Fresh } from "../../lib/khg/links-pending.ts";
 import { runWriteSet, STALE, type SheetIO, type WriteOp } from "../../lib/khg/write.ts";
 
 const LOG_HEAD = ["Date & time", "Tab", "Key", "What changed", "Old", "New"];
@@ -9,7 +10,7 @@ const PI_TAB = "CAPGOODS/App – Pending Items", MC_TAB = "CAPGOODS/App – MD C
 function fake(init: Record<string, string[][]>, failOn?: (sheet: string, tab: string, n: number) => boolean) {
   const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ [LOG_TAB]: [LOG_HEAD], ...init }));
   let n = 0;
-  const io: SheetIO = {
+  const io: SheetIO = withAppend({
     read: async (sheet, tab) => JSON.parse(JSON.stringify(data[`${sheet}/${tab}`] ?? [])),
     write: async (sheet, tab, row, cells) => {
       if (failOn?.(sheet, tab, ++n)) throw new Error("boom");
@@ -20,7 +21,7 @@ function fake(init: Record<string, string[][]>, failOn?: (sheet: string, tab: st
         t[row][c.col] = c.value;
       }
     },
-  };
+  });
   return { io, data };
 }
 
@@ -137,8 +138,9 @@ describe("Drop this query / Undo drop", () => {
     await run(io, dropOps({ threadId: TH, undo: false }, f), "a1");
     expect(data[OV_TAB][1]).toEqual([TH, "Spooler DIN 500", "Premium", "Query dropped"]);
     expect(cellOf(data, PI_TAB, "P02", "Status")).toBe("Dropped");
-    // the same plan again (a second click with a new action id) adds no second vendor row
-    expect(await run(io, dropOps({ threadId: TH, undo: false }, f), "a2")).toEqual({ ok: true, already: true, written: 0 });
+    // a second click: the old plan is refused as stale, a new plan sees the vendor already dropped – never a second vendor row
+    expect(await run(io, dropOps({ threadId: TH, undo: false }, f), "a2")).toMatchObject({ ok: false, reason: "stale" });
+    expect(dropOps({ threadId: TH, undo: false }, freshOf(data))).toBe(STALE);
     expect(data[OV_TAB]).toHaveLength(2);
   });
   it("refuses an unknown pending id, an unknown thread and a stale status", async () => {
@@ -146,8 +148,55 @@ describe("Drop this query / Undo drop", () => {
     expect(typeof dropOps({ pendingId: "P99", undo: false }, freshOf(data))).toBe("string");
     expect(typeof dropOps({ threadId: "aaaaaaaaaaaaaaaa", undo: false }, freshOf(data))).toBe("string");
     expect(typeof dropOps({ undo: false }, freshOf(data))).toBe("string");
-    expect(await run(io, dropOps({ pendingId: "P02", undo: false, shownStatus: "In progress" }, freshOf(data)))).toMatchObject({ ok: false, reason: "stale" });
+    expect(dropOps({ pendingId: "P02", undo: false, shownStatus: "In progress" }, freshOf(data))).toBe(STALE);
+    expect(dropOps({ pendingId: "P02", undo: true, shownStatus: "Open" }, freshOf(data))).toBe(STALE); // not Dropped: nothing to undo
+    // the page was right when read, but the row changes before the write: the engine's own stale check refuses
+    const ops = dropOps({ pendingId: "P02", undo: false, shownStatus: "Open" }, freshOf(data));
+    data[PI_TAB][2][4] = "Sent";
+    expect(await run(io, ops)).toMatchObject({ ok: false, reason: "stale" });
     expect(data[OV_TAB]).toEqual(sheet()[OV_TAB]);
+  });
+  it("by thread id: the vendor's status is taken from the fresh read – changed meanwhile → stale, nothing planned", async () => {
+    const { io, data } = fake(sheet());
+    // Home showed "Query – our reply due"; purchase saved "Offer received" before the MD tapped Drop
+    data[OV_TAB][1][3] = "Offer received";
+    expect(dropOps({ threadId: TH, undo: false }, freshOf(data))).toBe(STALE);
+    expect(dropOps({ threadId: TH, undo: true }, freshOf(data))).toBe(STALE);
+    // undo while the vendor is still "Query – our reply due" (never dropped): stale too
+    data[OV_TAB][1][3] = "Query – our reply due";
+    expect(dropOps({ threadId: TH, undo: true }, freshOf(data))).toBe(STALE);
+    // planned on a good read, then the vendor changes before the write: `expect` on "Our status" refuses the whole set
+    const ops = dropOps({ threadId: TH, undo: false }, freshOf(data));
+    data[OV_TAB][1][3] = "Offer received";
+    expect(await run(io, ops)).toMatchObject({ ok: false, reason: "stale" });
+    expect(cellOf(data, PI_TAB, "P02", "Status")).toBe("Open");
+    // ... and the same for the pending row's Status
+    data[OV_TAB][1][3] = "Query – our reply due";
+    const ops2 = dropOps({ threadId: TH, undo: false }, freshOf(data));
+    data[PI_TAB][2][4] = "In progress";
+    expect(await run(io, ops2, "a2")).toMatchObject({ ok: false, reason: "stale" });
+    expect(cellOf(data, OV_TAB, TH, "Our status")).toBe("Query – our reply due");
+  });
+  it("by thread id: ALL open 'Vendor asked us' rows of the thread are dropped in one set; undo restores only Dropped rows, never a Sent / Done one", async () => {
+    const init = sheet();
+    init[PI_TAB].push(["P04", "Second question of Premium", "Premium", "Spooler DIN 500", "In progress", `also ${TH}.`, "", "Spooler", "Vendor asked us – we must reply", "", "", "", "", ""]);
+    init[PI_TAB].push(["P05", "Old question of Premium", "Premium", "Spooler DIN 500", "Sent", TH, "", "Spooler", "Vendor asked us – we must reply", "", "", "", "", ""]);
+    init[PI_TAB].push(["P06", "Other vendor", "MGM", "Spooler DIN 500", "Open", `${TH}0`, "", "Spooler", "Vendor asked us – we must reply", "", "", "", "", ""]);
+    init[MC_TAB].push(["R03", "MD to come back", "Answers for Premium (P02, P04)", "Spooler", "12-Dec", "", "", ""]);
+    const { io, data } = fake(init);
+    expect(await run(io, dropOps({ threadId: TH, undo: false }, freshOf(data)), "a1")).toMatchObject({ ok: true, already: false });
+    expect(["P02", "P04", "P05", "P06"].map((id) => cellOf(data, PI_TAB, id, "Status"))).toEqual(["Dropped", "Dropped", "Sent", "Open"]);
+    expect(cellOf(data, OV_TAB, TH, "Our status")).toBe("Query dropped");
+    // one checklist row naming both P##: written once, with the final note
+    expect(cellOf(data, MC_TAB, "R03", "Note")).toBe("Dropped");
+    expect(cellOf(data, MC_TAB, "R03", "Ticked (MD)")).toBe("Yes");
+    expect(await run(io, dropOps({ threadId: TH, undo: true }, freshOf(data)), "a2")).toMatchObject({ ok: true, already: false });
+    expect(["P02", "P04", "P05", "P06"].map((id) => cellOf(data, PI_TAB, id, "Status"))).toEqual(["Open", "Open", "Sent", "Open"]);
+    expect(cellOf(data, PI_TAB, "P05", "Draft decision (MD, from app)")).toBe("");
+    expect(cellOf(data, OV_TAB, TH, "Our status")).toBe("Query – our reply due");
+  });
+  it("one thread-id pattern, the app's: 12 or more hex digits, whole ids only", () => {
+    expect(threadsIn("thread 19b0c1d2e3f4 and 19b0c1d2e3f4a5b6c7, not 19b0c1d2e3 or zz19b0c1d2e3f4a5")).toEqual(["19b0c1d2e3f4", "19b0c1d2e3f4a5b6c7"]);
   });
   it("all or none: when the pending write fails, the vendor status is put back", async () => {
     const { io, data } = fake(sheet(), (_s, _t, n) => n === 2);
@@ -171,6 +220,9 @@ describe("L2 – pending status → the MD Checklist rows naming that P##", () =
     expect(statusFollowUps("P03", "Sent", mc, "15-Dec")).toEqual(sent);
     expect(statusFollowUps("P01", "Done", mc, "15-Dec").map((o) => (o.kind === "set" ? [o.key.value, o.set] : null))).toEqual([["G01", { Note: "tracked as Pending P01 – Done" }]]);
     expect(statusFollowUps("P77", "Done", mc, "15-Dec")).toEqual([]);
+    // not the MD (rules section 1): the note is written, the MD's tick is never set
+    for (const st of ["Done", "Sent"]) for (const o of statusFollowUps("P03", st, mc, "15-Dec", "15-Dec-2026 10:00", false)) expect(o.kind === "set" && ("Ticked (MD)" in o.set || "Ticked on" in o.set)).toBe(false);
+    expect(statusFollowUps("P03", "Done", mc, "15-Dec", "", false).length).toBe(statusFollowUps("P03", "Done", mc, "15-Dec").length);
   });
   it("a later status replaces the earlier follow-up text, and the row still names its P##", () => {
     expect(withFollowUp("tracked as Pending P03 – Sent 15-Dec", "Done")).toBe("tracked as Pending P03 – Done");
@@ -223,6 +275,28 @@ describe("L4 – RFQ vendor 'Answered – reply sent' → its 'Vendor asked us' 
     expect(cellOf(data, PI_TAB, "P03", "Status")).toBe("Open");
     // already Sent: nothing more to write
     expect(answeredFollowUps(TH, freshOf(data).pending)).toEqual([]);
+  });
+});
+
+describe("two follow-ups that meet on one checklist row", () => {
+  it("L4 with two open 'Vendor asked us' rows on the thread and one checklist row naming both: one write, final note, not refused", async () => {
+    const init = sheet();
+    init[PI_TAB].push(["P04", "Second question of Premium", "Premium", "Spooler DIN 500", "Open", TH, "", "Spooler", "Vendor asked us – we must reply", "", "", "", "", ""]);
+    init[MC_TAB].push(["G03", "Given by MD", "Answer Premium", "Spooler", "12-Dec", "", "", "tracked as Pending P02, P04"]);
+    const { io, data } = fake(init);
+    const f = freshOf(data);
+    const ops = answeredFollowUps(TH, f.pending, f.checklist, "15-Dec", STAMP);
+    expect(ops.filter((o) => o.tab === "App – MD Checklist")).toHaveLength(1);
+    expect(await run(io, ops)).toMatchObject({ ok: true, already: false });
+    expect(cellOf(data, PI_TAB, "P02", "Status")).toBe("Sent");
+    expect(cellOf(data, PI_TAB, "P04", "Status")).toBe("Sent");
+    expect(cellOf(data, MC_TAB, "G03", "Note")).toBe("tracked as Pending P02, P04 – Sent 15-Dec");
+  });
+  it("mergeSets: same tab and key → one op, the first expect kept, every cell; other ops untouched", () => {
+    const a: WriteOp = { kind: "set", sheet: "CAPGOODS", tab: "App – MD Checklist", key: { header: "ID", value: "R01" }, set: { Note: "Done" }, expect: { Note: "" } };
+    const b: WriteOp = { kind: "set", sheet: "CAPGOODS", tab: "App – MD Checklist", key: { header: "ID", value: "R01" }, set: { Note: "Done", "Ticked (MD)": "Yes" }, expect: { Note: "" } };
+    const c: WriteOp = { kind: "set", sheet: "CAPGOODS", tab: "App – Pending Items", key: { header: "ID", value: "R01" }, set: { Status: "Done" } };
+    expect(mergeSets([a, c, b])).toEqual([{ ...a, set: { Note: "Done", "Ticked (MD)": "Yes" } }, c]);
   });
 });
 

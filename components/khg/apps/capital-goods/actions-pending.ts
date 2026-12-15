@@ -11,6 +11,7 @@ import { khgWrite } from "@/lib/khg/guard";
 import { records, tabOf } from "@/lib/khg/live";
 import { clearLive, liveTabs } from "@/lib/khg/live-read";
 import { choiceOps, decisionOps, dropOps, noteOps, statusNeedsMd, statusOps, tickOps, type Fresh } from "@/lib/khg/links-pending";
+import { isMd } from "@/lib/khg/md";
 import { istStamp, type WriteResult } from "@/lib/khg/write";
 
 const BAD: WriteResult = { ok: false, reason: "refused", message: "Not saved: the request was not understood – reload." };
@@ -74,7 +75,7 @@ export async function setPendingStatus(input: z.input<typeof Status>): Promise<W
   const p = Status.safeParse(input);
   if (!p.success) return BAD;
   // `shown` is checked against the sheet by the write (stale check), so it cannot be used to get past the MD check.
-  return khgWrite({ actionId: p.data.actionId, mdOnly: statusNeedsMd(p.data.shown, p.data.status), ops: () => withFresh((f) => statusOps(p.data, f)) });
+  return khgWrite({ actionId: p.data.actionId, mdOnly: statusNeedsMd(p.data.shown, p.data.status), ops: (email) => withFresh((f) => statusOps(p.data, f, isMd({ email }))) });
 }
 
 const Note = z.object({ actionId, id: pId, note: cell, shown: cell });

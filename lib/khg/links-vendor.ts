@@ -2,7 +2,7 @@
 // call list Stop switch (docs/khg-apps-rules.md sections 4 and 5: L4, L6, L10). Pure: what the page showed + a fresh
 // read (rows as records) in, the write-set (or the reason it is refused) out. No I/O here; the server actions are in
 // components/khg/apps/capital-goods/actions-vendor.ts. Texts are the source app's (reference/khg-apps/capital-goods.html).
-import { MON, ST, isStopped, toIso } from "./apps/capital-goods.ts";
+import { ITEMS, MON, RFQ, ST, isStopped, isThread, toIso } from "./apps/capital-goods.ts";
 import { STALE, istStamp, type WriteOp } from "./write.ts";
 
 type Rec = Record<string, string>;
@@ -23,8 +23,6 @@ export const CONTROL = { sw: "Call list switch (only Deepak ji can change)", on:
 
 /** The status that sends the "Vendor asked us" Pending row to Sent (rule L4). */
 export const ANSWERED = "Answered – reply sent";
-/** A derived status the page shows as "Answered – reply sent" while the sheet still says this. */
-const REPLY_DUE = "Query – our reply due";
 /** What the source app writes in "Updated by" of a vendor row and "Changed by" of the switch (the user is in the change log). */
 export const VENDOR_BY = "Purchase app";
 export const SWITCH_BY = "Deepak ji (app)";
@@ -36,32 +34,43 @@ export function fromIso(t: string): string {
 }
 
 /** The vendor fields of the sheet as the page showed them (lib/khg/apps/capital-goods.ts `Vendor`). */
-export type VendorShown = { key: string; rfq: string; name: string; st: string; price: string; next: string; rem: string; remind: string; del: string; pay: string };
+export type VendorShown = { key: string; st: string; price: string; next: string; rem: string; remind: string; del: string; pay: string };
 /** What the reader typed in the vendor sheet; `remind` is the date input's value (yyyy-mm-dd or ""). */
 export type VendorInput = { st: string; price: string; next: string; rem: string; remind: string; del: string; pay: string };
+
+/** This vendor in the server's own fresh read (lib/khg/apps/capital-goods.ts `build`): RFQ, company and the status the page shows. */
+export type VendorFresh = { rfq: string; name: string; st: string };
+/** The status of a dropped query: setting it, or changing away from it, is the MD's alone (rules section 1: Drop). */
+export const QUERY_DROPPED = "Query dropped";
+export const vendorNeedsMd = (from: string, to: string) => from.trim() !== to.trim() && (from.trim() === QUERY_DROPPED || to.trim() === QUERY_DROPPED);
+export const MD_ONLY_DROP = "Only the MD (Deepak ji) can drop a query or bring a dropped query back.";
 
 /**
  * "Save to sheet" of the vendor sheet → App – RFQ Vendors, the row of this Gmail thread id (added only when a fresh
  * read shows none). Writes what the source writes: Our status, Offer price, Next action, Remarks, Updated on (the day),
  * Updated by "Purchase app", Last reminder sent, Delivery period, Payment terms. Rule L4: status "Answered – reply sent"
  * → the follow-up writes of `answered` (lib/khg/links-pending.ts `answeredFollowUps`) in the same write-set.
+ * Nothing of the row's identity comes from the browser: the key must be a Gmail thread id that the server's fresh read
+ * (`fresh`) has, and RFQ and Company are taken from that read. "Our status" is one of the app's list, or the status
+ * the fresh read shows. To or from "Query dropped" needs the MD (`md`).
  */
-export function vendorSave(o: { shown: VendorShown; input: VendorInput; vendors: readonly Rec[]; answered: (threadId: string) => WriteOp[]; now: Date }): WriteOp[] | string {
+export function vendorSave(o: { shown: VendorShown; input: VendorInput; fresh: VendorFresh | undefined; md: boolean; vendors: readonly Rec[]; answered: (threadId: string) => WriteOp[]; now: Date }): WriteOp[] | string {
   const key = o.shown.key.trim();
   // The app makes up "row<S.No>" for a mail without a thread id: that is a row number, never a key (rules section 4).
-  if (!key || /^row\d*$/i.test(key)) return "This mail has no Gmail thread ID in the Mail Log, so it cannot be saved.";
+  if (!isThread(key)) return "This mail has no Gmail thread ID in the Mail Log, so it cannot be saved.";
+  if (!o.fresh) return "This vendor is not in the Mail Log or App – RFQ Vendors any more – reload.";
   const inp = { st: o.input.st.trim(), price: o.input.price.trim(), next: o.input.next.trim(), rem: o.input.rem.trim(), remind: o.input.remind.trim(), del: o.input.del.trim(), pay: o.input.pay.trim() };
-  if (!inp.st || !(ST.includes(inp.st) || inp.st === o.shown.st)) return "Not a status of the list.";
+  // The status the page showed is the one the fresh read gives (it is derived when the cell is empty): else it changed.
+  if (o.shown.st !== o.fresh.st) return STALE;
+  if (!inp.st || !(ST.includes(inp.st) || inp.st === o.fresh.st)) return "Not a status of the list.";
+  if (vendorNeedsMd(o.fresh.st, inp.st) && !o.md) return MD_ONLY_DROP;
   if (inp.remind && !fromIso(inp.remind)) return "Last reminder sent is not a date.";
 
   const hits = o.vendors.filter((r) => (r[VH.thread] ?? "").trim() === key);
   if (hits.length > 1) return `${VENDORS_TAB}: ${key} is there more than once.`;
   const row = hits[0];
   const at = (h: string) => (row ? (row[h] ?? "") : "");
-  // The page shows a status even when the cell is empty (from the Mail Log), and "Answered – reply sent" for a
-  // "Query – our reply due" whose Pending row is Sent: those are what the page showed, anything else has changed.
   const st = at(VH.status);
-  if (!(st === o.shown.st || st === "" || (st === REPLY_DUE && o.shown.st === ANSWERED))) return STALE;
   const shown: Record<string, string> = { [VH.price]: o.shown.price, [VH.next]: o.shown.next, [VH.rem]: o.shown.rem, [VH.remind]: o.shown.remind, [VH.del]: o.shown.del, [VH.pay]: o.shown.pay };
   if (!row && Object.values(shown).some((v) => v !== "")) return STALE;
 
@@ -71,7 +80,7 @@ export function vendorSave(o: { shown: VendorShown; input: VendorInput; vendors:
   const target = { sheet: "CAPGOODS", tab: VENDORS_TAB, key: { header: VH.thread, value: key } } as const;
   const stampNow = { [VH.upd]: istStamp(o.now).slice(0, 11), [VH.by]: VENDOR_BY };
   const ops: WriteOp[] = [];
-  if (!row) ops.push({ kind: "append", ...target, row: { [VH.thread]: key, [VH.rfq]: o.shown.rfq, [VH.company]: o.shown.name, ...set, ...stampNow } });
+  if (!row) ops.push({ kind: "append", ...target, row: { [VH.thread]: key, [VH.rfq]: o.fresh.rfq, [VH.company]: o.fresh.name, ...set, ...stampNow } });
   else if (Object.entries(set).some(([h, v]) => at(h) !== v)) ops.push({ kind: "set", ...target, set: { ...set, ...stampNow }, expect: { ...shown, [VH.status]: st } });
   if (inp.st === ANSWERED) ops.push(...o.answered(key));
   return ops;
@@ -84,13 +93,17 @@ export function siteValue(sel: string, text: string): string {
   return s && tx ? `${s} – ${tx}` : s;
 }
 
+/** Every requirement the app shows a plant / site for: the RFQs (the source's list + those of the fresh data) and the items. */
+export const requirementNames = (rfqs: readonly string[]): Set<string> => new Set([...Object.values(RFQ), ...rfqs.filter(Boolean), ...ITEMS.map((i) => i.n)]);
+
 /**
  * Plant / site editor → App – Requirement Site (rule L6): requirement name, site, time, user. Every requirement has
  * exactly one row: the row with this name is updated; one is added only when a fresh read shows none.
  */
-export function siteSave(o: { name: string; site: string; shown: string; sites: readonly Rec[]; user: string; now: Date }): WriteOp[] | string {
+export function siteSave(o: { name: string; site: string; shown: string; sites: readonly Rec[]; rfqs: readonly string[]; user: string; now: Date }): WriteOp[] | string {
   const name = o.name.trim();
   if (!name) return "No requirement named.";
+  if (!requirementNames(o.rfqs).has(name)) return "This is not a requirement of the app – reload.";
   const hits = o.sites.filter((r) => (r[SH.name] ?? "").trim() === name);
   if (hits.length > 1) return `${SITE_TAB}: ${name} is there more than once.`;
   const target = { sheet: "CAPGOODS", tab: SITE_TAB, key: { header: SH.name, value: name } } as const;

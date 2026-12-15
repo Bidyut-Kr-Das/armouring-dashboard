@@ -45,5 +45,22 @@ export function sheetIO(): SheetIO {
         });
       }
     },
+    async append(sheet, tab, rows) {
+      check(sheet, tab);
+      if (!rows.length) return -1;
+      // One call, and the sheet inserts the rows itself (INSERT_ROWS): no row number from an earlier read, so two
+      // writers never land on the same row. Entered as typed, with every text cell marked as text by a leading
+      // apostrophe (the sheet stores the text without it) – a typed value can never run as a formula.
+      const width = Math.max(...rows.map((r) => Math.max(...r.map((c) => c.col)))) + 1;
+      const values = rows.map((r) => {
+        const line = Array.from({ length: width }, () => "");
+        for (const c of r) line[c.col] = c.value === "" || c.entered ? c.value : `'${c.value}`;
+        return line;
+      });
+      const res = await s.spreadsheets.values.append({ spreadsheetId: KHG_SHEETS[sheet], range: `${quoted(tab)}!A1`, valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS", requestBody: { values } });
+      const at = /!\D+(\d+)/.exec(res.data.updates?.updatedRange ?? "");
+      if (!at) throw new Error("append: no range returned");
+      return Number(at[1]) - 1;
+    },
   };
 }

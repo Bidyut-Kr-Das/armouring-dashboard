@@ -4,7 +4,7 @@
 // The texts are the source app's (reference/khg-apps/capital-goods.html: draftSave, setDrop, dropVendorQ, autoSave, the
 // checklist tick) – no renaming. Rows are found by key: pending P##, checklist G## / R##, Gmail thread id.
 import { APP_TABS, H, PST, SC, col, isThread, type Rec } from "./apps/capital-goods.ts";
-import { nextId, type WriteOp } from "./write.ts";
+import { nextId, STALE, type WriteOp } from "./write.ts";
 
 const PI = { sheet: "CAPGOODS", tab: APP_TABS.pi } as const;
 const MC = { sheet: "CAPGOODS", tab: APP_TABS.mc } as const;
@@ -28,6 +28,32 @@ export const ddMon = (stamp: string) => stamp.slice(0, 6);
 const pid = (r: Rec) => col(r, H.pi.id).trim();
 const rowOf = (pending: readonly Rec[], id: string) => pending.find((r) => pid(r) === id.trim());
 const askedUs = (r: Rec) => /asked us/i.test(col(r, H.pi.type));
+/** The Gmail thread ids written in a text (the app's `isThread` pattern: 12 or more hex digits). */
+export const threadsIn = (text: string): string[] => (text.match(/(?<![0-9a-z])[0-9a-f]{12,}(?![0-9a-z])/g) ?? []).filter(isThread);
+const onThread = (r: Rec, th: string) => threadsIn(col(r, H.pi.note)).includes(th);
+const CLOSED = /^(sent|reminder sent|done|dropped|closed)/i;
+/**
+ * One write per row: set ops on the same tab and key become one (the first one's `expect`, every cell, a later value
+ * winning), so two follow-ups that meet on one checklist row are written once with the final note.
+ */
+export function mergeSets(ops: WriteOp[]): WriteOp[] {
+  const out: WriteOp[] = [];
+  const at = new Map<string, number>();
+  for (const op of ops) {
+    if (op.kind !== "set") {
+      out.push(op);
+      continue;
+    }
+    const k = [op.sheet, op.tab, op.key.header, op.key.value.trim()].join(" | ");
+    const i = at.get(k);
+    const first = i === undefined ? undefined : out[i];
+    if (i === undefined || first?.kind !== "set") {
+      at.set(k, out.length);
+      out.push(op);
+    } else out[i] = { ...first, set: { ...first.set, ...op.set }, ...(first.expect || op.expect ? { expect: { ...op.expect, ...first.expect } } : {}) };
+  }
+  return out;
+}
 const setPi = (id: string, set: Record<string, string>, expect?: Record<string, string>): WriteOp => ({ kind: "set", ...PI, key: { header: H.pi.id, value: id.trim() }, set, ...(expect ? { expect } : {}) });
 
 // ---- L2: a pending status that closes the item → the MD Checklist rows that name it ----
@@ -49,9 +75,10 @@ const namesPending = (r: Rec, id: string) => new RegExp(`(^|[^A-Za-z0-9])${id.tr
 /**
  * L2. Pending status → Sent / Reminder sent / Done / Dropped: every MD Checklist row naming that P## (in its Item or
  * Note) gets the note; an R row ("MD to come back") is also ticked. Any other status: nothing. `stamp` (optional) is
- * written as "Ticked on" of a row this ticks.
+ * written as "Ticked on" of a row this ticks. `tick` false (the user is not the MD – rules section 1: only the MD ticks
+ * the MD Checklist): the note is written and the tick is left to him.
  */
-export function statusFollowUps(pendingId: string, newStatus: string, checklist: Record<string, string>[], todayDdMon: string, stamp = ""): WriteOp[] {
+export function statusFollowUps(pendingId: string, newStatus: string, checklist: Record<string, string>[], todayDdMon: string, stamp = "", tick = true): WriteOp[] {
   const text = followNote(newStatus, todayDdMon);
   if (!text || !pendingId.trim()) return [];
   const ops: WriteOp[] = [];
@@ -63,7 +90,7 @@ export function statusFollowUps(pendingId: string, newStatus: string, checklist:
     const note = col(r, H.mc.note);
     const set: Record<string, string> = { [H.mc.note]: withFollowUp(note, text) };
     const isR = /^R\d/i.test(id) || col(r, H.mc.part).trim() === "MD to come back";
-    if (isR && !/^(yes|true)$/i.test(col(r, H.mc.ticked).trim())) {
+    if (tick && isR && !/^(yes|true)$/i.test(col(r, H.mc.ticked).trim())) {
       set[H.mc.ticked] = "Yes";
       if (stamp) set[H.mc.on] = stamp;
     }
@@ -78,17 +105,17 @@ export function statusFollowUps(pendingId: string, newStatus: string, checklist:
  * open → Status "Sent". With `checklist` and `todayDdMon` the L2 follow-ups of that status are added; `stamp` is written
  * as "Updated on".
  */
-export function answeredFollowUps(threadId: string, pending: Record<string, string>[], checklist?: Record<string, string>[], todayDdMon = "", stamp = ""): WriteOp[] {
+export function answeredFollowUps(threadId: string, pending: Record<string, string>[], checklist?: Record<string, string>[], todayDdMon = "", stamp = "", tick = true): WriteOp[] {
   const th = threadId.trim();
   if (!isThread(th)) return [];
   const ops: WriteOp[] = [];
   for (const r of pending) {
     const id = pid(r), status = col(r, H.pi.status);
-    if (!id || !askedUs(r) || !col(r, H.pi.note).includes(th) || /^(sent|reminder sent|done|dropped|closed)/i.test(status.trim())) continue;
+    if (!id || !askedUs(r) || !onThread(r, th) || CLOSED.test(status.trim())) continue;
     ops.push(setPi(id, { [H.pi.status]: "Sent", ...(stamp ? { [H.pi.upd]: stamp } : {}) }, { [H.pi.status]: status }));
-    if (checklist) ops.push(...statusFollowUps(id, "Sent", checklist, todayDdMon, stamp));
+    if (checklist) ops.push(...statusFollowUps(id, "Sent", checklist, todayDdMon, stamp, tick));
   }
-  return ops;
+  return mergeSets(ops);
 }
 
 // ---- L1: a new MD request → a Pending row and an MD Checklist row ----
@@ -114,7 +141,7 @@ const DUE = "Query – our reply due", QDROP = "Query dropped";
 function vendorStatusOp(v: VendorLite, st: string, ovThreads: readonly string[]): WriteOp {
   const key = { header: H.ov.thread, value: v.key };
   return ovThreads.includes(v.key)
-    ? { kind: "set", ...OV, key, set: { [H.ov.status]: st } }
+    ? { kind: "set", ...OV, key, set: { [H.ov.status]: st }, expect: { [H.ov.status]: v.st } }
     : { kind: "append", ...OV, key, row: { [H.ov.thread]: v.key, [H.ov.rfq]: v.rfq, [H.ov.company]: v.name, [H.ov.status]: st } };
 }
 
@@ -132,35 +159,46 @@ export type DropInput = {
  * 🗑️ Drop this query / ↩️ Undo drop, as the source writes it. Pending row: Status "Dropped" (undo: "Open"), Updated on,
  * Draft decision "DROPPED – MD <time>" (undo: "UNDO DROP – MD <time>"). RFQ vendor of the same thread: "Query – our reply
  * due" → "Query dropped" (undo: back). A drop also makes the L2 checklist follow-ups of status Dropped.
+ * Everything is checked on the fresh read and written with `expect`, so a change made meanwhile refuses the action:
+ *  - by pending id (Pending card): that row (undo: only while it is Dropped); the vendors of the threads in its note, only
+ *    from "Query – our reply due" (undo: from "Query dropped").
+ *  - by thread id (Home screen): the vendor must still be "Query – our reply due" (undo: "Query dropped"), else stale; with
+ *    it ALL the "Vendor asked us" rows of that thread that are still open (undo: all that are Dropped) – a Sent or Done
+ *    row is never touched.
  */
 export function dropOps(i: DropInput, f: Fresh): WriteOp[] | string {
+  const from = i.undo ? QDROP : DUE, to = i.undo ? DUE : QDROP;
   const ops: WriteOp[] = [];
   const done = new Set<string>();
   const vend = (v: VendorLite) => {
     if (done.has(v.key)) return;
     done.add(v.key);
-    ops.push(vendorStatusOp(v, i.undo ? DUE : QDROP, f.ovThreads));
+    ops.push(vendorStatusOp(v, to, f.ovThreads));
   };
-  let row: Rec | undefined;
+  let rows: Rec[];
   if (i.pendingId?.trim()) {
-    row = rowOf(f.pending, i.pendingId);
+    const row = rowOf(f.pending, i.pendingId);
     if (!row) return `${i.pendingId.trim()} is not in the Pending list any more – reload.`;
-    const th = (col(row, H.pi.note).match(/[0-9a-f]{16}/) || [""])[0];
-    if (th) for (const v of f.vendors) if (v.key === th && v.st === (i.undo ? QDROP : DUE)) vend(v);
+    const status = col(row, H.pi.status);
+    if ((i.shownStatus !== undefined && i.shownStatus !== status) || (i.undo && !/^dropped/i.test(status.trim()))) return STALE;
+    const ths = threadsIn(col(row, H.pi.note));
+    for (const v of f.vendors) if (ths.includes(v.key) && v.st === from) vend(v);
+    rows = [row];
   } else {
     const th = i.threadId?.trim() ?? "";
     if (!isThread(th)) return "No pending item or mail thread given.";
     const v = f.vendors.find((x) => x.key === th);
     if (!v) return "This vendor is not in the RFQ list any more – reload.";
+    if (v.st !== from) return STALE;
     vend(v);
-    row = f.pending.find((r) => pid(r) && col(r, H.pi.note).includes(th) && askedUs(r));
+    rows = f.pending.filter((r) => pid(r) && askedUs(r) && onThread(r, th) && (i.undo ? /^dropped/i.test(col(r, H.pi.status).trim()) : !CLOSED.test(col(r, H.pi.status).trim())));
   }
-  if (row) {
+  for (const row of rows) {
     const id = pid(row);
-    ops.push(setPi(id, { [H.pi.status]: i.undo ? "Open" : "Dropped", [H.pi.upd]: f.stamp, [H.pi.decision]: `${i.undo ? "UNDO DROP" : "DROPPED"} – MD ${f.stamp}` }, i.shownStatus === undefined ? undefined : { [H.pi.status]: i.shownStatus }));
+    ops.push(setPi(id, { [H.pi.status]: i.undo ? "Open" : "Dropped", [H.pi.upd]: f.stamp, [H.pi.decision]: `${i.undo ? "UNDO DROP" : "DROPPED"} – MD ${f.stamp}` }, { [H.pi.status]: col(row, H.pi.status) }));
     if (!i.undo) ops.push(...statusFollowUps(id, "Dropped", f.checklist, ddMon(f.stamp), f.stamp));
   }
-  return ops;
+  return mergeSets(ops);
 }
 
 // ---- The MD's decision on a draft (L3) ----
@@ -197,10 +235,11 @@ export function choiceOps(i: { id: string; choice: string; shown: string }): Wri
 }
 /** A status that is, or was, Dropped is the MD's (rules section 1: Drop). */
 export const statusNeedsMd = (from: string, to: string) => /^dropped/i.test(from.trim()) || /^dropped/i.test(to.trim());
-/** A status button: Status and Updated on, plus the L2 follow-ups when the item is Done or Dropped. */
-export function statusOps(i: { id: string; status: string; shown: string }, f: Pick<Fresh, "checklist" | "stamp">): WriteOp[] | string {
+/** A status button: Status and Updated on, plus the L2 follow-ups when the item is Done or Dropped; `md` false: the
+ *  follow-up writes the checklist note only, never the MD's tick. */
+export function statusOps(i: { id: string; status: string; shown: string }, f: Pick<Fresh, "checklist" | "stamp">, md = true): WriteOp[] | string {
   if (!PST.includes(i.status)) return "Not a status of this app.";
-  return [setPi(i.id, { [H.pi.status]: i.status, [H.pi.upd]: f.stamp }, { [H.pi.status]: i.shown }), ...statusFollowUps(i.id.trim(), i.status, f.checklist, ddMon(f.stamp), f.stamp)];
+  return [setPi(i.id, { [H.pi.status]: i.status, [H.pi.upd]: f.stamp }, { [H.pi.status]: i.shown }), ...statusFollowUps(i.id.trim(), i.status, f.checklist, ddMon(f.stamp), f.stamp, md)];
 }
 /** Decision / note: the text into its cell, nothing else. */
 export function noteOps(i: { id: string; note: string; shown: string }): WriteOp[] {

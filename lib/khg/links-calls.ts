@@ -7,7 +7,9 @@
 // minute, the text the app writes):
 //   - the same click twice: the engine's action id (lib/khg/write.ts) writes nothing the second time;
 //   - the same Call ID saved again in the same minute (another tab, another action id): nothing is written;
-//   - a second genuine call to the vendor, a minute or more later: a new row.
+//   - the same Call ID with the SAME result already logged today (a save just past the minute, a page that still
+//     showed the card as "to call"): refused here on a fresh read of the log (ALREADY_TODAY);
+//   - a second genuine call to the vendor with another result, a minute or more later: a new row.
 // The engine's `append` is given that key of two cells (key = Call ID, and = Logged at), read fresh by the engine itself.
 import { RES, tels } from "./apps/call-list.ts";
 import { istStamp, STALE, type WriteOp } from "./write.ts";
@@ -24,6 +26,7 @@ export const NO_DATE = "Please pick the date.";
 export const NO_TEXT = "Please write what they said.";
 export const NO_RESULT = "Choose the call result first.";
 export const NOT_ON_LIST = "This vendor is no longer on the call list – reload.";
+export const ALREADY_TODAY = "This result is already saved for this vendor today.";
 
 /** What the reader chose on a call card. `date` as the date input gives it (yyyy-mm-dd, or ""). */
 export type CallInput = { result: string; date: string; said: string; who: string };
@@ -53,12 +56,13 @@ export function inputRefusal(i: CallInput): string | null {
 export const calledBy = (who: string, email: string) => `${who.trim()} (${email.trim()})`;
 
 /**
- * The write-set of one "Save result": one new 'Call Log' row, or the reason it may not be saved. `due` is
- * a FRESH read of 'Calls Due' as records. Company, RFQ and phone are taken from the sheet's own row
+ * The write-set of one "Save result": one new 'Call Log' row, or the reason it may not be saved. `due` and `log` are
+ * a FRESH read of 'Calls Due' and 'Call Log' as records. Company, RFQ and phone are taken from the sheet's own row
  * (found by Call ID), never from the browser; IndiaMART call-forward numbers never reach "Phone called".
- * The engine writes nothing when the log already has this Call ID at this minute.
+ * The same result for the same Call ID already logged today (IST) is refused; the engine writes nothing when the log
+ * already has this Call ID at this minute.
  */
-export function planCallResult(save: CallSave, fresh: { due: Rec[] }, email: string, now: Date): WriteOp[] | string {
+export function planCallResult(save: CallSave, fresh: { due: Rec[]; log: Rec[] }, email: string, now: Date): WriteOp[] | string {
   const no = inputRefusal(save);
   if (no) return no;
   const id = save.id.trim();
@@ -67,7 +71,8 @@ export function planCallResult(save: CallSave, fresh: { due: Rec[] }, email: str
   const x = rows.find((r) => g(r, "Company") === save.co.trim() && g(r, "RFQ") === save.rfq.trim());
   if (!x) return STALE; // the row is not what the page showed
   const kind = RES.find((z) => z[0] === save.result)![2];
-  const at = istStamp(now);
+  const at = istStamp(now), today = at.split(" ")[0];
+  if (fresh.log.some((r) => g(r, "Call ID") === id && g(r, "Result") === save.result && g(r, LOG_KEY).split(" ")[0] === today)) return ALREADY_TODAY;
   const row: Rec = {
     [LOG_KEY]: at,
     "Call ID": id,

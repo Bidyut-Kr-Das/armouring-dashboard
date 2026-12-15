@@ -3,16 +3,18 @@
 // Extruder assembly – Save of the bottom sheet (docs/khg-apps-rules.md). Every action goes through khgWrite: the
 // signed-in user is checked (admin / director, never a view-only login), the write-set is all or none, rows by key,
 // stale check, change log. What is written is planned in lib/khg/links-tracker.ts (pure, tested).
+// Relative imports: the tests load this file with the guard mocked (vitest has no "@/" alias).
 import { z } from "zod";
-import { khgWrite } from "@/lib/khg/guard";
-import { records, tabOf } from "@/lib/khg/live";
-import { clearLive, liveTabs } from "@/lib/khg/live-read";
-import { ACT_COLS, ITEM_COLS, NOTE_COLS, NOTES_TAB, noteThere, planActivity, planItem, planNewNote, planNote } from "@/lib/khg/links-tracker";
-import { STALE, type WriteResult } from "@/lib/khg/write";
+import { khgWrite } from "../../../../lib/khg/guard";
+import { records, tabOf } from "../../../../lib/khg/live";
+import { clearLive, liveTabs } from "../../../../lib/khg/live-read";
+import { ACT_COLS, ITEM_COLS, NOTE_COLS, NOTES_TAB, noteThere, planActivity, planItem, planNewNote, planNote } from "../../../../lib/khg/links-tracker";
+import { STALE, type WriteResult } from "../../../../lib/khg/write";
 
 const text = z.string().max(5000);
 const fields = <K extends string>(cols: Record<K, string>) => z.object(Object.fromEntries(Object.keys(cols).map((k) => [k, text])) as Record<K, typeof text>);
-const actionId = z.string().min(8).max(100);
+// A UUID only (the client's crypto.randomUUID()): the id goes into the change log line, so it is never free text.
+const actionId = z.string().uuid();
 const edit = <K extends string>(cols: Record<K, string>) => z.object({ actionId, id: z.string().max(100), shown: fields(cols), next: fields(cols) });
 const ActEdit = edit(ACT_COLS), ItemEdit = edit(ITEM_COLS), NoteEdit = edit(NOTE_COLS);
 const NoteNew = z.object({ actionId, next: fields(NOTE_COLS) });

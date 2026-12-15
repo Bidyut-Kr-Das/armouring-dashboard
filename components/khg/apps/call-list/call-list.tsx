@@ -6,14 +6,14 @@ import {
   CALLLIST_URL, RES, callView, evidenceText, isBad, loggedOf, shownPhone, stateLine, telHref, tels,
   type CallListData, type Due, type NotResponding, type ToVerify,
 } from "@/lib/khg/apps/call-list";
-import { NO_NAME, inputRefusal } from "@/lib/khg/links-calls";
+import { ALREADY_TODAY, NO_NAME, dmy, inputRefusal } from "@/lib/khg/links-calls";
 import { offTitle, useKhgPerms } from "../perms";
 import { saveCallResult } from "./actions";
 
 type Tab = "v1" | "v2" | "v3";
 const WHO_KEY = "cl_who";
 /** What a card needs to save its result: the typed "Your name", and where the result message goes. */
-type Saving = { who: () => string; focusWho: () => void; onSaved: (message: string) => void };
+type Saving = { who: () => string; focusWho: () => void; onSaved: (id: string, logged: string, message: string) => void };
 
 /** The form under a chosen call result: its date / text, and "Save result" (rule L9: one row in the sheet tab "Call Log"). */
 function ResultForm({ x, r, saving, onCancel }: { x: Due; r: (typeof RES)[number]; saving: Saving; onCancel: () => void }) {
@@ -40,8 +40,10 @@ function ResultForm({ x, r, saving, onCancel }: { x: Due; r: (typeof RES)[number
     try {
       const out = await saveCallResult({ actionId: actionId.current, id: x.id, co: x.co, rfq: x.rfq, ...input });
       actionId.current = "";
-      if (out.ok) {
-        saving.onSaved(out.already ? `✓ Already saved: ${x.co} – ${r[0]}. Nothing was written again.` : `✓ Saved: ${x.co} – ${r[0]}. See the "Saved calls" tab.`);
+      // Saved now, or the sheet already has it (a repeat, or this result logged today): the card leaves "to call" at once.
+      if (out.ok || out.message === ALREADY_TODAY) {
+        const logged = r[0] + (input.date ? ` – ${dmy(input.date)}` : "");
+        saving.onSaved(x.id, logged, out.ok && !out.already ? `✓ Saved: ${x.co} – ${r[0]}. See the "Saved calls" tab.` : `✓ Already saved: ${x.co} – ${r[0]}. Nothing was written again.`);
         return;
       }
       setErr(out.reason === "refused" || out.reason === "stale" ? out.message : `Could not save to the sheet: ${out.message}`);
@@ -150,6 +152,8 @@ export function CallList({ data, saved }: { data: CallListData; saved: ReactNode
   const [open, setOpen] = useState("");
   const [sel, setSel] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
+  // Results saved from this page: shown as called at once, without waiting for the sheet to be read again.
+  const [done, setDone] = useState<Record<string, string>>({});
   const who = useRef<HTMLInputElement>(null);
 
   // "Your name" is kept on this device only, as in the app.
@@ -157,7 +161,7 @@ export function CallList({ data, saved }: { data: CallListData; saved: ReactNode
     if (who.current) who.current.value = localStorage.getItem(WHO_KEY) || "";
   }, []);
 
-  const logged = useMemo(() => loggedOf(data.log), [data.log]);
+  const logged = useMemo(() => ({ ...loggedOf(data.log), ...done }), [data.log, done]);
   const v = useMemo(() => callView(data.due, logged, data.nrl, fil), [data.due, data.nrl, logged, fil]);
   const pick = (id: string, res: string) => {
     setSel((s) => ({ ...s, [id]: res }));
@@ -167,7 +171,8 @@ export function CallList({ data, saved }: { data: CallListData; saved: ReactNode
   const saving: Saving = {
     who: () => who.current?.value.trim() ?? "",
     focusWho: () => who.current?.focus(),
-    onSaved: (message) => {
+    onSaved: (id, text, message) => {
+      setDone((d) => ({ ...d, [id]: text }));
       setMsg(message);
       setOpen("");
       refresh(() => router.refresh());

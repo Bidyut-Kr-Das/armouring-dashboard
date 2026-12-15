@@ -82,6 +82,9 @@ export function isSheetDate(s: string): boolean {
   return mo >= 0 && realDay(2000 + Number(m[3]), mo, Number(m[1]));
 }
 
+/** Is this stored text a real date in the sheet's own form (d-Mon-yy or dd-Mon-yyyy)? Any other text is not a date. */
+export const isStoredDate = (s: string): boolean => /^\d{1,2}-[A-Za-z]{3}-(\d{2}|\d{4})$/.test(s.trim()) && toISO(s) !== "";
+
 // ── Planners ────────────────────────────────────────────────────────────────────────────────────────────────────
 type Change = { set: Record<string, string>; expect: Record<string, string> };
 
@@ -115,6 +118,8 @@ export function planActivity(id: string, shown: ActFields, next: ActFields): Wri
   const toDone = ACT_COLS.status in c.set && next.status === "Completed";
   const finishCleared = ACT_COLS.actualFinish in c.set && !next.actualFinish.trim();
   if (next.status === "Completed" && !next.actualFinish.trim() && (toDone || finishCleared)) return NEEDS_FINISH;
+  // a real date, not just any text: the one written now (d-Mon-yy, checked above) or the one already in the row
+  if (toDone && !isStoredDate(next.actualFinish)) return NEEDS_FINISH;
   if (toDone) c.expect[ACT_COLS.actualFinish] ??= shown.actualFinish;
   if (finishCleared) c.expect[ACT_COLS.status] ??= shown.status;
   return setOp(TRACKER_TAB, "Activity ID", id, c);

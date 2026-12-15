@@ -31,11 +31,11 @@ export async function saveCallResult(input: SaveCallInput): Promise<WriteResult>
     actionId,
     ops: async (email) => {
       clearLive(); // the row is planned on what the sheet holds now, not on a 30 s old read
-      const read = await liveTabs("CALLLIST", ["Calls Due"]);
+      const read = await liveTabs("CALLLIST", ["Calls Due", "Call Log"]);
       if (!read.ok) return read.message;
-      const due = tabOf(read, "Calls Due");
-      if (!due) return "The call list sheet has no 'Calls Due' tab.";
-      return planCallResult(save, { due: records(due) }, email, new Date());
+      const due = tabOf(read, "Calls Due"), log = tabOf(read, "Call Log");
+      if (!due || !log) return "The call list sheet has no 'Calls Due' or 'Call Log' tab.";
+      return planCallResult(save, { due: records(due), log: records(log) }, email, new Date());
     },
   });
 }

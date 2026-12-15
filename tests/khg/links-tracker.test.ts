@@ -1,13 +1,14 @@
 // Extruder assembly – Save of the bottom sheet (lib/khg/links-tracker.ts) through the write engine, on a fake sheet only.
-import { describe, expect, it } from "vitest";
-import { ACT_COLS, ITEM_COLS, NEEDS_FINISH, NOTE_COLS, TYPED, isSheetDate, isoToSheet, nextNoteId, noteThere, planActivity, planItem, planNewNote, planNote, toISO, type ActFields, type ItemFields, type NoteFields } from "../../lib/khg/links-tracker.ts";
+import { withAppend } from "./fake-sheet.ts";
+import { describe, expect, it, vi } from "vitest";
+import { ACT_COLS, ITEM_COLS, NEEDS_FINISH, NOTE_COLS, TYPED, isSheetDate, isStoredDate, isoToSheet, nextNoteId, noteThere, planActivity, planItem, planNewNote, planNote, toISO, type ActFields, type ItemFields, type NoteFields } from "../../lib/khg/links-tracker.ts";
 import { records } from "../../lib/khg/live.ts";
 import { runWriteSet, STALE, type SheetIO, type WriteOp } from "../../lib/khg/write.ts";
 
 const LOG_HEAD = ["Date & time", "Tab", "Key", "What changed", "Old", "New"];
 function fake(init: Record<string, string[][]>) {
   const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ "CAPGOODS/App – Change Log": [LOG_HEAD], ...init }));
-  const io: SheetIO = {
+  const io: SheetIO = withAppend({
     read: async (sheet, tab) => JSON.parse(JSON.stringify(data[`${sheet}/${tab}`] ?? [])),
     write: async (sheet, tab, row, cells) => {
       const t = (data[`${sheet}/${tab}`] ??= []);
@@ -17,7 +18,7 @@ function fake(init: Record<string, string[][]>) {
         t[row][c.col] = c.value;
       }
     },
-  };
+  });
   return { io, data };
 }
 const run = (io: SheetIO, ops: WriteOp[] | string, actionId = "a1") => {
@@ -127,6 +128,22 @@ describe("Extruder assembly – Save for an activity (Tracker, row by Activity I
     // a completed activity keeps its other cells editable
     expect(await run(io, planActivity("G1-02", done, { ...done, remarks: "Checked" }), "a2")).toMatchObject({ ok: true, written: 1 });
   });
+  it("L12: text that is not a date in Actual finish does not count – Completed is refused; a stored dd-Mon-yyyy date counts", async () => {
+    for (const junk of ["TBD", "next week", "2026-12-15", "31-Feb-26", "15/12/26"]) {
+      const rows = TRACKER();
+      rows[1][col("Actual Finish")] = junk;
+      const s = shownAct(rows, "G1-01"); // the row already holds this text; the dialog leaves it unchanged
+      expect(planActivity("G1-01", s, { ...s, status: "Completed" })).toBe(NEEDS_FINISH);
+    }
+    const rows = TRACKER();
+    rows[1][col("Actual Finish")] = "14-Dec-2026";
+    const s = shownAct(rows, "G1-01");
+    const { io, data } = fake({ [T]: rows });
+    expect(await run(io, planActivity("G1-01", s, { ...s, status: "Completed" }))).toMatchObject({ ok: true, written: 1 });
+    expect(data[T][1][col("Status")]).toBe("Completed");
+    expect(isStoredDate("5-Dec-26")).toBe(true);
+    expect(isStoredDate("")).toBe(false);
+  });
   it("L12 holds against someone else's change: the finish date the dialog showed is gone → stale, nothing written", async () => {
     const rows = TRACKER();
     rows[1][col("Actual Finish")] = "14-Dec-26";
@@ -179,7 +196,7 @@ describe("Extruder assembly – date and number cells are written as real dates 
   it("the sheet client is told which cells are typed: the date, not the free text", async () => {
     const { io } = fake({ [T]: TRACKER() });
     const seen: { col: number; entered?: boolean }[] = [];
-    const spy: SheetIO = { read: io.read, write: async (sheet, tab, row, cells) => { if (tab === "Tracker") seen.push(...cells); return io.write(sheet, tab, row, cells); } };
+    const spy: SheetIO = withAppend({ read: io.read, write: async (sheet, tab, row, cells) => { if (tab === "Tracker") seen.push(...cells); return io.write(sheet, tab, row, cells); } });
     const s = shownAct(TRACKER(), "G1-01");
     await run(spy, planActivity("G1-01", s, { ...s, actualStart: "14-Dec-26", remarks: "12-Dec-26" }));
     expect(seen.find((c) => c.col === col("Actual Start"))?.entered).toBe(true);
@@ -267,5 +284,27 @@ describe("Extruder assembly – + Add note → Save (a new Discussion Notes row)
     expect(planNewNote(rows, { ...NEW, discussed: "  " })).toMatch(/cannot be left empty/);
     expect(planNewNote(rows, { ...NEW, date: "" })).toMatch(/date of the note/);
     expect(planNewNote(rows, { ...NEW, status: "Maybe" })).toMatch(/not one of the choices/);
+  });
+});
+
+// The server actions with the guard mocked: only what the input check lets through reaches khgWrite.
+const guard = vi.hoisted(() => ({ khgWrite: vi.fn(async (o: { actionId: string }) => ({ ok: true, already: false, written: o.actionId ? 1 : 0 })) }));
+vi.mock("../../lib/khg/guard", () => guard);
+vi.mock("../../lib/khg/live-read", () => ({ clearLive: () => {}, liveTabs: async () => ({ ok: false, reason: "error", message: "not read in tests" }) }));
+
+describe("Extruder assembly – the action id is a UUID, never free text (it goes into the change log line)", () => {
+  it("refuses a crafted or short id before anything is checked or written; a UUID goes through", async () => {
+    const { addNote, saveActivity, saveItem, saveNote } = await import("../../components/khg/apps/extruder-assembly/actions.ts");
+    const a = shownAct(TRACKER(), "G1-01"), i = shownItem(ITEMS(), "I01"), n = shownNote(NOTES(), "D01");
+    for (const actionId of ["x]; action 11111111-1111-4111-8111-111111111111", "12345678", "", "deepak@laserpowerinfra.com; action a1]"]) {
+      for (const r of [await saveActivity({ actionId, id: "G1-01", shown: a, next: a }), await saveItem({ actionId, id: "I01", shown: i, next: i }), await saveNote({ actionId, id: "D01", shown: n, next: n }), await addNote({ actionId, next: NEW })]) {
+        expect(r).toMatchObject({ ok: false, reason: "refused" });
+      }
+    }
+    expect(guard.khgWrite).not.toHaveBeenCalled();
+    const actionId = "3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b";
+    expect(await saveActivity({ actionId, id: "G1-01", shown: a, next: a })).toMatchObject({ ok: true });
+    expect(guard.khgWrite).toHaveBeenCalledTimes(1);
+    expect(guard.khgWrite.mock.calls[0][0].actionId).toBe(actionId);
   });
 });

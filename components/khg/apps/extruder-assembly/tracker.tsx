@@ -83,7 +83,8 @@ export function Tracker({ data, message, today }: { data: ExtruderData; message:
   const router = useRouter();
   const top = useRef<HTMLDivElement>(null);
   const dlg = useRef<HTMLDialogElement>(null);
-  /** The action id of the last Save: made once per click, kept when the very same Save is pressed again (a repeat writes nothing). */
+  /** The action id of a Save that did not come back as saved: made once per click (crypto.randomUUID()), kept only when the
+   *  very same Save is pressed again – a save that failed is then made, one whose answer was lost is not made twice. */
   const last = useRef<{ key: string; id: string } | null>(null);
 
   useEffect(() => {
@@ -105,6 +106,7 @@ export function Tracker({ data, message, today }: { data: ExtruderData; message:
     try {
       const r = await run({ actionId: last.current.id, ...input });
       if (r.ok) {
+        last.current = null; // saved: the next Save is a new action, even with the same values
         dlg.current?.close();
         setSaved(true);
         startLoad(() => router.refresh());

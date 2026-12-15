@@ -4,7 +4,8 @@
 import "server-only";
 import { auth } from "@/auth";
 import { can, VIEW_ONLY, viewOnly } from "../access/roles.ts";
-import { clearLive } from "./live-read.ts";
+import { cookies } from "next/headers";
+import { clearLive, FRESH_COOKIE, FRESH_SECONDS } from "./live-read.ts";
 import { isMd, MD_ONLY } from "./md.ts";
 import { sheetIO, writeConfigured } from "./sheet-io.ts";
 import { runWriteSet, type WriteOp, type WriteResult } from "./write.ts";
@@ -40,7 +41,15 @@ export async function khgWrite(o: { actionId: string; mdOnly?: boolean; ops: (em
     const ops = await o.ops(email);
     if (typeof ops === "string") return { ok: false, reason: "refused", message: ops };
     const r = await runWriteSet(sheetIO(), { actionId: o.actionId, user: email, ops });
-    if (r.ok) clearLive();
+    if (r.ok) {
+      clearLive();
+      // other servers still hold their own 30 s read: this reader's next loads skip it (lib/khg/live-read.ts)
+      try {
+        (await cookies()).set(FRESH_COOKIE, "1", { maxAge: FRESH_SECONDS, httpOnly: true, sameSite: "lax", path: "/" });
+      } catch {
+        /* not in a request that can set a cookie: the cache simply ages out */
+      }
+    }
     return r;
   } catch {
     return { ok: false, reason: "failed", message: "The change could not be made just now. Nothing was written." };

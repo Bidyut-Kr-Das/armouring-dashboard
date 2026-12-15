@@ -1,4 +1,5 @@
 // The KHG write engine (docs/khg-apps-rules.md section 4): keyed rows, all or none, stale check, no duplicates, logged.
+import { withAppend } from "./fake-sheet.ts";
 import { describe, expect, it } from "vitest";
 import { isMd } from "../../lib/khg/md.ts";
 import { isTypedValue, istStamp, mayWrite, nextId, runWriteSet, STALE, type SheetIO, type WriteOp } from "../../lib/khg/write.ts";
@@ -7,7 +8,7 @@ const LOG_HEAD = ["Date & time", "Tab", "Key", "What changed", "Old", "New"];
 function fake(init: Record<string, string[][]>, failOn?: (sheet: string, tab: string, n: number) => boolean) {
   const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ "CAPGOODS/App – Change Log": [LOG_HEAD], ...init }));
   let n = 0;
-  const io: SheetIO = {
+  const io: SheetIO = withAppend({
     read: async (sheet, tab) => JSON.parse(JSON.stringify(data[`${sheet}/${tab}`] ?? [])),
     write: async (sheet, tab, row, cells) => {
       if (failOn?.(sheet, tab, ++n)) throw new Error("boom");
@@ -18,7 +19,7 @@ function fake(init: Record<string, string[][]>, failOn?: (sheet: string, tab: st
         t[row][c.col] = c.value;
       }
     },
-  };
+  });
   return { io, data };
 }
 const PENDING = [["ID", "Pending item", "Status", "Draft decision (MD, from app)"], ["P01", "Crane reminder", "Open", ""], ["P02", "Spooler query", "Open", ""]];
@@ -65,7 +66,7 @@ describe("KHG write engine", () => {
   it("typed cells: only a plain number or a d-Mon-yy date goes in as typed; anything else stays plain text", async () => {
     const seen: { value: string; entered?: boolean }[] = [];
     const { io } = fake({ "EXTRUDER/Tracker": [["Activity ID", "Actual Finish", "Remarks"], ["G1-01", "", ""]] });
-    const spy: SheetIO = { read: io.read, write: async (sh, tab, row, cells) => { if (sh === "EXTRUDER") seen.push(...cells); return io.write(sh, tab, row, cells); } };
+    const spy: SheetIO = withAppend({ read: io.read, write: async (sh, tab, row, cells) => { if (sh === "EXTRUDER") seen.push(...cells); return io.write(sh, tab, row, cells); } });
     await run(spy, [{ kind: "set", sheet: "EXTRUDER", tab: "Tracker", key: { header: "Activity ID", value: "G1-01" }, set: { "Actual Finish": "15-Dec-26", Remarks: "=1+1" }, typed: ["Actual Finish", "Remarks"] }]);
     expect(seen).toEqual([{ col: 1, value: "15-Dec-26", entered: true }, { col: 2, value: "=1+1", entered: false }]);
     expect(["12", "1,250.5", "5-Dec-26", "15-Dec-2026 14:05"].every(isTypedValue)).toBe(true);
@@ -88,6 +89,40 @@ describe("KHG write engine", () => {
     expect(await run(io, [op("Running")])).toMatchObject({ ok: true, written: 1 });
     expect(data["CALLLIST/Control"][0][1]).toBe("Stopped");
     expect(data["CAPGOODS/App – Change Log"][1][1]).toBe("CALLLIST › Control");
+  });
+  it("the log is written last and in one go: a failed log leaves no action id behind, so a retry really saves", async () => {
+    let fail = true;
+    const { io, data } = fake({ "CAPGOODS/App – Pending Items": PENDING }, (_s, tab) => tab === "App – Change Log" && fail);
+    expect(await run(io, [set("Sent")], "r1")).toMatchObject({ ok: false, reason: "failed" });
+    expect(data["CAPGOODS/App – Pending Items"]).toEqual(PENDING);
+    expect(data["CAPGOODS/App – Change Log"].filter((r) => r.some((c) => c))).toHaveLength(1);
+    fail = false;
+    expect(await run(io, [set("Sent")], "r1")).toEqual({ ok: true, already: false, written: 1 });
+    expect(data["CAPGOODS/App – Pending Items"][2][2]).toBe("Sent");
+  });
+  it("a new row is added by the sheet, not at a row number read earlier; a failed later step blanks it again", async () => {
+    const add: WriteOp = { kind: "append", sheet: "CAPGOODS", tab: "App – Pending Items", key: { header: "ID", value: "P03" }, row: { ID: "P03", Status: "Open" } };
+    const { io, data } = fake({ "CAPGOODS/App – Pending Items": PENDING }, (_s, tab) => tab === "App – Change Log");
+    expect((await run(io, [add], "n1")).ok).toBe(false);
+    expect(data["CAPGOODS/App – Pending Items"].filter((r) => r.some((c) => c))).toEqual(PENDING);
+  });
+  it("a row added in this action is not changed by a later op of the same action; one cell is changed once", async () => {
+    const { io } = fake({ "CAPGOODS/App – Pending Items": PENDING });
+    const add: WriteOp = { kind: "append", sheet: "CAPGOODS", tab: "App – Pending Items", key: { header: "ID", value: "P03" }, row: { ID: "P03", Status: "Open" } };
+    expect((await run(io, [add, set("Sent", { key: { header: "ID", value: "P03" } })], "n2")).ok).toBe(false);
+    expect((await run(io, [set("Sent"), set("Done")], "n3")).ok).toBe(false);
+    expect(await run(io, [add, add], "n4")).toMatchObject({ ok: true, written: 2 });
+  });
+  it("two people adding the same key in the same moment both keep their row, and the second is told", async () => {
+    const { io, data } = fake({ "EXTRUDER/Discussion Notes": [["Note ID", "Topic"], ["D12", "x"]] });
+    const add = (topic: string): WriteOp => ({ kind: "append", sheet: "EXTRUDER", tab: "Discussion Notes", key: { header: "Note ID", value: "D13" }, row: { "Note ID": "D13", Topic: topic } });
+    // the other writer's row lands after this action's read and before its append
+    let raced = false;
+    const racing: SheetIO = { ...io, append: async (sheet, tab, rows) => { if (tab === "Discussion Notes" && !raced) { raced = true; await io.append(sheet, tab, [[{ col: 0, value: "D13" }, { col: 1, value: "theirs" }]]); } return io.append(sheet, tab, rows); } };
+    const r = await run(racing, [add("mine")], "n5");
+    expect(r).toMatchObject({ ok: true, already: false });
+    expect(r.ok && r.warning).toContain("twice");
+    expect(data["EXTRUDER/Discussion Notes"].slice(2)).toEqual([["D13", "theirs"], ["D13", "mine"]]);
   });
   it("only allow-listed tabs: Mail Log (n8n only), the change log itself and unknown sheets are refused", async () => {
     expect(mayWrite("CAPGOODS", "Mail Log")).toBe(false);
