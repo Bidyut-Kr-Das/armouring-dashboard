@@ -1,0 +1,37 @@
+// Purchase enquiries per item schedule (Puja, 15-Dec-26): for the last 1 month, 6 months and 1 year, the km enquired and their value
+// at today's cost with the standard VA % = the Circulars "price list" PRICE LIST FOR TODAY of the line's ERP item (the below-MOQ
+// price when the line's quantity is under the item's MOQ). Purchase enquiries only.
+import type { Db } from "./sql.ts";
+
+export interface SchedulePeriod { km: number; value: number; lines: number; unpriced: number }
+export interface ScheduleTile { schedule: string; m1: SchedulePeriod; m6: SchedulePeriod; y1: SchedulePeriod }
+
+const num = (s: string) => `NULLIF(regexp_replace(coalesce(${s}, ''), '[^0-9.]', '', 'g'), '')::numeric`;
+
+export async function scheduleTiles(db: Db, today: string): Promise<ScheduleTile[]> {
+  const { rows } = await db.query(
+    `WITH pl AS (
+       SELECT DISTINCT ON (upper(btrim(data->>'Item Code'))) upper(btrim(data->>'Item Code')) AS code, nullif(btrim(data->>'Item Level 3 Name'), '') AS level3,
+              ${num("data->>'PRICE LIST FOR TODAY'")} AS price, ${num("data->>'PRICE LIST FOR TODAY- BELOW MOQ'")} AS price_small, ${num("data->>'MOQ (KM)'")} AS moq
+         FROM sheet_snapshot WHERE sheet_key = 'CIRCULARS' AND tab_name = 'price list' AND btrim(coalesce(data->>'Item Code', '')) <> ''
+        ORDER BY upper(btrim(data->>'Item Code')), row_no),
+     line AS (
+       SELECT e.enquiry_date AS d,
+              coalesce(nullif(btrim(i.item_schedule), ''), pl.level3, 'Item schedule not recorded') AS schedule,
+              CASE WHEN i.unit ~* '^\\s*k' THEN i.qty WHEN i.unit ~* '^\\s*(m|mtr|meter|metre)' THEN i.qty / 1000 END AS km,
+              pl.price, pl.price_small, pl.moq
+         FROM enquiry e JOIN enquiry_item i ON i.docket_no = e.docket_no AND i.deleted_at IS NULL
+         LEFT JOIN pl ON pl.code = upper(btrim(split_part(i.propose_erp_item, '@', 2)))
+        WHERE e.deleted_at IS NULL AND e.enquiry_category ILIKE 'purchase' AND e.enquiry_date > $1::date - interval '1 year'
+          AND coalesce(btrim(i.duplicate_item), '') = ''),
+     priced AS (SELECT *, km * CASE WHEN moq IS NOT NULL AND km < moq AND price_small IS NOT NULL THEN price_small ELSE price END AS value FROM line)
+     SELECT schedule,
+       ${["1 month", "6 months", "1 year"].map((p, k) => `
+       coalesce(sum(km) FILTER (WHERE d > $1::date - interval '${p}'), 0)::float8 AS km${k},
+       coalesce(sum(value) FILTER (WHERE d > $1::date - interval '${p}'), 0)::float8 AS v${k},
+       count(*) FILTER (WHERE d > $1::date - interval '${p}')::int AS n${k},
+       count(*) FILTER (WHERE d > $1::date - interval '${p}' AND value IS NULL)::int AS u${k}`).join(",")}
+       FROM priced GROUP BY schedule ORDER BY 3 DESC, 2 DESC`, [today]);
+  const per = (r: Record<string, number>, k: number): SchedulePeriod => ({ km: r[`km${k}`], value: r[`v${k}`], lines: r[`n${k}`], unpriced: r[`u${k}`] });
+  return rows.map((r) => ({ schedule: r.schedule, m1: per(r, 0), m6: per(r, 1), y1: per(r, 2) }));
+}

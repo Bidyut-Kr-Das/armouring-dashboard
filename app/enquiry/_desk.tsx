@@ -66,7 +66,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
         title={page.label}
         subtitle={(await readPageSummaries(db))[summaryKey(page)] ?? page.summary}
         updated={(await deskFreshness(db, page.table)) || undefined}
-        actions={mayEdit || mayWrite ? <>{mayWrite && <NewEnquiry />}{mayEdit && <><RefreshButton /><AllocateButton /><JobButton label="Cost pending" busy="Costing…" run={costPendingAction} /><JobButton label="Compare costings" busy="Comparing…" run={compareCostingsAction} /></>}</> : undefined}
+        actions={enquiries || mayEdit || mayWrite ? <>{enquiries && <a href="/enquiry/schedules" className="press inline-flex h-8 items-center rounded-lg bg-surface px-3 text-md font-medium text-ink edge hover:bg-hover">Purchase by item schedule</a>}{mayWrite && <NewEnquiry />}{mayEdit && <><RefreshButton /><AllocateButton /><JobButton label="Cost pending" busy="Costing…" run={costPendingAction} /><JobButton label="Compare costings" busy="Comparing…" run={compareCostingsAction} /></>}</> : undefined}
       >
         {enquiries && <AssignedTenders path={`/${stage}/${slug}`} current={typeof allocatedTo === "string" ? allocatedTo : ALL} />}
         {stage === "logistics" ? <LogisticsGate>{table}</LogisticsGate> : table}
