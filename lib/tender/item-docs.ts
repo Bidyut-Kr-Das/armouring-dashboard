@@ -1,20 +1,21 @@
 // GTP, CSD and drum drawing (DD) per item line (Puja, 15-Dec-26).
 // A document is made only when the line needs it (the line's own "required" column, else the docket's GTP / CSD / DD requirement),
 // and only when someone clicks. A GTP click starts AUTO GTP for that one ERP item; the run's own status is the line's status.
-// CSD and drum drawings have no generator in this app yet: a click is recorded as NOT BUILT, so the need is visible and nothing is faked.
+// CSD: drawn in the app from the line's fields (lib/tender/csd.ts). Drum drawings have no generator yet: a click is recorded as NOT BUILT.
 import type { Db } from './sql.ts';
 import type { ErpItem } from '../gtp/auto/sources.ts';
 import { splitNameCode } from '../gtp/auto/parse-item.ts';
 import { startAutoRun, type AutoJob, type GtpUser } from '../gtp/desk.ts';
+import { csdSpec, csdSvg, CSD_FIELDS, type CsdInputs } from './csd.ts';
 
 import { COLS, isRequired, type DocKind } from './item-docs-rules.ts';
 export { DOC_KINDS, isRequired, requiredSql, type DocKind } from './item-docs-rules.ts';
 
 export type Fail = { ok: false; status: number; error: string };
-export type ItemDocResult = { ok: true; kind: DocKind; status: 'GENERATING' | 'NOT BUILT'; note: string; job: AutoJob | null; documentId: string };
+export type ItemDocResult = { ok: true; kind: DocKind; status: 'GENERATING' | 'GENERATED' | 'NOT BUILT'; note: string; job: AutoJob | null; documentId: string };
 
 /** One click on a line: checks the need, then starts the GTP for that item (or records that the CSD / DD generator is not built). */
-export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown, kind: unknown): Promise<ItemDocResult | Fail> {
+export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown, kind: unknown, inputs?: unknown): Promise<ItemDocResult | Fail> {
   if (!user?.email) return { ok: false, status: 401, error: 'Sign in first' };
   if (kind !== 'GTP' && kind !== 'CSD' && kind !== 'DD') return { ok: false, status: 400, error: 'Unknown document kind' };
   if (itemId == null || !/^\d+$/.test(String(itemId))) return { ok: false, status: 400, error: 'Missing item line' };
@@ -32,6 +33,19 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
     `INSERT INTO item_document (item_id, docket_no, kind, status, gtp_record_id, gtp_run_id, note, requested_by) VALUES ($1::bigint,$2,$3,$4,$5,$6,$7,$8) RETURNING id::text`,
     [line.id, line.docket_no, kind, status, gtp?.recordId ?? null, gtp?.runId ?? null, note, user.email]).then(r => String(r.rows[0].id));
 
+  if (kind === 'CSD') {
+    // typed fields: only the known ones, short text; kept so the next click starts from them
+    const typed: CsdInputs = {};
+    for (const [k] of CSD_FIELDS) { const v = (inputs as Record<string, unknown> | undefined)?.[k]; if (typeof v === 'string' && v.trim()) typed[k] = v.trim().slice(0, 80); }
+    const { name } = splitNameCode(String(line.propose_erp_item ?? line.party_item_name ?? ''));
+    const spec = csdSpec(name, typed);
+    const draw = csdSvg(spec, { docket: line.docket_no, item: name, party: line.party_name ?? undefined, date: new Date().toISOString().slice(0, 10) });
+    const note = draw.complete ? 'CSD drawn: check the values and their sources' : `CSD drawn, incomplete: fill ${draw.missing.join(', ')}`;
+    const id = (await db.query(
+      `INSERT INTO item_document (item_id, docket_no, kind, status, note, requested_by, inputs, content, file_name) VALUES ($1::bigint,$2,'CSD','GENERATED',$3,$4,$5::jsonb,$6,$7) RETURNING id::text`,
+      [line.id, line.docket_no, note, user.email, JSON.stringify(typed), draw.svg, `CSD - ${line.docket_no} - ${name}`.slice(0, 200)])).rows[0].id;
+    return { ok: true, kind, status: 'GENERATED', note, job: null, documentId: String(id) };
+  }
   if (kind !== 'GTP') {
     const note = `${c.label} generator is not built in the app yet: request recorded`;
     return { ok: true, kind, status: 'NOT BUILT', note, job: null, documentId: await record('NOT BUILT', note) };

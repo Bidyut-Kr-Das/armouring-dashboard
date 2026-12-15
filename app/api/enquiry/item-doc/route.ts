@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   await connection();
   const body = await request.json().catch(() => ({}));
   try {
-    const r = await requestItemDocument(prismaDb(db), (await auth())?.user, body?.itemId, body?.kind);
+    const r = await requestItemDocument(prismaDb(db), (await auth())?.user, body?.itemId, body?.kind, body?.inputs);
     if (!r.ok) return Response.json({ error: r.error }, { status: r.status });
     const { job } = r;
     if (job)

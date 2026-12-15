@@ -489,7 +489,7 @@ export const TENDER_TABLES = {
              CASE WHEN g.id IS NULL THEN NULL WHEN g.status <> 'GENERATING' THEN g.status
                   WHEN r."status" = 'done' THEN 'GENERATED' WHEN r."status" = 'failed' THEN 'FAILED' ELSE 'GENERATING' END AS "gtpStatus",
              g.gtp_record_id AS "gtpRecordId", coalesce(r."message", g.note) AS "gtpNote",
-             c.status AS "csdStatus", d.status AS "ddStatus",
+             c.status AS "csdStatus", c.id::text AS "csdDocId", d.status AS "ddStatus",
              coalesce(own.docket_no, tw.docket_no) AS "sunilDocket", coalesce(own."name", tw."name") AS "sunilFile", coalesce(own."id", tw."id") AS "sunilFileId",
              -- AI document, existing document and the differences (Puja, 15-Dec-26). GTP: the newest Compare of the line's AUTO GTP with the Real GTP.
              (SELECT 'Match ' || coalesce(gc."summary"->'counts'->>'Match', '0') || ' of ' || coalesce(gc."summary"->>'rows', '0') || ' rows'
@@ -506,7 +506,7 @@ export const TENDER_TABLES = {
         FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
         LEFT JOIN LATERAL (SELECT * FROM item_document x WHERE x.item_id = i.id AND x.kind = 'GTP' ORDER BY x.id DESC LIMIT 1) g ON true
         LEFT JOIN gtp_auto_run r ON r."id" = g.gtp_run_id
-        LEFT JOIN LATERAL (SELECT status FROM item_document x WHERE x.item_id = i.id AND x.kind = 'CSD' ORDER BY x.id DESC LIMIT 1) c ON true
+        LEFT JOIN LATERAL (SELECT id, status FROM item_document x WHERE x.item_id = i.id AND x.kind = 'CSD' ORDER BY x.id DESC LIMIT 1) c ON true
         LEFT JOIN LATERAL (SELECT status FROM item_document x WHERE x.item_id = i.id AND x.kind = 'DD' ORDER BY x.id DESC LIMIT 1) d ON true
         LEFT JOIN sun own ON own.docket_no = i.docket_no
         LEFT JOIN sun tw ON tw.docket_no = e.smartsheet_docket_no
@@ -515,7 +515,7 @@ export const TENDER_TABLES = {
       text("gtpRequired", "GTP required", { search: false, tones: { Required: "accent", "Not required": "neutral" } }),
       text("gtpStatus", "GTP (AI)", { search: false, tones: { GENERATED: "good", GENERATING: "accent", FAILED: "critical" } }), text("gtpNote", "GTP note"),
       text("csdRequired", "CSD required", { search: false, tones: { Required: "accent", "Not required": "neutral" } }),
-      text("csdStatus", "CSD (AI)", { search: false, tones: { "NOT BUILT": "warning" } }),
+      text("csdStatus", "CSD (AI)", { search: false, tones: { "NOT BUILT": "warning", GENERATED: "good" } }), { key: "csdDocId", label: "CSD document", kind: "text", hidden: true },
       text("ddRequired", "Drum drawing required", { search: false, tones: { Required: "accent", "Not required": "neutral" } }),
       text("ddStatus", "Drum drawing (AI)", { search: false, tones: { "NOT BUILT": "warning" } }),
       text("sunilDocket", "Sunilji's GTP: docket", { copy: true }), text("sunilFile", "Sunilji's GTP: file"),

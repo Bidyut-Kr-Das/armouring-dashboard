@@ -25,7 +25,7 @@ test('required: the line wins, a blank line follows the docket', () => {
   assert.equal(isRequired(null, 'NA'), false);
 });
 
-test('a document that is not required is not made; a required CSD is recorded as NOT BUILT', async () => {
+test('a document that is not required is not made; a required CSD is drawn in the app (built-in generator, 15-Dec-26)', async () => {
   const db = await freshDb();
   const { docketNo } = await createEnquiry(db, { party_name: 'Alpha EPC', csd_requirement: 'Required' }, 'mail-ingest');
   const { id } = await addItem(db, docketNo, { party_item_name: '1.1kV 4C x 240 AL XLPE', qty: 3, unit: 'KM' }, 'mail-ingest');
@@ -33,9 +33,9 @@ test('a document that is not required is not made; a required CSD is recorded as
   assert.equal(dd.ok, false);
   assert.equal(!dd.ok && dd.status, 409);
   const csd = await requestItemDocument(db, ME, id, 'CSD');
-  assert.equal(csd.ok && csd.status, 'NOT BUILT');
+  assert.equal(csd.ok && csd.status, 'GENERATED');
   const rows = (await db.query(`SELECT kind, status, requested_by FROM item_document`)).rows;
-  assert.deepEqual(rows, [{ kind: 'CSD', status: 'NOT BUILT', requested_by: 'puja@example.com' }]);
+  assert.deepEqual(rows, [{ kind: 'CSD', status: 'GENERATED', requested_by: 'puja@example.com' }]);
   const gtp = await requestItemDocument(db, ME, id, 'GTP');
   assert.equal(!gtp.ok && gtp.status, 409);                     // GTP not required on this docket
   assert.equal((await requestItemDocument(db, null, id, 'CSD')).ok, false);

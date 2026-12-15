@@ -181,7 +181,7 @@ export function MailTable({ props, mayWrite }: { props: ServerDataTableProps; ma
 // Puja, 15-Dec-26: the Smartsheet item list is a collapsible row under its docket in the Enquiries list. During the parallel
 // run each line also shows the item Smartsheet proposed for the same line, and whether the two agree (table tq-item-compare).
 type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null; priceExGst: number | null };
-type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; ddStatus: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null;
+type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; csdDocId?: string | null; ddStatus: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null;
   gtpDiff: string | null; csdFile: string | null; csdFileId: string | null; ddFile: string | null; ddFileId: string | null };
 const DOC_TONE: Record<string, string> = { GENERATED: "bg-good-soft text-good", GENERATING: "bg-accent-soft text-accent-ink", FAILED: "bg-critical-soft text-critical", "NOT BUILT": "bg-warning-soft text-warning" };
 const DOCS = [["GTP", "gtpRequired", "gtpStatus", "GTP"], ["CSD", "csdRequired", "csdStatus", "CSD"], ["DD", "ddRequired", "ddStatus", "Drum drawing"]] as const;
@@ -193,8 +193,8 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
   const [k, req, st, label] = kind;
   if (!d) return null;
   if (d[req] !== "Required") return <span className="text-ink-2">Not required</span>;
-  const make = () => start(async () => {
-    const r = await fetch("/api/enquiry/item-doc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: d.id, kind: k }) });
+  const make = (inputs?: Record<string, string>) => start(async () => {
+    const r = await fetch("/api/enquiry/item-doc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: d.id, kind: k, inputs }) });
     const j = (await r.json().catch(() => ({}))) as { note?: string; error?: string };
     setMsg(j.error ?? j.note ?? null);
     onDone();
@@ -205,18 +205,54 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
     : d.ddFileId ? { href: `/api/enquiry/attachment?id=${d.ddFileId}`, name: d.ddFile ?? "Drum drawing" } : null;
   const diff = k === "GTP"
     ? d.gtpDiff ?? (d[st] !== "GENERATED" ? "Generate the AI GTP to compare" : !existing ? "No existing GTP to compare with" : "Not compared yet: Compare on the GTP page")
+    : k === "CSD" ? (d[st] === "GENERATED" ? (existing ? "Compare the drawing with the existing CSD" : "No existing CSD to compare with") : null)
     : d[st] === "NOT BUILT" || !d[st] ? `No AI ${label.toLowerCase()} yet: the generator is not built, nothing to compare` : null;
   return (
     <div className="grid justify-items-start gap-1.5 text-label">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="font-medium text-ink-2">AI</span>
         {d[st] && <span className={`rounded-full px-2 py-0.5 ${DOC_TONE[d[st]!] ?? "bg-(--row-hover-bg) text-ink-2"}`}>{d[st]}</span>}
-        <Button variant="secondary" loading={busy} disabled={d[st] === "GENERATING"} onClick={make}>{d[st] ? "Generate again" : "Generate"}</Button>
+        <Button variant="secondary" loading={busy} disabled={d[st] === "GENERATING"} onClick={() => make()}>{d[st] && d[st] !== "NOT BUILT" ? "Generate again" : "Generate"}</Button>
+        {k === "CSD" && d.csdDocId && d.csdStatus === "GENERATED" && <a href={`/api/enquiry/csd?doc=${d.csdDocId}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">Open drawing</a>}
       </div>
       <div><span className="font-medium text-ink-2">Existing </span>{existing ? <a href={existing.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{existing.name}</a> : <span className="text-ink-2">none found</span>}</div>
       {diff && <div className="whitespace-pre-line wrap-break-word"><span className="font-medium text-ink-2">Differences </span>{diff}</div>}
       {k === "GTP" && d.gtpStatus === "GENERATED" && <FinalGtpMail d={d} />}
+      {k === "CSD" && <CsdFields itemId={d.id} busy={busy} onDraw={(inputs) => make(inputs)} />}
       {msg && <span className="text-ink-2">{msg}</span>}
+    </div>
+  );
+}
+
+type CsdField = { value: string; source: string; ref?: string };
+const CSD_LABELS: [string, string][] = [["cores", "No. of cores"], ["size", "Conductor size (sq mm)"], ["conductor", "Conductor material"], ["conductorDia", "Conductor diameter (mm)"],
+  ["condScreen", "Conductor screen (mm)"], ["insulation", "Insulation material"], ["insThk", "Insulation thickness (mm)"], ["insScreen", "Insulation screen (mm)"],
+  ["metalScreen", "Metallic screen"], ["innerThk", "Inner sheath (mm)"], ["armour", "Armour"], ["outerThk", "Outer sheath (mm)"], ["outerMaterial", "Outer sheath material"],
+  ["kv", "Voltage grade"], ["standard", "Standard"]];
+/**
+ * The CSD's fields (Puja, 15-Dec-26): filled from the ERP name, the IS table (HT XLPE) or a calculation, each with its source; a person
+ * types what the tender / GTP gives, and Draw makes the drawing from them. Blank thicknesses are not guessed.
+ */
+function CsdFields({ itemId, busy, onDraw }: { itemId: string; busy: boolean; onDraw: (inputs: Record<string, string>) => void }) {
+  const [open, setOpen] = useState(false);
+  const [spec, setSpec] = useState<Record<string, CsdField> | null>(null);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const load = () => { setOpen((o) => !o); if (!spec) fetch(`/api/enquiry/csd?item=${itemId}`).then((r) => r.json()).then((j) => setSpec(j)).catch(() => setSpec({})); };
+  return (
+    <div className="grid gap-1">
+      <button type="button" className="text-left text-accent-ink hover:underline" onClick={load}>{open ? "Hide CSD fields" : "CSD fields"}</button>
+      {open && spec && (
+        <div className="grid gap-1">
+          {CSD_LABELS.map(([k, label]) => (
+            <label key={k} className="grid grid-cols-[9rem_1fr] items-center gap-1">
+              <span className="text-ink-2">{label}</span>
+              <input defaultValue={spec[k]?.source === "ENTERED" ? spec[k].value : ""} placeholder={spec[k]?.value ? `${spec[k].value} (${spec[k].source})` : "to be filled"}
+                onChange={(e) => setTyped((t) => ({ ...t, [k]: e.target.value }))} className="h-7 rounded-sm border bg-surface px-1.5 text-label" />
+            </label>
+          ))}
+          <Button variant="secondary" loading={busy} onClick={() => onDraw({ ...Object.fromEntries(Object.entries(spec).filter(([, f]) => f.source === "ENTERED").map(([k, f]) => [k, f.value])), ...typed })}>Draw CSD</Button>
+        </div>
+      )}
     </div>
   );
 }
