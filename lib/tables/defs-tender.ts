@@ -1,4 +1,5 @@
 import { scheduleLinesSql } from "../tender/schedule-tiles.ts";
+import { docketFitSql, FIT_TONES, scheduleFitSql } from "../tender/schedule-fit.ts";
 import { Prisma } from "../generated/prisma/client.ts";
 import { rolesWith } from "../access/roles.ts";
 import type { ColumnDef, RowsTableDef, SqlTableDef } from "./defs.ts";
@@ -439,18 +440,24 @@ export const TENDER_TABLES = {
   "tq-schedule-lines": def({
     name: "tq-schedule-lines",
     title: "Prospective parties by item schedule",
+    // All purchase lines (any date) so a chosen date range can reach back further than a year; "Within" says 1 month / 6 months / 1 year / Older.
+    // Fit = the company-interest colour of the line's schedule (lib/tender/schedule-fit.ts).
     source: () => Prisma.sql`(
       SELECT l.id::text AS id, l.schedule AS "schedule", ${ymd("l.d")} AS "enquiryDate", l.docket_no AS "docket", l.party_name AS "party",
              l.utility AS "utility", l.account_holder AS "accountHolder", l.item AS "item", round(l.km, 3)::float8 AS "km",
              round(l.value)::float8 AS "value", CASE WHEN l.quotation_no IS NOT NULL THEN 'Quoted' ELSE 'Not quoted' END AS "quoted",
-             ARRAY['1 year'] || CASE WHEN l.d > (now() AT TIME ZONE 'Asia/Kolkata')::date - interval '6 months' THEN ARRAY['6 months'] ELSE ARRAY[]::text[] END
+             coalesce(f.fit, 'Capacity not recorded') AS "fit",
+             CASE WHEN l.d > (now() AT TIME ZONE 'Asia/Kolkata')::date - interval '1 year' THEN ARRAY['1 year'] ELSE ARRAY['Older'] END
+               || CASE WHEN l.d > (now() AT TIME ZONE 'Asia/Kolkata')::date - interval '6 months' THEN ARRAY['6 months'] ELSE ARRAY[]::text[] END
                || CASE WHEN l.d > (now() AT TIME ZONE 'Asia/Kolkata')::date - interval '1 month' THEN ARRAY['1 month'] ELSE ARRAY[]::text[] END AS "periodArr",
              CASE WHEN l.d > (now() AT TIME ZONE 'Asia/Kolkata')::date - interval '1 month' THEN '1 month'
-                  WHEN l.d > (now() AT TIME ZONE 'Asia/Kolkata')::date - interval '6 months' THEN '6 months' ELSE '1 year' END AS "period"
-        FROM (${Prisma.raw(scheduleLinesSql("(now() AT TIME ZONE 'Asia/Kolkata')::date"))}) l) t`,
+                  WHEN l.d > (now() AT TIME ZONE 'Asia/Kolkata')::date - interval '6 months' THEN '6 months' WHEN l.d > (now() AT TIME ZONE 'Asia/Kolkata')::date - interval '1 year' THEN '1 year' ELSE 'Older' END AS "period"
+        FROM (${Prisma.raw(scheduleLinesSql("(now() AT TIME ZONE 'Asia/Kolkata')::date", "'2000-01-01'::date"))}) l
+        LEFT JOIN (${Prisma.raw(scheduleFitSql("(now() AT TIME ZONE 'Asia/Kolkata')::date"))}) f ON f.schedule = l.schedule) t`,
     columns: [hidden("id"), text("schedule", "Item schedule"), dayCol("enquiryDate", "Enquiry date"), text("docket", "Docket", { copy: true, href: DOCKET }),
       text("party", "Party", { copy: true }), text("utility", "Utility"), text("accountHolder", "Account holder"), text("item", "Item", { wrap: true }),
       num("km", "Qty (km)"), num("value", "Value at today's price (Rs, ex GST)"), text("quoted", "Quoted", { search: false }),
+      text("fit", "Company interest", { search: false, tones: FIT_TONES }),
       text("period", "Within", { search: false, array: true })],
     defaultOrder: Prisma.sql`"enquiryDate" DESC, "id"`,
     defaultSort: { key: "enquiryDate", dir: "desc" },
@@ -584,11 +591,14 @@ export const TENDER_TABLES = {
     name: "tq-quotations",
     title: "Quotation history",
     source: () => Prisma.sql`(
-      SELECT quotation_no AS "quotationNo", ${ymd("quotation_date")} AS "quotationDate", docket_no AS "docket", party_name AS "party", utility,
-             account_holder AS "accountHolder"
-      FROM enquiry WHERE deleted_at IS NULL AND coalesce(btrim(quotation_no), '') <> '') t`,
+      SELECT e.quotation_no AS "quotationNo", ${ymd("e.quotation_date")} AS "quotationDate", e.docket_no AS "docket", e.party_name AS "party", e.utility,
+             e.account_holder AS "accountHolder", coalesce(f.fit, 'Capacity not recorded') AS "fit", f.schedule AS "fitSchedule"
+      FROM enquiry e LEFT JOIN (${Prisma.raw(docketFitSql("(now() AT TIME ZONE 'Asia/Kolkata')::date"))}) f ON f.docket_no = e.docket_no
+      WHERE e.deleted_at IS NULL AND coalesce(btrim(e.quotation_no), '') <> '') t`,
+    // Company interest (Puja, 15-Dec-26): the same colour as the item-schedule tiles, for the docket's best-fitting schedule.
     columns: [text("quotationNo", "Quotation no.", { copy: true }), dayCol("quotationDate", "Quotation date"), text("docket", "Docket", { copy: true }), text("party", "Party", { copy: true }),
-      text("utility", "Utility"), text("accountHolder", "Account holder")],
+      text("utility", "Utility"), text("accountHolder", "Account holder"),
+      text("fit", "Company interest", { search: false, tones: FIT_TONES, note: "fitSchedule" }), { key: "fitSchedule", label: "Schedule (interest)", kind: "text", hidden: true }],
     defaultOrder: Prisma.sql`"quotationDate" DESC NULLS LAST`,
     defaultSort: { key: "quotationDate", dir: "desc" },
     tiebreak: Prisma.sql`"docket" DESC`,
