@@ -152,7 +152,8 @@ export const COULD_NOT_JUDGE = "could not be judged automatically";
 const JUDGE_SYSTEM = `You read one WhatsApp reply from a sales person who was asked for the current status of one sales enquiry (docket).
 Return JSON only:
 - verdict:
-  "no_reply" when the reply says nothing about the enquiry: "will check", "busy", greetings, thanks, an acknowledgement, a question back.
+  "no_reply" ONLY when the message carries no information about the enquiry at all: a greeting, "ok", "thanks", "noted", "will check", "busy", an emoji, a question back.
+  Anything else they say about the enquiry is an answer, however short or informal: "done", "quoted", "forwarded by X", "regretted as duplicate", "order received" are "update" (or "no_response" / "issue" below).
   "no_response" when the client could not be reached or gave no answer: "NR", "no response", "not responding", "switched off", "not reachable", "not picking up", "call back", "call back later", "call back next day".
   "issue" for a negative outcome or any other problem: still pending, waiting for approval or not getting approval, lost.
   "update" for a clear status of the enquiry.
