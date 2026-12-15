@@ -54,7 +54,7 @@ export async function editEnquiry(docketNumber: string, field: string, value: st
 
 /** Enquiry type from the list's dropdown (Puja, 15-Dec-26). Saved on the docket; a Smartsheet docket is changed in Smartsheet
  *  (the next import would overwrite it here). Priority of the types: Laser Tender 1, Purchase 2, Tender 3, Budgetary 4. */
-export const ENQUIRY_TYPES = ["Laser Tender", "Purchase", "Tender", "Budgetary"] as const;
+const ENQUIRY_TYPES = ["Laser Tender", "Purchase", "Tender", "Budgetary"] as const;
 async function editEnquiryType(actor: string, docketNumber: string, value: string | null): Promise<EditResult> {
   if (typeof docketNumber !== "string" || !docketNumber.trim()) return { success: false, error: "Invalid request" };
   if (value !== null && value !== "" && !(ENQUIRY_TYPES as readonly string[]).includes(value)) return { success: false, error: `Allowed: ${ENQUIRY_TYPES.join(", ")}` };

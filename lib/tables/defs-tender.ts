@@ -314,6 +314,7 @@ export const TENDER_TABLES = {
              e.smartsheet_docket_no AS "smartsheetDocket", e.party_name AS "party", i.party_item_name AS "partyItemName",
              i.propose_erp_item AS "appItem", s.propose_erp_item AS "smartsheetItem", i.qty::float8 AS "qty", i.unit, i.std_length AS "stdLength",
              i.remarks_of_proposer AS "howProposed", i.proposal_compare_note AS "whyDifferent",
+             (SELECT c.price_ex_gst::float8 FROM item_costing c JOIN costing_run r ON r.id = c.run_id WHERE c.item_id = i.id ORDER BY r.revision DESC, c.id DESC LIMIT 1) AS "priceExGst",
              CASE WHEN e.master <> 'dashboard' THEN 'Smartsheet docket'
                   WHEN nullif(btrim(e.smartsheet_docket_no), '') IS NULL THEN 'Not in Smartsheet yet'
                   WHEN s.id IS NULL THEN 'Line not in Smartsheet'
@@ -333,7 +334,7 @@ export const TENDER_TABLES = {
     columns: [hidden("id"), text("docket", "Docket", { copy: true, href: DOCKET }), text("createdIn", "Created in", { search: false }), text("smartsheetDocket", "Smartsheet docket", { copy: true }),
       text("party", "Party"), text("partyItemName", "Party item name"), text("appItem", "Item proposed (app)"), text("smartsheetItem", "Item proposed (Smartsheet)"),
       text("match", "Match", { search: false, tones: { Same: "good", Different: "critical", "Line not in Smartsheet": "warning", "Not proposed in Smartsheet": "warning", "Not proposed in app": "warning", "Not in Smartsheet yet": "neutral", "Smartsheet docket": "neutral" } }),
-      text("whyDifferent", "Why different (app vs Smartsheet)"), num("qty", "Qty"), text("unit", "Unit", { search: false }), text("stdLength", "Std length", { search: false }), text("howProposed", "How proposed")],
+      text("whyDifferent", "Why different (app vs Smartsheet)"), num("qty", "Qty"), text("unit", "Unit", { search: false }), text("stdLength", "Std length", { search: false }), text("howProposed", "How proposed"), num("priceExGst", "Draft price ex GST")],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
     tiebreak: Prisma.sql`"id" DESC`,
@@ -360,14 +361,20 @@ export const TENDER_TABLES = {
     name: "tq-docket-attachments",
     title: "Docket attachments",
     source: () => Prisma.sql`(
-      SELECT a.id, a.docket_no AS "docket", e.party_name AS "party", a.filename AS "file", a.kind AS "kind",
+      SELECT a.id::text AS id, a.docket_no AS "docket", e.party_name AS "party", a.filename AS "file", a.kind AS "kind",
              CASE WHEN a.item_id IS NULL THEN 'Docket' ELSE 'Item line' END AS "attachedTo",
              i.party_item_name AS "item", CASE a.source WHEN 'smartsheet' THEN 'Smartsheet' WHEN 'upload' THEN 'Upload' ELSE a.source END AS "source",
-             round(a.bytes / 1024.0)::float8 AS "kb", a.uploaded_by AS "by", to_char(a.uploaded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "added"
-        FROM attachment a LEFT JOIN enquiry e ON e.docket_no = a.docket_no LEFT JOIN enquiry_item i ON i.id = a.item_id) t`,
+             round(a.bytes / 1024.0)::float8 AS "kb", a.uploaded_by AS "by", to_char(a.uploaded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "added",
+             '/api/enquiry/attachment?id=' || a.id AS "href"
+        FROM attachment a LEFT JOIN enquiry e ON e.docket_no = a.docket_no LEFT JOIN enquiry_item i ON i.id = a.item_id
+      UNION ALL
+      -- Sunilji's GTP of this docket (Real GTP list, from the GTP sheet's Drive links): only the docket's own (Puja, 15-Dec-26)
+      SELECT 'R' || f."id", e.docket_no, e.party_name, f."name", 'GTP (factory)', 'Docket', NULL, 'Sunilji GTP', NULL, NULL, NULL,
+             '/api/gtp/real?id=' || f."id"
+        FROM gtp_smartsheet_file f JOIN enquiry e ON f."docketNumber" IN (e.docket_no, e.smartsheet_docket_no) AND e.deleted_at IS NULL) t`,
     columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party"), text("file", "File"),
       text("kind", "Type", { search: false }), text("attachedTo", "Attached to", { search: false }), text("item", "Item line"),
-      text("source", "Source", { search: false }), num("kb", "Size (KB)"), text("by", "Added by"), dayCol("added", "Added on")],
+      text("source", "Source", { search: false }), num("kb", "Size (KB)"), text("by", "Added by"), dayCol("added", "Added on"), hidden("href")],
     defaultOrder: Prisma.sql`"docket" DESC, "id"`,
     defaultSort: null,
     tiebreak: Prisma.sql`"id" DESC`,
@@ -377,21 +384,13 @@ export const TENDER_TABLES = {
     ],
   }),
   // GTP, CSD and drum drawing per item line (Puja, 15-Dec-26): required or not, the latest click's status, and what Sunilji provided before
-  // (the Real GTP of this docket's Smartsheet twin, else of the latest other docket with the same ERP item; Real GTP list = GTP sheet's Drive links).
+  // (only this docket's own Real GTP, or its Smartsheet twin's: never another docket's, Puja 15-Dec-26; Real GTP list = GTP sheet's Drive links).
   "tq-item-docs": def({
     name: "tq-item-docs",
     title: "GTP, CSD and drum drawing per item line",
-    // Sunilji's GTP as hash joins over the few dockets that have one (was a LATERAL per line: 15 s to count 23k lines, 15-Dec-26):
-    // tw = the Smartsheet twin's file; s1 / s2 = the two latest other dockets with the same ERP code (s2 when s1 is this docket).
+    // Sunilji's GTP as a hash join over the few dockets that have one (a LATERAL per line was 15 s to count 23k lines, 15-Dec-26).
     source: () => Prisma.sql`(
-      WITH sun AS MATERIALIZED (
-        SELECT DISTINCT ON (1, x.docket_no) upper(btrim(split_part(x.propose_erp_item, '@', 2))) AS code, x.docket_no, x.created_at, f."id", f."name"
-          FROM enquiry_item x JOIN gtp_smartsheet_file f ON f."docketNumber" = x.docket_no
-         WHERE x.deleted_at IS NULL
-         ORDER BY 1, x.docket_no, x.created_at DESC NULLS LAST, f."name"),
-      ranked AS MATERIALIZED (
-        SELECT code, docket_no, "id", "name", row_number() OVER (PARTITION BY code ORDER BY created_at DESC NULLS LAST, "name") AS rn FROM sun WHERE code <> ''),
-      twin AS MATERIALIZED (SELECT DISTINCT ON (docket_no) docket_no, "id", "name" FROM sun ORDER BY docket_no, "name")
+      WITH sun AS MATERIALIZED (SELECT DISTINCT ON ("docketNumber") "docketNumber" AS docket_no, "id", "name" FROM gtp_smartsheet_file ORDER BY "docketNumber", "name")
       SELECT i.id, i.docket_no AS "docket", e.party_name AS "party", i.party_item_name AS "partyItemName", i.propose_erp_item AS "appItem",
              CASE WHEN ${Prisma.raw(requiredSql("GTP"))} THEN 'Required' ELSE 'Not required' END AS "gtpRequired",
              CASE WHEN ${Prisma.raw(requiredSql("CSD"))} THEN 'Required' ELSE 'Not required' END AS "csdRequired",
@@ -400,17 +399,14 @@ export const TENDER_TABLES = {
                   WHEN r."status" = 'done' THEN 'GENERATED' WHEN r."status" = 'failed' THEN 'FAILED' ELSE 'GENERATING' END AS "gtpStatus",
              g.gtp_record_id AS "gtpRecordId", coalesce(r."message", g.note) AS "gtpNote",
              c.status AS "csdStatus", d.status AS "ddStatus",
-             CASE WHEN tw.docket_no IS NOT NULL THEN tw.docket_no WHEN s1.docket_no <> i.docket_no THEN s1.docket_no ELSE s2.docket_no END AS "sunilDocket",
-             CASE WHEN tw.docket_no IS NOT NULL THEN tw."name" WHEN s1.docket_no <> i.docket_no THEN s1."name" ELSE s2."name" END AS "sunilFile",
-             CASE WHEN tw.docket_no IS NOT NULL THEN tw."id" WHEN s1.docket_no <> i.docket_no THEN s1."id" ELSE s2."id" END AS "sunilFileId"
+             coalesce(own.docket_no, tw.docket_no) AS "sunilDocket", coalesce(own."name", tw."name") AS "sunilFile", coalesce(own."id", tw."id") AS "sunilFileId"
         FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
         LEFT JOIN LATERAL (SELECT * FROM item_document x WHERE x.item_id = i.id AND x.kind = 'GTP' ORDER BY x.id DESC LIMIT 1) g ON true
         LEFT JOIN gtp_auto_run r ON r."id" = g.gtp_run_id
         LEFT JOIN LATERAL (SELECT status FROM item_document x WHERE x.item_id = i.id AND x.kind = 'CSD' ORDER BY x.id DESC LIMIT 1) c ON true
         LEFT JOIN LATERAL (SELECT status FROM item_document x WHERE x.item_id = i.id AND x.kind = 'DD' ORDER BY x.id DESC LIMIT 1) d ON true
-        LEFT JOIN twin tw ON tw.docket_no = e.smartsheet_docket_no AND tw.docket_no <> i.docket_no
-        LEFT JOIN ranked s1 ON s1.code = upper(btrim(split_part(i.propose_erp_item, '@', 2))) AND s1.rn = 1
-        LEFT JOIN ranked s2 ON s2.code = upper(btrim(split_part(i.propose_erp_item, '@', 2))) AND s2.rn = 2
+        LEFT JOIN sun own ON own.docket_no = i.docket_no
+        LEFT JOIN sun tw ON tw.docket_no = e.smartsheet_docket_no
        WHERE i.deleted_at IS NULL) t`,
     columns: [hidden("id"), text("docket", "Docket", { copy: true, href: DOCKET }), text("party", "Party"), text("partyItemName", "Party item name"), text("appItem", "ERP item"),
       text("gtpRequired", "GTP required", { search: false, tones: { Required: "accent", "Not required": "neutral" } }),

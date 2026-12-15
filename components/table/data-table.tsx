@@ -14,6 +14,9 @@ import { isFilterActive, type DataTableColumn, type DataTableProps } from "./typ
 
 const DEFAULT_WIDTH = 180;
 const MIN_WIDTH = 50;
+/** Screen fit (user, 15-Dec-26): columns shrink to the screen's width, never under this; under PHONE_WIDTH rows show as cards. */
+const FIT_MIN_WIDTH = 72;
+const PHONE_WIDTH = 640;
 const MAX_FROZEN_SHARE = 0.5;
 
 interface Placed<Row> {
@@ -238,6 +241,48 @@ function BodyInner<Row>({ rows, getRowId, scrollRef, placed, loading, onRowClick
 
 const Body = memo(BodyInner) as typeof BodyInner;
 
+/** Phones (user, 15-Dec-26): each row is a card of label and value lines, the nested part under it; no sideways scroll. */
+function CardList<Row>({ rows, getRowId, columns, loading, onRowClick, expand }: { rows: Row[]; getRowId: DataTableProps<Row>["getRowId"]; columns: DataTableColumn<Row>[]; loading: boolean; onRowClick?: (row: Row) => void; expand?: DataTableProps<Row>["expand"] }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  return (
+    <ul className={cn("grid gap-2 p-2 transition-opacity duration-(--dur-pop)", loading && "opacity-60")}>
+      {rows.map((row, i) => {
+        const key = String(getRowId(row, i));
+        const isOpen = !!open[key];
+        return (
+          <li key={key} className="rounded-lg border bg-surface">
+            <div
+              className={cn("grid gap-1 px-3 py-2", onRowClick && "cursor-pointer")}
+              onClick={onRowClick && ((e) => !(e.target as HTMLElement).closest("a,button,input,select,textarea,label") && onRowClick(row))}
+            >
+              {columns.map((column) => (
+                <div key={column.id} className="grid grid-cols-[minmax(6rem,40%)_1fr] items-start gap-2 text-md">
+                  <span className="text-xs text-ink-2">{column.header}</span>
+                  <div className={cn("min-w-0", column.align === "right" && "tabular-nums")}>{cellContent(column, row)}</div>
+                </div>
+              ))}
+            </div>
+            {expand && (
+              <>
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpen((o) => ({ ...o, [key]: !o[key] }))}
+                  className="press flex w-full items-center gap-1 border-t px-3 py-1.5 text-xs text-ink-2 hover:bg-hover"
+                >
+                  {isOpen ? <ChevronDown className="size-3.5" aria-hidden /> : <ChevronRight className="size-3.5" aria-hidden />}
+                  {isOpen ? "Hide" : "Show"} {expand.label ?? "details"}
+                </button>
+                {isOpen && <div className="border-t bg-(--row-hover-bg) px-3 py-2">{expand.render(row)}</div>}
+              </>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /* ------------------------------- Pagination -------------------------------- */
 
 function pageWindow(page: number, pageCount: number): number[] {
@@ -407,7 +452,7 @@ export function DataTable<Row>({
     return [...shown.filter((c) => c.frozen), ...shown.filter((c) => !c.frozen)];
   }, [columns, columnVisibility]);
 
-  const widthOf = useCallback((c: DataTableColumn<Row>) => widths[c.id] ?? c.width ?? DEFAULT_WIDTH, [widths]);
+  const baseWidthOf = useCallback((c: DataTableColumn<Row>) => widths[c.id] ?? c.width ?? DEFAULT_WIDTH, [widths]);
 
   // Pinned columns may take at most this share of the viewport; past it the rest scroll, so there is always room.
   const [viewportWidth, setViewportWidth] = useState(0);
@@ -418,6 +463,13 @@ export function DataTable<Row>({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  // Fit to the screen (user, 15-Dec-26): until someone drags a column edge, the columns shrink in proportion to the window's width
+  // (never under FIT_MIN_WIDTH), so the table fits a laptop or tablet without a sideways scroll. Phones get cards (CardList).
+  const phone = viewportWidth > 0 && viewportWidth < PHONE_WIDTH;
+  const naturalWidth = visible.reduce((sum, c) => sum + baseWidthOf(c), 0);
+  const fitScale = viewportWidth > 0 && Object.keys(widths).length === 0 && naturalWidth > viewportWidth ? viewportWidth / naturalWidth : 1;
+  const widthOf = useCallback((c: DataTableColumn<Row>) => (fitScale < 1 ? Math.max(FIT_MIN_WIDTH, Math.floor(baseWidthOf(c) * fitScale)) : baseWidthOf(c)), [fitScale, baseWidthOf]);
 
   // The rows scroll inside the table and the page itself does not (user, 14-Dec-26): the table fills the rest of the page, down to
   // where the window ends less what the page shows below it, short lists included; never under MIN_HEIGHT (user, 15-Dec-26).
@@ -460,7 +512,7 @@ export function DataTable<Row>({
     if (lastFrozen >= 0) out[lastFrozen].isLastFrozen = true;
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, pinnedWidths, viewportWidth]);
+  }, [visible, pinnedWidths, viewportWidth, fitScale]);
 
   const tableWidth = visible.reduce((sum, c) => sum + widthOf(c), 0);
 
@@ -523,6 +575,9 @@ export function DataTable<Row>({
           style={{ height: fitHeight ?? MIN_HEIGHT }}
           className="group/dt overflow-auto overscroll-contain print:h-auto! print:overflow-visible"
         >
+          {phone ? (
+            <CardList rows={rows} getRowId={getRowId} columns={visible} loading={loading} onRowClick={onRowClick} expand={expand} />
+          ) : (
           <table
             aria-busy={loading}
             style={{ width: `max(100%, ${tableWidth}px)`, ["--row-hover-bg" as string]: "color-mix(in srgb, var(--surface), var(--ink) 4%)" }}
@@ -562,6 +617,7 @@ export function DataTable<Row>({
             </thead>
             <Body rows={rows} getRowId={getRowId} scrollRef={scrollRef} placed={placed} loading={loading} onRowClick={onRowClick} expand={expand} />
           </table>
+          )}
         </div>
         {error ? (
           <div className="grid place-items-center p-8">

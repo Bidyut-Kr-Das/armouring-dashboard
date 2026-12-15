@@ -5,6 +5,7 @@ import { useEffect, useState, useTransition } from "react";
 import { tableUrl } from "@/lib/tables/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
+import { SubGrid, type SubGridColumn } from "@/components/table/sub-grid";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import type { Row } from "@/lib/tables/shared";
 import { deskLinks } from "@/lib/flow/types";
@@ -179,37 +180,35 @@ export function MailTable({ props, mayWrite }: { props: ServerDataTableProps; ma
 /* ------------------------- Item lines under a docket ------------------------ */
 // Puja, 15-Dec-26: the Smartsheet item list is a collapsible row under its docket in the Enquiries list. During the parallel
 // run each line also shows the item Smartsheet proposed for the same line, and whether the two agree (table tq-item-compare).
-type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null };
+type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null; priceExGst: number | null };
 const MATCH_TONE: Record<string, string> = { Same: "bg-good-soft text-good", Different: "bg-critical-soft text-critical" };
 type DocLine = { id: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; ddStatus: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null };
 const DOC_TONE: Record<string, string> = { GENERATED: "bg-good-soft text-good", GENERATING: "bg-accent-soft text-accent-ink", FAILED: "bg-critical-soft text-critical", "NOT BUILT": "bg-warning-soft text-warning" };
 const DOCS = [["GTP", "gtpRequired", "gtpStatus", "GTP"], ["CSD", "csdRequired", "csdStatus", "CSD"], ["DD", "ddRequired", "ddStatus", "Drum drawing"]] as const;
 
-/** GTP / CSD / drum drawing of one line: a button only where the document is required; the click makes it (Puja, 15-Dec-26). */
-function LineDocs({ d, onDone }: { d: DocLine; onDone: () => void }) {
+/** One line's GTP, CSD or drum drawing cell: a button only where the document is required; the click makes it (Puja, 15-Dec-26). */
+function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DOCS)[number]; onDone: () => void }) {
   const [busy, start] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
-  const make = (kind: string) => start(async () => {
-    const r = await fetch("/api/enquiry/item-doc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: d.id, kind }) });
+  const [k, req, st, label] = kind;
+  if (!d) return null;
+  if (d[req] !== "Required") return <span className="text-ink-2">Not required</span>;
+  const make = () => start(async () => {
+    const r = await fetch("/api/enquiry/item-doc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: d.id, kind: k }) });
     const j = (await r.json().catch(() => ({}))) as { note?: string; error?: string };
     setMsg(j.error ?? j.note ?? null);
     onDone();
   });
   return (
-    <div className="col-span-full flex flex-wrap items-center gap-2 pl-8 text-ink-2">
-      {DOCS.map(([kind, req, st, label]) => d[req] === "Required" ? (
-        <span key={kind} className="flex items-center gap-1">
-          {d[st] ? <span className={`rounded-full px-2 py-0.5 ${DOC_TONE[d[st]!] ?? "bg-(--row-hover-bg) text-ink-2"}`}>{label}: {d[st]}</span> : null}
-          <Button variant="secondary" loading={busy} disabled={d[st] === "GENERATING"} onClick={() => make(kind)}>{d[st] ? `Make ${label} again` : `Make ${label}`}</Button>
-        </span>
-      ) : null)}
-      <span>{d.sunilFile ? <>Sunilji&apos;s GTP: <a className={link} href={`/api/gtp/real?id=${encodeURIComponent(d.sunilFileId ?? "")}`} target="_blank" rel="noreferrer">{d.sunilFile}</a> ({d.sunilDocket})</> : "Sunilji's GTP: none found for this item"}</span>
-      {msg && <span className="text-ink">{msg}</span>}
+    <div className="grid justify-items-start gap-1">
+      {d[st] && <span className={`rounded-full px-2 py-0.5 ${DOC_TONE[d[st]!] ?? "bg-(--row-hover-bg) text-ink-2"}`}>{d[st]}</span>}
+      <Button variant="secondary" loading={busy} disabled={d[st] === "GENERATING"} onClick={make}>{d[st] ? `Make ${label} again` : `Make ${label}`}</Button>
+      {msg && <span className="text-ink-2">{msg}</span>}
     </div>
   );
 }
 
-type PvLine = { id: string; offerBasis: string | null; pvFormula: string | null; baseDate: string | null; pvTerms: string | null; baseDateCheck: string | null };
+type PvLine = { id: string; offerBasis: string | null; basisFrom: string | null; pvFormula: string | null; baseDate: string | null; baseDateSource: string | null; pvTerms: string | null; pvIndexRule: string | null; pvCeiling: number | null; baseDateCheck: string | null };
 type DocketMail = { threadId: string; mailDate: string | null; status: string | null; from: string | null; subject: string | null; files: string | null };
 /** Rows of one table for one docket (its docket column), page 1 of 100: the dropdown's extra parts, empty on failure. */
 const docketRows = <T,>(table: string, column: string, docket: string, signal: AbortSignal): Promise<T[]> =>
@@ -235,20 +234,7 @@ function DocketMails({ mails }: { mails: DocketMail[] }) {
   );
 }
 
-/** One line's offer basis and PV terms (tq-pv-terms). */
-function PvTerms({ p }: { p: PvLine }) {
-  return (
-    <p className="col-span-full pl-8 text-ink-2">
-      Offer: <span className="text-ink">{p.offerBasis}</span>
-      {p.pvFormula && <> · PV formula {p.pvFormula}</>}
-      {p.offerBasis === "VARIABLE" && <> · base date {p.baseDate ?? "not found"}</>}
-      {p.baseDateCheck && <> · check {p.baseDateCheck}</>}
-      {p.pvTerms && <> · {p.pvTerms}</>}
-    </p>
-  );
-}
-
-type DocketFile = { id: string; file: string; kind: string | null; attachedTo: string; item: string | null; source: string };
+type DocketFile = { id: string; file: string; kind: string | null; attachedTo: string; item: string | null; source: string; href: string };
 type StatusEntry = { id: string; kind: string; text: string | null; why: string | null; by: string | null; at: string };
 
 /** Status history, newest first, with the AI next step after each status pair (Puja, 15-Dec-26). */
@@ -281,11 +267,12 @@ function DocketPart({ r, files, history, mayCost }: { r: Row; files: DocketFile[
         {mayCost && docket && <Link href={deskLinks.costing(docket)} className={link}>Draft costing<span className="sr-only"> of {docket}</span></Link>}
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="text-ink-2">Attachments ({files.length + (att ? 1 : 0)}):</span>
+        <span className="text-ink-2">Docket attachments ({files.length + (att ? 1 : 0)}):</span>
         {att && (/^https?:\/\//i.test(att) ? <a className={link} href={att} target="_blank" rel="noreferrer">Enquiry attachment</a> : <span>{att}</span>)}
         {files.map((f) => (
-          <a key={f.id} className={link} href={`/api/enquiry/attachment?id=${encodeURIComponent(f.id)}`} target="_blank" rel="noreferrer"
-            title={`${f.source}${f.attachedTo === "Item line" && f.item ? `, item line: ${f.item}` : ""}${f.kind ? `, ${f.kind}` : ""}`}>{f.file}</a>
+          <a key={f.id} className={link} href={f.href} target="_blank" rel="noreferrer" title={`${f.source}${f.kind ? `, ${f.kind}` : ""}`}>
+            {f.source === "Sunilji GTP" ? `Sunilji's GTP: ${f.file}` : f.file}
+          </a>
         ))}
         {!att && !files.length && <span className="text-ink-2">none</span>}
       </div>
@@ -334,7 +321,7 @@ function DocketItems({ r, mayCost }: { r: Row; mayCost: boolean }) {
       .catch((e) => { if ((e as Error).name !== "AbortError") setFailed(true); });
     return () => ac.abort();
   }, [docket]);
-  const part = <DocketPart r={r} files={files} history={history} mayCost={mayCost} />;
+  const part = <DocketPart r={r} files={files.filter((f) => f.attachedTo !== "Item line")} history={history} mayCost={mayCost} />;
   if (failed) return <div className="grid gap-2">{part}<p className="text-label text-critical">Could not load the item lines.</p></div>;
   if (!lines) return <div className="grid gap-2">{part}<p className="text-label text-ink-2">Loading item lines</p></div>;
   if (!lines.length)
@@ -346,25 +333,32 @@ function DocketItems({ r, mayCost }: { r: Row; mayCost: boolean }) {
       </div>
     );
   const parallel = lines.some((l) => l.smartsheetItem || (l.match && l.match !== "Smartsheet docket"));
+  const lineFiles = (id: string) => files.filter((f) => f.attachedTo === "Item line" && f.item != null && lines.find((l) => l.id === id)?.partyItemName === f.item);
+  const refresh = () => setTick((t) => t + 1);
+  // One row per party item line, each requirement in its own column (Puja, 15-Dec-26).
+  const columns: SubGridColumn<ItemLine>[] = [
+    { id: "n", header: "#", width: "2.5rem", cell: (_l, i) => <span className="text-ink-2">{i + 1}</span> },
+    { id: "party", header: "Party item", width: "minmax(16rem,2.4fr)", cell: (l) => l.partyItemName },
+    { id: "qty", header: "Qty", width: "minmax(5rem,0.5fr)", align: "right", cell: (l) => (l.qty == null ? null : `${l.qty} ${l.unit ?? ""}`) },
+    { id: "erp", header: "ERP item (proposed)", width: "minmax(14rem,2fr)", cell: (l) => (l.appItem ? <span title={l.howProposed ?? undefined}>{l.appItem}{l.howProposed?.startsWith("auto:") ? <span className="text-ink-2"> (auto)</span> : null}</span> : <span className="text-ink-2">Not proposed yet</span>) },
+    { id: "std", header: "Std length (m)", width: "minmax(5rem,0.5fr)", align: "right", cell: (l) => l.stdLength },
+    ...(parallel ? [{ id: "ss", header: "Smartsheet item", width: "minmax(14rem,1.6fr)", cell: (l: ItemLine) => (
+      <div className="grid justify-items-start gap-1">{l.smartsheetItem ?? <span className="text-ink-2">-</span>}
+        {l.match && l.match !== "Smartsheet docket" && <span className={`rounded-full px-2 py-0.5 ${MATCH_TONE[l.match] ?? "bg-warning-soft text-warning"}`}>{l.match}</span>}</div>) }] : []),
+    { id: "basis", header: "Offer basis", width: "minmax(6rem,0.6fr)", cell: (l) => pv.get(String(l.id))?.offerBasis },
+    { id: "base", header: "Base date", width: "minmax(7rem,0.8fr)", cell: (l) => { const p = pv.get(String(l.id)); if (!p || p.offerBasis !== "VARIABLE") return null; return <span title={p.baseDateSource ?? undefined}>{p.baseDate ?? <span className="text-warning">Not found{p.baseDateCheck ? ` (${p.baseDateCheck})` : ""}</span>}</span>; } },
+    { id: "formula", header: "PV formula", width: "minmax(6rem,0.6fr)", cell: (l) => pv.get(String(l.id))?.pvFormula },
+    { id: "terms", header: "PV terms / index rule", width: "minmax(10rem,1fr)", cell: (l) => { const p = pv.get(String(l.id)); return [p?.pvTerms, p?.pvIndexRule].filter(Boolean).join(" / ") || null; } },
+    { id: "ceil", header: "Ceiling %", width: "minmax(5rem,0.5fr)", align: "right", cell: (l) => { const p = pv.get(String(l.id)); return p?.offerBasis === "VARIABLE" ? (p.pvCeiling != null ? String(p.pvCeiling) : "None") : null; } },
+    { id: "price", header: "Draft price ex GST", width: "minmax(7rem,0.7fr)", align: "right", cell: (l) => (l.priceExGst == null ? null : l.priceExGst.toLocaleString("en-IN", { maximumFractionDigits: 2 })) },
+    ...DOCS.map((kind) => ({ id: kind[0], header: kind[3], width: "minmax(9rem,0.9fr)", cell: (l: ItemLine) => <DocCell d={docs.get(String(l.id))} kind={kind} onDone={refresh} /> })),
+    { id: "files", header: "Line files", width: "minmax(9rem,1fr)", cell: (l) => { const f = lineFiles(l.id); return f.length ? <div className="grid gap-0.5">{f.map((x) => <a key={x.id} className={link} href={x.href} target="_blank" rel="noreferrer">{x.file}</a>)}</div> : null; } },
+  ];
   return (
-    <div role="list" aria-label={`Item lines of ${docket}`} className="grid gap-1 text-label">
+    <div className="grid gap-2 text-label">
       {part}
-      {lines.map((l, i) => (
-        <div role="listitem" key={l.id} className="grid grid-cols-[2rem_minmax(12rem,1.4fr)_minmax(12rem,1.6fr)_minmax(12rem,1.6fr)_6rem_7rem] items-start gap-3 rounded-sm bg-surface px-2 py-1.5">
-          <span className="text-ink-2">{i + 1}</span>
-          <span>{l.partyItemName ?? "–"}{l.qty != null && <span className="text-ink-2"> · {l.qty} {l.unit ?? ""}</span>}</span>
-          <span title={l.howProposed ?? undefined}>{l.appItem || <span className="text-ink-2">No ERP item yet</span>}{l.stdLength && <span className="text-ink-2"> · std {l.stdLength} m</span>}</span>
-          <span className="text-ink-2">{parallel ? (l.smartsheetItem ? <>Smartsheet: <span className="text-ink">{l.smartsheetItem}</span></> : "Smartsheet: –") : ""}</span>
-          <span className="text-ink-2">{l.howProposed?.startsWith("auto:") ? "Auto" : ""}</span>
-          <span>{l.match && l.match !== "Smartsheet docket" && <span className={`rounded-full px-2 py-0.5 ${MATCH_TONE[l.match] ?? "bg-warning-soft text-warning"}`}>{l.match}</span>}</span>
-          {l.whyDifferent && <p className="col-span-full pl-8 text-ink-2">{l.whyDifferent}</p>}
-          {pv.get(String(l.id))?.offerBasis && <PvTerms p={pv.get(String(l.id))!} />}
-          {docs.get(String(l.id)) && <LineDocs d={docs.get(String(l.id))!} onDone={() => setTick((t) => t + 1)} />}
-        </div>
-      ))}
-      <div className="mt-2">
-        <DocketMails mails={mails} />
-      </div>
+      <SubGrid label={`Item lines of ${docket}`} columns={columns} lines={lines} lineKey={(l) => String(l.id)} below={(l) => (parallel && l.whyDifferent ? l.whyDifferent : null)} />
+      <DocketMails mails={mails} />
     </div>
   );
 }

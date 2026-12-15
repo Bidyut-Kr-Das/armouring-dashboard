@@ -27,7 +27,7 @@ describe("enquiry → quotation desk (laser-tender merge)", () => {
   it("has a registered table for every page, and a page for every table", () => {
     for (const p of TENDER_PAGES) expect(TABLES).toHaveProperty(p.table);
     // tq-price-move lives in defs-price-move.ts (its own page, app/quotation/price-move); tq-enquiries-new in defs-enquiry-write.ts (app/enquiry/new)
-    expect(new Set(TENDER_PAGES.map((p) => p.table))).toEqual(new Set([...Object.keys(TENDER_TABLES), "tq-price-move", "tq-enquiries-new"].filter((t) => t !== "tq-page-status")));
+    expect(new Set(TENDER_PAGES.map((p) => p.table))).toEqual(new Set([...Object.keys(TENDER_TABLES), "tq-price-move", "tq-enquiries-new"].filter((t) => t !== "tq-page-status" && t !== "tq-status-history")));
   });
 
   it("keeps every table to signed-in readers (Asset: fewer), with its column keys unique", () => {
@@ -103,7 +103,7 @@ describe("contract, logistics and asset desks (laser-tender merge, part 2)", () 
     expect(links("tq-mail-documents")).toEqual(["Drive link", "Mail link"]);
     expect(links("tq-costing-sheets")).toEqual(["Claude costing sheet", "Touhid costing sheet"]);
     expect(links("tq-performance")).toEqual(["Certificate file"]);
-    expect(links("tq-enquiries")).toEqual(["Attachment"]);
+    expect(links("tq-enquiries")).toEqual([]); // the attachment is shown in the nested part under each docket (user, 15-Dec-26)
     expect(sheetRows([{ key: "u", label: "Drive link", kind: "text", link: true }], [{ u: "https://example.com/a" }])[1]).toEqual(["https://example.com/a"]);
   });
 
@@ -176,10 +176,11 @@ describe("page summaries (laser-tender lib/pageSummary.ts)", () => {
   });
   it("the enquiry list edits in its rows exactly the fields the save accepts, with choices the save allows", () => {
     const cols = clientColumns(TENDER_TABLES["tq-enquiries"]).filter((c) => c.edit || c.editText);
-    expect(new Set(cols.map((c) => c.key))).toEqual(new Set(Object.keys(EDIT_COLUMNS)));
+    // tenderPurchase (enquiry type dropdown, user 15-Dec-26) is saved on the docket by its own action (app/enquiry/docket/actions.ts editEnquiryType)
+    expect(new Set(cols.map((c) => c.key))).toEqual(new Set([...Object.keys(EDIT_COLUMNS), "tenderPurchase"]));
     // every fixed choice but the clearing one is a value the server check takes as it is
-    for (const c of cols) for (const v of (c.edit ?? []).filter((v) => v !== CLEAR_EDIT)) expect(checkValue(c.key as EditField, v)).toEqual({ ok: true, value: v });
-    expect(cols.filter((c) => c.editText).map((c) => c.key)).toEqual(["status", "emailId", "emailSubjectLine", "contactNo"]);
+    for (const c of cols.filter((c) => c.key !== "tenderPurchase")) for (const v of (c.edit ?? []).filter((v) => v !== CLEAR_EDIT)) expect(checkValue(c.key as EditField, v)).toEqual({ ok: true, value: v });
+    expect(cols.filter((c) => c.editText).map((c) => c.key)).toEqual(["status", "contactNo", "emailId", "emailSubjectLine"]);
     expect(cols.filter((c) => c.editText === "multiline").map((c) => c.key)).toEqual(["status"]);
   });
 });
