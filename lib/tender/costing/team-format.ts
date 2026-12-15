@@ -15,6 +15,8 @@ const AUTO = "AUTO CALCULATION SHEET (2)";
 const MONEY = "#,##0.00", PCT = "0.00%";
 
 type Item = CostingRunView["items"][number];
+/** Copper tape by thickness: "Copper Tape -50X0.10" and "Coper tape - 0.1 mm" are the same RM. */
+const tapeKey = (s: string) => { const m = /cop+er\s*tape/i.test(s) ? s.match(/(\d*\.\d+)\s*(mm)?\s*(\(double\))?\s*$/i) : null; return m ? `cutape${Number(m[1])}${m[3] ? "d" : ""}` : `x${s}`; };
 const n = (v: string | null | undefined) => (v == null || v === "" ? 0 : Number(v));
 
 /** The template's RM columns (row 2, N..CF) with the layer group each sits under (row 1 labels run to the next label). */
@@ -46,13 +48,20 @@ export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer:
   // Each item's RMs placed in the template's columns: the first column whose RM name matches; same name twice in the template
   // (e.g. PVC Type ST-2 under Inner and Outer Sheath) takes the next free one for the item's next layer of that RM.
   const rate = new Map<number, number>();
+  const other = run.items.map(() => 0);
   const placed = run.items.map((it) => {
     const used = new Set<number>(), at = new Map<number, number>();
     for (const r of it.rm) {
       const kg = n(r.consumption);
       if (!kg) continue;
-      const hit = cols.find((c) => rmKey(c.name) === rmKey(r.rm_name) && !used.has(c.col)) ?? cols.find((c) => rmKey(c.name) === rmKey(r.rm_name));
-      if (!hit) { notes.push(`${it.it_code}: RM "${r.rm_name}" ${kg} kg/km at Rs ${r.rate ?? "?"}/kg has no column in the template, so it is not in TOTAL RM COST: add it by hand.`); continue; }
+      const same = (c: { name: string }) => rmKey(c.name) === rmKey(r.rm_name) || tapeKey(c.name) === tapeKey(r.rm_name);
+      const hit = cols.find((c) => same(c) && !used.has(c.col)) ?? cols.find(same);
+      if (!hit) {
+        // no template column: its cost goes to OTHER RM COST (AI), which TOTAL RM COST adds, so the total stays right
+        other[run.items.indexOf(it)] += kg * n(r.rate);
+        notes.push(`${it.it_code}: RM "${r.rm_name}" ${kg} kg/km at Rs ${r.rate ?? "?"}/kg has no column in the template: its cost is in OTHER RM COST (AI), column DA.`);
+        continue;
+      }
       used.add(hit.col);
       at.set(hit.col, (at.get(hit.col) ?? 0) + kg);
       if (r.rate != null) {
@@ -64,6 +73,7 @@ export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer:
     return at;
   });
 
+  if (other.some(Boolean)) { auto.getRow(2).getCell("DA").value = "OTHER RM COST (AI)"; auto.getRow(1).getCell("DA").value = "RMs with no template column, see notes"; }
   // row 3: rates
   for (const [c, v] of rate) { const cell = auto.getRow(3).getCell(c); cell.value = v; cell.numFmt = MONEY; }
 
@@ -84,7 +94,8 @@ export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer:
     set("M", f(`J${r}*K${r}`), MONEY);
     for (const [c, kg] of placed[i]) row.getCell(c).value = kg;
     set("CK", n(it.drum_cost), MONEY);
-    set("CL", f(`SUMPRODUCT($N$3:$CF$3,N${r}:CF${r})+CK${r}`), MONEY);
+    if (other[i]) set("DA", other[i], MONEY);
+    set("CL", f(other[i] ? `SUMPRODUCT($N$3:$CF$3,N${r}:CF${r})+CK${r}+DA${r}` : `SUMPRODUCT($N$3:$CF$3,N${r}:CF${r})+CK${r}`), MONEY);
     set("CM", p.extra, PCT); set("CN", f(`CL${r}*CM${r}`), MONEY);
     set("CO", p.mfg, PCT); set("CP", f(`CL${r}*CO${r}`), MONEY);
     set("CQ", p.prof, PCT); set("CR", f(`CL${r}*CQ${r}`), MONEY);

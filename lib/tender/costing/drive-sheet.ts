@@ -21,7 +21,9 @@ export type SheetResult = { url: string } | { error: string; xlsx?: Buffer; name
 // ("AI Costing Sheets - Laser", in her folder, the app's account an editor): each run adds its two tabs, "<docket> R<rev>" (AUTO
 // CALCULATION SHEET) and "<docket> R<rev> L" (layer-wise Sheet1), written with their formulas. Puja, 15-Dec-26.
 const MASTER = () => process.env.COSTING_SHEETS_SPREADSHEET_ID?.trim() || "171GssM60bMr_Z1Gd5bJliB4tRCSR91rHkROqIE4Xwnk";
-const tabUrl = (held: string) => { const [id, gid] = held.split("#gid="); return gid ? `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${gid}` : sheetUrl(id); };
+/** Raised when the format changes: tabs made by an older format are written again on their next open. */
+const FORMAT = "v2";
+const tabUrl = (held: string) => { const [id, rest] = held.split("#gid="); const gid = rest?.split("#")[0]; return gid ? `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${gid}` : sheetUrl(id); };
 
 function sheetsClient() {
   const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || process.env.TENDER_GOOGLE_CLIENT_EMAIL;
@@ -57,7 +59,7 @@ function grid(ws: import("exceljs").Worksheet, swap: [string, string][]): (strin
 export async function costingDriveSheet(db: Db, runId: string): Promise<SheetResult> {
   const held = (await db.query("SELECT drive_file_id, docket_no, revision FROM costing_run WHERE id::text = $1", [runId])).rows[0];
   if (!held) return { error: "Costing run not found" };
-  if (held.drive_file_id) return { url: tabUrl(held.drive_file_id) };
+  if (held.drive_file_id && String(held.drive_file_id).endsWith(`#${FORMAT}`)) return { url: tabUrl(held.drive_file_id) };
   const [run] = await readCostingRuns(db, "id", runId);
   const { buffer } = await teamFormatWorkbook(run);
   const name = `AI Costing - ${run.docket_no} - Rev ${run.revision}`;
@@ -78,6 +80,9 @@ export async function costingDriveSheet(db: Db, runId: string): Promise<SheetRes
       for (const rep of r.data.replies ?? []) if (rep.addSheet?.properties) have.set(rep.addSheet.properties.title!, rep.addSheet.properties.sheetId!);
     }
     const q = (t: string) => `'${t.replace(/'/g, "''")}'`;
+    // a tab of an older format: emptied before it is written again
+    const stale = tabs.filter((t) => !add.some((a) => a.addSheet.properties.title === t.title)).map((t) => `${q(t.title)}!A1:ZZ2000`);
+    if (stale.length) await g.sheets.spreadsheets.values.batchClear({ spreadsheetId: id, requestBody: { ranges: stale } });
     const swap: [string, string][] = [["'AUTO CALCULATION SHEET (2)'", q(base)], ["Sheet1!", `${q(`${base} L`)}!`]];
     await g.sheets.spreadsheets.values.batchUpdate({ spreadsheetId: id, requestBody: { valueInputOption: "USER_ENTERED",
       data: tabs.map((t) => ({ range: `${q(t.title)}!A1`, values: grid(t.ws, swap) })) } });
@@ -88,7 +93,7 @@ export async function costingDriveSheet(db: Db, runId: string): Promise<SheetRes
       { repeatCell: { range: { sheetId: have.get(`${base} L`)!, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true }, wrapStrategy: "WRAP" } }, fields: "userEnteredFormat(textFormat,wrapStrategy)" } },
     ] } });
     await g.drive.permissions.create({ fileId: id, supportsAllDrives: true, requestBody: { type: "domain", domain: DOMAIN, role: "reader", allowFileDiscovery: false } }).catch(() => undefined);
-    const key = `${id}#gid=${gid}`;
+    const key = `${id}#gid=${gid}#${FORMAT}`;
     await db.query("UPDATE costing_run SET drive_file_id = $2 WHERE id::text = $1", [runId, key]);
     return { url: tabUrl(key) };
   } catch (e) {
