@@ -138,6 +138,20 @@ Decisions from the review of the enquiry-to-costing chain. Code: migration `2026
 - Costing: the AI costing sheet (from these rules), the costing team's sheet (Google Sheet "Cost") and a column of the
   differences with reasons; the same for GTP, CSD and drum drawing (AI document, existing document, differences).
 
+## 11a. GTP generation and the final GTP mail (Puja, 11 and 15-Dec-26)
+
+- Every GTP value follows the value-source rule (project doc GTP_VALUE_SOURCE_RULE.md): 1 tender spec (clause cited), 2 the
+  referenced IS / IEC table (thickness rows by the calculated diameter under the layer, IS 10462-1), 3 calculation (marked CALC),
+  4 Laser practice with Sunilji's factory values as the reference. No source: blank and flagged, never a guess.
+- In the app: the tender spec now decides every parameter it states (not only standard, core colours, marking and drum length);
+  IS 7098-2 Table 4 gives the HT XLPE insulation thickness; Tables 5-7 need the calculated diameters, which are not built yet
+  (flagged). Master values (Specification Master, BOM, factory BOM) are labelled Laser practice and flagged until checked
+  against Sunilji's value.
+- The final GTP goes out as ONE PDF ("GTP and CSD - <docket> - <items>.pdf"), as a reply on the docket's thread to the account
+  holder, CC techsupport, Soumyashree, enquiry@, Sunil Sharma, Devesh, Sambhu, Praveen Paul; body "PFA the GTP & Drawings (CSD)
+  against Docket No. ... (M/s ...) for ..." plus the reviewer's instructions to modify. Reference mails: ENQ-22412 (15-Dec-26),
+  Solar DC cable (11-Dec-26), Adani PO 23131724 (10-Nov-26). Send is off until the sending mailbox is connected.
+
 ## 12. Working rules for changes
 
 - Errors found are fixed in this codebase; Claude asks Puja one point at a time before changing behaviour.

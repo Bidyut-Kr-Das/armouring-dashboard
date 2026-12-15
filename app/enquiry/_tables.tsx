@@ -181,7 +181,8 @@ export function MailTable({ props, mayWrite }: { props: ServerDataTableProps; ma
 // Puja, 15-Dec-26: the Smartsheet item list is a collapsible row under its docket in the Enquiries list. During the parallel
 // run each line also shows the item Smartsheet proposed for the same line, and whether the two agree (table tq-item-compare).
 type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null; priceExGst: number | null };
-type DocLine = { id: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; ddStatus: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null };
+type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; ddStatus: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null;
+  gtpDiff: string | null; csdFile: string | null; csdFileId: string | null; ddFile: string | null; ddFileId: string | null };
 const DOC_TONE: Record<string, string> = { GENERATED: "bg-good-soft text-good", GENERATING: "bg-accent-soft text-accent-ink", FAILED: "bg-critical-soft text-critical", "NOT BUILT": "bg-warning-soft text-warning" };
 const DOCS = [["GTP", "gtpRequired", "gtpStatus", "GTP"], ["CSD", "csdRequired", "csdStatus", "CSD"], ["DD", "ddRequired", "ddStatus", "Drum drawing"]] as const;
 
@@ -198,11 +199,82 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
     setMsg(j.error ?? j.note ?? null);
     onDone();
   });
+  // AI document (made only on a click), the existing document, and the differences (Puja, 15-Dec-26)
+  const existing = k === "GTP" ? (d.sunilFileId ? { href: `/api/gtp/real?id=${encodeURIComponent(d.sunilFileId)}`, name: d.sunilFile ?? "Sunilji's GTP" } : null)
+    : k === "CSD" ? (d.csdFileId ? { href: `/api/enquiry/attachment?id=${d.csdFileId}`, name: d.csdFile ?? "CSD" } : null)
+    : d.ddFileId ? { href: `/api/enquiry/attachment?id=${d.ddFileId}`, name: d.ddFile ?? "Drum drawing" } : null;
+  const diff = k === "GTP"
+    ? d.gtpDiff ?? (d[st] !== "GENERATED" ? "Generate the AI GTP to compare" : !existing ? "No existing GTP to compare with" : "Not compared yet: Compare on the GTP page")
+    : d[st] === "NOT BUILT" || !d[st] ? `No AI ${label.toLowerCase()} yet: the generator is not built, nothing to compare` : null;
   return (
-    <div className="grid justify-items-start gap-1">
-      {d[st] && <span className={`rounded-full px-2 py-0.5 ${DOC_TONE[d[st]!] ?? "bg-(--row-hover-bg) text-ink-2"}`}>{d[st]}</span>}
-      <Button variant="secondary" loading={busy} disabled={d[st] === "GENERATING"} onClick={make}>{d[st] ? `Make ${label} again` : `Make ${label}`}</Button>
+    <div className="grid justify-items-start gap-1.5 text-label">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-medium text-ink-2">AI</span>
+        {d[st] && <span className={`rounded-full px-2 py-0.5 ${DOC_TONE[d[st]!] ?? "bg-(--row-hover-bg) text-ink-2"}`}>{d[st]}</span>}
+        <Button variant="secondary" loading={busy} disabled={d[st] === "GENERATING"} onClick={make}>{d[st] ? "Generate again" : "Generate"}</Button>
+      </div>
+      <div><span className="font-medium text-ink-2">Existing </span>{existing ? <a href={existing.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{existing.name}</a> : <span className="text-ink-2">none found</span>}</div>
+      {diff && <div className="whitespace-pre-line wrap-break-word"><span className="font-medium text-ink-2">Differences </span>{diff}</div>}
+      {k === "GTP" && d.gtpStatus === "GENERATED" && <FinalGtpMail d={d} />}
       {msg && <span className="text-ink-2">{msg}</span>}
+    </div>
+  );
+}
+
+type GtpMailDraft = { docket: string; to: string[]; cc: string[]; subject: string; body: string; attachmentName: string; note: string };
+/**
+ * The final GTP mail as the technical team sends it (Puja, 15-Dec-26): one PDF attachment named "GTP and CSD - <docket> - <items>.pdf",
+ * a short body, the standard CC list, and the reviewer's instructions to modify. Drafted and editable here; Send stays off until the
+ * sending mailbox is connected.
+ */
+function FinalGtpMail({ d }: { d: DocLine }) {
+  const [open, setOpen] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [mail, setMail] = useState<GtpMailDraft | null>(null);
+  const [busy, start] = useTransition();
+  const [err, setErr] = useState<string | null>(null);
+  const docket = d.docket ?? "";
+  const load = () => start(async () => {
+    setErr(null);
+    const r = await fetch(`/api/enquiry/gtp-mail?docket=${encodeURIComponent(docket)}&instructions=${encodeURIComponent(notes)}`);
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) setErr(j.error ?? "Could not draft the mail"); else setMail(j);
+  });
+  const pdf = () => start(async () => {
+    setErr(null);
+    const r = await fetch("/api/gtp/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recordId: d.gtpRecordId, format: "pdf", source: "auto" }) });
+    if (!r.ok) { setErr((await r.json().catch(() => ({}))).error ?? "Could not make the PDF"); return; }
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = mail?.attachmentName ?? "GTP.pdf"; a.click();
+    URL.revokeObjectURL(url);
+  });
+  if (!open) return <Button variant="quiet" onClick={() => { setOpen(true); load(); }}>Final GTP mail</Button>;
+  const field = "w-full rounded-sm border bg-surface px-2 py-1";
+  return (
+    <div className="grid w-full max-w-xl gap-1.5 rounded-sm border p-2">
+      <label className="grid gap-0.5"><span className="font-medium text-ink-2">Instructions to modify (go in the mail)</span>
+        <textarea className={field} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={load} /></label>
+      {mail && (
+        <>
+          <label className="grid gap-0.5"><span className="font-medium text-ink-2">To</span>
+            <input className={field} value={mail.to.join(", ")} onChange={(e) => setMail({ ...mail, to: e.target.value.split(/\s*,\s*/) })} /></label>
+          <label className="grid gap-0.5"><span className="font-medium text-ink-2">CC</span>
+            <input className={field} value={mail.cc.join(", ")} onChange={(e) => setMail({ ...mail, cc: e.target.value.split(/\s*,\s*/) })} /></label>
+          <label className="grid gap-0.5"><span className="font-medium text-ink-2">Subject</span>
+            <input className={field} value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} /></label>
+          <label className="grid gap-0.5"><span className="font-medium text-ink-2">Mail</span>
+            <textarea className={field} rows={6} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} /></label>
+          <span className="text-ink-2">Attachment: {mail.attachmentName}. {mail.note}</span>
+        </>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        <Button variant="secondary" loading={busy} disabled={!d.gtpRecordId} onClick={pdf}>Download PDF</Button>
+        <Button variant="secondary" disabled={!mail} onClick={() => mail && navigator.clipboard.writeText(`To: ${mail.to.join(", ")}\nCC: ${mail.cc.join(", ")}\nSubject: ${mail.subject}\n\n${mail.body}`)}>Copy mail</Button>
+        <Button disabled title="Sending waits for the sending mailbox to be connected">Send</Button>
+        <Button variant="quiet" onClick={() => setOpen(false)}>Close</Button>
+      </div>
+      {err && <span className="text-critical">{err}</span>}
     </div>
   );
 }

@@ -2,8 +2,9 @@
 import type { GTPTable, GTPCell, GTPCellBorders } from "../types.ts";
 import type { ItemFamily } from "./parse-item.ts";
 import type { ErpItem, SheetRow, SfgBom } from "./sources.ts";
+import { armour, innerSheath, insulationThickness, outerSheath, usesIs7098Part2 } from "./is-tables.ts";
 
-export type SourceType = "TENDER" | "ERP" | "SPEC_MASTER" | "BOM" | "SFG" | "TYPE_TEST" | "CONSTANT";
+export type SourceType = "TENDER" | "IS" | "CALC" | "LASER_PRACTICE" | "ERP" | "SPEC_MASTER" | "BOM" | "SFG" | "TYPE_TEST" | "CONSTANT";
 /** OK: has a source and may be printed. FLAGGED: has a source but needs a check. MISSING: no source, left blank. */
 export type Status = "OK" | "FLAGGED" | "MISSING";
 
@@ -112,13 +113,22 @@ export const PARAM_GUIDE = [...new Map([...CABLE_PARAMS, ...CONDUCTOR_PARAMS].ma
   .map(([key, particulars]) => `${key}: ${particulars}`)
   .join("\n");
 
-// Spec v1.1 §4: the only parameters whose guaranteed value may be taken from the tender itself.
-const TENDER_SOURCED = new Set(["standard", "core_id", "marking", "drum_length"]);
+// GTP value-source rule (Puja, 11-Dec-26): for EVERY value the order is 1 tender spec (cited clause), 2 the referenced IS / IEC table
+// (thickness rows by the calculated diameter under the layer), 3 calculation (marked CALC with its method), 4 Laser practice
+// (Sunilji's factory values as the reference) only where neither spec nor IS fixes it. No source: blank and flagged, never a guess.
+// (This replaces spec v1.1 §4, where only standard, core colours, marking and drum length could come from the tender.)
+/** Values of the item itself (what it is), not construction choices: they are not "Laser practice". */
+const IDENTITY = new Set(["manufacturer", "standard", "type", "code_name", "kv", "cores_size", "cond_material", "area", "stranding", "drum_length", "type_test"]);
+const LASER_PRACTICE = "Laser practice - not fixed by spec/IS";
 
 const MISSING_REASON: Record<string, string> = {
   current_rating: "Laser current-rating table not available yet",
   sc_rating: "Short-circuit constants not available yet",
-  od: "Needs the IS thickness tables",
+  od: "Needs the calculated diameters (IS 10462-1): calculation not built yet",
+  inner_sheath_thk: "IS 7098-2 Table 5 needs the calculated dia over laid-up cores (IS 10462-1): calculation not built yet",
+  armour_size: "IS 7098-2 Table 6 needs the calculated dia under armour (IS 10462-1): calculation not built yet",
+  outer_sheath_thk: "IS 7098-2 Table 7 needs the calculated dia under sheath (IS 10462-1): calculation not built yet",
+  ins_thk: "No verified IS table for this standard / voltage grade in the app: add the table or take it from the spec",
   bend_radius: "Needs overall diameter",
   core_id: "Not stated in the tender documents read",
   marking: "Not stated in the tender documents read",
@@ -156,6 +166,10 @@ export interface ItemData {
   /** Checked tender requirements of this item, by parameter key. */
   requirements: Map<string, Requirement>;
   clientFormat?: ClientFormatRow[];
+  /** Calculated diameters under each layer (IS 10462-1), mm, when known: they pick the IS 7098-2 thickness rows. */
+  diameters?: { overLaidUp?: number; underArmour?: number; underSheath?: number };
+  /** Sunilji's factory values for this item (his GTP of the same item), by parameter key: the Laser-practice reference. */
+  laserPractice?: Map<string, { value: string; ref: string }>;
 }
 
 type Fill = Pick<GtpValue, "value" | "sourceType" | "sourceRef"> & { flag?: string };
@@ -314,6 +328,28 @@ function itemFlags(d: ItemData): string[] {
   return flags;
 }
 
+/** Rule step 2: the referenced standard's table (IS 7098-2 only, the one verified table set), rows by calculated diameter. */
+function isFill(param: string, d: ItemData): Fill | undefined {
+  if (d.family.type === "conductor") return undefined;
+  const standard = d.requirements.get("standard")?.value ?? "";
+  const kvText = d.requirements.get("kv")?.value || col(d.spec, "Voltage Grade") || d.erp.voltage || d.family.kv;
+  if (!usesIs7098Part2(standard, d.family.insulation, d.family.kv)) return undefined;
+  const dia = d.diameters ?? {};
+  const armourKind = /wire/i.test(d.requirements.get("armour")?.value ?? "") ? "wire" : /strip/i.test(d.requirements.get("armour")?.value ?? "") ? "strip" : null;
+  const t = (v: { value: string; ref: string } | null | undefined, flag?: string): Fill | undefined => (v ? { value: v.value, sourceType: "IS", sourceRef: v.ref, flag } : undefined);
+  switch (param) {
+    case "ins_thk": return t(insulationThickness(kvText));
+    case "inner_sheath_thk": return dia.overLaidUp ? t(innerSheath(dia.overLaidUp)) : undefined;
+    case "outer_sheath_thk": return dia.underSheath ? t(outerSheath(dia.underSheath)) : undefined;
+    case "armour_size":
+      if (!dia.underArmour) return undefined;
+      // Table 6 allows strip or wire: the spec decides; without it the row is shown for strip and flagged.
+      return t(armour(dia.underArmour, armourKind ?? "strip"), armourKind ? undefined : "Spec does not say strip or wire: both are permitted by IS 7098-2");
+  }
+  return undefined;
+}
+
+
 export function buildItem(d: ItemData, now = Date.now()): GtpItem {
   const defs =
     d.family.type !== "conductor"
@@ -329,16 +365,22 @@ export function buildItem(d: ItemData, now = Date.now()): GtpItem {
     };
     const base = { sl: String(i + 1), param, particulars, unit, ...tender };
 
-    if (req && TENDER_SOURCED.has(param)) {
-      return { ...base, value: req.value, sourceType: "TENDER", sourceRef: tender!.tenderRef, status: "OK" };
-    }
+    // 1. Tender spec
+    if (req) return { ...base, value: req.value, sourceType: "TENDER", sourceRef: `Spec ${tender!.tenderRef}`, status: "OK" };
+    // 2. IS / IEC table (3. calculation feeds the diameters it needs)
+    const is = isFill(param, d);
+    if (is) return { ...base, ...is, status: is.flag ? "FLAGGED" : "OK" };
+    // 4. Laser practice: Sunilji's value first, then the factory masters
+    const sun = IDENTITY.has(param) ? undefined : d.laserPractice?.get(param);
+    if (sun) return { ...base, value: sun.value, sourceType: "LASER_PRACTICE", sourceRef: `${LASER_PRACTICE}; Sunilji's GTP ${sun.ref}`, status: "OK" };
     // No ERP item: nothing is read from the party's wording, so only the company name can be filled.
     const proposed = !!d.erp.erpName;
     const f = proposed || param === "manufacturer" ? fill(param, d, now) : undefined;
     if (!f) {
-      return { ...base, value: "", status: "MISSING", flag: proposed ? MISSING_REASON[param] ?? "Reference master not available yet" : "No ERP item proposed yet" };
+      return { ...base, value: "", status: "MISSING", flag: proposed ? MISSING_REASON[param] ?? "No source in spec, IS or Laser practice: left blank" : "No ERP item proposed yet" };
     }
-    return { ...base, ...f, status: f.flag ? "FLAGGED" : "OK" };
+    const practice = IDENTITY.has(param) ? f : { ...f, sourceRef: `${LASER_PRACTICE}; ${f.sourceRef ?? ""}`, flag: f.flag ?? "Not Sunilji's value: check against Laser practice" };
+    return { ...base, ...practice, status: practice.flag ? "FLAGGED" : "OK" };
   });
 
   // The client's own format decides the rows and their order when the tender gave a blank one.
@@ -347,8 +389,8 @@ export function buildItem(d: ItemData, now = Date.now()): GtpItem {
         const match = standard.find((v) => v.param === row.param);
         // What the form itself specifies on the row is shown as the tender requirement, never as the guaranteed value.
         const specified = row.specified ? { tenderValue: row.specified, tenderRef: row.specifiedRef } : {};
-        // Spec v1.1 §4: standard, core colours, marking and drum length are guaranteed as the tender states them.
-        if (row.specified && TENDER_SOURCED.has(row.param) && !match?.value) {
+        // Rule step 1: a value the client's own form specifies is the tender's value for that row.
+        if (row.specified && (!match?.value || match.sourceType !== "TENDER")) {
           return { sl: row.sl, param: row.param, particulars: row.particulars, unit: row.unit, ...specified, value: row.specified, sourceType: "TENDER", sourceRef: row.specifiedRef, status: "OK" };
         }
         return match

@@ -449,7 +449,19 @@ export const TENDER_TABLES = {
                   WHEN r."status" = 'done' THEN 'GENERATED' WHEN r."status" = 'failed' THEN 'FAILED' ELSE 'GENERATING' END AS "gtpStatus",
              g.gtp_record_id AS "gtpRecordId", coalesce(r."message", g.note) AS "gtpNote",
              c.status AS "csdStatus", d.status AS "ddStatus",
-             coalesce(own.docket_no, tw.docket_no) AS "sunilDocket", coalesce(own."name", tw."name") AS "sunilFile", coalesce(own."id", tw."id") AS "sunilFileId"
+             coalesce(own.docket_no, tw.docket_no) AS "sunilDocket", coalesce(own."name", tw."name") AS "sunilFile", coalesce(own."id", tw."id") AS "sunilFileId",
+             -- AI document, existing document and the differences (Puja, 15-Dec-26). GTP: the newest Compare of the line's AUTO GTP with the Real GTP.
+             (SELECT 'Match ' || coalesce(gc."summary"->'counts'->>'Match', '0') || ' of ' || coalesce(gc."summary"->>'rows', '0') || ' rows'
+                     || coalesce('; ' || (SELECT string_agg((x->>'reason') || ' (' || (x->>'count') || ')', '; ') FROM jsonb_array_elements(gc."summary"->'reasons') x), '')
+                FROM gtp_compare gc WHERE gc."recordId" = g.gtp_record_id ORDER BY gc."createdAt" DESC LIMIT 1) AS "gtpDiff",
+             (SELECT a.id::text FROM attachment a WHERE a.docket_no = i.docket_no AND (a.item_id IS NULL OR a.item_id = i.id)
+                 AND a.filename ~* '(\\mcsd\\M|cross[ ._-]?section)' ORDER BY a.item_id NULLS LAST, a.uploaded_at DESC LIMIT 1) AS "csdFileId",
+             (SELECT a.filename FROM attachment a WHERE a.docket_no = i.docket_no AND (a.item_id IS NULL OR a.item_id = i.id)
+                 AND a.filename ~* '(\\mcsd\\M|cross[ ._-]?section)' ORDER BY a.item_id NULLS LAST, a.uploaded_at DESC LIMIT 1) AS "csdFile",
+             (SELECT a.id::text FROM attachment a WHERE a.docket_no = i.docket_no AND (a.item_id IS NULL OR a.item_id = i.id)
+                 AND a.filename ~* 'drum' ORDER BY a.item_id NULLS LAST, a.uploaded_at DESC LIMIT 1) AS "ddFileId",
+             (SELECT a.filename FROM attachment a WHERE a.docket_no = i.docket_no AND (a.item_id IS NULL OR a.item_id = i.id)
+                 AND a.filename ~* 'drum' ORDER BY a.item_id NULLS LAST, a.uploaded_at DESC LIMIT 1) AS "ddFile"
         FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
         LEFT JOIN LATERAL (SELECT * FROM item_document x WHERE x.item_id = i.id AND x.kind = 'GTP' ORDER BY x.id DESC LIMIT 1) g ON true
         LEFT JOIN gtp_auto_run r ON r."id" = g.gtp_run_id
@@ -466,7 +478,9 @@ export const TENDER_TABLES = {
       text("ddRequired", "Drum drawing required", { search: false, tones: { Required: "accent", "Not required": "neutral" } }),
       text("ddStatus", "Drum drawing (AI)", { search: false, tones: { "NOT BUILT": "warning" } }),
       text("sunilDocket", "Sunilji's GTP: docket", { copy: true }), text("sunilFile", "Sunilji's GTP: file"),
-      { key: "gtpRecordId", label: "gtpRecordId", kind: "text", hidden: true }, { key: "sunilFileId", label: "sunilFileId", kind: "text", hidden: true }],
+      text("gtpDiff", "GTP: AI vs existing", { wrap: true }), text("csdFile", "Existing CSD"), text("ddFile", "Existing drum drawing"),
+      { key: "gtpRecordId", label: "gtpRecordId", kind: "text", hidden: true }, { key: "sunilFileId", label: "sunilFileId", kind: "text", hidden: true },
+      { key: "csdFileId", label: "csdFileId", kind: "text", hidden: true }, { key: "ddFileId", label: "ddFileId", kind: "text", hidden: true }],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
     tiebreak: Prisma.sql`"id" DESC`,

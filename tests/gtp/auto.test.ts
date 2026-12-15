@@ -101,19 +101,19 @@ const by = (p: string) => item.values.find((v) => v.param === p)!;
 test("draft: every value has a source or is flagged; the client copy carries no flagged value", () => {
 assert.equal(by("drum_length").sourceType, "TENDER");
 assert.equal(by("drum_length").value, "2000 m ± 5 %");
-assert.equal(by("cond_res").value, "", "a tender number never becomes the guarantee");
-assert.equal(by("cond_res").status, "MISSING");
-assert.equal(by("cond_res").tenderValue, "0.0778");
+// GTP value-source rule (Puja, 11-Dec-26): the tender spec is the first source for every value, cited by its clause.
+assert.equal(by("cond_res").value, "0.0778", "the tender spec value is the guaranteed value");
+assert.equal(by("cond_res").sourceType, "TENDER");
+assert.ok(by("cond_res").sourceRef!.startsWith("Spec "));
 assert.equal(by("weight").status, "FLAGGED");
 assert.equal(by("type_test").status, "FLAGGED", "expired report is flagged");
 assert.equal(by("armour").sourceType, "SPEC_MASTER");
-assert.equal(by("armour").status, "OK");
+assert.equal(by("armour").status, "FLAGGED", "a master value is Laser practice, flagged until checked against Sunilji's value");
 const otherUtility = buildItem({ ...data, spec: { ...data.spec!, otherUtility: true } }).values.find((v) => v.param === "armour")!;
 assert.equal(otherUtility.status, "FLAGGED", "another utility's Specification Master row is not printed to the client");
 assert.equal(by("od").status, "MISSING");
 for (const v of item.values) {
   assert.ok(v.status === "MISSING" ? v.value === "" && v.flag : v.sourceType && v.sourceRef, `${v.param}: every value has a source or is flagged`);
-  if (v.sourceType === "TENDER") assert.ok(["standard", "core_id", "marking", "drum_length"].includes(v.param));
 }
 
 // Client copy: four columns, flagged and missing values blank. Internal draft: six columns, never a Status column (user, 15-Dec-26).
@@ -150,11 +150,12 @@ for (const partyItemName of ["Power Cable - 18/30 (36) kV, 1C x 240 sq.mm. Coppe
     ] : undefined,
   });
   const filled = bare.values.filter((v) => v.value);
-  assert.deepEqual(filled.map((v) => [v.param, v.sourceType]).sort(), [["drum_length", "TENDER"], ["manufacturer", "CONSTANT"]].slice(bare.values.some((v) => v.param === "drum_length") ? 0 : 1), `${partyItemName}: only the company name and tender-sourced values`);
+  // Without an ERP item only the company name and the tender's own values are filled (rule step 1: the spec value is the guarantee).
+  assert.ok(filled.every((v) => (v.param === "manufacturer" && v.sourceType === "CONSTANT") || v.sourceType === "TENDER"), `${partyItemName}: only the company name and tender-sourced values`);
   assert.ok(!JSON.stringify(toTables([bare], "client")).match(/1\.1 kV|Not applicable|IS 1554|IS 7098|IS 398|500/), "no default from the party's wording reaches the client copy");
   assert.deepEqual(bare.flags, ["No ERP item proposed yet: only the tender's values are shown"]);
   if (bare.values.length === 3) {
-    assert.deepEqual(bare.values.map((v) => [v.particulars, v.value, v.tenderValue ?? ""]), [["Nominal voltage", "", "19/33 (36)"], ["4 hour test voltage", "", "54"], ["Manufacturer", MANUFACTURER, ""]], "the form's specified values are the tender requirement, never the guarantee");
+    assert.deepEqual(bare.values.map((v) => [v.particulars, v.value, v.sourceType ?? ""]), [["Nominal voltage", "19/33 (36)", "TENDER"], ["4 hour test voltage", "54", "TENDER"], ["Manufacturer", MANUFACTURER, "CONSTANT"]], "the client form's specified value is the tender spec value (rule step 1)");
   }
 }
 });
