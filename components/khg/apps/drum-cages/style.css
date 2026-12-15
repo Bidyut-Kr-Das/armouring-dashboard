@@ -1,0 +1,43 @@
+/* Drum storage cages – the source app's <style> block as it is, every selector scoped under .khg-cages
+   (docs/khg-apps-rules.md section 7). :root / body rules sit on the wrapper. Light mode only. */
+.khg-cages{color-scheme:light;--bg:#f4f5f7;--card:#fff;--ink:#101418;--mute:#5b6168;--line:#d5d8dc;--acc:#1f5fbf;--ok:#0a7a45;--bad:#c0261c;--amb:#f2c14e}
+.khg-cages,.khg-cages *{box-sizing:border-box;min-width:0}
+.khg-cages{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--khg-cages-font),Manrope,system-ui,sans-serif;overflow-x:clip}
+.khg-cages header,.khg-cages main{max-width:960px;margin:0 auto;padding:0 max(16px,4vw)}
+.khg-cages header{padding-top:20px}
+.khg-cages h1{font-size:clamp(28px,6vw,40px);line-height:1.05;margin:0 0 6px;font-weight:bold}
+.khg-cages .sub{color:var(--mute);font-size:14px;margin:0 0 12px}
+.khg-cages main{padding-bottom:60px}
+.khg-cages button{cursor:pointer;font:inherit}
+.khg-cages button:focus-visible,.khg-cages a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.khg-cages .btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:700;font-size:15px}
+.khg-cages .state{font-size:13px;color:var(--mute)}.khg-cages .state.err{color:var(--bad)}
+.khg-cages .rev{display:inline-block;background:var(--ink);color:#fff;font-weight:700;border-radius:10px;padding:6px 12px;margin:0 0 12px;font-size:15px}
+.khg-cages .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin:16px 0}
+.khg-cages .tile{background:var(--card);border:0;border-top:10px solid var(--tc);border-radius:14px;padding:14px;text-align:left;color:var(--ink);display:grid;gap:8px;align-content:start;box-shadow:0 1px 4px rgba(0,0,0,.1)}
+.khg-cages .tile.late{background:#fdecea}
+.khg-cages .tile[aria-pressed=true]{outline:3px solid var(--tc)}
+.khg-cages .tile .hd{display:flex;align-items:center;gap:10px}
+.khg-cages .tile .ic{width:48px;height:48px;border-radius:12px;background:var(--tc);color:#fff;display:grid;place-items:center;font-weight:800;font-size:24px;flex:none}
+.khg-cages .tile .tl{font-size:18px;font-weight:800;line-height:1.15}
+.khg-cages .tile .tm{font-size:14px;color:var(--mute);line-height:1.35}
+.khg-cages .steps{display:flex;gap:4px}
+.khg-cages .steps i{flex:1;height:12px;border-radius:3px;background:#dfe2e6}
+.khg-cages .steps i.d{background:var(--ok)}.khg-cages .steps i.p{background:var(--acc)}.khg-cages .steps i.l{background:var(--bad)}
+.khg-cages .chip{display:inline-block;font-size:13px;font-weight:700;padding:2px 9px;border-radius:20px;background:#e8eaed;color:var(--ink);white-space:nowrap}
+.khg-cages .chip.ok{background:var(--ok);color:#fff}.khg-cages .chip.bad{background:var(--bad);color:#fff}.khg-cages .chip.amb{background:var(--amb);color:#000}.khg-cages .chip.blue{background:var(--acc);color:#fff}
+.khg-cages .box{background:var(--card);border-radius:14px;padding:14px;margin:0 0 14px;border-left:8px solid var(--bad);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.khg-cages .box h2{font-size:19px;margin:0 0 8px;font-weight:bold}
+.khg-cages .box ol{margin:0;padding-left:20px;list-style:decimal}.khg-cages .box li{margin:7px 0}
+.khg-cages .m{font-size:13px;color:var(--mute)}
+.khg-cages h3{font-size:19px;margin:18px 0 10px;border-bottom:3px solid var(--tc,var(--acc));padding-bottom:4px;font-weight:bold}
+.khg-cages .it{background:var(--card);border-radius:12px;padding:12px 14px;margin:0 0 10px;border-left:6px solid var(--sc,#9aa6b2);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.khg-cages .it .t{font-weight:700;line-height:1.3}
+.khg-cages .it .k{font-size:14px;margin-top:6px}
+.khg-cages .it details{margin-top:6px;font-size:14px}
+.khg-cages .it summary{min-height:36px;display:flex;align-items:center;color:var(--acc);font-weight:700;cursor:pointer}
+.khg-cages .it pre{white-space:pre-wrap;font:13px/1.45 var(--khg-cages-font),Manrope,system-ui,sans-serif;margin:4px 0;background:var(--bg);padding:8px;border-radius:8px}
+.khg-cages .links{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0}
+.khg-cages .links a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:22px;background:var(--card);border:1px solid var(--line);text-decoration:none;font-size:14px;font-weight:700;color:var(--ink)}
+/* Browser default the source relies on, which the dashboard's CSS reset removes (same computed look as the source). */
+.khg-cages p.m{margin:1em 0}
