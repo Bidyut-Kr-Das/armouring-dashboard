@@ -27,7 +27,8 @@ export async function processPending(db: Db, opts: { today: string; budgetMs?: n
   const dockets = (await db.query(`SELECT e.docket_no, e.master FROM enquiry e
       WHERE ${PENDING_WHERE}
         AND NOT EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no AND (NOT $2 OR (r.created_at AT TIME ZONE 'Asia/Kolkata')::date >= $5::date))
-        AND NOT EXISTS (SELECT 1 FROM pending_run_log l WHERE l.docket_no = e.docket_no AND l.outcome = 'NOT COSTED' AND l.run_at > now() - interval '1 day')
+        -- a docket waits a day only for missing data (no lines, no ERP item); a failure of the app itself is retried at once
+        AND NOT EXISTS (SELECT 1 FROM pending_run_log l WHERE l.docket_no = e.docket_no AND l.outcome = 'NOT COSTED' AND l.note ~ '^no (item lines|ERP item)' AND l.run_at > now() - interval '1 day')
         AND ($3::text[] IS NULL OR lower(btrim(e.enquiry_category)) = ANY ($3::text[]))
         AND ($4::int IS NULL OR e.enquiry_date >= $5::date - $4::int)
       ORDER BY ${ORDER} LIMIT $1`, [opts.limit ?? 500, !!opts.recost, opts.types?.map(t => t.trim().toLowerCase()) ?? null, opts.sinceDays ?? null, opts.today])).rows as { docket_no: string; master: string }[];

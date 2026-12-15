@@ -111,7 +111,7 @@ export interface DraftResult { runId: number; docketNo: string; revision: number
 
 export async function draftCosting(db: Db, docketNo: string, actor: string, today: string): Promise<DraftResult> {
   const items = (await db.query(
-    `SELECT id, propose_erp_item, qty, unit, country, freight, gst_pct, mfg_pct, prof_pct, intt_pct, insp_pct, ttr_charges_pct, firm_pct,
+    `SELECT id::text AS id, propose_erp_item, qty, unit, country, freight, gst_pct, mfg_pct, prof_pct, intt_pct, insp_pct, ttr_charges_pct, firm_pct,
             special_value_addition_pct, special_rate_approval_dvg, actual_non_chain_bom_id, duplicate_item, party_length, destination_pin_code,
             to_char(base_date, 'YYYY-MM-DD') AS base_date, base_date_source, offer_basis, pv_formula, pv_terms, pv_index_rule, pv_ceiling_pct
        FROM enquiry_item WHERE docket_no = $1 AND deleted_at IS NULL ORDER BY id`, [docketNo])).rows;
@@ -252,7 +252,7 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
           ...(out && out.rm_detail.every(d => d.amount != null)
             ? [out.rm_cost, out.drum_cost, out.freight, out.ex_works, out.price_ex_gst, out.gst, out.price_incl_gst]
             : [null, null, null, null, null, null, null]),
-          JSON.stringify(inputs), JSON.stringify({ ...out, warnings }), linePolicy, linePolicy === "PV" ? it.base_date ?? null : null])).rows[0].id;
+          jsonText(inputs), jsonText({ ...out, warnings }), linePolicy, linePolicy === "PV" ? it.base_date ?? null : null])).rows[0].id;
       for (const d of out?.rm_detail ?? []) {
         await db.query(
           `INSERT INTO rm_detail (item_costing_id, rm_name, consumption, unit, rate, rate_date, amount, consumption_source, source_ref, formula)
@@ -309,7 +309,7 @@ export async function recostUnsent(db: Db, today: string): Promise<{ checked: nu
     `SELECT * FROM (SELECT DISTINCT ON (r.docket_no) r.docket_no, r.id, r.rm_rate_policy FROM costing_run r ORDER BY r.docket_no, r.revision DESC) l
       WHERE l.rm_rate_policy <> 'PV'   -- MIXED re-costs too: its VARIABLE lines keep their base-date rates in draftCosting
         AND EXISTS (SELECT 1 FROM enquiry e WHERE e.docket_no = l.docket_no AND btrim(coalesce(e.quotation_no, '')) = '')`)).rows as { docket_no: string; id: string }[];
-  const prices = async (runId: string | number) => JSON.stringify((await db.query(
+  const prices = async (runId: string | number) => jsonText((await db.query(
     "SELECT it_code, ex_works::text, price_incl_gst::text FROM item_costing WHERE run_id = $1 ORDER BY it_code", [runId])).rows);
   const out = { checked: latest.length, revised: [] as string[], unchanged: 0, failed: [] as string[] };
   for (const l of latest) {
@@ -324,6 +324,9 @@ export async function recostUnsent(db: Db, today: string): Promise<{ checked: nu
   }
   return out;
 }
+
+/** JSON for jsonb columns: production rows carry BigInt (bigint columns via Prisma), which JSON.stringify refuses. */
+const jsonText = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
 
 const isExport = (country: unknown) => !!String(country ?? "").trim() && !/^\s*india\s*$/i.test(String(country));
 
