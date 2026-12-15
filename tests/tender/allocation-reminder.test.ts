@@ -63,13 +63,16 @@ it("follow-up: one docket per person whose Status is empty, Purchase first then 
   await db.query(`UPDATE "SmartsheetTender" SET "contractNo" = 'C-1' WHERE "docketNumber" = 'ENQ-3'`);
   await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('PRITIKANA', '+91 98300-00000'), ('TASHMITA', NULL) ON CONFLICT (name) DO UPDATE SET phone = excluded.phone`);
 
-  const { buildFollowupText, followupMessages, readFollowups, sendFollowups, signFollowup, verifyFollowup } = await import("../../lib/tender/allocation-reminder");
+  const { buildFollowupText, followupMessages, readFollowups, signFollowup, verifyFollowup } = await import("../../lib/tender/allocation-reminder");
   const picks = await readFollowups(db);
   expect(picks.find((p) => p.name === "PRITIKANA")).toEqual({ name: "PRITIKANA", docket: "ENQ-3", category: "Purchase", party: "ABC Ltd", dateLabel: "01 Dec 2026", missing: "Status, Reverse Auction", more: 2 });
   expect(picks.find((p) => p.name === "TASHMITA")).toMatchObject({ docket: "ENQ-1", more: 0 });
-  expect(buildFollowupText(picks.find((p) => p.name === "PRITIKANA")!, "https://x/f")).toBe(
+  // The docket already asked stays the pick while it is pending (one at a time).
+  expect((await readFollowups(db, new Map([["PRITIKANA", "ENQ-1"]]))).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-1", more: 2 });
+  expect(buildFollowupText(picks.find((p) => p.name === "PRITIKANA")!)).toBe(
     "*Follow-up needed: ENQ-3 (Purchase)*\nHi PRITIKANA, party: ABC Ltd, enquiry date: 01 Dec 2026.\n" +
-      "Still to fill: Status, Reverse Auction.\nPlease fill all the fields here:\nhttps://x/f\n\n2 more pending after this one.",
+      "Still to fill: Status, Reverse Auction.\nPlease reply to this WhatsApp with the current status of this enquiry " +
+      "(and Reverse Auction yes / no, Lost / Still Scope, if known).\n\n2 more pending after this one.",
   );
 
   const token = signFollowup("ENQ-3", "PRITIKANA", "s3cret", 1000);
@@ -80,8 +83,7 @@ it("follow-up: one docket per person whose Status is empty, Purchase first then 
   expect(verifyFollowup(signFollowup("ENQ-9", "PRITIKANA", "s3cret", 1000).split(".")[0] + "." + token.split(".")[1], "s3cret", 2000)).toBeNull(); // another docket, this signature
   expect(verifyFollowup("junk", "s3cret")).toBeNull();
 
-  const sent: unknown[] = [];
-  const run = await sendFollowups(await followupMessages(db, (f) => `L/${f.docket}`), async (p) => (sent.push(p), true));
-  expect(run).toEqual({ people: 2, sent: ["PRITIKANA: ENQ-3"], failed: [], noPhone: ["TASHMITA"] });
-  expect(sent).toEqual([expect.objectContaining({ version: 1, notification_platform: "whatsapp", type: "whatsapp_text", recipient: { to: "919830000000" }, text: expect.stringContaining("L/ENQ-3") })]);
+  const msgs = await followupMessages(db);
+  expect(msgs.map((m) => [m.name, m.docket, m.to])).toEqual(expect.arrayContaining([["PRITIKANA", "ENQ-3", "919830000000"], ["TASHMITA", "ENQ-1", null]]));
+  expect(msgs.every((m) => !m.text.includes("http"))).toBe(true);
 });
