@@ -183,7 +183,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     const cores = coresOf(inp.cable);
     const item: HtItem = {
       cable: inp.cable, kv: kvOf(inp.cable), sqmm: sqmmOf(inp.cable), cores,
-      bom: Object.fromEntries(inp.lines.map((l) => [l.stage, l.bom])), armour, armourMaterial: material, count: countOf(p.counts, inp.cable), party: inp.party,
+      bom: Object.fromEntries(inp.lines.map((l) => [l.stage, l.bom])), armour, armourMaterial: material, count: countOf(p.counts, inp.cable), party: inp.party, project: projectOf(inp.partyRef),
     };
     // E2: a Kharagpur HOD up to core = conductor and insulation are not planned here; the plan starts at taping (J4).
     const hod = [lines.get("CONDUCTOR")?.hod, lines.get("INSULATION")?.hod].find((h) => kgpHod(h)) ?? null;

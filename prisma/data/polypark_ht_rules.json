@@ -1,6 +1,6 @@
 {
   "ruleset": "Poly Park HT cable rules",
-  "version": 8,
+  "version": 9,
   "date": "2026-12-15",
   "approvedBy": "Deepak Goel (MD)",
   "plant": "Poly Park (Dhulagarh)",
@@ -293,6 +293,10 @@
         [
           "H7",
           "\"STEEL WIRE\" armour in the BOM = GI wire armour."
+        ],
+        [
+          "H8",
+          "Laser Power & Infra – UHBVN RDSS Haryana and NTPC projects (project from the Party Ref No., B8): outer sheath always on Extruder 36, any size (MD, 15-Dec-26). Rate as on Extruder 36 for that cable (up to 185 sq mm 4 km/day; above 185 strip armoured 9; GI wire 4)."
         ]
       ]
     },
@@ -420,6 +424,10 @@
         [
           "L21",
           "Kharagpur core taken as available (J4); the transfer-challan feed and \"rest from the second plan day\" (developer's rule) removed (MD 15-Dec-26)."
+        ],
+        [
+          "L22",
+          "Laser Haryana (UHBVN RDSS) and Laser NTPC projects: outer sheath always on Extruder 36 (H8; MD 15-Dec-26)."
         ]
       ]
     }
@@ -1325,7 +1333,8 @@
       "RC_TAPE": "Outer sheath with RC tape",
       "KV33_3C": "33 kV 3 core",
       "TATA_1C": "TATA Power single core",
-      "TO36": "Up to 185 sq mm that Ext 60 and Ext 59 cannot run (H3)"
+      "TO36": "Up to 185 sq mm that Ext 60 and Ext 59 cannot run (H3)",
+      "LASER_36": "Laser Power & Infra – UHBVN RDSS Haryana or NTPC project (H8)"
     },
     "choice": [
       {
@@ -1410,6 +1419,24 @@
         "over": [
           "H6-1",
           "H6-2"
+        ]
+      },
+      {
+        "code": "H8",
+        "classes": [
+          "LASER_36"
+        ],
+        "machines": [
+          "Extruder 36"
+        ],
+        "over": [
+          "H6-1",
+          "H6-2",
+          "H6-3",
+          "H6-4",
+          "H6-5",
+          "H6-6",
+          "H6-7"
         ]
       }
     ],

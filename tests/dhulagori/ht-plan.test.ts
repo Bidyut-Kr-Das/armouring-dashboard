@@ -101,6 +101,14 @@ describe("G, H: laying and sheathing", () => {
     expect(ms(tata, "FINISH")).toEqual(["Extruder 36 4"]);
     expect(ms(tata, "INNER")[0]).toBe("Extruder 60 6");
   });
+  it("H8 (MD 15-Dec-26): Laser Haryana (UHBVN RDSS) and Laser NTPC outer sheath always on Extruder 36; other Laser projects as before", () => {
+    const L = "LASER POWER & INFRA LTD.";
+    expect(ms(item(C(185), { party: L, project: "UHBVN - RDSS - HARYANA" }), "FINISH")).toEqual(["Extruder 36 4"]);
+    expect(ms(item(C(185), { party: L, project: "NTPC - RDSS - REASI" }), "FINISH")).toEqual(["Extruder 36 4"]);
+    expect(ms(item(C(300), { party: L, project: "NTPC RDSS ED-UDHAMPUR" }), "FINISH")).toEqual(["Extruder 36 9"]);
+    expect(ms(item(C(185), { party: L, project: "KESCO - RDSS - KANPUR" }), "FINISH")).toEqual(["Extruder 60 4", "Extruder 59 4"]);
+    expect(ms(item(C(185), { party: "OTHER LTD", project: "NTPC" }), "FINISH")).toEqual(["Extruder 60 4", "Extruder 59 4"]);
+  });
   it("H4 + H5: STEEL WIRE = GI wire → Extruder 36 at 4, any size; strip above 185 Extruder 36 at 9", () => {
     expect(ms(item(C(185)), "FINISH")).toEqual(["Extruder 60 4", "Extruder 59 4"]);
     expect(ms(item(C(300)), "FINISH")).toEqual(["Extruder 36 9"]);

@@ -134,6 +134,8 @@ export type HtItem = {
   count: number | null;
   /** SFG party (H3 / H6: TATA Power single core); absent = not known. */
   party?: string | null;
+  /** Project of a Laser Power & Infra order, from its Party Ref No. (B8); absent = not known. */
+  project?: string | null;
 };
 
 /** A7: wires of an HT cable conductor – up to 150 sq mm 19, 185 to 300 37, 400 and above 61. */
@@ -193,6 +195,8 @@ const layingRoute = (it: HtItem): Route => {
 export const rcTapeOf = (it: Pick<HtItem, "bom">) => [...(it.bom.FINISH ?? []), ...(it.bom.INNER ?? [])].some((b) => /\bR\.?\s?C\.?\s*TAPE|RUBBERI[SZ]ED\s+COTTON/i.test(b));
 /** H3 / H6: a TATA Power single core cable. */
 export const tataSingleCore = (it: Pick<HtItem, "party" | "cores">) => it.cores === 1 && /TATA\s*POWER/i.test(it.party ?? "");
+/** H8 (MD 15-Dec-26): Laser Power & Infra orders of the UHBVN RDSS Haryana and NTPC projects – outer sheath always on Extruder 36. */
+export const laserExt36 = (it: Pick<HtItem, "party" | "project">) => /LASER POWER/i.test(it.party ?? "") && /UHBVN|HARYANA|NTPC/i.test(it.project ?? "");
 /** H3 (MD 14-Dec-26): Extruder 60 runs inner and outer only up to 300 sq mm 11 kV, or 33 kV single core up to 400 sq mm. */
 const ext60Size = (it: HtItem) => it.sqmm !== null && ((it.kv === 11 && it.sqmm <= 300) || (it.kv === 33 && it.cores === 1 && it.sqmm <= 400));
 /** H3: Extruder 59 outer only up to 300 sq mm 11 kV. */
@@ -219,6 +223,7 @@ const outerRoute = (it: HtItem): Route => {
   if (rc) classes.push("RC_TAPE");
   if (it.kv === 33 && it.cores === 3) classes.push("KV33_3C");
   if (tata) classes.push("TATA_1C");
+  if (laserExt36(it)) classes.push("LASER_36");
   const drop = [...(ext60Size(it) && !rc && !tata ? [] : ["Extruder 60"]), ...(ext59Outer(it) && !rc ? [] : ["Extruder 59"])];
   if (it.sqmm <= 185 && drop.length === 2) {
     if (it.kv === null) return { stage: "FINISH", classes, rule: "H3", choices: [], hold: hold(HOLD.noData, "kV not in the item name.") };
