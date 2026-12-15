@@ -9,3 +9,9 @@
   `components/table/` so every page gets it.
 - Only exceptions: printed production-card documents (`app/[plant]/cards/*` card layouts that print as the issued card) and charts.
 - Design follows the tender executive dashboard v3 design system (`app/v3.css`).
+
+# One table per page (hard rule, user 15-Dec-26)
+
+- A page shows at most ONE data table. Never stack tables on top of each other.
+- More tables needed → split them into inner tabs on the page (the page's tab row, below the sidebar level), one table per tab;
+  text, drawings and source notes go in an Overview tab. Example: `app/[plant]/khg-unit/[section]/page.tsx` (`InnerTabs`, `?tab=`).
