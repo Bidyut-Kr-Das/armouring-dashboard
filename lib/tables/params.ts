@@ -13,7 +13,6 @@ export type TableParams = {
   /** null = the table's own default order */
   sort: string | null;
   dir: "asc" | "desc";
-  q: string;
   /** column key -> chosen values; "" means rows with no value */
   filters: Record<string, string[]>;
   /** column key -> text the column must contain (t.<key>) */
@@ -37,7 +36,6 @@ export const defaultParams = (def: TableDef, machine: string, key = ""): TablePa
   size: def.defaultSize,
   sort: null,
   dir: "desc",
-  q: "",
   filters: {},
   text: {},
   range: {},
@@ -63,9 +61,8 @@ export function parseTableParams(def: TableDef, sp: URLSearchParams): TableParam
         .nullable()
         .default(null),
       dir: z.enum(["asc", "desc"]).default("desc"),
-      q: requestText.transform((s) => s.trim()).default(""),
     })
-    .parse(Object.fromEntries(["machine", "key", "page", "size", "sort", "dir", "q"].flatMap((k) => (sp.has(k) ? [[k, sp.get(k)]] : []))));
+    .parse(Object.fromEntries(["machine", "key", "page", "size", "sort", "dir"].flatMap((k) => (sp.has(k) ? [[k, sp.get(k)]] : []))));
 
   const filters: TableParams["filters"] = {};
   const text: TableParams["text"] = {};

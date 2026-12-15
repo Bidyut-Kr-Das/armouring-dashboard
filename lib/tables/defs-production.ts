@@ -25,15 +25,15 @@ export const PRODUCTION_TABLES = {
              (SELECT string_agg(x, ' · ') FROM jsonb_array_elements_text(${arr("r->'left'")}) x) AS "left"
       FROM settings s, jsonb_array_elements(${arr("s.value->'rows'")}) r WHERE s.key = ${PPC_ORDERS}) t`,
     columns: [
-      { key: "prodOrder", label: "Order", kind: "text", search: true },
-      { key: "party", label: "Customer", kind: "text", search: true },
-      { key: "fgItem", label: "FG item", kind: "text", search: true },
+      { key: "prodOrder", label: "Order", kind: "text" },
+      { key: "party", label: "Customer", kind: "text" },
+      { key: "fgItem", label: "FG item", kind: "text" },
       // "km" = two decimals, as the page showed the percentages.
       { key: "lowestPct", label: "SFG lowest stage done %", kind: "number", format: "km" },
       { key: "erpPct", label: "ERP FG produced %", kind: "number", format: "km" },
-      { key: "lot", label: "Lot", kind: "text", search: true },
+      { key: "lot", label: "Lot", kind: "text" },
       { key: "clubStatus", label: "Club & Run", kind: "text" },
-      { key: "left", label: "SFG stages still open", kind: "text", search: true },
+      { key: "left", label: "SFG stages still open", kind: "text" },
     ],
     defaultOrder: Prisma.sql`"prodOrder" ASC`,
     defaultSort: { key: "prodOrder", dir: "asc" },
@@ -48,9 +48,9 @@ export const PRODUCTION_TABLES = {
       SELECT u->>'prodOrder' AS "prodOrder", u->>'party' AS party, u->>'cable' AS cable, left(u->>'orderDate', 10) AS "orderDate"
       FROM settings s, jsonb_array_elements(${arr("s.value")}) u WHERE s.key = ${CLUB_UNAPPROVED}) t`,
     columns: [
-      { key: "prodOrder", label: "Order", kind: "text", search: true },
-      { key: "party", label: "Party", kind: "text", search: true },
-      { key: "cable", label: "Cable", kind: "text", search: true },
+      { key: "prodOrder", label: "Order", kind: "text" },
+      { key: "party", label: "Party", kind: "text" },
+      { key: "cable", label: "Cable", kind: "text" },
       { key: "orderDate", label: "Order date", kind: "day" },
     ],
     defaultOrder: Prisma.sql`"prodOrder" ASC`,
@@ -76,11 +76,11 @@ export const PRODUCTION_TABLES = {
       LEFT JOIN LATERAL (SELECT c.at FROM club_changes c WHERE c.tbl = 'order' AND c.key = o.prod_order AND c.field = 'finished' ORDER BY c.at, c.id LIMIT 1) f ON TRUE
       WHERE o.added_at IS NOT NULL OR o.promised_on IS NOT NULL) t`,
     columns: [
-      { key: "prodOrder", label: "Order", kind: "text", search: true },
+      { key: "prodOrder", label: "Order", kind: "text" },
       { key: "came", label: "Came (IST)", kind: "text" },
-      { key: "proposed", label: "Proposed", kind: "text", search: true },
-      { key: "chose", label: "MD chose", kind: "text", search: true },
-      { key: "decided", label: "Decided (IST · by)", kind: "text", search: true },
+      { key: "proposed", label: "Proposed", kind: "text" },
+      { key: "chose", label: "MD chose", kind: "text" },
+      { key: "decided", label: "Decided (IST · by)", kind: "text" },
       { key: "promised", label: "Promised FG", kind: "day" },
       { key: "actual", label: "Actual FG", kind: "day" },
       { key: "offBy", label: "Days late (minus = early)", kind: "number", format: "int" },
@@ -103,9 +103,9 @@ export const PRODUCTION_TABLES = {
     columns: [
       { key: "version", label: "Version", kind: "number", format: "int" },
       { key: "at", label: "When (UTC)", kind: "text" },
-      { key: "by", label: "By", kind: "text", search: true },
-      { key: "why", label: "Why", kind: "text", search: true },
-      { key: "changes", label: "What changed", kind: "text", search: true },
+      { key: "by", label: "By", kind: "text" },
+      { key: "why", label: "Why", kind: "text" },
+      { key: "changes", label: "What changed", kind: "text" },
     ],
     defaultOrder: Prisma.sql`"version" DESC`,
     defaultSort: { key: "version", dir: "desc" },

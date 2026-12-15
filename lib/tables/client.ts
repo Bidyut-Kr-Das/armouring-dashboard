@@ -79,7 +79,6 @@ export function tableUrl(table: string, p: TableParams, facet?: { column: string
   const sp = new URLSearchParams({ machine: p.machine, page: String(p.page), size: String(p.size), dir: p.dir });
   if (p.key) sp.set("key", p.key);
   if (p.sort) sp.set("sort", p.sort);
-  if (p.q) sp.set("q", p.q);
   for (const [key, values] of Object.entries(p.filters)) for (const v of values) sp.append(`f.${key}`, v);
   for (const [key, text] of Object.entries(p.text ?? {})) if (text) sp.set(`t.${key}`, text);
   for (const [key, { ge, le }] of Object.entries(p.range ?? {})) {

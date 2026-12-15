@@ -7,7 +7,7 @@ const parse = (qs: string) => parseTableParams(def, new URLSearchParams(qs));
 
 describe("table request params", () => {
   it("defaults", () => {
-    expect(parse("machine=ARM5")).toEqual({ machine: "ARM5", page: 1, size: 10, sort: null, dir: "desc", key: "", q: "", filters: {}, text: {}, range: {} });
+    expect(parse("machine=ARM5")).toEqual({ machine: "ARM5", page: 1, size: 10, sort: null, dir: "desc", key: "", filters: {}, text: {}, range: {} });
   });
   it("upstream lists default to 5 rows", () => {
     expect(parseTableParams(TABLES["wait-inner"], new URLSearchParams("machine=ARM5")).size).toBe(5);
@@ -23,18 +23,18 @@ describe("table request params", () => {
     expect(parse("machine=ARM5&f.approved=").filters).toEqual({ approved: [""] });
     expect(() => parse("machine=ARM5&f.approved=maybe")).toThrow();
   });
-  it.each(["size=1000", "size=7", "page=0", "page=abc", "page=1.5", "sort=password", "dir=up", "f.km=1", "f.nope=x", "q=" + "x".repeat(201)])("rejects %s", (bad) => {
+  it.each(["size=1000", "size=7", "page=0", "page=abc", "page=1.5", "sort=password", "dir=up", "f.km=1", "f.nope=x", "t.customer=" + "x".repeat(201)])("rejects %s", (bad) => {
     expect(() => parse("machine=ARM5&" + bad)).toThrow();
   });
   it.each(["", "machine=", "machine=ARM5%27%3B--", "machine=" + "A".repeat(21)])("rejects machine in '%s'", (qs) => {
     expect(() => parse(qs)).toThrow();
   });
   // Postgres refuses a NUL byte in text: stop it here as a bad request, not a server error.
-  it.each(["q=a%00b", "f.customer=a%00"])("rejects a NUL byte in %s", (bad) => {
+  it.each(["t.customer=a%00b", "f.customer=a%00"])("rejects a NUL byte in %s", (bad) => {
     expect(() => parse("machine=ARM5&" + bad)).toThrow();
   });
-  it("trims q", () => {
-    expect(parse("machine=ARM5&q=%20tata%20").q).toBe("tata");
+  it("ignores a whole-table search (q): there is none (user, 15-Dec-26)", () => {
+    expect(parse("machine=ARM5&q=tata")).not.toHaveProperty("q");
   });
   it("accepts a valid sort and direction", () => {
     expect(parse("machine=ARM5&sort=customer&dir=asc&page=3&size=25")).toMatchObject({ sort: "customer", dir: "asc", page: 3, size: 25 });

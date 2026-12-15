@@ -18,8 +18,8 @@ const def: RowsTableDef = {
   title: "Test",
   rows: async () => rows,
   columns: [
-    { key: "order", label: "Order", kind: "text", search: true },
-    { key: "party", label: "Party", kind: "text", search: true },
+    { key: "order", label: "Order", kind: "text" },
+    { key: "party", label: "Party", kind: "text" },
     { key: "km", label: "km", kind: "number" },
     { key: "ok", label: "OK", kind: "bool" },
     { key: "day", label: "Day", kind: "day" },
@@ -49,10 +49,6 @@ describe("memoryPage", () => {
   it("uses defaultSort when the reader chose none", () => {
     expect(memoryPage({ ...def, defaultSort: { key: "day", dir: "desc" } }, rows, p()).rows.map((r) => r.order)).toEqual(["P4", "P2", "P1", "P5", "P3"]);
   });
-  it("search covers the search columns, case-insensitive", () => {
-    expect(orders({ q: "TATA" })).toEqual(["P1", "P4"]);
-    expect(orders({ q: "12" })).toEqual([]); // km is not a search column
-  });
   it("value filters, with blank meaning null or empty", () => {
     expect(orders({ filters: { party: ["acme", ""] } })).toEqual(["P2", "P3", "P5"]);
     expect(orders({ filters: { ok: ["true"] } })).toEqual(["P1", "P4"]);
@@ -72,10 +68,10 @@ describe("memoryPage", () => {
 
 describe("memoryFacet", () => {
   it("blank first, then most rows first, counted without the column's own filter", () => {
-    const f = memoryFacet(def, rows, "ok", p({ filters: { ok: ["true"] }, q: "" }), "", 0);
+    const f = memoryFacet(def, rows, "ok", p({ filters: { ok: ["true"] } }), "", 0);
     expect(f).toEqual({ options: [{ value: "", count: 1 }, { value: "false", count: 2 }, { value: "true", count: 2 }], hasMore: false });
   });
-  it("other filters and the search narrow the counts", () => {
+  it("other filters narrow the counts", () => {
     expect(memoryFacet(def, rows, "party", p({ filters: { ok: ["true"] } }), "", 0).options).toEqual([
       { value: "", count: 0 },
       { value: "Tata", count: 1 },

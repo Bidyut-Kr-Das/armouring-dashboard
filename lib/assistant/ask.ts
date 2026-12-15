@@ -2,6 +2,7 @@
 // Read only by design: this file imports no write helper (lots, rules, cards); the one write is the assistant_log row.
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
+import { firstPage } from "@/lib/access/pages";
 import { cachedCards5, cachedDrums, cachedIssues, clubData } from "@/lib/cached";
 import type { Issue } from "@/lib/cards/data";
 import { istTime } from "@/lib/cards/sources";
@@ -166,7 +167,9 @@ export async function quickAnswer(id: string, about: { machine?: string; order?:
 
 /** The signed-in user as the assistant needs them; role and machine are read fresh, as auth.ts reads the role. */
 export async function asker(): Promise<Asker | null> {
-  const id = (await auth())?.user?.id;
+  const user = (await auth())?.user;
+  // A login without any page (a new account before a developer grants one) gets no assistant: it reads the plant's data.
+  const id = user && firstPage(user) ? user.id : null;
   return id ? db.user.findUnique({ where: { id }, select: { id: true, role: true, machine: true } }) : null;
 }
 

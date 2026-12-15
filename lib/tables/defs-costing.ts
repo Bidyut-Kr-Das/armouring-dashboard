@@ -6,7 +6,7 @@ import type { Row } from "./shared.ts";
 // VA band, RM detail, BOM notes and warnings. scope.key = the docket. Readers: the roles that may view costing (admin included).
 // Rows from laser-tender's readCostingRuns (lib/tender/costing/run.ts); loaded inside `rows` so table tests need no database.
 
-const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", search: true, ...o });
+const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...o });
 const num = (key: string, label: string): ColumnDef => ({ key, label, kind: "number", format: "plain" });
 const rev: ColumnDef = { key: "revision", label: "Revision", kind: "number", format: "int" };
 const ROLES = rolesWith("view.costing");
@@ -24,16 +24,16 @@ export const COSTING_TABLES = {
   // laser-tender app/costing/[docket]/page.tsx:96-101 – one line per revision, newest first
   "tq-costing-runs": def("tq-costing-runs", "Revisions",
     [rev, text("status", "Status", { tones: { DRAFT: "warning" } }), text("policy", "RM rates"), { key: "baseDate", label: "Base date", kind: "day" },
-      text("createdBy", "Created by"), text("createdAt", "Created at", { search: false }), { key: "items", label: "Items", kind: "number", format: "int" }],
+      text("createdBy", "Created by"), text("createdAt", "Created at"), { key: "items", label: "Items", kind: "number", format: "int" }],
     async (docket) => (await runsOf(docket)).map((r) => ({ revision: r.revision, status: r.status, policy: r.rm_rate_policy, baseDate: r.rm_base_date,
       createdBy: r.created_by, createdAt: r.created_at, items: r.items.length }))),
 
   // laser-tender app/costing/[docket]/page.tsx:105-134 – VA = MFG % + PROF % (+ approved special VA %), banded by flow_rules.va
   "tq-costing-items": def("tq-costing-items", "Items",
-    [rev, text("item", "Item"), text("erpItem", "ERP item"), num("qty", "Qty"), text("unit", "Unit", { search: false }), text("bom", "BOM ID"),
+    [rev, text("item", "Item"), text("erpItem", "ERP item"), num("qty", "Qty"), text("unit", "Unit"), text("bom", "BOM ID"),
       num("rmCost", "RM cost"), num("drumCost", "Drum cost"), num("freight", "Freight"), num("exWorks", "Ex-works"), num("priceExGst", "Price ex GST"),
       num("gst", "GST"), num("priceInclGst", "Price incl GST"), num("va", "VA % (MFG+PROF)"),
-      text("band", "VA band", { search: false, tones: { OK: "good", "Puja review": "warning", "MD approval": "critical" } })],
+      text("band", "VA band", { tones: { OK: "good", "Puja review": "warning", "MD approval": "critical" } })],
     async (docket) => {
       const [runs, { db }, { prismaDb }, band] = await Promise.all([runsOf(docket), import("../db.ts"), import("../tender/costing/prisma-db.ts"), import("../tender/costing/profit-band.ts")]);
       const bands = await band.readBands(prismaDb(db));
@@ -47,7 +47,7 @@ export const COSTING_TABLES = {
 
   // laser-tender app/costing/[docket]/page.tsx:139-145 – BOM match note and warnings per item
   "tq-costing-notes": def("tq-costing-notes", "BOM match and warnings",
-    [rev, text("item", "Item"), text("kind", "Kind", { search: false, tones: { "BOM match": "critical", Warning: "warning" } }), text("note", "Note")],
+    [rev, text("item", "Item"), text("kind", "Kind", { tones: { "BOM match": "critical", Warning: "warning" } }), text("note", "Note")],
     async (docket) => (await runsOf(docket)).flatMap((r) => r.items.flatMap((it) => [
       ...(it.bom_match_note ? [{ revision: r.revision, item: it.it_code, kind: "BOM match", note: it.bom_match_note }] : []),
       ...it.warnings.map((w) => ({ revision: r.revision, item: it.it_code, kind: "Warning", note: w })),
@@ -55,7 +55,7 @@ export const COSTING_TABLES = {
 
   // laser-tender app/costing/[docket]/page.tsx:146-164 – RM detail with source and formula
   "tq-costing-rm": def("tq-costing-rm", "RM detail",
-    [rev, text("item", "Item"), text("rm", "RM"), num("consumption", "Consumption"), text("unit", "Unit", { search: false }), num("rate", "Rate"),
+    [rev, text("item", "Item"), text("rm", "RM"), num("consumption", "Consumption"), text("unit", "Unit"), num("rate", "Rate"),
       { key: "rateDate", label: "Rate date", kind: "day" }, num("amount", "Amount"), text("source", "Source"), text("sourceRef", "Source ref"), text("formula", "Formula")],
     async (docket) => (await runsOf(docket)).flatMap((r) => r.items.flatMap((it) => it.rm.map((x) => ({ revision: r.revision, item: it.it_code, rm: x.rm_name,
       consumption: n(x.consumption), unit: x.unit, rate: n(x.rate), rateDate: x.rate_date, amount: n(x.amount), source: x.consumption_source,

@@ -10,7 +10,7 @@ describe("sfgDef", () => {
     const asked = (c.$queryRaw as unknown as { mock: { calls: [{ sql: string; values: unknown[] }][] } }).mock.calls[0][0];
     expect(asked.values).toEqual(["oracle_rm_stock"]);
     expect(def.columns).toEqual([
-      { key: "ITEM_CODE", label: "ITEM_CODE", kind: "text", search: true },
+      { key: "ITEM_CODE", label: "ITEM_CODE", kind: "text" },
       { key: "BAL QTY", label: "BAL QTY", kind: "number", format: "plain" },
     ]);
     const source = def.source({ machine: "KGP", since: new Date(0), key: "" }).sql;

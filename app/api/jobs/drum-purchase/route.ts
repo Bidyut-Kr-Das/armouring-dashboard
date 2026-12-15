@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { changedOutside } from "@/lib/cached";
 import { dbFor } from "@/lib/db";
 import { plantToday } from "@/lib/club/load";
@@ -15,21 +15,14 @@ import { sendFlagMail } from "@/lib/drum-purchase/flag-mail";
 //   GET  ...?mail=preview                    the mail that would go now, not sent. GET without it: credential probe.
 export const maxDuration = 300;
 
-const hash = (s: string) => createHash("sha256").update(s).digest();
-function authorized(req: Request) {
-  const secret = process.env.JOB_SECRET;
-  const given = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
-  return !!secret && !!given && timingSafeEqual(hash(given), hash(secret));
-}
-
 export async function GET(req: Request) {
-  if (!authorized(req)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  if (!jobAuthorized(req)) return unauthorized();
   if (new URL(req.url).searchParams.get("mail") !== "preview") return Response.json({ ok: true, auth: "ok" });
   return Response.json({ ok: true, preview: await sendFlagMail({ today: plantToday(), dryRun: true }) });
 }
 
 export async function POST(req: Request) {
-  if (!authorized(req)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  if (!jobAuthorized(req)) return unauthorized();
   const base = process.env.SFG_DATA_API_URL?.replace(/\/?$/, "/");
   const results: { step: string; ok: boolean; detail: unknown }[] = [];
   const step = async (name: string, f: () => Promise<unknown>) => {

@@ -100,7 +100,7 @@ function RealPane({ files }: { files: FileRef[] }) {
 
 function AutoPane({ recordId, hasDraft, auto }: { recordId: string; hasDraft: boolean; auto: AutoTable }) {
   const [page, setPage] = useState<ServerDataTableProps["initial"] | "failed" | null>(null);
-  const first = tableUrl(auto.table, { machine: auto.machine, key: recordId, page: 1, size: auto.defaultSize, sort: null, dir: "desc", q: "", filters: {}, text: {}, range: {} });
+  const first = tableUrl(auto.table, { machine: auto.machine, key: recordId, page: 1, size: auto.defaultSize, sort: null, dir: "desc", filters: {}, text: {}, range: {} });
   useEffect(() => {
     if (!hasDraft) return;
     const stop = new AbortController();

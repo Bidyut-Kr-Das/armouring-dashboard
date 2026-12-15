@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { plantToday } from "@/lib/club/load";
 import { db } from "@/lib/db";
@@ -11,21 +11,14 @@ import { dueBills, reminderOn, reminders, REMINDER_SETTING } from "@/lib/dist/re
 //                                  admin switches it on from Bill follow-up); once a day per owner; each one logged in dist_change.
 export const maxDuration = 120;
 
-const hash = (s: string) => createHash("sha256").update(s).digest();
-function authorized(req: Request) {
-  const secret = process.env.JOB_SECRET;
-  const given = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
-  return !!secret && !!given && timingSafeEqual(hash(given), hash(secret));
-}
-
 export async function GET(req: Request) {
-  if (!authorized(req)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  if (!jobAuthorized(req)) return unauthorized();
   const today = plantToday();
   return Response.json({ ok: true, sent: 0, preview: reminders(await dueBills(db, today), today) });
 }
 
 export async function POST(req: Request) {
-  if (!authorized(req)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  if (!jobAuthorized(req)) return unauthorized();
   if (!reminderOn((await db.setting.findUnique({ where: { key: REMINDER_SETTING } }))?.value)) return Response.json({ ok: true, sent: 0, reason: "The daily reminder is switched off (Distribution projects → Bill follow-up)." });
   const today = plantToday();
   const key = (ownerUserId: string) => `${today}|${ownerUserId}`;

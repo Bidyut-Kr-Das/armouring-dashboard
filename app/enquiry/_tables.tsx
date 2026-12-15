@@ -319,7 +319,7 @@ type PvLine = { id: string; offerBasis: string | null; basisFrom: string | null;
 type DocketMail = { threadId: string; mailDate: string | null; status: string | null; from: string | null; subject: string | null; files: string | null };
 /** Rows of one table for one docket (its docket column), page 1 of 100: the dropdown's extra parts, empty on failure. */
 const docketRows = <T,>(table: string, column: string, docket: string, signal: AbortSignal): Promise<T[]> =>
-  fetch(tableUrl(table, { machine: "FLOW", key: "", page: 1, size: 100, sort: null, dir: "asc", q: "", filters: { [column]: [docket] }, text: {}, range: {} }), { signal })
+  fetch(tableUrl(table, { machine: "FLOW", key: "", page: 1, size: 100, sort: null, dir: "asc", filters: { [column]: [docket] }, text: {}, range: {} }), { signal })
     .then((r) => (r.ok ? r.json() : { rows: [] }))
     .then((j: { rows?: T[] }) => j.rows ?? [], () => []);
 

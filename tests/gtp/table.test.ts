@@ -39,7 +39,7 @@ beforeAll(async () => {
   `);
 }, 120_000);
 
-const rows = async (q = "") => (await fetchRows(def, { ...defaultParams(def, "FLOW", ""), q, size: 100 }, db.env)).rows;
+const rows = async (text: Record<string, string> = {}) => (await fetchRows(def, { ...defaultParams(def, "FLOW", ""), text, size: 100 }, db.env)).rows;
 
 describe("gtp-dockets table", () => {
   it("is registered, for signed-in readers only, with the old app's 14 columns in its order, and Compare beside Real GTP", async () => {
@@ -66,9 +66,9 @@ describe("gtp-dockets table", () => {
     expect(d3).toMatchObject({ autoGtp: "Not run", realGtps: "No GTP", compare: "No Real GTP", titleBlock: "Standard", version: 0, files: null });
   });
 
-  it("searches the text fields and gives the old app's filter words", async () => {
-    expect((await rows("party two")).map((r) => r.id)).toEqual(["d2"]);
-    expect((await rows("00003")).map((r) => r.id)).toEqual(["d3"]);
+  it("a column's contains box finds the row, and gives the old app's filter words", async () => {
+    expect((await rows({ partyName: "party two" })).map((r) => r.id)).toEqual(["d2"]);
+    expect((await rows({ docketNumber: "00003" })).map((r) => r.id)).toEqual(["d3"]);
     const facet = async (column: string) => (await fetchFacet(def, column, defaultParams(def, "FLOW", ""), "", 0, db.env)).options.filter((o) => o.count).map((o) => `${o.value}:${o.count}`).sort();
     expect(await facet("autoGtp")).toEqual(["Failed:1", "Not run:1", "Running:1"]);
     expect(await facet("review")).toEqual(["Approved:1", "Not sent:2"]);

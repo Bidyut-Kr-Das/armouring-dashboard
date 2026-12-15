@@ -21,7 +21,7 @@ const view = (s: TableScope) => new URLSearchParams(s.key ?? "");
 const startOf = (s: TableScope) => periodStart(periodOf(view(s).get("period")));
 const data = () => import("../flow/data.ts");
 
-const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", search: true, ...o });
+const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...o });
 const num = (key: string, label: string, format: ColumnDef["format"] = "plain"): ColumnDef => ({ key, label, kind: "number", format });
 const dayCol = (key: string, label: string): ColumnDef => ({ key, label, kind: "day" });
 /** "YYYY-MM-DD" from the start of the text, else blank: day columns must hold days. */
@@ -97,7 +97,7 @@ export function tenderRow(t: TenderRow & { heldBy?: string | null }): Row {
 
 const tenderColumns: ColumnDef[] = [
   text("tenderVrno", "Tender (ERP)"),
-  text("kitKey", "Tender kit", { hidden: true, search: false }),
+  text("kitKey", "Tender kit", { hidden: true }),
   text("tenderRefNo", "Tender ref. no."),
   text("heldBy", "Held by"),
   dayCol("vrDate", "Date"),
@@ -214,7 +214,7 @@ const profitDef = (by: ProfitBy, label: string) =>
     `Profit by ${label.toLowerCase()}`,
     [
       text("label", label),
-      text("key", "Chain", { hidden: true, search: false }),
+      text("key", "Chain", { hidden: true }),
       text("status", "Status", { tones: PROFIT_TONES }),
       num("revenue", "Revenue (₹)"),
       num("rmCost", "RM cost (₹)"),
@@ -503,7 +503,7 @@ export const FLOW_TABLES = {
       num("mails", "Mails", "int"),
       text("quotationNo", "Quotation no.", { copy: true }),
       text("tenderVrno", "Tender (ERP)"),
-      text("itemId", "Item id", { hidden: true, search: false }),
+      text("itemId", "Item id", { hidden: true }),
       text("plantChain", "MC → production order", { href: "/factory/items", hrefKey: "itemId" }),
     ],
     async (s) => {
@@ -619,7 +619,7 @@ export const FLOW_TABLES = {
       num("billedQty", "Billed"),
       num("cancelledQty", "Cancelled"),
       num("balance", "Balance"),
-      text("itemId", "Item id", { hidden: true, search: false }),
+      text("itemId", "Item id", { hidden: true }),
       text("plantChain", "Plant chain", { href: "/factory/items", hrefKey: "itemId" }),
     ],
     async (s) => {
@@ -651,7 +651,7 @@ export const FLOW_TABLES = {
       text("sender", "Sender"),
       text("docType", "Document", { tones: {} }),
       text("order", "Order"),
-      text("link", "Mail", { search: false }),
+      text("link", "Mail"),
     ],
     async (s) => ((await chainOf(s))?.mails ?? []).map(mailRow),
     { key: "mailDate", dir: "desc" },

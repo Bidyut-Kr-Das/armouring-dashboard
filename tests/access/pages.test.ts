@@ -39,6 +39,10 @@ describe("page access", () => {
     expect(isOpenPath("/enquiry")).toBe(false);
     expect(apiPageOf("/api/gtp/upload")).toBe("/gtp");
     expect(apiPageOf("/api/tables/x")).toBeUndefined();
+    // Scheduler routes carry Bearer JOB_SECRET, not a session: the proxy must let them reach their own check.
+    expect(apiPageOf("/api/gtp/docket")).toBeUndefined();
+    expect(apiPageOf("/api/marketing/tenders/sync")).toBeUndefined();
+    expect(apiPageOf("/api/marketing/tenders")).toBe("/marketing");
   });
 });
 

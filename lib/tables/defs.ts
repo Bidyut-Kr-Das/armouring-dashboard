@@ -37,8 +37,8 @@ import { GTP_TABLES } from "./defs-gtp.ts";
 //   2. Add `"<name>": def,` to TABLES. A def kept in another file is imported here (type-only imports back from
 //      this file are fine). Then render it: <ServerTable name="<name>" machineCode=... /> (components/table/server-table).
 // Column kinds decide the controls: text = value list with counts + "contains" box; bool = Any/Yes/No;
-// day ("YYYY-MM-DD" text) = date range; number = min/max range; time = sort only. `search: true` = covered by
-// the search box. Formatting is `format`; nothing page-specific goes into the table component.
+// day ("YYYY-MM-DD" text) = date range; number = min/max range; time = sort only. No whole-table search
+// (user, 15-Dec-26): a column's "contains" box is the search. Formatting is `format`; nothing page-specific goes into the table component.
 //
 // MORE (column fields, ServerTable props):
 //   - Text edit: { key: "loiNo", ..., editText: true } -> with an EditSpec (as for `edit` dropdowns) its pencil opens a text box; Enter or leaving it saves.
@@ -70,8 +70,6 @@ export type ColumnDef = {
   key: string;
   label: string;
   kind: ColumnKind;
-  /** Covered by the table's search box. */
-  search?: boolean;
   /** One row can hold several values; the source also exposes them as the array "<key>Arr". SQL tables only. */
   array?: boolean;
   /** How a number is shown: km with two decimals, a whole number, bobbins still to wind, or as stored; phone: each number a badge that dials. */
@@ -154,9 +152,9 @@ export const isRowsDef = (def: TableDef): def is RowsTableDef => "rows" in def;
 export const withColumns = async <D extends TableDef>(def: D): Promise<D> => (def.columnsFor ? { ...def, columns: await def.columnsFor() } : def);
 
 const orderColumns: ColumnDef[] = [
-  { key: "prodOrder", label: "Order", kind: "text", search: true },
-  { key: "customer", label: "Customer", kind: "text", search: true },
-  { key: "cable", label: "Cable", kind: "text", search: true },
+  { key: "prodOrder", label: "Order", kind: "text" },
+  { key: "customer", label: "Customer", kind: "text" },
+  { key: "cable", label: "Cable", kind: "text" },
   { key: "km", label: "km", kind: "number", format: "km" },
 ];
 
@@ -200,10 +198,10 @@ export const TABLES = {
              approved, priority
       FROM lots WHERE machine_code = ${machine} AND NOT completed) t`,
     columns: [
-      { key: "lotNo", label: "Lot", kind: "text", search: true },
-      { key: "cableItem", label: "Cable", kind: "text", search: true },
-      { key: "armourType", label: "Armour", kind: "text", search: true },
-      { key: "armourSize", label: "Size", kind: "text", search: true },
+      { key: "lotNo", label: "Lot", kind: "text" },
+      { key: "cableItem", label: "Cable", kind: "text" },
+      { key: "armourType", label: "Armour", kind: "text" },
+      { key: "armourSize", label: "Size", kind: "text" },
       { key: "bobbinsNeeded", label: "Needed", kind: "number", format: "int" },
       { key: "bobbinsWound", label: "Wound", kind: "number", format: "int" },
       { key: "balance", label: "To wind", kind: "number", format: "toWind" },
@@ -228,11 +226,11 @@ export const TABLES = {
       { key: "shift", label: "Shift", kind: "text" },
       { key: "enteredAt", label: "Time", kind: "time" },
       // One entry may carry two order numbers: its filter matches either.
-      { key: "prodOrders", label: "Order", kind: "text", search: true, array: true },
-      { key: "cable", label: "Cable", kind: "text", search: true },
-      { key: "drumNo", label: "Drum", kind: "text", search: true },
+      { key: "prodOrders", label: "Order", kind: "text", array: true },
+      { key: "cable", label: "Cable", kind: "text" },
+      { key: "drumNo", label: "Drum", kind: "text" },
       { key: "qtyM", label: "Metres", kind: "number", format: "int" },
-      { key: "enteredBy", label: "Entered by", kind: "text", search: true },
+      { key: "enteredBy", label: "Entered by", kind: "text" },
       { key: "isDuplicate", label: "Duplicate", kind: "bool", words: ["Entered twice", "Entered once"] },
     ],
     defaultOrder: Prisma.sql`"enteredAt" DESC`,
@@ -251,8 +249,8 @@ export const TABLES = {
       FROM kgp_lots) t`,
     columns: [
       { key: "runOrder", label: "Run order", kind: "number", format: "int" },
-      { key: "lotNo", label: "Lot", kind: "text", search: true },
-      { key: "whatClubbed", label: "What is clubbed", kind: "text", search: true },
+      { key: "lotNo", label: "Lot", kind: "text" },
+      { key: "whatClubbed", label: "What is clubbed", kind: "text" },
       { key: "created", label: "Created", kind: "day" },
       { key: "orders", label: "Orders", kind: "number", format: "int" },
       { key: "balanceKm", label: "Balance to finish km", kind: "number", format: "km" },
@@ -261,7 +259,7 @@ export const TABLES = {
       { key: "approvedByMd", label: "Approved by MD", kind: "bool", edit: YES_NO_EDIT },
       { key: "sentToPlant", label: "Sent to plant", kind: "bool", edit: YES_NO_EDIT },
       { key: "status", label: "Status", kind: "text" },
-      { key: "remarks", label: "Remarks", kind: "text", search: true },
+      { key: "remarks", label: "Remarks", kind: "text" },
     ],
     defaultOrder: Prisma.sql`"runOrder" ASC`,
     defaultSort: { key: "runOrder", dir: "asc" },
@@ -281,10 +279,10 @@ export const TABLES = {
              on_hold AS "onHold", urgent, to_char(customer_date, 'YYYY-MM-DD') AS "customerDate", to_char(promised_on, 'YYYY-MM-DD') AS "promisedOn"
       FROM kgp_orders) t`,
     columns: [
-      { key: "prodOrder", label: "Order", kind: "text", search: true },
-      { key: "mcNo", label: "MC no", kind: "text", search: true },
-      { key: "party", label: "Party", kind: "text", search: true },
-      { key: "cable", label: "Cable", kind: "text", search: true },
+      { key: "prodOrder", label: "Order", kind: "text" },
+      { key: "mcNo", label: "MC no", kind: "text" },
+      { key: "party", label: "Party", kind: "text" },
+      { key: "cable", label: "Cable", kind: "text" },
       { key: "sizeSqmm", label: "Size sq mm", kind: "number" },
       { key: "cores", label: "Cores", kind: "number" },
       { key: "armour", label: "Armour", kind: "text" },
@@ -298,11 +296,11 @@ export const TABLES = {
       { key: "armouringBal", label: "Armouring bal km", kind: "number", format: "bal" },
       { key: "finishBal", label: "Finish bal km", kind: "number", format: "bal" },
       { key: "pendingFrom", label: "Pending from", kind: "text" },
-      { key: "lotNo", label: "Lot", kind: "text", search: true },
+      { key: "lotNo", label: "Lot", kind: "text" },
       { key: "runOrderInLot", label: "Run order", kind: "number", format: "int" },
-      { key: "remarks", label: "Remarks", kind: "text", search: true },
+      { key: "remarks", label: "Remarks", kind: "text" },
       { key: "supplyFrom", label: "Supply from", kind: "text", edit: SUPPLY_FROM },
-      { key: "suggestedLot", label: "Suggested lot", kind: "text", search: true },
+      { key: "suggestedLot", label: "Suggested lot", kind: "text" },
       { key: "toConfirm", label: "To confirm (SFG figures)", kind: "text" },
       { key: "onHold", label: "On hold", kind: "bool" },
       { key: "urgent", label: "Urgent", kind: "bool" },
@@ -338,6 +336,6 @@ export type TableName = keyof typeof TABLES;
 export const isTableName = (s: string): s is TableName => Object.hasOwn(TABLES, s);
 
 /** What the browser needs to draw the table. No SQL crosses to the client. */
-export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "copy" | "words" | "edit" | "editText" | "search" | "href" | "hrefKey" | "link" | "tones" | "hidden" | "note" | "wrap" | "width" | "rangeOf">;
+export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "copy" | "words" | "edit" | "editText" | "href" | "hrefKey" | "link" | "tones" | "hidden" | "note" | "wrap" | "width" | "rangeOf">;
 export const clientColumns = (def: TableDef): ClientColumn[] =>
-  def.columns.map(({ key, label, kind, format, copy, words, edit, editText, search, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf }) => ({ key, label, kind, format, copy, words, edit, editText, search, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf }));
+  def.columns.map(({ key, label, kind, format, copy, words, edit, editText, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf }) => ({ key, label, kind, format, copy, words, edit, editText, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf }));

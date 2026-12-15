@@ -30,7 +30,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <AuthShell title="Sign in" subtitle="Businessflow Dashboard">
       <div className="flex flex-col gap-4">
-        {error && <FormError>{error === "CredentialsSignin" ? "Wrong email or password." : "Sign-in failed. Try again."}</FormError>}
+        {error && <FormError>{error === "CredentialsSignin" ? "Wrong email or password." : error === "AccessDenied" ? "Sign in with your company Google account." : "Sign-in failed. Try again."}</FormError>}
         <form
           className="flex flex-col gap-4"
           action={async (formData) => {

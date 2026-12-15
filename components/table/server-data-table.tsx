@@ -257,7 +257,7 @@ function EditCell({ column, row, plant, options, save }: { column: ClientColumn;
 }
 
 /** The view a table opens on (from the page's URL), already checked by the server. */
-export type StartView = Partial<Pick<TableParams, "q" | "sort" | "dir" | "filters" | "text" | "range">>;
+export type StartView = Partial<Pick<TableParams, "sort" | "dir" | "filters" | "text" | "range">>;
 
 /** Everything a ServerDataTable needs from the server; made by tableProps() in ./server-table. */
 export type ServerDataTableProps = {
@@ -319,7 +319,7 @@ export function ServerDataTable({
   rowActions?: { header: string; width?: number; cell: (row: Row) => ReactNode };
 }) {
   const router = useRouter();
-  const fresh: State = { key: scopeKey, page: 1, size: defaultSize, sort: null, dir: "desc", q: "", filters: {}, text: {}, range: {}, ...start };
+  const fresh: State = { key: scopeKey, page: 1, size: defaultSize, sort: null, dir: "desc", filters: {}, text: {}, range: {}, ...start };
   const freshKey = JSON.stringify(fresh);
   const [state, setState] = useState(fresh);
   const [retries, setRetries] = useState(0);
@@ -495,7 +495,7 @@ export function ServerDataTable({
         onSortChange={(s) => byKey.has(s.column) && change({ sort: s.column, dir: s.direction })}
         filters={filters}
         onFilterChange={onFilterChange}
-        onResetFilters={() => change({ q: "", filters: {}, text: {}, range: {} })}
+        onResetFilters={() => change({ filters: {}, text: {}, range: {} })}
         getFilterOptions={(id): FilterOptions => {
           const f = facets[id];
           const c = byKey.get(id)!;

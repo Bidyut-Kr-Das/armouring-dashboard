@@ -6,7 +6,7 @@ import { rightsOf } from "../../lib/factory/rights.ts";
 // Tests cannot resolve "@/": each "@/..." import of the code under test is mocked here, the helper by its real file.
 
 const state = vi.hoisted(() => ({
-  user: null as null | { id: string; email: string; name: string; role: string; factoryRights: string[] | null },
+  user: null as null | { id: string; email: string; name: string; role: string; factoryRights: string[] | null; pages?: Record<string, "read" | "write"> },
   created: [] as unknown[],
 }));
 const as = (role: string | null) => {
@@ -122,7 +122,9 @@ describe("write paths refuse the cards login", () => {
     const refused = await send();
     expect(refused.status).toBe(400);
     expect((await refused.json()).error).toBe(VIEW_ONLY);
-    as("admin");
+    as("admin"); // no page grant: refused (audit 16-Dec-26)
+    expect((await send()).status).toBe(400);
+    state.user = { ...state.user!, pages: { "/factory/material": "write" } };
     expect((await send()).status).toBe(200);
   });
 });

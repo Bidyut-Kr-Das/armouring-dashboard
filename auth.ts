@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
 import { apiPageOf, canRead, canWrite, firstPage, isOpenPath, pageKeyOf, type Grants } from "@/lib/access/pages";
 import { logUsage } from "@/lib/access/usage-log";
+import { domainAllowed } from "@/lib/access/domain";
 
 const credentialsSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
@@ -50,9 +51,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   callbacks: {
     // Google accounts are linked by email, so only accept Google-verified emails.
-    signIn({ account, profile }) {
-      if (account?.provider === "google") return profile?.email_verified === true;
-      return true;
+    // New accounts only at the company domains (lib/access/domain.ts); an email already in the users table may still come in.
+    async signIn({ account, profile }) {
+      if (account?.provider !== "google") return true;
+      if (profile?.email_verified !== true) return false;
+      const email = profile.email?.toLowerCase();
+      return domainAllowed(email) || (!!email && !!(await db.user.findUnique({ where: { email }, select: { id: true } })));
     },
     async jwt({ token, account }) {
       if (account?.provider === "google" && token.email) {
@@ -61,7 +65,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           where: { email },
           // role: the table's default, viewer; no pages until a developer grants them. The picture is refreshed at each sign-in.
           create: { email, name: token.name, image: token.picture ?? null, lastProvider: "google", lastLoginAt: new Date() },
-          update: { lastLoginAt: new Date(), lastProvider: "google", ...(token.picture ? { image: token.picture } : {}) },
+          // passwordHash: null: Google proved who owns this email, so a password someone else registered for it stops working.
+          update: { lastLoginAt: new Date(), lastProvider: "google", passwordHash: null, ...(token.picture ? { image: token.picture } : {}) },
         });
         token.sub = row.id;
       }

@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { jobAuthorized, probe, unauthorized } from "@/lib/tender/sync/job-auth";
 import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
 import { syncMcMails } from "@/lib/mail/mc-sync";
@@ -8,22 +8,11 @@ import { syncOrderMails } from "@/lib/mail/sync";
 // Kharagpur's and Dhulagori has no orders from a sync. Read-only towards Gmail.
 export const maxDuration = 300;
 
-const hash = (s: string) => createHash("sha256").update(s).digest();
-
-/** Bearer JOB_SECRET, compared in constant time. No secret set = the job is closed. */
-function authorized(req: Request) {
-  const secret = process.env.JOB_SECRET;
-  const given = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
-  return !!secret && !!given && timingSafeEqual(hash(given), hash(secret));
-}
-
 /** Credential probe for the scheduler: checks the secret, runs nothing. */
-export function GET(req: Request) {
-  return authorized(req) ? Response.json({ ok: true, auth: "ok" }) : Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
-}
+export const GET = probe;
 
 export async function POST(req: Request) {
-  if (!authorized(req)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  if (!jobAuthorized(req)) return unauthorized();
   try {
     const r = await syncOrderMails(db);
     // MC request / approval / MC-no. mails from the same mailbox (no AI).

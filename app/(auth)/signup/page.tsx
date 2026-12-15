@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { signIn } from "@/auth";
+import { domainAllowed } from "@/lib/access/domain";
 import { db } from "@/lib/db";
 import { hashPassword } from "@/lib/password";
 import { AuthShell, FormError } from "@/components/auth-shell";
@@ -23,6 +24,7 @@ const errors: Record<string, string> = {
   email: "Enter a valid email.",
   password: "Password must be at least 8 characters.",
   taken: "This email is already registered. Sign in instead.",
+  domain: "Use your company email address.",
 };
 
 async function signUp(formData: FormData) {
@@ -30,6 +32,7 @@ async function signUp(formData: FormData) {
   const parsed = signupSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) redirect(`/signup?error=${String(parsed.error.issues[0].path[0])}`);
   const { name, email, password } = parsed.data;
+  if (!domainAllowed(email)) redirect("/signup?error=domain");
 
   if (await db.user.findUnique({ where: { email } })) {
     redirect("/signup?error=taken");

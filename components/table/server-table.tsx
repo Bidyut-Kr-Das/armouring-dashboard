@@ -63,7 +63,7 @@ export async function tableProps(o: TableOptions): Promise<ServerDataTableProps>
   const def: TableDef = await withColumns("def" in o ? o.def : TABLES[o.name]);
   const { query, params } = startQuery(def, o);
   const initial = "def" in o ? await fetchRows(def, params, await getTableEnv(params.machine)) : await firstPage(o.name, query);
-  const start: StartView = { q: params.q, sort: params.sort, dir: params.dir, filters: params.filters, range: params.range };
+  const start: StartView = { sort: params.sort, dir: params.dir, filters: params.filters, range: params.range };
   return {
     table: def.name,
     machine: params.machine,
