@@ -21,6 +21,7 @@ export interface DailyResult {
   refresh: { status: "ok" | "partial" | "failed"; inserted?: number; updated?: number; skipped?: number; failed?: number; enquiry?: unknown; enquiryError?: string; current?: number };
   allocate: { status: "ok" | "skipped" | "failed"; reason?: string; updated?: number; matched?: number; perPerson?: Record<string, number> };
   attachments?: unknown;
+  pending?: unknown;
   sheets?: { status: "ok" | "partial" | "failed"; reason?: string } & Partial<GsheetsResult>;
   supply?: { status: "ok" | "failed"; reason?: string } & Partial<SupplyCounts>;
   logistics?: { status: "ok" | "partial" | "failed"; reason?: string } & Partial<LogisticsResult>;
@@ -83,6 +84,18 @@ export async function runTenderDaily(client: PrismaClient, opts: { allocate?: bo
       } catch (err) {
         result.attachments = { error: msg(err) };
         console.error("[TenderDaily] Attachments failed:", msg(err));
+      }
+    }
+
+    // Pending dockets (not costed yet) get their draft costing, a minute a day here; /api/jobs/pending-dockets runs longer.
+    if (want("smartsheet") && !dryRun) {
+      try {
+        const { processPending } = await import("../pending.ts");
+        const { todayIst } = await import("../logistics-data.ts");
+        result.pending = await processPending(db, { today: todayIst(), budgetMs: 60_000 });
+      } catch (err) {
+        result.pending = { error: msg(err) };
+        console.error("[TenderDaily] Pending run failed:", msg(err));
       }
     }
 

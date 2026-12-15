@@ -26,11 +26,12 @@ export function EnquiriesTable({ props, assignees, clear, mayCost }: { props: Se
     <ServerDataTable
       {...props}
       expand={docketItems(mayCost)}
+      cells={DOCKET_CELL}
       edit={{
         key: "docketNumber",
         options: { allocatedTo: assignees },
-        locked: (r, c) => (c === "allocatedTo" ? !!str(r.allocatedTo).trim() : c === "lostStillScope" && r.lostStillScope === "Awarded"),
-        refresh: ["allocatedTo", "reverseAuction", "lostStillScope"],
+        locked: (r, c) => (c === "allocatedTo" ? !!str(r.allocatedTo).trim() : c === "tenderPurchase" ? r.createdIn !== "App" : c === "lostStillScope" && r.lostStillScope === "Awarded"),
+        refresh: ["allocatedTo", "reverseAuction", "lostStillScope", "tenderPurchase", "status"],
         save: async (docket, field, value) => {
           const r = await editEnquiry(docket, field, value === clear || value === "" ? null : value);
           return r.success ? null : (r.error ?? "Could not save the change.");
@@ -248,9 +249,26 @@ function PvTerms({ p }: { p: PvLine }) {
 }
 
 type DocketFile = { id: string; file: string; kind: string | null; attachedTo: string; item: string | null; source: string };
+type StatusEntry = { id: string; kind: string; text: string | null; why: string | null; by: string | null; at: string };
+
+/** Status history, newest first, with the AI next step after each status pair (Puja, 15-Dec-26). */
+function StatusHistory({ entries }: { entries: StatusEntry[] }) {
+  if (!entries.length) return null;
+  return (
+    <div className="grid gap-0.5">
+      <span className="text-ink-2">Status history:</span>
+      {entries.slice(0, 12).map((h) => (
+        <span key={h.id} className={h.kind === "Status" ? "" : "text-accent-ink"}>
+          <span className="text-ink-2">{h.at}{h.by && h.kind === "Status" ? `, ${h.by}` : ""}: </span>
+          {h.kind === "Status" ? (h.text ?? "(cleared)") : <>Next step (AI): {h.text}{h.why && <span className="text-ink-2"> ({h.why})</span>}</>}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 /** The docket's own part, nested under it (Puja, 15-Dec-26): price basis, RM rates, every attachment (Smartsheet ones annexed), costing. */
-function DocketPart({ r, files, mayCost }: { r: Row; files: DocketFile[]; mayCost: boolean }) {
+function DocketPart({ r, files, history, mayCost }: { r: Row; files: DocketFile[]; history: StatusEntry[]; mayCost: boolean }) {
   const docket = str(r.docketNumber);
   const att = str(r.attachment);
   return (
@@ -259,6 +277,7 @@ function DocketPart({ r, files, mayCost }: { r: Row; files: DocketFile[]; mayCos
         <span><span className="text-ink-2">Price basis: </span>{str(r.priceBasis) || "–"}</span>
         <span><span className="text-ink-2">Raw materials / rate (Rs/kg): </span>{str(r.rawMaterials) || "–"}</span>
         <span><span className="text-ink-2">CVA value: </span>{str(r.cvaValue) || "–"}</span>
+        {str(r.notCostedWhy) && <span className="text-warning">Not costed yet: {str(r.notCostedWhy)}</span>}
         {mayCost && docket && <Link href={deskLinks.costing(docket)} className={link}>Draft costing<span className="sr-only"> of {docket}</span></Link>}
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -270,6 +289,7 @@ function DocketPart({ r, files, mayCost }: { r: Row; files: DocketFile[]; mayCos
         ))}
         {!att && !files.length && <span className="text-ink-2">none</span>}
       </div>
+      <StatusHistory entries={history} />
     </div>
   );
 }
@@ -277,9 +297,11 @@ function DocketPart({ r, files, mayCost }: { r: Row; files: DocketFile[]; mayCos
 function DocketItems({ r, mayCost }: { r: Row; mayCost: boolean }) {
   const docket = str(r.docketNumber);
   const [files, setFiles] = useState<DocketFile[]>([]);
+  const [history, setHistory] = useState<StatusEntry[]>([]);
   useEffect(() => {
     const ac = new AbortController();
     docketRows<DocketFile>("tq-docket-attachments", "docket", docket, ac.signal).then(setFiles);
+    docketRows<StatusEntry>("tq-status-history", "docket", docket, ac.signal).then(setHistory);
     return () => ac.abort();
   }, [docket]);
   const [lines, setLines] = useState<ItemLine[] | null>(null);
@@ -312,7 +334,7 @@ function DocketItems({ r, mayCost }: { r: Row; mayCost: boolean }) {
       .catch((e) => { if ((e as Error).name !== "AbortError") setFailed(true); });
     return () => ac.abort();
   }, [docket]);
-  const part = <DocketPart r={r} files={files} mayCost={mayCost} />;
+  const part = <DocketPart r={r} files={files} history={history} mayCost={mayCost} />;
   if (failed) return <div className="grid gap-2">{part}<p className="text-label text-critical">Could not load the item lines.</p></div>;
   if (!lines) return <div className="grid gap-2">{part}<p className="text-label text-ink-2">Loading item lines</p></div>;
   if (!lines.length)
@@ -347,10 +369,20 @@ function DocketItems({ r, mayCost }: { r: Row; mayCost: boolean }) {
   );
 }
 
+/** Docket number with its parallel docket under it, in one column (Puja, 15-Dec-26). */
+const DOCKET_CELL = {
+  docketNumber: (r: Row) => (
+    <div className="grid gap-0.5">
+      <span>{str(r.docketNumber)}</span>
+      {str(r.parallelDocket) && <span className="text-label text-ink-2">{r.createdIn === "App" ? "Smartsheet" : "App"}: {str(r.parallelDocket)}</span>}
+    </div>
+  ),
+};
+
 const docketItems = (mayCost: boolean) => ({ label: "docket details", render: (r: Row) => <DocketItems r={r} mayCost={mayCost} /> });
 const DOCKET_ITEMS = docketItems(false);
 
 /** The enquiry list for those who may not edit it: the same collapsible item lines, no edits. */
 export function EnquiriesReadTable({ props }: { props: ServerDataTableProps }) {
-  return <ServerDataTable {...props} expand={DOCKET_ITEMS} />;
+  return <ServerDataTable {...props} expand={DOCKET_ITEMS} cells={DOCKET_CELL} />;
 }

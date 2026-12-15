@@ -1,6 +1,7 @@
 // The enquiry list's inline edits, ported from laser-tender (retired): its actions/tenders.ts update* actions and
 // services/databaseSmartsheetService.js:212-430. Same rules, same writes to "SmartsheetTender" (lastSyncedAt set as there);
 // each change also gets an audit_log row (laser-tender lib/enquiryWrite.ts:61 shape) with our signed-in user as actor.
+import { after } from "next/server";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.ts";
 import type { Db as SqlDb } from "./sql.ts";
 
@@ -145,6 +146,25 @@ export async function updateField(db: Db, actor: string, docketNumber: string, f
     const old = (existing as Record<string, unknown>)[column] ?? null;
     await tx.smartsheetTender.update({ where: { docketNumber }, data: { [column]: checked.value, lastSyncedAt: new Date() } });
     if (old !== checked.value) await audit(tx, actor, docketNumber, { [column]: { old, new: checked.value } });
-    return { success: true };
+    return { success: true, statusChanged: field === "status" && old !== checked.value };
+  }).then(({ statusChanged, ...r }: EditResult & { statusChanged?: boolean }) => {
+    if (statusChanged) afterStatusSave(docketNumber);
+    return r;
   });
+}
+
+/** From the second status update on: the AI's next-step suggestion, made after the response so the save is never slowed or
+ *  failed by it (Puja, 15-Dec-26). Inside a request it runs in next/server after(); elsewhere (scripts, tests) it is skipped. */
+function afterStatusSave(docketNumber: string) {
+  if (!process.env.CLAUDE_API_KEY) return;
+  const run = async () => {
+    try {
+      const [{ suggestNextStep }, { anthropicClient }, { db }, { prismaDb }] = await Promise.all([
+        import("./status-suggest.ts"), import("./mail-extract.ts"), import("../db.ts"), import("./sql.ts")]);
+      await suggestNextStep(prismaDb(db), anthropicClient(), docketNumber);
+    } catch (err) {
+      console.error("[StatusSuggest]", err instanceof Error ? err.message : err);
+    }
+  };
+  try { after(run); } catch { /* not in a request (scripts, tests): no suggestion */ }
 }

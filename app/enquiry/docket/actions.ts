@@ -32,6 +32,7 @@ const fail = (err: unknown): EditResult => ({ success: false, error: err instanc
 export async function editEnquiry(docketNumber: string, field: string, value: string | null): Promise<EditResult> {
   const actor = await rowEditor();
   if (!actor) return DENIED;
+  if (field === "tenderPurchase") return editEnquiryType(actor, docketNumber, value);
   if (typeof docketNumber !== "string" || !docketNumber.trim() || !isEditField(field)) return { success: false, error: "Invalid request" };
   try {
     if (field === "allocatedTo") {
@@ -46,6 +47,27 @@ export async function editEnquiry(docketNumber: string, field: string, value: st
     const r = await updateField(db, actor, docketNumber, field, value);
     if (r.success) changed();
     return r;
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Enquiry type from the list's dropdown (Puja, 15-Dec-26). Saved on the docket; a Smartsheet docket is changed in Smartsheet
+ *  (the next import would overwrite it here). Priority of the types: Laser Tender 1, Purchase 2, Tender 3, Budgetary 4. */
+export const ENQUIRY_TYPES = ["Laser Tender", "Purchase", "Tender", "Budgetary"] as const;
+async function editEnquiryType(actor: string, docketNumber: string, value: string | null): Promise<EditResult> {
+  if (typeof docketNumber !== "string" || !docketNumber.trim()) return { success: false, error: "Invalid request" };
+  if (value !== null && value !== "" && !(ENQUIRY_TYPES as readonly string[]).includes(value)) return { success: false, error: `Allowed: ${ENQUIRY_TYPES.join(", ")}` };
+  try {
+    const sql = prismaDb(db);
+    const before = (await sql.query(`SELECT master, enquiry_category FROM enquiry WHERE docket_no = $1 AND deleted_at IS NULL`, [docketNumber])).rows[0];
+    if (!before) return { success: false, error: "Record not found" };
+    if (before.master !== "dashboard") return { success: false, error: "This docket is still owned by Smartsheet: change its type there." };
+    await sql.query(`UPDATE enquiry SET enquiry_category = $2, updated_at = now(), updated_by = $3 WHERE docket_no = $1`, [docketNumber, value || null, actor]);
+    await sql.query(`INSERT INTO audit_log (actor, action, table_name, pk, changes) VALUES ($1, 'UPDATE', 'enquiry', $2, $3::jsonb)`,
+      [actor, docketNumber, JSON.stringify({ enquiry_category: { old: before.enquiry_category ?? null, new: value || null } })]);
+    changed();
+    return { success: true };
   } catch (err) {
     return fail(err);
   }

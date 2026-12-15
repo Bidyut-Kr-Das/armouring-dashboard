@@ -202,6 +202,15 @@ export const TENDER_TABLES = {
              ${rmRates} AS "rawMaterials",
              -- parallel run (15-Dec-26): app docket (ENQ-<n>-<fy>-A) and Smartsheet docket of the same enquiry, shown on both rows
              CASE e.master WHEN 'dashboard' THEN 'App' ELSE 'Smartsheet' END AS "createdIn",
+             -- no quotation no. = not quoted yet; no costing = not costed yet (Puja, 15-Dec-26)
+             CASE WHEN nullif(btrim(e.quotation_no), '') IS NOT NULL THEN 'Quoted'
+                  WHEN EXISTS (SELECT 1 FROM costing_run cr WHERE cr.docket_no = e.docket_no) THEN 'Costed, not quoted'
+                  ELSE 'Not costed' END AS "stage",
+             (SELECT l.note FROM pending_run_log l WHERE l.docket_no = e.docket_no AND l.outcome = 'NOT COSTED') AS "notCostedWhy",
+             -- last status update (audit_log has every status save: list edits and WhatsApp follow-ups) and the AI next step (Puja, 15-Dec-26)
+             (SELECT to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH24:MI') || coalesce(' by ' || a.actor, '') FROM audit_log a
+               WHERE a.table_name = 'SmartsheetTender' AND a.pk = e.docket_no AND a.changes ? 'status' ORDER BY a.at DESC, a.id DESC LIMIT 1) AS "statusUpdated",
+             (SELECT g.suggestion FROM status_suggestion g WHERE g.docket_no = e.docket_no ORDER BY g.id DESC LIMIT 1) AS "nextStep",
              coalesce(nullif(btrim(e.smartsheet_docket_no), ''),
                (SELECT a.docket_no FROM enquiry a WHERE a.smartsheet_docket_no = btrim(e.docket_no) AND a.deleted_at IS NULL LIMIT 1)) AS "parallelDocket"
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
@@ -214,7 +223,7 @@ export const TENDER_TABLES = {
       dayCol("enquiryDate", "Enquiry Date"),
       text("partyName", "Party Name", { copy: true }),
       text("docketNumber", "Docket Number", { copy: true }),
-      text("parallelDocket", "Parallel docket (App / Smartsheet)", { copy: true }),
+      text("stage", "Stage", { search: false, tones: { Quoted: "good", "Costed, not quoted": "accent", "Not costed": "warning" } }),
       text("utility", "Location / Utility"),
       { key: "contractNo", label: "Contract Number", kind: "text", hidden: true }, // not required on the list (Puja, 15-Dec-26)
       text("lostStillScope", "Lost / Still Scope", { search: false, tones: { Awarded: "good", Lost: "warning", "Still Scope": "neutral" }, edit: ["Lost", "Still Scope", CLEAR_EDIT] }),
@@ -223,16 +232,20 @@ export const TENDER_TABLES = {
       // laser-tender app/page.tsx:1652-1960: the list's own edits (lib/tender/enquiry-edit.ts EDIT_COLUMNS); the page gives the names.
       text("allocatedTo", "Allocated To", { edit: [], array: true }),
       text("status", "Status", { editText: "multiline" }),
-      text("emailId", "Email Id", { editText: true }),
-      text("emailSubjectLine", "Email Subject Line", { editText: true }),
+      text("statusUpdated", "Status updated", { search: false }),
+      text("nextStep", "Next step (AI)", { search: false }),
       text("contactNo", "Contact No", { editText: true }),
       text("reverseAuction", "Reverse Auction", { search: false, edit: ["yes", "no", CLEAR_EDIT] }),
-      text("tenderPurchase", "Tender / Purchase / Budgetary / Laser Tender", { search: false }),
+      text("tenderPurchase", "Tender / Purchase / Budgetary / Laser Tender", { search: false, edit: ["Laser Tender", "Purchase", "Tender", "Budgetary", CLEAR_EDIT] }),
       text("quotationNumber", "Quotation Number", { copy: true }),
+      text("emailId", "Email Id", { editText: true }),
+      text("emailSubjectLine", "Email Subject Line", { editText: true }),
       // Item lines, attachments, price basis, RM rates and costing are shown nested under each docket (Puja, 15-Dec-26), not as columns.
       { key: "itemName", label: "Item Name", kind: "text", hidden: true }, { key: "tenderQty", label: "Tender Qty", kind: "text", hidden: true },
       { key: "attachment", label: "Attachment", kind: "text", hidden: true }, { key: "priceBasis", label: "Price Basis", kind: "text", hidden: true },
       { key: "rawMaterials", label: "Raw Materials / Rate (₹/kg)", kind: "text", hidden: true }, { key: "cvaValue", label: "CVA Value", kind: "text", hidden: true },
+      { key: "notCostedWhy", label: "Why not costed", kind: "text", hidden: true }, { key: "createdIn", label: "Created in", kind: "text", hidden: true },
+      { key: "parallelDocket", label: "Parallel docket (App / Smartsheet)", kind: "text", hidden: true }, // shown under the docket number (Puja, 15-Dec-26)
     ],
     defaultOrder: Prisma.sql`"enquiryDate" DESC NULLS LAST`,
     defaultSort: { key: "enquiryDate", dir: "desc" },
@@ -322,6 +335,23 @@ export const TENDER_TABLES = {
       text("match", "Match", { search: false, tones: { Same: "good", Different: "critical", "Line not in Smartsheet": "warning", "Not proposed in Smartsheet": "warning", "Not proposed in app": "warning", "Not in Smartsheet yet": "neutral", "Smartsheet docket": "neutral" } }),
       text("whyDifferent", "Why different (app vs Smartsheet)"), num("qty", "Qty"), text("unit", "Unit", { search: false }), text("stdLength", "Std length", { search: false }), text("howProposed", "How proposed")],
     defaultOrder: Prisma.sql`"id" DESC`,
+    defaultSort: null,
+    tiebreak: Prisma.sql`"id" DESC`,
+  }),
+  // Status history of a docket (every save is in audit_log) with the AI next steps (Puja, 15-Dec-26): shown in the nested part.
+  "tq-status-history": def({
+    name: "tq-status-history",
+    title: "Status history",
+    source: () => Prisma.sql`(
+      SELECT 'S' || a.id AS id, a.pk AS "docket", 'Status' AS "kind", a.changes->'status'->>'new' AS "text", NULL::text AS "why", a.actor AS "by",
+             a.at AS "atTs", to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH24:MI') AS "at"
+        FROM audit_log a WHERE a.table_name = 'SmartsheetTender' AND a.changes ? 'status'
+      UNION ALL
+      SELECT 'G' || g.id, g.docket_no, 'Next step (AI)', g.suggestion, g.why, g.model, g.created_at, to_char(g.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH24:MI')
+        FROM status_suggestion g) t`,
+    columns: [hidden("id"), text("docket", "Docket"), text("kind", "Kind", { search: false }), text("text", "Status / next step"), text("why", "Why"),
+      text("by", "By"), text("at", "At", { search: false }), { key: "atTs", label: "atTs", kind: "time", hidden: true }],
+    defaultOrder: Prisma.sql`"atTs" DESC`,
     defaultSort: null,
     tiebreak: Prisma.sql`"id" DESC`,
   }),

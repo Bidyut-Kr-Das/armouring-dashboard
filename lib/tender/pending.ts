@@ -1,0 +1,54 @@
+// Pending dockets (Puja, 15-Dec-26): no quotation no. = not quoted yet; no costing = not costed yet.
+// The pending run takes the not-costed ones by priority (Laser Tender, Purchase, Tender, Budgetary; newest first within each), proposes items on app dockets (Smartsheet dockets keep Smartsheet's own items: those rows are read-only here), checks the
+// base date of variable lines, and makes the draft costing. It stops at its time budget and carries on in the next run.
+// Backlog dockets have no mail text in the app, so the base-date check cannot pass its second check: no client is mailed from here.
+import type { Db } from './sql.ts';
+import { proposeItems } from './item-propose.ts';
+import { ensureBaseDates } from './pv-base-date.ts';
+import { draftCosting } from './costing/run.ts';
+
+/** Live, not quoted, not lost, not awarded. */
+export const PENDING_WHERE = `e.deleted_at IS NULL AND nullif(btrim(e.quotation_no), '') IS NULL AND e.lost_still_scope IS DISTINCT FROM 'LOST'
+  AND NOT EXISTS (SELECT 1 FROM "SmartsheetTender" t WHERE t."docketNumber" = e.docket_no AND nullif(btrim(t."contractNo"), '') IS NOT NULL)`;
+// Priority (Puja, 15-Dec-26): 1 Laser Tender (our own tenders), 2 Purchase, 3 Tender (client's enquiry for a tender), 4 Budgetary (offer only).
+const ORDER = `CASE WHEN e.enquiry_category ILIKE 'laser tender' THEN 1 WHEN e.enquiry_category ILIKE 'purchase' THEN 2 WHEN e.enquiry_category ILIKE 'tender' THEN 3
+  WHEN e.enquiry_category ILIKE 'b%dgetary' THEN 4 ELSE 5 END, e.enquiry_date DESC NULLS LAST, e.docket_no DESC`;
+
+export interface PendingResult { pending: number; notCosted: number; done: number; costed: number; failed: { docket: string; reason: string }[]; stoppedAtBudget: boolean }
+
+export async function processPending(db: Db, opts: { today: string; budgetMs?: number; limit?: number; actor?: string }): Promise<PendingResult> {
+  const t0 = Date.now(), budget = opts.budgetMs ?? 240_000, actor = opts.actor ?? 'pending-run';
+  const counts = (await db.query(`SELECT count(*)::int AS pending, count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no))::int AS not_costed
+      FROM enquiry e WHERE ${PENDING_WHERE}`)).rows[0];
+  const dockets = (await db.query(`SELECT e.docket_no, e.master FROM enquiry e
+      WHERE ${PENDING_WHERE} AND NOT EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no)
+        AND NOT EXISTS (SELECT 1 FROM pending_run_log l WHERE l.docket_no = e.docket_no AND l.outcome = 'NOT COSTED' AND l.run_at > now() - interval '1 day')
+      ORDER BY ${ORDER} LIMIT $1`, [opts.limit ?? 500])).rows as { docket_no: string; master: string }[];
+  const res: PendingResult = { pending: counts.pending, notCosted: counts.not_costed, done: 0, costed: 0, failed: [], stoppedAtBudget: false };
+  for (const d of dockets) {
+    if (Date.now() - t0 > budget) { res.stoppedAtBudget = true; break; }
+    const notes: string[] = [];
+    try {
+      if (d.master === 'dashboard') await proposeItems(db, d.docket_no);
+      const b = await ensureBaseDates(db, d.docket_no, null, {});
+      if (b.status !== 'NOT_NEEDED') notes.push(`base date: ${b.note}`);
+      const live = (await db.query(`SELECT count(*)::int AS n, count(*) FILTER (WHERE nullif(btrim(propose_erp_item), '') IS NOT NULL)::int AS proposed
+          FROM enquiry_item WHERE docket_no = $1 AND deleted_at IS NULL`, [d.docket_no])).rows[0];
+      if (!live.n) throw new Error('no item lines yet');
+      if (!live.proposed) throw new Error('no ERP item proposed on any line yet');
+      await draftCosting(db, d.docket_no, actor, opts.today);
+      res.costed++;
+      await log(db, d.docket_no, 'COSTED', notes.join('; ') || null);
+    } catch (e) {
+      const reason = (e as Error).message;
+      res.failed.push({ docket: d.docket_no, reason });
+      await log(db, d.docket_no, 'NOT COSTED', [reason, ...notes].join('; '));
+    }
+    res.done++;
+  }
+  return res;
+}
+
+const log = (db: Db, docket: string, outcome: string, note: string | null) => db.query(
+  `INSERT INTO pending_run_log (docket_no, outcome, note, run_at) VALUES ($1,$2,$3, now())
+   ON CONFLICT (docket_no) DO UPDATE SET outcome = EXCLUDED.outcome, note = EXCLUDED.note, run_at = now()`, [docket, outcome, note?.slice(0, 1000) ?? null]);
