@@ -29,10 +29,21 @@ export type SheetIO = {
   /** A whole tab as shown (FORMATTED_VALUE), every cell a string. */
   read(sheet: KhgSheet, tab: string): Promise<string[][]>;
   /** Cells of one row, written as plain text. */
-  write(sheet: KhgSheet, tab: string, row: number, cells: { col: number; value: string }[]): Promise<void>;
+  /** `entered`: the cell is a date or a number and goes in as a person would type it, so the sheet's own formulas can use it. */
+  write(sheet: KhgSheet, tab: string, row: number, cells: { col: number; value: string; entered?: boolean }[]): Promise<void>;
 };
 
-type Target = { sheet: KhgSheet; tab: string; /** 0-based row of the header row (default 0). */ headerRow?: number };
+type Target = {
+  sheet: KhgSheet;
+  tab: string;
+  /** 0-based row of the header row (default 0). */
+  headerRow?: number;
+  /** More headers of the key: the row must match these too (a key of two cells, e.g. Call ID + Logged at). */
+  and?: Record<string, string>;
+  /** Headers whose cells hold a date or a number: written as typed (a real date / number), never as text. Any other
+   *  value in such a cell – and every other cell – is written as plain text, so nothing typed can run as a formula. */
+  typed?: readonly string[];
+};
 /** Change cells of the row whose `key.header` cell equals `key.value`. `expect`: what the page showed (stale check). */
 export type SetOp = Target & { kind: "set"; key: { header: string; value: string }; set: Record<string, string>; expect?: Record<string, string> };
 /** Add a row, only if no row has this key yet (present = nothing written: the follow-up already happened). */
@@ -71,7 +82,12 @@ export function nextId(ids: readonly string[], prefix: string, minPad = 2): stri
 /** Is this target on the allow-list? (Mail Log and every tab not listed are refused.) */
 export const mayWrite = (sheet: string, tab: string) => Object.hasOwn(KHG_SHEETS, sheet) && (WRITE_TABS[sheet as KhgSheet] ?? []).includes(tab);
 
-type Cell = { sheet: KhgSheet; tab: string; row: number; col: number; old: string; value: string; key: string; field: string };
+type Cell = { sheet: KhgSheet; tab: string; row: number; col: number; old: string; value: string; key: string; field: string; typed?: boolean };
+
+const NUMBER = /^-?\d{1,3}(,\d{2,3})*(\.\d+)?$|^-?\d+(\.\d+)?$/;
+const DATE = /^\d{1,2}-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-(\d{2}|\d{4})( \d{1,2}:\d{2})?$/;
+/** May this text go in "as typed"? Only a plain number or a d-Mon-yy / dd-Mon-yyyy [hh:mm] date – never anything else. */
+export const isTypedValue = (v: string) => NUMBER.test(v.trim()) || DATE.test(v.trim());
 
 const headCols = (rows: string[][], headerRow: number) => new Map((rows[headerRow] ?? []).map((h, i) => [norm(h), i] as const).filter(([h]) => h));
 const firstFree = (rows: string[][]) => {
@@ -95,14 +111,21 @@ function plan(op: WriteOp, rows: string[][]): { cells: Cell[] } | { error: Write
   const keyCol = cols.get(norm(op.key.header));
   if (keyCol === undefined) return { error: refuse(`${op.tab}: column "${op.key.header}" not found.`) };
   if (!op.key.value.trim()) return { error: refuse(`${op.tab}: no key given.`) };
-  const hits = rows.map((r, i) => i).filter((i) => i > headerRow && (rows[i][keyCol] ?? "").trim() === op.key.value.trim());
+  const and: [number, string][] = [];
+  for (const [h, v] of Object.entries(op.and ?? {})) {
+    const c = cols.get(norm(h));
+    if (c === undefined) return { error: refuse(`${op.tab}: column "${h}" not found.`) };
+    and.push([c, v.trim()]);
+  }
+  const hits = rows.map((r, i) => i).filter((i) => i > headerRow && (rows[i][keyCol] ?? "").trim() === op.key.value.trim() && and.every(([c, v]) => (rows[i][c] ?? "").trim() === v));
   const fields = Object.entries(op.kind === "set" ? op.set : op.row);
+  const typedHeads = new Set((op.typed ?? []).map(norm));
   for (const [h] of fields) if (!cols.has(norm(h))) return { error: refuse(`${op.tab}: column "${h}" not found.`) };
   if (op.kind === "append") {
     if (hits.length) return { cells: [] }; // the key is there: the row was added before; never a second one
-    if ((op.row[op.key.header] ?? "").trim() !== op.key.value.trim()) return { error: refuse(`${op.tab}: the new row must carry its key.`) };
+    if ((op.row[op.key.header] ?? "").trim() !== op.key.value.trim() || Object.entries(op.and ?? {}).some(([h, v]) => (op.row[h] ?? "").trim() !== v.trim())) return { error: refuse(`${op.tab}: the new row must carry its key.`) };
     const row = firstFree(rows);
-    return { cells: fields.filter(([, v]) => v !== "").map(([h, v]) => ({ ...at, row, col: cols.get(norm(h))!, old: "", value: v, key: op.key.value, field: h })) };
+    return { cells: fields.filter(([, v]) => v !== "").map(([h, v]) => ({ ...at, row, col: cols.get(norm(h))!, old: "", value: v, key: op.key.value, field: h, typed: typedHeads.has(norm(h)) })) };
   }
   if (hits.length !== 1) return { error: refuse(`${op.tab}: ${op.key.value} ${hits.length ? "is there more than once" : "not found"}.`) };
   const row = hits[0];
@@ -111,7 +134,7 @@ function plan(op: WriteOp, rows: string[][]): { cells: Cell[] } | { error: Write
     if (c === undefined) return { error: refuse(`${op.tab}: column "${h}" not found.`) };
     if ((rows[row][c] ?? "") !== v) return { error: { ok: false, reason: "stale", message: STALE } };
   }
-  return { cells: fields.map(([h, v]) => ({ ...at, row, col: cols.get(norm(h))!, old: rows[row][cols.get(norm(h))!] ?? "", value: v, key: op.key.value, field: h })).filter((c) => c.old !== c.value) };
+  return { cells: fields.map(([h, v]) => ({ ...at, row, col: cols.get(norm(h))!, old: rows[row][cols.get(norm(h))!] ?? "", value: v, key: op.key.value, field: h, typed: typedHeads.has(norm(h)) })).filter((c) => c.old !== c.value) };
 }
 
 const byRow = (cells: Cell[]) => {
@@ -161,7 +184,7 @@ export async function runWriteSet(io: SheetIO, ws: WriteSet): Promise<WriteResul
   const done: Cell[][] = [];
   try {
     for (const group of byRow(cells)) {
-      await io.write(group[0].sheet, group[0].tab, group[0].row, group.map((c) => ({ col: c.col, value: c.value })));
+      await io.write(group[0].sheet, group[0].tab, group[0].row, group.map((c) => ({ col: c.col, value: c.value, entered: !!c.typed && isTypedValue(c.value) })));
       done.push(group);
     }
     const stamp = istStamp(ws.now ?? new Date());
@@ -176,7 +199,7 @@ export async function runWriteSet(io: SheetIO, ws: WriteSet): Promise<WriteResul
     let restored = true;
     for (const group of done.reverse()) {
       try {
-        await io.write(group[0].sheet, group[0].tab, group[0].row, group.map((c) => ({ col: c.col, value: c.old })));
+        await io.write(group[0].sheet, group[0].tab, group[0].row, group.map((c) => ({ col: c.col, value: c.old, entered: !!c.typed && isTypedValue(c.old) })));
       } catch {
         restored = false;
       }

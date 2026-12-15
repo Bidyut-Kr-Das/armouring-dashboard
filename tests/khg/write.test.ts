@@ -1,7 +1,7 @@
 // The KHG write engine (docs/khg-apps-rules.md section 4): keyed rows, all or none, stale check, no duplicates, logged.
 import { describe, expect, it } from "vitest";
 import { isMd } from "../../lib/khg/md.ts";
-import { istStamp, mayWrite, nextId, runWriteSet, STALE, type SheetIO, type WriteOp } from "../../lib/khg/write.ts";
+import { isTypedValue, istStamp, mayWrite, nextId, runWriteSet, STALE, type SheetIO, type WriteOp } from "../../lib/khg/write.ts";
 
 const LOG_HEAD = ["Date & time", "Tab", "Key", "What changed", "Old", "New"];
 function fake(init: Record<string, string[][]>, failOn?: (sheet: string, tab: string, n: number) => boolean) {
@@ -54,6 +54,22 @@ describe("KHG write engine", () => {
     expect(data["CAPGOODS/App – Pending Items"][3]).toEqual(["P03", "New MD request", "Open"]);
     expect(await run(io, [add("P03")], "a3")).toEqual({ ok: true, already: true, written: 0 });
     expect(data["CAPGOODS/App – Pending Items"]).toHaveLength(4);
+  });
+  it("a key of two cells (and): the same pair is never added twice, another pair is a new row", async () => {
+    const { io, data } = fake({ "CALLLIST/Call Log": [["Logged at (IST)", "Call ID", "Result"], ["15-Dec-2026 14:05", "C1", "Not reachable"]] });
+    const add = (id: string): WriteOp => ({ kind: "append", sheet: "CALLLIST", tab: "Call Log", key: { header: "Call ID", value: id }, and: { "Logged at (IST)": "15-Dec-2026 14:05" }, row: { "Logged at (IST)": "15-Dec-2026 14:05", "Call ID": id, Result: "Call back later" } });
+    expect(await run(io, [add("C1")], "b1")).toEqual({ ok: true, already: true, written: 0 });
+    expect(await run(io, [add("C2")], "b2")).toMatchObject({ ok: true, already: false });
+    expect(data["CALLLIST/Call Log"]).toHaveLength(3);
+  });
+  it("typed cells: only a plain number or a d-Mon-yy date goes in as typed; anything else stays plain text", async () => {
+    const seen: { value: string; entered?: boolean }[] = [];
+    const { io } = fake({ "EXTRUDER/Tracker": [["Activity ID", "Actual Finish", "Remarks"], ["G1-01", "", ""]] });
+    const spy: SheetIO = { read: io.read, write: async (sh, tab, row, cells) => { if (sh === "EXTRUDER") seen.push(...cells); return io.write(sh, tab, row, cells); } };
+    await run(spy, [{ kind: "set", sheet: "EXTRUDER", tab: "Tracker", key: { header: "Activity ID", value: "G1-01" }, set: { "Actual Finish": "15-Dec-26", Remarks: "=1+1" }, typed: ["Actual Finish", "Remarks"] }]);
+    expect(seen).toEqual([{ col: 1, value: "15-Dec-26", entered: true }, { col: 2, value: "=1+1", entered: false }]);
+    expect(["12", "1,250.5", "5-Dec-26", "15-Dec-2026 14:05"].every(isTypedValue)).toBe(true);
+    expect(["=1+1", "+91 98240", "@x", "12 Nos", "2026-12-15", ""].some(isTypedValue)).toBe(false);
   });
   it("all or none: a failed second write puts the first one back", async () => {
     const init = { "CAPGOODS/App – Pending Items": PENDING, "CAPGOODS/App – MD Checklist": [["ID", "Note"], ["G01", ""]] };

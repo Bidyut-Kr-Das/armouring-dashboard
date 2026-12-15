@@ -34,10 +34,16 @@ export function sheetIO(): SheetIO {
     async write(sheet, tab, row, cells) {
       check(sheet, tab);
       if (!cells.length) return;
-      await s.spreadsheets.values.batchUpdate({
-        spreadsheetId: KHG_SHEETS[sheet],
-        requestBody: { valueInputOption: "RAW", data: cells.map((c) => ({ range: `${quoted(tab)}!${a1Col(c.col)}${row + 1}`, values: [[c.value]] })) },
-      });
+      // Plain text for everything a person typed (RAW: never a formula); a date or number cell the engine marked goes
+      // in as typed (USER_ENTERED), so the sheet's own formulas (delay, balance) keep working. The engine only marks
+      // values that are a plain number or a d-Mon-yy date.
+      for (const [option, part] of [["RAW", cells.filter((c) => !c.entered)], ["USER_ENTERED", cells.filter((c) => c.entered)]] as const) {
+        if (!part.length) continue;
+        await s.spreadsheets.values.batchUpdate({
+          spreadsheetId: KHG_SHEETS[sheet],
+          requestBody: { valueInputOption: option, data: part.map((c) => ({ range: `${quoted(tab)}!${a1Col(c.col)}${row + 1}`, values: [[c.value]] })) },
+        });
+      }
     },
   };
 }
