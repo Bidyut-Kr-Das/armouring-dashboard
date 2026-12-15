@@ -8,7 +8,8 @@ import { mayRead } from "../../lib/tables/handlers.ts";
 import { defaultParams } from "../../lib/tables/params.ts";
 import { fetchFacet, fetchRows } from "../../lib/tables/query.ts";
 import { enquiryMailFiles } from "../../lib/gtp/enquiry-mails.ts";
-import { replaceRealGtps, runGtpSync, syncDockets } from "../../lib/gtp/sync.ts";
+import { runGtpSync, syncDockets } from "../../lib/gtp/sync.ts";
+import { realGtpsOf, replaceRealGtpsFromSheet } from "../../lib/gtp/real-sheet.ts";
 import type { Db } from "../../lib/tender/sql.ts";
 import { schemaSql } from "../tender/_schema.ts";
 import { freshDb } from "./_db.ts";
@@ -91,26 +92,31 @@ describe("gtp docket sync (the daily job's step)", () => {
     expect(all[3]).toMatchObject({ utility: "", partyName: "Party Four", titleBlock: "Standard", version: 0 });
   });
 
-  it("rewrites the Real GTP list by the row each file hangs on; a file on an unknown row is left out", async () => {
-    const files = [{ id: "7001", name: "GTP new.xlsx", rowId: 104 }, { id: "7002", name: "GTP orphan.pdf", rowId: 555 }, { id: "7003", name: "Guaranteed particulars.pdf", rowId: "101" }];
-    expect(await replaceRealGtps(sync, SHEET, files)).toBe(2);
-    expect((await db.pg.query(`SELECT "id", "docketNumber" FROM gtp_smartsheet_file ORDER BY 1`)).rows).toEqual([{ id: "7001", docketNumber: "ENQ-00004-25-26" }, { id: "7003", docketNumber: "ENQ-00001-25-26" }]);
+  it("Real GTPs from the GTP sheet: by docket number, Drive links only; the old list and comparisons are cleared", async () => {
+    const sheet = [
+      ["Docket", "Status", "Drive GTP file", "Drive link"],
+      ["00004", "GTP received", "00004 - GTP.xlsx", "https://drive.google.com/file/d/1eyBPPX2hbhvOw-tjuaWMN4ZDUer7RICL/view?usp=drivesdk"],
+      ["ENQ-00001-25-26", "In Drive only", "", "https://drive.google.com/open?id=1AqUuZ35RTknUzoJAMS5X2n-N9jFp13Di"],
+      ["00002", "Requested - no reply seen", "", ""],
+      ["99999", "GTP received", "x.pdf", "https://drive.google.com/file/d/1LVJ2i9V_a-OVjyGzdynk6yqk5BAgJp_z/view"],
+    ];
+    const files = realGtpsOf(sheet);
+    expect(files.map((f) => [f.docket, f.name])).toEqual([["00004", "00004 - GTP.xlsx"], ["00001", "GTP 00001"], ["99999", "x.pdf"]]);
+    await db.pg.query(`INSERT INTO gtp_smartsheet_file ("id", "docketNumber", "name") VALUES ('7001', 'ENQ-00004-25-26', 'wrong.pdf')`);
+    expect(await replaceRealGtpsFromSheet(sync, files)).toEqual({ listed: 2, unmatched: ["99999"] });
+    expect((await db.pg.query(`SELECT "id", "docketNumber", "name" FROM gtp_smartsheet_file ORDER BY 2`)).rows).toEqual([
+      { id: "1AqUuZ35RTknUzoJAMS5X2n-N9jFp13Di", docketNumber: "ENQ-00001-25-26", name: "GTP 00001" },
+      { id: "1eyBPPX2hbhvOw-tjuaWMN4ZDUer7RICL", docketNumber: "ENQ-00004-25-26", name: "00004 - GTP.xlsx" },
+    ]);
+    expect(() => realGtpsOf([["Name"], ["x"]])).toThrow(/Docket or Drive link/);
   });
 
-  it("a Smartsheet failure leaves the old list and still syncs the dockets", async () => {
-    process.env.SMARTSHEET_SHEET_ID = SHEET;
-    const out = await runGtpSync(sync, async () => { throw new Error("Smartsheet 500"); });
+  it("a GTP sheet failure leaves the old list and still syncs the dockets", async () => {
+    const out = await runGtpSync(sync, async () => { throw new Error("Sheets 500"); });
     expect(out).toMatchObject({ status: "partial", created: 0, updated: 0 });
-    expect(out.reason).toContain("Smartsheet 500");
+    expect(out.reason).toContain("Sheets 500");
     expect((await db.pg.query(`SELECT count(*)::int AS n FROM gtp_smartsheet_file`)).rows).toEqual([{ n: 2 }]);
-    delete process.env.SMARTSHEET_SHEET_ID;
-    // Another sheet in SMARTSHEET_SHEET_ID (or none): its files match no row, so the list is kept and not emptied.
-    for (const other of ["999", undefined]) {
-      if (other) process.env.SMARTSHEET_SHEET_ID = other;
-      expect(await runGtpSync(sync, async () => [])).toMatchObject({ status: "partial", reason: expect.stringContaining("is not the Sales Enquiry sheet") });
-      delete process.env.SMARTSHEET_SHEET_ID;
-    }
-    expect((await db.pg.query(`SELECT count(*)::int AS n FROM gtp_smartsheet_file`)).rows).toEqual([{ n: 2 }]);
+    expect(await runGtpSync(sync, async () => [])).toMatchObject({ status: "ok", realGtps: 0 });
   });
 });
 

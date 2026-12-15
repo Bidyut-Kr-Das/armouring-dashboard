@@ -3,6 +3,7 @@
 // every write asks for the `edit.gtp` right (the old app let any signed-in user write); a field edit takes loiNo and
 // project only (the old PATCH also took docketNumber and generationVersion); files are in private Blob, not Drive.
 // Plain SQL on a Db, and the document builder, the AI run and the mail sender are passed in, so tests need none of them.
+import { replaceRealGtpsFromSheet, type RealGtp } from "./real-sheet.ts";
 import { can, onlyPath } from "../access/roles.ts";
 import type { Db } from "../tender/sql.ts";
 import { GTP_RUN_STALE_MINUTES } from "../tables/defs-gtp.ts";
@@ -128,7 +129,15 @@ export async function fileOf(db: Db, user: GtpUser, attachmentId: string): Promi
   return r.rows.length ? { ok: true, ...r.rows[0] } : fail("File not found.", 404);
 }
 
-/** Only the GTP files the daily job listed may be opened from Smartsheet, not every attachment of the sheet. */
+/** Clears the Real GTP list and its comparisons, then lists the GTP sheet's Drive files (lib/gtp/real-sheet.ts). A write: edit.gtp. */
+export async function reloadReal(db: Db, user: GtpUser, read: () => Promise<RealGtp[]>): Promise<{ ok: true } | Fail> {
+  const no = writeBlock(user);
+  if (no) return no;
+  await replaceRealGtpsFromSheet(db, await read());
+  return { ok: true };
+}
+
+/** Only the Real GTP files listed from the GTP sheet (lib/gtp/real-sheet.ts) may be opened from Drive, not any Drive file. */
 export async function realGtpBlock(db: Db, user: GtpUser, id: string): Promise<Fail | null> {
   const file = await realGtpFile(db, user, id);
   return file.ok ? null : file;
@@ -138,7 +147,7 @@ export async function realGtpBlock(db: Db, user: GtpUser, id: string): Promise<F
 export async function realGtpFile(db: Db, user: GtpUser, id: string): Promise<{ ok: true; name: string } | Fail> {
   const no = viewBlock(user);
   if (no) return no;
-  if (!/^\d+$/.test(id)) return fail("Bad attachment id.");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return fail("Bad attachment id.");
   const r = await db.query(`SELECT "name" FROM gtp_smartsheet_file WHERE "id" = $1`, [id]);
   return r.rows.length ? { ok: true, name: String(r.rows[0].name ?? "") } : fail("Not a GTP file from the last refresh.", 404);
 }
@@ -176,7 +185,7 @@ export async function runCompare(db: Db, user: GtpUser, body: Record<string, unk
   const no = writeBlock(user);
   if (no) return no;
   const { recordId, fileId } = body;
-  if (!recordId || typeof recordId !== "string" || typeof fileId !== "string" || !/^\d+$/.test(fileId)) return fail("Missing recordId or fileId");
+  if (!recordId || typeof recordId !== "string" || typeof fileId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(fileId)) return fail("Missing recordId or fileId");
   if (!(await compareTable(db))) return fail(COMPARE_NO_TABLE, 503);
   // Only a file the daily job listed on this docket's own row.
   const file = (await db.query(`SELECT s."name" FROM gtp_smartsheet_file s JOIN gtp_docket d ON d."docketNumber" = s."docketNumber" WHERE s."id" = $1 AND d."id" = $2`, [fileId, recordId])).rows[0];

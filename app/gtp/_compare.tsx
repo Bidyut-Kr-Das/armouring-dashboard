@@ -1,34 +1,36 @@
 "use client";
 
-import { GitCompareArrows } from "lucide-react";
+import { CircleCheck, GitCompareArrows } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ServerDataTable, ToneBadge, type ServerDataTableProps } from "@/components/table/server-data-table";
+import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import { Button, cn, FIELD, Spinner } from "@/components/table/ui";
 import { NotConnected } from "@/components/ui/not-connected";
 import { SettingsSheet } from "@/components/ui/sheet";
 import { tableUrl } from "@/lib/tables/client";
 import type { AutoTable } from "./_preview";
 
-// The Compare window of a docket on the GTP page (user, 14-Dec-26): the Real GTP file against the AUTO GTP draft, row by
-// row, with the reason for each mismatch. The comparison is made and kept by POST /api/gtp/compare (lib/gtp/desk.ts
-// runCompare, lib/gtp/compare.ts) on a click here; this window shows the docket's newest one: a summary, then its rows on
-// the shared table "gtp-compare-rows". Every signed-in reader sees it; running it needs the edit.gtp right.
+// The Compare window of a docket on the GTP page (user, 14-Dec-26): the Real GTP file against the AUTO GTP draft, item by
+// item. The comparison is made and kept by POST /api/gtp/compare (lib/gtp/desk.ts runCompare, lib/gtp/compare.ts) on a
+// click here; this window shows the docket's newest one: how many values differ in which items, only the mismatches on the
+// shared table "gtp-compare-rows", and that everything else matches (user, 15-Dec-26). Every signed-in reader sees it;
+// running it needs the edit.gtp right.
 
 type FileRef = { id: string; name: string };
-type Summary = { rows?: number; counts?: Record<string, number>; reasons?: { reason: string; count: number }[]; notes?: string[] };
+type Summary = { rows?: number; counts?: Record<string, number>; notes?: string[] };
 type Stored = { id: string; fileId: string; fileName: string; summary: Summary | null; createdAt: string; createdBy: string | null; stale: boolean };
 type State = { compare: Stored | null } | { error: string; noTable: boolean };
+type Item = { value: string; count: number };
 
 const plain = "text-sm text-ink-2";
-const heading = "text-label font-semibold text-ink";
 const isWord = (f: FileRef) => /\.(docx|xlsx|xlsm|xls)$/i.test(f.name.trim()); // the files lib/gtp/desk.ts canCompareFile reads
+const values = (n: number) => `${n} ${n === 1 ? "value" : "values"}`;
 
 function Compare({ recordId, files, mayWrite, table }: { recordId: string; files: FileRef[]; mayWrite: boolean; table: AutoTable }) {
   const [state, setState] = useState<State | null>(null);
   const [fileId, setFileId] = useState((files.find(isWord) ?? files[0])?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
-  const [page, setPage] = useState<{ id: string; data: ServerDataTableProps["initial"] | null } | null>(null);
+  const [page, setPage] = useState<{ id: string; data: ServerDataTableProps["initial"] | null; items: Item[] } | null>(null);
 
   const answer = async (res: Response): Promise<State> => {
     const body = await res.json().catch(() => null);
@@ -45,15 +47,18 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
 
   const stored = state && "compare" in state ? state.compare : null;
   const storedId = stored?.id ?? "";
-  const first = tableUrl(table.table, { machine: table.machine, key: recordId, page: 1, size: table.defaultSize, sort: null, dir: "desc", q: "", filters: {}, text: {}, range: {} });
+  const params = { machine: table.machine, key: recordId, page: 1, size: table.defaultSize, sort: null, dir: "desc" as const, q: "", filters: {}, text: {}, range: {} };
+  const first = tableUrl(table.table, params);
+  const perItem = tableUrl(table.table, params, { column: "product", oq: "", offset: 0 }); // the mismatches per item
   useEffect(() => {
     if (!storedId) return;
     const stop = new AbortController();
-    fetch(first, { signal: stop.signal })
-      .then(async (res) => setPage({ id: storedId, data: res.ok ? await res.json() : null }))
-      .catch(() => stop.signal.aborted || setPage({ id: storedId, data: null }));
+    const read = (url: string) => fetch(url, { signal: stop.signal }).then((res) => (res.ok ? res.json() : null));
+    Promise.all([read(first), read(perItem)])
+      .then(([data, facet]) => setPage({ id: storedId, data, items: ((facet?.options ?? []) as Item[]).filter((o) => o.count > 0) }))
+      .catch(() => stop.signal.aborted || setPage({ id: storedId, data: null, items: [] }));
     return () => stop.abort();
-  }, [first, storedId]);
+  }, [first, perItem, storedId]);
 
   const run = async () => {
     setBusy(true);
@@ -86,8 +91,11 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
   }
 
   const file = files.find((f) => f.id === fileId);
-  const tones = table.columns.find((c) => c.key === "result")?.tones ?? {};
   const summary = stored?.summary ?? {};
+  const counts = summary.counts ?? {};
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const matched = counts.Match ?? 0;
+  const differ = total - matched;
   const shown = page?.id === storedId ? page : null;
   return (
     <>
@@ -125,7 +133,7 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
         <p className={plain}>No comparison has been run for this docket yet.</p>
       ) : (
         <>
-          <section aria-label="Summary of the comparison" className="space-y-3">
+          <section aria-label="About the comparison" className="space-y-1">
             <p className="text-xs text-ink-2">
               Compared {new Date(stored.createdAt).toLocaleString()} by {stored.createdBy || "unknown"} · {stored.fileName} against the newest AUTO GTP draft of that time.
               {stored.stale && " A newer AUTO GTP draft has been made since: compare again to see it."}
@@ -135,36 +143,45 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
                 {note}
               </p>
             ))}
-            <p className="flex flex-wrap items-center gap-2">
-              {Object.entries(summary.counts ?? {}).map(([result, count]) => (
-                <ToneBadge key={result} tone={tones[result] ?? "neutral"}>
-                  {result}: {count}
-                </ToneBadge>
-              ))}
-            </p>
-            {(summary.reasons ?? []).length > 0 && (
-              <div>
-                <h3 className={heading}>Main reasons for a mismatch</h3>
-                <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-ink-2">
-                  {summary.reasons!.map((r) => (
-                    <li key={r.reason}>
-                      <span className="font-medium text-ink">{r.count} {r.count === 1 ? "row" : "rows"}:</span> {r.reason}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </section>
-          {!shown ? (
+          {differ === 0 ? (
+            <p role="status" className="flex items-center gap-2 rounded-lg bg-good-bg px-4 py-3 text-sm font-medium text-good">
+              <CircleCheck className="size-4 shrink-0" aria-hidden />
+              Everything matches perfectly: all {values(total)} are the same in the Real GTP and the AUTO GTP.
+            </p>
+          ) : !shown ? (
             <p role="status" className={cn(plain, "flex items-center gap-2")}>
-              <Spinner className="size-3.5" /> Reading the rows...
+              <Spinner className="size-3.5" /> Reading the differences...
             </p>
           ) : !shown.data ? (
             <p role="alert" className={plain}>
-              The rows of the comparison could not be read. Close this window and open it again.
+              The differences could not be read. Close this window and open it again.
             </p>
           ) : (
-            <ServerDataTable {...table} initial={shown.data} version={storedId} scopeKey={recordId} />
+            <>
+              <section aria-label="What differs" className="space-y-1">
+                <h3 className="text-base font-semibold text-ink">
+                  {differ} {differ === 1 ? "value differs" : "values differ"}
+                  {shown.items.length > 0 && ` in ${shown.items.length} ${shown.items.length === 1 ? "item" : "items"}`}
+                </h3>
+                {shown.items.length > 0 && (
+                  <ul className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-ink-2">
+                    {shown.items.map((it) => (
+                      <li key={it.value}>
+                        <span className="font-medium text-ink">{it.value || "No item"}</span>: {it.count} to check
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+              <ServerDataTable {...table} initial={shown.data} version={storedId} scopeKey={recordId} />
+              {matched > 0 && (
+                <p className="flex items-center gap-2 text-sm font-medium text-good">
+                  <CircleCheck className="size-4 shrink-0" aria-hidden />
+                  Everything else ({values(matched)}) is matching perfectly.
+                </p>
+              )}
+            </>
           )}
         </>
       )}

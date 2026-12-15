@@ -281,16 +281,21 @@ describe("running, storing and reading a comparison", () => {
     expect(TABLES["gtp-compare-rows"]).toBe(def);
     for (const [role, may] of [[null, false], ["asset", false], ["viewer", true]] as const) expect(await mayRead(def, async () => role), String(role)).toBe(may);
     const rows = await page("d1");
-    expect(rows.map(({ n, ...r }) => (void n, r)).slice(0, 3)).toEqual([
-      { product: "Sample wire type A", particulars: "Maker", unit: "", required: "", offered: "", auto: "", result: "Only in Real", reason: "This row of the Real GTP is not in the AUTO draft." },
-      { product: "Sample wire type A", particulars: "Standard", unit: "", required: "IS 0000", offered: "", auto: "IS 0000", result: "Match", reason: "Same as the Real GTP's required value." },
-      { product: "Sample wire type A", particulars: "Weight,", unit: "kg/km", required: "500", offered: "", auto: "", result: "Blank in AUTO", reason: "Laser has no source for this parameter; a required figure is not copied as the offer." },
+    // Only the mismatches, in the Real GTP's order; the Real value is the offered one, else the required one.
+    expect(rows.map(({ n, ...r }) => (void n, r)).slice(0, 2)).toEqual([
+      { product: "Sample wire type A", particulars: "Maker", unit: "", real: "", auto: "", result: "Only in Real", reason: "This row of the Real GTP is not in the AUTO draft." },
+      { product: "Sample wire type A", particulars: "Weight,", unit: "kg/km", real: "500", auto: "", result: "Blank in AUTO", reason: "Laser has no source for this parameter; a required figure is not copied as the offer." },
     ]);
-    expect(rows).toHaveLength(7);
-    expect((await page("d1", { filters: { result: ["Match"] } })).map((r) => r.particulars)).toEqual(["Standard"]);
+    expect(rows).toHaveLength(6);
+    expect(rows.map((r) => r.n)).toEqual([...rows.map((r) => r.n)].sort((a, b) => Number(a) - Number(b)));
+    expect(def.columns.filter((c) => !c.hidden).map((c) => c.label)).toEqual(["Item", "Particulars", "Unit", "Real GTP value", "AUTO GTP value", "Difference", "Why"]);
+    expect(await page("d1", { filters: { result: ["Match"] } })).toEqual([]);
     expect((await page("d1", { q: "not an item" })).map((r) => r.product)).toEqual(["Sample conductor", "Sample conductor", "Sample conductor", "Sample conductor"]);
     const facet = await fetchFacet(def, "result", defaultParams(def, "FLOW", "d1"), "", 0, pg.env);
-    expect(facet.options.filter((o) => o.count).map((o) => `${o.value}:${o.count}`).sort()).toEqual(["Blank in AUTO:1", "Match:1", "Only in Real:5"]);
+    expect(facet.options.filter((o) => o.count).map((o) => `${o.value}:${o.count}`).sort()).toEqual(["Blank in AUTO:1", "Only in Real:5"]);
+    const items = await fetchFacet(def, "product", defaultParams(def, "FLOW", "d1"), "", 0, pg.env); // the window's per-item counts
+    expect(items.options.filter((o) => o.count).map((o) => `${o.value}:${o.count}`)).toEqual(["Sample conductor:4", "Sample wire type A:2"]);
+    expect((await page("d1", { filters: { product: ["Sample wire type A"] } })).map((r) => r.particulars)).toEqual(["Maker", "Weight,"]);
     for (const key of ["d2", "nobody", ""]) expect(await page(key), key).toEqual([]);
   });
 

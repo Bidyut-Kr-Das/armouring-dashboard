@@ -17,7 +17,7 @@ vi.mock("../../lib/tender/sync/gsheets.ts", () => ({ runGsheetsSync: step("gshee
 vi.mock("../../lib/tender/sync/supply-history.ts", () => ({ runSupplyHistorySync: step("supply", {}) }));
 vi.mock("../../lib/tender/sync/logistics.ts", () => ({ runLogisticsSync: step("logistics", { failed: [], tables: 1 }) }));
 vi.mock("../../lib/tender/costing/recost.ts", () => ({ recostUnsent: step("recost", { checked: 0, revised: [], failed: [] }) }));
-vi.mock("../../lib/gtp/auto/sources.ts", () => ({ fetchGtpAttachments: async () => [] }));
+vi.mock("../../lib/gtp/real-sheet.ts", () => ({ readRealGtpSheet: async () => [] }));
 vi.mock("../../lib/gtp/sync.ts", () => ({ runGtpSync: gtp.runGtpSync }));
 
 import { runTenderDaily } from "../../lib/tender/sync/daily.ts";

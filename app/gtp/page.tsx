@@ -7,11 +7,13 @@ import type { ServerDataTableProps } from "@/components/table/server-data-table"
 import { NotConnected } from "@/components/ui/not-connected";
 import { SHEETS } from "@/lib/gtp/auto/sources";
 import { mayWriteGtp, NO_GTP_WRITE } from "@/lib/gtp/desk";
+import { REAL_GTP_SHEET } from "@/lib/gtp/real-sheet";
 import { clientColumns } from "@/lib/tables/defs";
 import { GTP_TABLES } from "@/lib/tables/defs-gtp";
 import { requireFlowUser } from "../flow/_auth";
 import { FlowFrame } from "../flow/_frame";
 import type { AutoTable } from "./_preview";
+import { ReloadRealGtps } from "./_reload";
 import { GtpTable } from "./_table";
 
 // The GTP page: the Laser GTP Generation Dashboard (laser-gtp-generation app/page.tsx), merged 14-Dec-26. One row per
@@ -35,6 +37,7 @@ function Sources() {
     { icon: FileSpreadsheet, title: "Type tests", text: "Matched by the item's ERP code.", href: sheetLink(SHEETS.typeTest.id) },
     { icon: Database, title: "Factory BOM", text: "Drum and packing length actually used (SFG)." },
     { icon: FileText, title: "Tender papers", text: "Docket attachments, enquiry mails, Tenders app." },
+    { icon: FileSpreadsheet, title: "Real GTPs", text: "Drive links in the GTP sheet, by docket.", href: sheetLink(REAL_GTP_SHEET) },
   ];
   const rules: { icon: typeof Database; title: string; text: string }[] = [
     { icon: Link2, title: "Every value has a source", text: "Tender, ERP, Spec Master, BOM, SFG or Type test." },
@@ -107,6 +110,7 @@ export default async function GtpPage() {
       <FlowPage
         title="GTP"
         subtitle="Guaranteed Technical Particulars, one row per enquiry docket: upload the Excel sheets or run AUTO GTP, generate the DOCX or PDF, mail it for review, approve it, and mail the approved PDF to the client."
+        actions={mayWrite ? <ReloadRealGtps /> : undefined}
       >
         <Sources />
         {!mayWrite && <p className="text-label text-ink-2">{NO_GTP_WRITE}</p>}
