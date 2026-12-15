@@ -11,9 +11,17 @@ export const driveFileId = (link: string) => link.match(/[?&]id=([\w-]+)/)?.[1] 
 
 /** The file through the app's service account acting as COSTING_DRIVE_USER (the folder the "Cost" form fills is theirs). */
 export const driveDownload: Download = async (fileId) => {
-  const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL, key = process.env.GOOGLE_SERVICE_ACCOUNT_KEY?.replace(/\\n/g, "\n"), subject = process.env.COSTING_DRIVE_USER?.trim();
-  if (!email || !key || !subject) throw new Error("GOOGLE_SERVICE_ACCOUNT_EMAIL / GOOGLE_SERVICE_ACCOUNT_KEY / COSTING_DRIVE_USER are not set");
+  // The costing upload account (service account acting as COSTING_DRIVE_USER) when set, else the tender sync's service account.
+  const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || process.env.TENDER_GOOGLE_CLIENT_EMAIL;
+  const key = (process.env.GOOGLE_SERVICE_ACCOUNT_KEY || process.env.TENDER_GOOGLE_PRIVATE_KEY)?.replace(/\\n/g, "\n");
+  const subject = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ? process.env.COSTING_DRIVE_USER?.trim() || undefined : undefined;
+  if (!email || !key) throw new Error("No Google service account is set (GOOGLE_SERVICE_ACCOUNT_* or TENDER_GOOGLE_*)");
   const drive = google.drive({ version: "v3", auth: new google.auth.JWT({ email, key, scopes: ["https://www.googleapis.com/auth/drive.readonly"], subject }) });
+  try {
+    await drive.files.get({ fileId, fields: "id", supportsAllDrives: true });
+  } catch {
+    throw new Error(`the costing sheet is not readable by ${subject ?? email}: share the "Upload Costing Sheet (File responses)" folder with it as Viewer`);
+  }
   const meta = await drive.files.get({ fileId, fields: "mimeType", supportsAllDrives: true });
   const res = meta.data.mimeType === "application/vnd.google-apps.spreadsheet"
     ? await drive.files.export({ fileId, mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }, { responseType: "arraybuffer" })
