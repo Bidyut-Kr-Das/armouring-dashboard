@@ -10,7 +10,7 @@ const u = (role: string) => ({ role });
 
 describe("distribution roles", () => {
   it("the users.role CHECK of the migration lists exactly the roles of the code", () => {
-    const sql = fs.readFileSync(new URL("../../prisma/migrations/20261214230000_capgoods_role/migration.sql", import.meta.url), "utf8");
+    const sql = fs.readFileSync(new URL("../../prisma/migrations/20261215120000_user_role/migration.sql", import.meta.url), "utf8");
     const list = /CHECK \("role" IN \(([^)]*)\)\)/.exec(sql)![1].split(",").map((s) => s.trim().replace(/'/g, ""));
     expect(list.sort()).toEqual([...ROLE_KEYS].sort());
   });

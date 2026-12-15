@@ -35,7 +35,8 @@ function Toggle({ value, options, disabled, onPick }: { value: string | null; op
   );
 }
 
-export function EditableFields({ row, options, canEdit }: { row: Editable; options: string[]; canEdit: boolean }) {
+/** `save`: the WhatsApp follow-up form's own action (app/enquiry/followup); with it only Status, Reverse Auction and Lost / Still Scope are shown. */
+export function EditableFields({ row, options, canEdit, save: saveWith }: { row: Editable; options: string[]; canEdit: boolean; save?: typeof editEnquiry }) {
   const [saved, setSaved] = useState(row);
   const [draft, setDraft] = useState(row);
   const [busy, setBusy] = useState<string | null>(null);
@@ -48,7 +49,7 @@ export function EditableFields({ row, options, canEdit }: { row: Editable; optio
     setBusy(field);
     setError(null);
     setNote(null);
-    const r = await editEnquiry(row.docketNumber, field, value).catch(() => ({ success: false, error: "Could not save. Try again." }) as const);
+    const r = await (saveWith ?? editEnquiry)(row.docketNumber, field, value).catch(() => ({ success: false, error: "Could not save. Try again." }) as const);
     setBusy(null);
     if (!r.success) {
       setError(r.error ?? "Could not save the change.");
@@ -86,7 +87,7 @@ export function EditableFields({ row, options, canEdit }: { row: Editable; optio
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <Field label={`Allocated To${saving("allocatedTo")}`}>
+      {!saveWith && <Field label={`Allocated To${saving("allocatedTo")}`}>
         <Select
           value={saved.allocatedTo ?? ""}
           disabled={off || !!saved.allocatedTo || busy === "allocatedTo"}
@@ -101,11 +102,11 @@ export function EditableFields({ row, options, canEdit }: { row: Editable; optio
             </option>
           ))}
         </Select>
-      </Field>
-      {text("contactNo", "Contact No", false)}
+      </Field>}
+      {!saveWith && text("contactNo", "Contact No", false)}
       {text("status", "Status", true)}
-      {text("emailSubjectLine", "Email Subject Line", true)}
-      {text("emailId", "Email Id", false)}
+      {!saveWith && text("emailSubjectLine", "Email Subject Line", true)}
+      {!saveWith && text("emailId", "Email Id", false)}
       <div className="flex flex-col gap-1.5 text-label font-medium text-ink-2">
         Reverse Auction{saving("reverseAuction")}
         <Toggle value={saved.reverseAuction} options={["yes", "no"]} disabled={off || busy === "reverseAuction"} onPick={(v) => save("reverseAuction", v)} />

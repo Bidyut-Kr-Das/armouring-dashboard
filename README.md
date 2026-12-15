@@ -15,6 +15,76 @@ Google OAuth: add `http://localhost:3000/api/auth/callback/google` as an authori
 
 Database (Prisma + Neon) is not set up yet.
 
+## Costing files (Enquiry desk)
+
+Each enquiry docket shows a link to its costing Excel. The link comes from two places, both run by one nightly job:
+
+1. **The Google Sheets.** The links people put in "LASER TENDER COSTING ATTACHMENT" and in the costing upload form's sheet ("Cost").
+2. **The office file share** (`COSTING & INVOLVEMENT`), for a docket the sheets have no link for. The app runs on Vercel and cannot read the share, so the office server sends the file and the app puts it in Google Drive, in the folder the costing upload form already fills ("COST (File responses)" / "Upload Costing Sheet (File responses)"). The docket then gets that Drive link.
+
+### How a run goes
+
+The scheduler on the office server (ofelia, infrastructure repo: `ofelia/scripts/api/armouring-costing.sh`, job `armouring-costing`, 21:30 daily) calls the app:
+
+| Step | Call | What happens |
+| --- | --- | --- |
+| 1 | `GET /api/jobs/costing-files` | Checks the secret, runs nothing |
+| 2 | `POST /api/jobs/tender-costing` | The app reads the two sheets and saves each docket's link |
+| 3 | `POST /api/jobs/costing-files`, body: the names of the costing Excel files on the share | The app answers which file belongs to which docket without a link |
+| 4 | `POST /api/jobs/costing-files?upload=1`, once per file | The app puts the file in the Drive folder and saves its link on the docket |
+
+All calls carry `Authorization: Bearer <JOB_SECRET>`. A docket that has a link is not asked for again, so a second run uploads nothing. The share is mounted read-only: the job cannot change a costing file.
+
+Which file belongs to a docket (`pickCostingFile` in `lib/tender/costing-files.ts`, laser-tender's rules): an `.xlsx` / `.xls` whose name has "cost" and the docket's number as a whole number; the docket's year folders first (a docket ending `25-26` looks in `2025-26`, then `2026-27`); a name like `costing_12345` wins over a looser one.
+
+### One-time setup
+
+1. **Workspace admin: let the app add files to Drive.** A service account has no Drive storage of its own, so the app uploads as a Workspace user.
+   - Google Admin console → **Security → Access and data control → API controls → Manage domain-wide delegation** → the entry of the app's service account (the one made for the order mails, [docs/order-mail-setup.md](docs/order-mail-setup.md)) → **Edit**; if there is none, **Add new** with the account's numeric client ID as described there.
+   - OAuth scopes, both, comma-separated (the list is replaced as a whole, so keep the first):
+     `https://www.googleapis.com/auth/gmail.readonly,https://www.googleapis.com/auth/drive`
+   - Google Cloud console, same project: **APIs & Services → Google Drive API → Enabled**.
+2. **Vercel → Settings → Environment Variables**, then redeploy:
+
+   | Name | Value |
+   | --- | --- |
+   | `COSTING_DRIVE_USER` | a Workspace address that can add files to the costing form's Drive folder; the folder's owner is the simplest |
+   | `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_SERVICE_ACCOUNT_KEY`, `JOB_SECRET` | already set |
+
+3. **Office server (192.168.1.190)**, in the infrastructure repo:
+
+   ```bash
+   git pull
+   docker compose up -d ofelia     # recreates ofelia with the costing share mounted at /mnt/costing
+   ```
+
+   `ARMOURING_APP_SERVER` and `ARMOURING_JOB_SECRET` are already in that repo's `.env`.
+
+### Run it by hand and check
+
+```bash
+docker exec ofelia sh /scripts/api/armouring-costing.sh
+```
+
+- First run, expected: about 1,670 files on the share, 25 files to upload, `25 uploaded`, `OK: armouring costing completed`. These 25 are the dockets that showed "On office file server".
+- Run it again: `0 files to upload`.
+- On the dashboard, such a docket (for example ENQ-18830-25-26) now shows a Drive link, and the link opens.
+- The next morning: `docker logs ofelia` shows the 21:30 run. Each run also leaves a row in the app's `sync_log` (`costing:attachments` for the sheets, `costing:files` for the share).
+
+### When it fails
+
+| The script says | Cause |
+| --- | --- |
+| `credential probe failed` | `ARMOURING_JOB_SECRET` on the server is not the app's `JOB_SECRET`, or `ARMOURING_APP_SERVER` is wrong |
+| `... is not there (the costing share must be mounted ...)` | ofelia was not recreated after the pull, or the share is down |
+| `not uploaded: <file>` | The Vercel log has the reason. `unauthorized_client`: step 1 of the setup is missing. `COSTING_DRIVE_USER are not set`: step 2. `File not found` / `insufficient permissions`: that user cannot add files to the folder |
+| `the costing links were not refreshed from the sheets` | A sheet is no longer shared with the app's Google account (`TENDER_GOOGLE_CLIENT_EMAIL`); the file search still ran |
+
+### Not part of this flow
+
+- **Parsed values** (CVA value, tender qty, price basis, material rates) are not read from the files here. They come from laser-tender's parsing: `npm run costing:copy` (office LAN, needs `TENDER_DATABASE_URL`) copies links and parsed values from the laser-tender database for dockets where ours are empty; `-- --dry` only counts.
+- The Windows task of `tools/tender-sync-task` still refreshes the sheet links at 07:30 as well; the two do not conflict.
+
 ## Data sources
 
 ### Pending sheet access (checked 14-Dec-26, docs/khg-sheet-map.md)

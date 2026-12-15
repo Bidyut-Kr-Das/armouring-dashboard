@@ -72,8 +72,8 @@ export type ColumnDef = {
   search?: boolean;
   /** One row can hold several values; the source also exposes them as the array "<key>Arr". SQL tables only. */
   array?: boolean;
-  /** How a number is shown: km with two decimals, a whole number, bobbins still to wind, or as stored. */
-  format?: "km" | "bal" | "int" | "toWind" | "plain"; // bal: km, below 0.05 shown as "–" (Club & Run, MD 08-Dec-26)
+  /** How a number is shown: km with two decimals, a whole number, bobbins still to wind, or as stored; phone: each number a badge that dials. */
+  format?: "km" | "bal" | "int" | "toWind" | "plain" | "phone"; // bal: km, below 0.05 shown as "–" (Club & Run, MD 08-Dec-26)
   /** A yes/no column's words for yes and no, in cells and in its filter. Default "Yes" / "No". */
   words?: readonly [string, string];
   /** Editable by an admin through a dropdown of these values (a bool column: "true" / "false"). */

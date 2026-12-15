@@ -66,6 +66,17 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
   const value = row[column.key];
   const cell = <Cell column={column} value={value} />;
   if (value === null || value === undefined || value === "") return cell;
+  // Phone numbers stand out as badges (user, 15-Dec-26); a tap dials. Several numbers in one cell: split on , ; / or a new line.
+  if (column.format === "phone" && typeof value === "string")
+    return (
+      <span className="inline-flex flex-wrap gap-1">
+        {value.split(/[,;/\n]+/).map((n) => n.trim()).filter(Boolean).map((n) => (
+          <a key={n} href={`tel:${n.replace(/[^\d+]/g, "")}`} className="whitespace-nowrap rounded-md bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent-ink hover:underline">
+            {n}
+          </a>
+        ))}
+      </span>
+    );
   // laser-tender app/reports/page.tsx:95-99: a cell that is only a web link opens in a new tab.
   if (column.link && isWebLink(value))
     return (
