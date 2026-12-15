@@ -23,10 +23,12 @@ export default async function ProductionCardsPage({ params, searchParams }: Page
   if (!picked) return <CardShell plant={plant} active="/production" picked={null} />;
   const sp = await searchParams;
   const part = PARTS.find((p) => p.no >= 10 && p.no <= 15 && p.no === Number(sp.card));
-  const tabs = cardsFor(plant);
+  // A card version keeps the rules it was made with: one made before card 6A (15-Dec-26) has no taping card.
+  const data0 = await cachedCards5(plant, picked.issue.id);
+  const tabs = cardsFor(plant).filter((c) => c.no < 4 || !data0 || data0.r2.sections.some((x) => x.cardNo === c.no));
   const card = tabs.find((c) => c.no === Number(sp.card)) ?? (part ? { no: part.no, label: part.name } : tabs[0]);
   const issueQ = picked.issue.id !== picked.issues[0].id ? `issue=${picked.issue.id}&` : "";
-  const data = await cachedCards5(plant, picked.issue.id);
+  const data = data0;
   // Cards 4–8 (Card No. 2 layout): section head, one machine card per working machine, inspection.
   const m = data && card.no >= 4 && !part ? buildModel(data) : null;
   const machines = m ? machineCards(m, card.no).map((x) => x.name) : [];

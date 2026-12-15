@@ -20,7 +20,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const m = buildModel(data);
   const rmj = rmjList(m, await cachedSupply(plant, data.issue.id));
   const page = (q: Record<string, string>) => new URL(`/${plant}/cards/production/v5?${new URLSearchParams({ issue: String(data.issue.id), ...q })}`, req.url).href;
-  const files = cardsFor(plant).flatMap((c) => {
+  const files = cardsFor(plant).filter((c) => c.no < 4 || data.r2.sections.some((x) => x.cardNo === c.no)).flatMap((c) => {
     const s = data.r2.sections.find((x) => x.cardNo === c.no);
     // ASCII hyphen, not Drive's en dash: older Windows unzip garbles non-ASCII folder names.
     const part = `Part ${c.shown ?? c.no} - ${s?.title ?? c.folder ?? c.fileKey}`;

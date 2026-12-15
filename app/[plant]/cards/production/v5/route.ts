@@ -15,6 +15,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const issue = asked ? issues.find((i) => String(i.id) === asked) : issues[0];
   const data = issue && (await cachedCards5(plant, issue.id));
   if (!data) return new Response("No such card issue", { status: 404 });
+  // A card version keeps the rules it was made with: one made before card 6A (15-Dec-26) has no taping card.
+  if (no >= 4 && !data.r2.sections.some((s) => s.cardNo === no)) return new Response("This card version has no such card – it was made before the card was added. Open the latest version.", { status: 404 });
   const view = q.get("view");
   // Part 3: the drum assembly reads the issue's drum rows; the supply plan and justifications its RM stock and BOM.
   const extra = no !== 3 ? {} : view === "drum" ? { drums: await cachedDrums(plant, data.issue.id) } : view === "supply" || view === "rmj" ? { supply: await cachedSupply(plant, data.issue.id) } : {};
