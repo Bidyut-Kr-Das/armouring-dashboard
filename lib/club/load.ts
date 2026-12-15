@@ -1,6 +1,6 @@
 // Loads everything the Club & Run plan view, lot checks and new-order inbox need, in one place.
 import type { PrismaClient } from "../generated/prisma/client.ts";
-import { countOf, lotMachine, machineFor, PP_COUNTS, PP_RULESET, ppExtra } from "./polypark.ts";
+import { countOf, lotMachine, machineFor, PP_COUNTS, PP_RULESET, ppExtra, ppMergeHints } from "./polypark.ts";
 import { dayOf, expectedDates, isStock, lotViews, profileOf, type Eta, type LineIn, type PlanIn, type Profile } from "./insight.ts";
 import { PP_HT_LOTS, type SheetLots } from "../dhulagori/lot-sheet.ts";
 import { orderParts, splitOrders } from "../dhulagori/order-parts.ts";
@@ -52,6 +52,14 @@ export async function loadClub(db: PrismaClient, now = new Date()) {
     }
   const etas: Map<string, Eta> = expectedDates(orders, lots, profiles, plan, today);
   const views = lotViews(lots, orders, profiles, etas, plan, today);
+  // Rule 8 (MD 15-Dec-26): lots that every rule allows to run as one are shown with the lot they can merge with.
+  if (polyPark) {
+    const hints = ppMergeHints(views.filter((v) => v.state !== "DONE").map((v) => ({ lotNo: v.lotNo, members: orders.filter((o) => o.lotNo === v.lotNo).map((o) => profiles.get(o.prodOrder)!).filter(Boolean) })));
+    for (const v of views) {
+      const h = hints.get(v.lotNo);
+      if (h) v.reason = [v.reason, `Can merge with ${h.join(", ")} – all rules pass, MD to decide`].filter(Boolean).join(" · ");
+    }
+  }
   return { polyPark, today, orders, lots, lines: lines as LineIn[], plan, drums: drumRows, issue, profiles, etas, views };
 }
 

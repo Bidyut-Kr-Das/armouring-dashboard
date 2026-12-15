@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { failed, lotChecks, profileOf, type LineIn } from "../../lib/club/insight";
-import { lotMachine, machineFor, parseArmour, ppExtra } from "../../lib/club/polypark";
+import { lotMachine, machineFor, parseArmour, ppExtra, ppMergeHints } from "../../lib/club/polypark";
 
 const ln = (prodOrder: string, stage: string, sfgItem: string, netQty: number, doneQty: number, fgType: string, sfgBom: string | null = null): LineIn => ({ prodOrder, fgType, stage, sfgItem, netQty, doneQty, balance: netQty - doneQty, sfgBom });
 const boms = new Map([["S", "STEEL STRIP 4*0.80 MM (IS)"], ["S2", "STEEL STRIP 4*0.60 MM (N)"], ["W", "STEEL WIRE 1.60 MM (N)"], ["AL", "ALUMINIUM STRIP"]]);
@@ -110,5 +110,20 @@ describe("Strip-Wire Count lookup", () => {
     expect(countOf(counts, "3 CORE X 95 SQ. MM. AL/ARM  WIRE (XLPE) - 33 KV")).toBe(47);
     expect(countOf(counts, "3 core x 95 sq. mm. al/arm wire (xlpe) - 33 kv")).toBe(47);
     expect(countOf(counts, "3 CORE X 95 SQ. MM. AL/ARM - STRIP (XLPE) - 33 KV")).toBeNull();
+  });
+});
+
+describe("Rule 8 (MD 15-Dec-26): lots that can run as one", () => {
+  it("pairs lots with the same armour, machine, HT and General / IS, inside the lot limit", () => {
+    const h = ppMergeHints([
+      { lotNo: "PL-06", members: [pp("A", 15, { grade: "IS" })] },
+      { lotNo: "PL-14", members: [pp("B", 6, { grade: "IS" })] },
+      { lotNo: "PL-15", members: [pp("C", 6)] },
+      { lotNo: "PL-16", members: [pp("D", 32, { grade: "IS" })] },
+    ]);
+    expect(h.get("PL-06")).toEqual(["PL-14 (21 km together)"]);
+    expect(h.get("PL-14")).toEqual(["PL-06 (21 km together)"]);
+    expect(h.has("PL-15")).toBe(false);
+    expect(h.has("PL-16")).toBe(false);
   });
 });

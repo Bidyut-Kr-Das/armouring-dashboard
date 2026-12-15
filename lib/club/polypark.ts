@@ -153,3 +153,26 @@ export function machineFor(a: Armour, count: number): string | null {
 
 /** B1 (MD 12-Dec-26, replaces PCR-H-03 / H-04): lots are made on armour size and armouring machine, so a lot has one machine; two = null. */
 export const lotMachine = (machines: string[]) => (new Set(machines).size === 1 ? machines[0] : null);
+
+/** The checks that decide whether two whole lots may run as one: armour size, machine, lot km, HT / LT, General / IS. */
+const MERGE_CODES = new Set(["B1", "B1 machine", "B2", "HT / LT", "PCR-D-03"]);
+
+/**
+ * Rule 8 (MD, 15-Dec-26): small lots are merged when every rule allows. For each pair of lots not finished, the lots that
+ * could run as one – every order of one passes the merge checks against all the orders of both. Shown to the MD; the
+ * app does not merge (the MD's lot sheet does, A5). Returns, per lot, "PL-06 (21.07 km together)".
+ */
+export function ppMergeHints(lots: { lotNo: string; members: Profile[] }[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const open = lots.filter((l) => l.members.length && l.members.some((p) => p.pp && p.pp.armLeftKm > EPS));
+  for (const [i, a] of open.entries())
+    for (const b of open.slice(i + 1)) {
+      const all = [...a.members, ...b.members];
+      const ok = all.every((m) => ppChecks(m, all.filter((x) => x !== m)).every((c) => c.ok || !c.blocking || !MERGE_CODES.has(c.code)));
+      if (!ok) continue;
+      const km = r2(all.reduce((s, p) => s + (p.pp?.armLeftKm ?? 0), 0));
+      out.set(a.lotNo, [...(out.get(a.lotNo) ?? []), `${b.lotNo} (${km} km together)`]);
+      out.set(b.lotNo, [...(out.get(b.lotNo) ?? []), `${a.lotNo} (${km} km together)`]);
+    }
+  return out;
+}

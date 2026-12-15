@@ -138,6 +138,15 @@ export async function mirrorSheetLots(db: ClubDb, sheet: Pick<SheetLots, "lots" 
       await tx.kgpOrder.update({ where: { prodOrder: o.prodOrder }, data: { lotNo: o.lotNo, runOrderInLot: o.runOrderInLot } });
       if (was.lotNo !== o.lotNo) log.push({ by, tbl: "order", key: o.prodOrder, field: "lotNo", oldValue: was.lotNo, newValue: o.lotNo });
     }
+    // Rule 8 (MD 15-Dec-26): lots merged or renumbered on the sheet leave no gap here – an app lot no longer on the sheet
+    // and holding no order is removed (logged).
+    const onSheet = new Set(sheet.lots.map((l) => l.lotNo));
+    const held = new Set((await tx.kgpOrder.findMany({ where: { lotNo: { not: null } }, select: { lotNo: true } })).map((o) => o.lotNo));
+    const gone = lots.filter((l) => /^PL-\d+$/.test(l.lotNo) && !onSheet.has(l.lotNo) && !held.has(l.lotNo)).map((l) => l.lotNo);
+    if (gone.length) {
+      await tx.kgpLot.deleteMany({ where: { lotNo: { in: gone } } });
+      log.push(...gone.map((key) => ({ by, tbl: "lot", key, field: "removed", oldValue: "lot", newValue: "not on the lot sheet any more (merged or renumbered)" })));
+    }
     if (log.length) await tx.clubChange.createMany({ data: log });
     await storePpLotTotals(tx, allOrders);
   });
