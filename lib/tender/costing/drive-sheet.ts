@@ -1,9 +1,7 @@
-// The AI costing as a Google Sheet (Puja, 15-Dec-26): the costing team's format (team-format.ts) uploaded to Drive and converted, made
-// on the first open of each run and kept (costing_run.drive_file_id). Every Laser user may view it (no download / copy for viewers);
-// admin and management edit: Puja, Deepakji, Devesh ji and Akshat ji (COSTING_SHEET_EDITORS overrides the list).
-// Needs: COSTING_SHEETS_FOLDER_ID (a folder in a shared drive the service account belongs to, or a folder of COSTING_DRIVE_USER) and a
-// Google service account with Drive access (GOOGLE_SERVICE_ACCOUNT_* acting as COSTING_DRIVE_USER, else TENDER_GOOGLE_*).
-import { Readable } from "node:stream";
+// The AI costing as a Google Sheet (Puja, 15-Dec-26): the costing team's format (team-format.ts) written as tabs of one Google Sheet,
+// made on the first open of each run and kept (costing_run.drive_file_id = "<spreadsheet>#gid=<tab>"). Every Laser user may view it;
+// admin and management (Puja, Deepakji, Devesh ji, Akshat ji) edit, through the folder's access.
+// Needs: the app's Google service account as an editor of the costing spreadsheet (COSTING_SHEETS_SPREADSHEET_ID overrides the default).
 import { google } from "googleapis";
 import type { Db } from "../sql.ts";
 import { readCostingRuns } from "./run.ts";
@@ -15,43 +13,85 @@ const sheetUrl = (id: string) => `https://docs.google.com/spreadsheets/d/${id}/e
 
 export const driveAccount = () => (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ? process.env.COSTING_DRIVE_USER?.trim() || process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL : process.env.TENDER_GOOGLE_CLIENT_EMAIL) ?? "";
 
-function driveClient() {
-  const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || process.env.TENDER_GOOGLE_CLIENT_EMAIL;
-  const key = (process.env.GOOGLE_SERVICE_ACCOUNT_KEY || process.env.TENDER_GOOGLE_PRIVATE_KEY)?.replace(/\\n/g, "\n");
-  const subject = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ? process.env.COSTING_DRIVE_USER?.trim() || undefined : undefined;
-  if (!email || !key) return null;
-  return google.drive({ version: "v3", auth: new google.auth.JWT({ email, key, scopes: ["https://www.googleapis.com/auth/drive"], subject }) });
-}
 
 export type SheetResult = { url: string } | { error: string; xlsx?: Buffer; name?: string };
 
 /** The run's Google Sheet, made now if it has none. Without Drive set up: the team-format workbook to download, and why. */
+// Service accounts have no Drive storage (Google refuses their uploads), so the sheets are tabs of ONE Google Sheet that Puja owns
+// ("AI Costing Sheets - Laser", in her folder, the app's account an editor): each run adds its two tabs, "<docket> R<rev>" (AUTO
+// CALCULATION SHEET) and "<docket> R<rev> L" (layer-wise Sheet1), written with their formulas. Puja, 15-Dec-26.
+const MASTER = () => process.env.COSTING_SHEETS_SPREADSHEET_ID?.trim() || "171GssM60bMr_Z1Gd5bJliB4tRCSR91rHkROqIE4Xwnk";
+const tabUrl = (held: string) => { const [id, gid] = held.split("#gid="); return gid ? `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${gid}` : sheetUrl(id); };
+
+function sheetsClient() {
+  const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || process.env.TENDER_GOOGLE_CLIENT_EMAIL;
+  const key = (process.env.GOOGLE_SERVICE_ACCOUNT_KEY || process.env.TENDER_GOOGLE_PRIVATE_KEY)?.replace(/\\n/g, "\n");
+  const subject = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ? process.env.COSTING_DRIVE_USER?.trim() || undefined : undefined;
+  if (!email || !key) return null;
+  const auth = new google.auth.JWT({ email, key, scopes: ["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"], subject });
+  return { sheets: google.sheets({ version: "v4", auth }), drive: google.drive({ version: "v3", auth }) };
+}
+
+/** An ExcelJS sheet as rows for the Sheets API: formulas as "=...", dates as YYYY-MM-DD, the AUTO tab's name swapped for the new one. */
+function grid(ws: import("exceljs").Worksheet, swap: [string, string][]): (string | number)[][] {
+  const out: (string | number)[][] = [];
+  ws.eachRow({ includeEmpty: true }, (row, r) => {
+    const cells: (string | number)[] = [];
+    row.eachCell({ includeEmpty: true }, (cell, c) => {
+      const v = cell.value as unknown;
+      let x: string | number = "";
+      if (v && typeof v === "object" && "formula" in (v as object)) {
+        x = "=" + String((v as { formula: string }).formula);
+        for (const [from, to] of swap) x = x.split(from).join(to);
+      } else if (v instanceof Date) x = v.toISOString().slice(0, 10);
+      else if (typeof v === "number" || typeof v === "string") x = v;
+      else if (v != null && typeof v === "object" && "result" in (v as object)) x = String((v as { result: unknown }).result ?? "");
+      cells[c - 1] = x;
+    });
+    out[r - 1] = Array.from(cells, (x) => x ?? "");
+  });
+  return Array.from(out, (x) => x ?? []);
+}
+
+/** The run's tab in the costing Google Sheet, made now if it has none. Without Google access: the team-format workbook to download. */
 export async function costingDriveSheet(db: Db, runId: string): Promise<SheetResult> {
   const held = (await db.query("SELECT drive_file_id, docket_no, revision FROM costing_run WHERE id::text = $1", [runId])).rows[0];
   if (!held) return { error: "Costing run not found" };
-  if (held.drive_file_id) return { url: sheetUrl(held.drive_file_id) };
+  if (held.drive_file_id) return { url: tabUrl(held.drive_file_id) };
   const [run] = await readCostingRuns(db, "id", runId);
   const { buffer } = await teamFormatWorkbook(run);
   const name = `AI Costing - ${run.docket_no} - Rev ${run.revision}`;
-  // Default: Puja's folder "AI Costing Sheets - Laser (team format)" (made 15-Dec-26); the service account needs edit access to it.
-  const folder = process.env.COSTING_SHEETS_FOLDER_ID?.trim() || "1Ot2eFT1y6rZJ0OVx3jR9hOIPF94t3zdp";
-  const drive = driveClient();
-  if (!folder || !drive) return { error: `Google Drive is not set up for costing sheets (${!folder ? "COSTING_SHEETS_FOLDER_ID" : "service account"} missing): the sheet is downloaded instead`, xlsx: buffer, name };
+  const g = sheetsClient();
+  if (!g) return { error: "No Google service account is set: the sheet is downloaded instead", xlsx: buffer, name };
   try {
-    const file = await drive.files.create({
-      requestBody: { name, parents: [folder], mimeType: "application/vnd.google-apps.spreadsheet", copyRequiresWriterPermission: true },
-      media: { mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body: Readable.from(buffer) },
-      fields: "id", supportsAllDrives: true,
-    });
-    const id = file.data.id!;
-    const editors = (process.env.COSTING_SHEET_EDITORS?.split(",").map((s) => s.trim()).filter(Boolean)) ?? DEFAULT_EDITORS;
-    await drive.permissions.create({ fileId: id, supportsAllDrives: true, requestBody: { type: "domain", domain: DOMAIN, role: "reader", allowFileDiscovery: false } });
-    for (const emailAddress of editors) {
-      await drive.permissions.create({ fileId: id, supportsAllDrives: true, sendNotificationEmail: false, requestBody: { type: "user", role: "writer", emailAddress } });
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+    const base = `${run.docket_no.replace(/-\d\d-\d\d(-A)?$/, "$1")} R${run.revision}`.slice(0, 80);
+    const tabs = [{ title: base, ws: wb.getWorksheet("AUTO CALCULATION SHEET (2)")! }, { title: `${base} L`, ws: wb.getWorksheet("Sheet1")! }, { title: `${base} notes`, ws: wb.getWorksheet("NOTES (AI)")! }];
+    const id = MASTER();
+    const meta = await g.sheets.spreadsheets.get({ spreadsheetId: id, fields: "sheets.properties" });
+    const have = new Map((meta.data.sheets ?? []).map((x) => [x.properties!.title!, x.properties!.sheetId!]));
+    const add = tabs.filter((t) => !have.has(t.title)).map((t) => ({ addSheet: { properties: { title: t.title, gridProperties: { rowCount: Math.max(50, t.ws.rowCount + 10), columnCount: Math.max(26, t.ws.columnCount + 2), frozenRowCount: t.title === base ? 2 : 1 } } } }));
+    if (add.length) {
+      const r = await g.sheets.spreadsheets.batchUpdate({ spreadsheetId: id, requestBody: { requests: add } });
+      for (const rep of r.data.replies ?? []) if (rep.addSheet?.properties) have.set(rep.addSheet.properties.title!, rep.addSheet.properties.sheetId!);
     }
-    await db.query("UPDATE costing_run SET drive_file_id = $2 WHERE id::text = $1", [runId, id]);
-    return { url: sheetUrl(id) };
+    const q = (t: string) => `'${t.replace(/'/g, "''")}'`;
+    const swap: [string, string][] = [["'AUTO CALCULATION SHEET (2)'", q(base)], ["Sheet1!", `${q(`${base} L`)}!`]];
+    await g.sheets.spreadsheets.values.batchUpdate({ spreadsheetId: id, requestBody: { valueInputOption: "USER_ENTERED",
+      data: tabs.map((t) => ({ range: `${q(t.title)}!A1`, values: grid(t.ws, swap) })) } });
+    const gid = have.get(base)!;
+    // header rows bold; every Laser user may view the spreadsheet (domain, not findable), admin and management edit (folder access)
+    await g.sheets.spreadsheets.batchUpdate({ spreadsheetId: id, requestBody: { requests: [
+      { repeatCell: { range: { sheetId: gid, startRowIndex: 0, endRowIndex: 2 }, cell: { userEnteredFormat: { textFormat: { bold: true }, wrapStrategy: "WRAP" } }, fields: "userEnteredFormat(textFormat,wrapStrategy)" } },
+      { repeatCell: { range: { sheetId: have.get(`${base} L`)!, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true }, wrapStrategy: "WRAP" } }, fields: "userEnteredFormat(textFormat,wrapStrategy)" } },
+    ] } });
+    await g.drive.permissions.create({ fileId: id, supportsAllDrives: true, requestBody: { type: "domain", domain: DOMAIN, role: "reader", allowFileDiscovery: false } }).catch(() => undefined);
+    const key = `${id}#gid=${gid}`;
+    await db.query("UPDATE costing_run SET drive_file_id = $2 WHERE id::text = $1", [runId, key]);
+    return { url: tabUrl(key) };
   } catch (e) {
-    return { error: `Could not make the Google Sheet as ${driveAccount()} (${(e as Error).message}): the sheet is downloaded instead`, xlsx: buffer, name };
+    return { error: `Could not write the Google Sheet as ${driveAccount()} (${(e as Error).message}): the sheet is downloaded instead`, xlsx: buffer, name };
   }
 }
