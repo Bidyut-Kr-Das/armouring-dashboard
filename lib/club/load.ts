@@ -45,7 +45,10 @@ export async function loadClub(db: PrismaClient, now = new Date()) {
     for (const o of orders) {
       const p = profiles.get(o.prodOrder)!;
       p.insulation ??= o.insulation; // an HT core line does not name its insulation; the finished cable does
-      p.pp = ppExtra(o.mcNo, p, countOf(counts, o.cable));
+      // General / IS from the conductor name in SFG (MD 15-Dec-26); a part of a split order reads its order's lines.
+      const base = o.prodOrder.replace(/\s*\(part \d+\)$/i, "");
+      const cond = lines.filter((l) => l.prodOrder === base && l.stage === "CONDUCTOR").sort((a, b) => b.netQty - a.netQty)[0];
+      p.pp = ppExtra(o.mcNo, p, countOf(counts, o.cable), cond?.sfgItem ?? null);
     }
   const etas: Map<string, Eta> = expectedDates(orders, lots, profiles, plan, today);
   const views = lotViews(lots, orders, profiles, etas, plan, today);
