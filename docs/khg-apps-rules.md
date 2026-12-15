@@ -1,8 +1,10 @@
 # KHG apps (Cable mfg unit new) – rules
 
 Puja's briefs of 14-Dec-26 (Task 1 "rebuild the 8 apps", Task 2 "linked sheet updates, n8n sends, service account"),
-with her later answers the same day. Status: Step 0 done (inventory, docs/khg-sheet-map.md); building waits for her OK.
-Work goes on branch `khg-apps-live`, one commit per app; nothing of it goes to main or is deployed until she approves
+with her later answers the same day. Status (15-Dec-26): Task 1 built on branch `khg-apps-live`, one commit per app – the
+8 apps in their own look, READ ONLY (live read of the sheets, cached 30 s; every write / approve / send control shown
+but switched off; AI search hidden) – and merged to main on Puja's word ("push in main once done", 15-Dec-26). Task 2
+(writes, link rules, n8n sends) is not built: it waits for the service account as Editor and her OK per section 8.
 each app. These rules are binding on the code (server side, not only the UI).
 
 ## 1. Who may do what

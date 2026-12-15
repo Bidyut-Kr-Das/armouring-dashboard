@@ -9,6 +9,7 @@ import { plantOf } from "@/lib/plant-request";
 import type { KHG_TABLES } from "@/lib/tables/defs-khg";
 import Link from "next/link";
 import CallListApp from "@/components/khg/apps/call-list";
+import CapitalGoodsApp from "@/components/khg/apps/capital-goods";
 import DrumCagesApp from "@/components/khg/apps/drum-cages";
 import ExtruderApp from "@/components/khg/apps/extruder-assembly";
 import LandFillingApp from "@/components/khg/apps/land-filling";
@@ -31,6 +32,7 @@ export const instant = false;
 // A section with two apps shows one at a time (?app=<key>); the first is the default. Read only in this pass.
 type KhgApp = { key: string; label: string; App: () => Promise<React.ReactNode> };
 const APPS: Record<string, readonly KhgApp[]> = {
+  "capital-goods": [{ key: "app", label: "Capital goods purchase", App: CapitalGoodsApp }],
   "shed-layout": [
     { key: "layout", label: "Full layout (drawing)", App: ShedLayoutApp },
     { key: "discussion", label: "Layout discussion", App: ShedDiscussionApp },
