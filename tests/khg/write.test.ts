@@ -1,0 +1,95 @@
+// The KHG write engine (docs/khg-apps-rules.md section 4): keyed rows, all or none, stale check, no duplicates, logged.
+import { describe, expect, it } from "vitest";
+import { isMd } from "../../lib/khg/md.ts";
+import { istStamp, mayWrite, nextId, runWriteSet, STALE, type SheetIO, type WriteOp } from "../../lib/khg/write.ts";
+
+const LOG_HEAD = ["Date & time", "Tab", "Key", "What changed", "Old", "New"];
+function fake(init: Record<string, string[][]>, failOn?: (sheet: string, tab: string, n: number) => boolean) {
+  const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ "CAPGOODS/App – Change Log": [LOG_HEAD], ...init }));
+  let n = 0;
+  const io: SheetIO = {
+    read: async (sheet, tab) => JSON.parse(JSON.stringify(data[`${sheet}/${tab}`] ?? [])),
+    write: async (sheet, tab, row, cells) => {
+      if (failOn?.(sheet, tab, ++n)) throw new Error("boom");
+      const t = (data[`${sheet}/${tab}`] ??= []);
+      while (t.length <= row) t.push([]);
+      for (const c of cells) {
+        while (t[row].length <= c.col) t[row].push("");
+        t[row][c.col] = c.value;
+      }
+    },
+  };
+  return { io, data };
+}
+const PENDING = [["ID", "Pending item", "Status", "Draft decision (MD, from app)"], ["P01", "Crane reminder", "Open", ""], ["P02", "Spooler query", "Open", ""]];
+const run = (io: SheetIO, ops: WriteOp[], actionId = "a1") => runWriteSet(io, { actionId, user: "deepak@laserpowerinfra.com", ops, now: new Date("2026-12-15T08:35:00Z") });
+const set = (value: string, extra: Partial<Extract<WriteOp, { kind: "set" }>> = {}): WriteOp => ({ kind: "set", sheet: "CAPGOODS", tab: "App – Pending Items", key: { header: "ID", value: "P02" }, set: { Status: value }, ...extra });
+
+describe("KHG write engine", () => {
+  it("changes the row found by its key, and logs time, tab, key, field, user, action, old and new", async () => {
+    const { io, data } = fake({ "CAPGOODS/App – Pending Items": PENDING });
+    expect(await run(io, [set("Sent")])).toEqual({ ok: true, already: false, written: 1 });
+    expect(data["CAPGOODS/App – Pending Items"][2][2]).toBe("Sent");
+    expect(data["CAPGOODS/App – Pending Items"][1][2]).toBe("Open");
+    expect(data["CAPGOODS/App – Change Log"][1]).toEqual(["15-Dec-2026 14:05", "App – Pending Items", "P02", "Status [by deepak@laserpowerinfra.com; action a1]", "Open", "Sent"]);
+  });
+  it("the same action id a second time writes nothing", async () => {
+    const { io, data } = fake({ "CAPGOODS/App – Pending Items": PENDING });
+    await run(io, [set("Sent")]);
+    expect(await run(io, [set("Dropped")])).toEqual({ ok: true, already: true, written: 0 });
+    expect(data["CAPGOODS/App – Pending Items"][2][2]).toBe("Sent");
+    expect(data["CAPGOODS/App – Change Log"]).toHaveLength(2);
+  });
+  it("refuses when the row changed since the page loaded, a key that is missing or there twice, and a column that is not there", async () => {
+    const twice = [...PENDING, ["P02", "again", "Open", ""]];
+    expect(await run(fake({ "CAPGOODS/App – Pending Items": PENDING }).io, [set("Sent", { expect: { Status: "Reminder sent" } })])).toEqual({ ok: false, reason: "stale", message: STALE });
+    expect((await run(fake({ "CAPGOODS/App – Pending Items": twice }).io, [set("Sent")])).ok).toBe(false);
+    expect((await run(fake({ "CAPGOODS/App – Pending Items": PENDING }).io, [set("Sent", { key: { header: "ID", value: "P99" } })])).ok).toBe(false);
+    expect((await run(fake({ "CAPGOODS/App – Pending Items": PENDING }).io, [set("Sent", { set: { Nope: "x" } })])).ok).toBe(false);
+  });
+  it("appends a row only when its key is absent – never a duplicate – on the first free row", async () => {
+    const { io, data } = fake({ "CAPGOODS/App – Pending Items": PENDING });
+    const add = (id: string): WriteOp => ({ kind: "append", sheet: "CAPGOODS", tab: "App – Pending Items", key: { header: "ID", value: id }, row: { ID: id, "Pending item": "New MD request", Status: "Open" } });
+    expect(await run(io, [add("P03")], "a2")).toMatchObject({ ok: true, already: false });
+    expect(data["CAPGOODS/App – Pending Items"][3]).toEqual(["P03", "New MD request", "Open"]);
+    expect(await run(io, [add("P03")], "a3")).toEqual({ ok: true, already: true, written: 0 });
+    expect(data["CAPGOODS/App – Pending Items"]).toHaveLength(4);
+  });
+  it("all or none: a failed second write puts the first one back", async () => {
+    const init = { "CAPGOODS/App – Pending Items": PENDING, "CAPGOODS/App – MD Checklist": [["ID", "Note"], ["G01", ""]] };
+    const { io, data } = fake(init, (_s, _t, n) => n === 2);
+    const r = await run(io, [set("Sent"), { kind: "set", sheet: "CAPGOODS", tab: "App – MD Checklist", key: { header: "ID", value: "G01" }, set: { Note: "Sent 15-Dec" } }]);
+    expect(r).toMatchObject({ ok: false, reason: "failed" });
+    expect(data["CAPGOODS/App – Pending Items"]).toEqual(PENDING);
+    expect(data["CAPGOODS/App – MD Checklist"][1][1]).toBe("");
+    expect(data["CAPGOODS/App – Change Log"]).toHaveLength(1);
+  });
+  it("a key-value tab (Control) is changed by its label, with the stale check", async () => {
+    const control = [["Call list switch (only Deepak ji can change)", "Running"], ["Changed on", ""], ["Changed by", ""]];
+    const { io, data } = fake({ "CALLLIST/Control": control });
+    const op = (expect?: string): WriteOp => ({ kind: "kv", sheet: "CALLLIST", tab: "Control", label: "Call list switch (only Deepak ji can change)", value: "Stopped", expect });
+    expect((await run(io, [op("Stopped")])).ok).toBe(false);
+    expect(await run(io, [op("Running")])).toMatchObject({ ok: true, written: 1 });
+    expect(data["CALLLIST/Control"][0][1]).toBe("Stopped");
+    expect(data["CAPGOODS/App – Change Log"][1][1]).toBe("CALLLIST › Control");
+  });
+  it("only allow-listed tabs: Mail Log (n8n only), the change log itself and unknown sheets are refused", async () => {
+    expect(mayWrite("CAPGOODS", "Mail Log")).toBe(false);
+    expect(mayWrite("CAPGOODS", "App – Pending Items")).toBe(true);
+    expect(mayWrite("OTHER", "Tracker")).toBe(false);
+    const { io } = fake({});
+    for (const tab of ["Mail Log", "App – Change Log"]) expect((await run(io, [{ kind: "set", sheet: "CAPGOODS", tab, key: { header: "ID", value: "x" }, set: {} }])).ok).toBe(false);
+  });
+  it("new ids are the next free number, never count + 1", () => {
+    expect(nextId(["P01", "P02", "P07"], "P")).toBe("P08");
+    expect(nextId(["G01", "R03"], "G")).toBe("G02");
+    expect(nextId([], "P")).toBe("P01");
+    expect(nextId(["D1", "D2", "D12"], "D", 1)).toBe("D13");
+  });
+  it("time is written in India time; the MD is known by his e-mail, not the admin role", () => {
+    expect(istStamp(new Date("2026-12-14T19:00:00Z"))).toBe("15-Dec-2026 00:30");
+    expect(isMd({ email: "Deepak@laserpowerinfra.com" })).toBe(true);
+    expect(isMd({ email: "puja.agarwal@laserpowerinfra.com" })).toBe(false);
+    expect(isMd(null)).toBe(false);
+  });
+});

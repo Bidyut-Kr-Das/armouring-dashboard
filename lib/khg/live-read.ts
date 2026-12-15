@@ -39,3 +39,6 @@ export function liveTabs(sheet: KhgSheet, tabs: readonly string[]): Promise<Live
   cache.set(k, { at: Date.now(), value });
   return value;
 }
+
+/** Forget every cached read: called after a write, so the page shows the change at once. */
+export const clearLive = () => cache.clear();

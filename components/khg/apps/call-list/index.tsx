@@ -2,12 +2,27 @@ import { Geist } from "next/font/google";
 import { ServerTable } from "@/components/table/server-table";
 import { records, tabOf } from "@/lib/khg/live";
 import { liveTabs } from "@/lib/khg/live-read";
-import { CALLLIST_TABS, EMPTY, parseDue, parseLog, parseNotResponding, parseToVerify, refreshedOf, type CallListData } from "@/lib/khg/apps/call-list";
+import {
+  CALLLIST_TABS,
+  EMPTY,
+  parseDue,
+  parseLog,
+  parseNotResponding,
+  parseToVerify,
+  refreshedOf,
+  type CallListData,
+} from "@/lib/khg/apps/call-list";
+import { KhgPermsProvider } from "../perms";
+import { khgPerms } from "@/lib/khg/guard";
 import { CallList } from "./call-list";
 import "./style.css";
 
 // The app's own face (docs/khg-apps-rules.md section 7): Geist 400 / 500 / 700, on the wrapper only.
-const geist = Geist({ variable: "--font-khg-calllist", weight: ["400", "500", "700"], subsets: ["latin"] });
+const geist = Geist({
+  variable: "--font-khg-calllist",
+  weight: ["400", "500", "700"],
+  subsets: ["latin"],
+});
 
 /** The call list as the sheet "Purchase – Vendor Call List" has it now (live, cached at most 30 s). Never invents a row. */
 async function load(): Promise<CallListData> {
@@ -28,10 +43,15 @@ async function load(): Promise<CallListData> {
  * pass: saving a call result is shown but switched off.
  */
 export default async function App() {
-  const data = await load();
+  const [data, perms] = await Promise.all([load(), khgPerms()]);
   return (
-    <div className={`khg-calllist ${geist.variable}`}>
-      <CallList data={data} saved={<ServerTable name="khg-call-log" machineCode="KGP" />} />
-    </div>
+    <KhgPermsProvider value={perms}>
+      <div className={`khg-calllist ${geist.variable}`}>
+        <CallList
+          data={data}
+          saved={<ServerTable name="khg-call-log" machineCode="KGP" />}
+        />
+      </div>
+    </KhgPermsProvider>
   );
 }
