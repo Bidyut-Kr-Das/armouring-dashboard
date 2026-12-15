@@ -9,7 +9,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { gtpEnv } from "../gtp/env.ts";
-import { followupMessages, toWhatsAppNumber, type WhatsAppNotification } from "./allocation-reminder.ts";
+import { followupMessages, noQuotation, toWhatsAppNumber, type WhatsAppNotification } from "./allocation-reminder.ts";
 import { MAX_TEXT } from "./enquiry-edit.ts";
 import type { MessagesClient } from "./mail-extract.ts";
 import type { Db } from "./sql.ts";
@@ -62,7 +62,7 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   }
   const asks = new Map(((await d.db.query(`SELECT * FROM enquiry_followup WHERE state = 'waiting' AND test = $1`, [test])).rows as Ask[]).map((a) => [a.person, a]));
   const due = (await followupMessages(d.db, new Map([...asks].map(([p, a]) => [p, a.docket])))).filter((m) => !opt.only || m.name === opt.only);
-  const run = { people: due.length, sent: [] as string[], waiting: [] as string[], escalated: [] as string[], failed: [] as string[], noPhone: [] as string[] };
+  const run = { people: due.length, sent: [] as string[], waiting: [] as string[], escalated: [] as string[], failed: [] as string[], noPhone: [] as string[], noQuotation: [] as string[] };
   for (const m of due) {
     let ask = asks.get(m.name);
     if (ask && ask.docket !== m.docket) {
@@ -84,7 +84,27 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
     else await d.db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, sends, first_sent_at, last_sent_at, test) VALUES ($1, $2, $3, $4, 1, $5, $5, $6)`, [randomUUID(), m.name, to, m.docket, now, test]);
     run.sent.push(label);
   }
+  if (!test && !opt.only) run.noQuotation = await tellNoQuotation(d, now);
   return run;
+}
+
+const NO_QUOTE = "no quotation number for 2 days";
+
+/**
+ * Dockets with no quotation number 2 days after the enquiry date: one WhatsApp to the manager listing the new ones; each is told once
+ * (an enquiry_followup row, state closed, escalation_note NO_QUOTE, is the record). They are not sent to the person (readFollowups).
+ */
+async function tellNoQuotation(d: Deps, now: Date): Promise<string[]> {
+  const told = new Set(((await d.db.query(`SELECT docket FROM enquiry_followup WHERE escalation_note = $1`, [NO_QUOTE])).rows as { docket: string }[]).map((r) => r.docket));
+  const late = (await noQuotation(d.db, now)).filter((r) => !told.has(r.docket));
+  if (!late.length) return [];
+  const lines = late.slice(0, 40).map((r) => `${r.docket} - ${r.party ?? "-"} - ${r.allocated} (enquiry ${r.date})`);
+  const text = `*Enquiries without a quotation number for 2 days (${late.length})*\n${lines.join("\n")}` + (late.length > 40 ? `\n...and ${late.length - 40} more` : "");
+  if (!(await d.publish(whatsapp(escalateTo(), text)))) return [];
+  for (const r of late)
+    await d.db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, sends, first_sent_at, last_sent_at, state, escalated_at, escalation_note) VALUES ($1, $2, '', $3, 0, $4, $4, 'closed', $4, $5)`,
+      [randomUUID(), r.allocated, r.docket, now, NO_QUOTE]);
+  return late.map((r) => r.docket);
 }
 
 // ── Replies ────────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -19,6 +19,7 @@ const PENDING_SQL = `
     SELECT t."docketNumber" AS docket, t."allocatedTo" AS allocated, NULLIF(btrim(t."partyName"), '') AS party,
            COALESCE(NULLIF(btrim(e.enquiry_category), ''), NULLIF(btrim(t."tenderPurchase"), '')) AS category,
            NULLIF(btrim(t.status), '') IS NULL AS no_status, NULLIF(btrim(t.status), '') AS status,
+           NULLIF(btrim(t."quotationNumber"), '') AS quotation,
            array_to_string(ARRAY[${empty("status", "Status")}, ${empty('"reverseAuctionApplicable"', "Reverse Auction")},
              CASE WHEN NULLIF(btrim(t."contractNo"), '') IS NULL THEN ${empty('"LostStillScope"', "Lost / Still Scope")} END], ', ') AS missing,
            COALESCE(e.enquiry_date, CASE WHEN t."enquiryDate" ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN t."enquiryDate"::date END) AS d
@@ -29,7 +30,7 @@ const PENDING_SQL = `
        AND e.deleted_at IS NULL)
   SELECT docket, allocated, party, category, missing, to_char(d, 'YYYY-MM-DD') AS date, to_char(d, 'DD Mon YYYY') AS "dateLabel",
          to_char(date_trunc('week', d), 'YYYY-MM-DD') AS week,
-         to_char(date_trunc('week', d), 'DD Mon YYYY') AS "weekLabel", status, no_status
+         to_char(date_trunc('week', d), 'DD Mon YYYY') AS "weekLabel", status, no_status, quotation
     FROM p WHERE no_status OR docket = ANY($1::text[])`; // $1: dockets asked again although their Status is filled (a "no response" reply)
 
 /** laser-tender lib/allocationReminder.ts:28. Pending dockets per person (upper-cased name). "A, B" in Allocated To counts for both. */
@@ -88,9 +89,10 @@ export interface Followup { name: string; docket: string; category: string | nul
  * `keep` (person -> docket): the docket already asked of that person, picked again while still pending (one at a time, user, 15-Dec-26).
  */
 export async function readFollowups(db: Db, keep = new Map<string, string>()): Promise<Followup[]> {
-  type Row = Omit<Followup, "name" | "more" | "lastStatus"> & { allocated: string; date: string | null; status: string | null; no_status: boolean };
+  type Row = Omit<Followup, "name" | "more" | "lastStatus"> & { allocated: string; date: string | null; status: string | null; no_status: boolean; quotation: string | null };
   const byPerson = new Map<string, Row[]>();
   for (const r of (await db.query(PENDING_SQL, [[...keep.values()]])).rows as Row[]) {
+    if (!r.quotation) continue; // no quotation number yet: not asked (user, 15-Dec-26); noQuotation tells the manager after 2 days
     for (const name of r.allocated.split(",").map((n) => n.trim().toUpperCase()).filter(Boolean)) {
       if (!r.no_status && keep.get(name) !== r.docket) continue; // a filled Status is due only for whom it is asked again
       if (!byPerson.has(name)) byPerson.set(name, []);
@@ -103,6 +105,12 @@ export async function readFollowups(db: Db, keep = new Map<string, string>()): P
     const top = rows.find((r) => r.docket === keep.get(name)) ?? rows[0];
     return { name, docket: top.docket, category: top.category, party: top.party, dateLabel: top.dateLabel, missing: top.missing, more: rows.length - 1, ...(top.no_status ? {} : { lastStatus: top.status }) };
   });
+}
+
+/** Due dockets still without a quotation number 2 or more days after the enquiry date (user, 15-Dec-26): told to the manager. */
+export async function noQuotation(db: Db, today: Date): Promise<Array<{ docket: string; allocated: string; party: string | null; date: string }>> {
+  const cutoff = new Date(today.getTime() + 330 * 60_000 - 2 * 86_400_000).toISOString().slice(0, 10); // India date, 2 days back
+  return (await db.query(`SELECT docket, allocated, party, date FROM (${PENDING_SQL}) x WHERE no_status AND quotation IS NULL AND date <= $2 ORDER BY date, docket`, [[], cutoff])).rows as never;
 }
 
 // Answered by replying on WhatsApp, no form link (user, 15-Dec-26).

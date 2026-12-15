@@ -61,6 +61,14 @@ it("follow-up: one docket per person whose Status is empty, Purchase first then 
     ('d', now(), 'ENQ-4', 'PRITIKANA', 'quoted', 'Done Co', NULL)`);
   // ENQ-3 is the latest Purchase with no Status (ENQ-2 is older, ENQ-1 is a Tender). ENQ-4 has a Status: not due, whatever else is empty. ENQ-3: Lost / Still Scope is not asked once a contract exists.
   await db.query(`UPDATE "SmartsheetTender" SET "contractNo" = 'C-1' WHERE "docketNumber" = 'ENQ-3'`);
+  // Only dockets with a quotation number are asked (user, 15-Dec-26): ENQ-5 has none, so it is left out and, 2 days after its
+  // enquiry date, listed for the manager (noQuotation).
+  await db.query(`UPDATE "SmartsheetTender" SET "quotationNumber" = 'Q-' || "docketNumber"`);
+  await db.query(`INSERT INTO enquiry (docket_no, enquiry_date, enquiry_category) VALUES ('ENQ-5', '2026-12-10', 'Purchase')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName") VALUES ('e', now(), 'ENQ-5', 'PRITIKANA', 'No Quote Co')`);
+  const { noQuotation } = await import("../../lib/tender/allocation-reminder");
+  expect(await noQuotation(db, new Date("2026-12-11T12:00:00Z"))).toEqual([]); // 1 day: not yet
+  expect(await noQuotation(db, new Date("2026-12-12T12:00:00Z"))).toEqual([{ docket: "ENQ-5", allocated: "PRITIKANA", party: "No Quote Co", date: "2026-12-10" }]);
   await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('PRITIKANA', '+91 98300-00000'), ('TASHMITA', NULL) ON CONFLICT (name) DO UPDATE SET phone = excluded.phone`);
 
   const { buildFollowupText, followupMessages, readFollowups, signFollowup, verifyFollowup } = await import("../../lib/tender/allocation-reminder");

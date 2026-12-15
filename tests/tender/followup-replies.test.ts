@@ -50,6 +50,7 @@ it("a 'no response' reply is saved to Status, the next docket goes at once, the 
   await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
   await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at) VALUES ('a1', 'ASMITA', '919830600932', 'ENQ-1', $1, $1)`, [sent]);
   await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName") VALUES ('t1', now(), 'ENQ-1', 'ASMITA', 'ACME'), ('t2', now(), 'ENQ-2', 'ASMITA', 'BETA')`);
+  await db.query(`UPDATE "SmartsheetTender" SET "quotationNumber" = 'Q-' || "docketNumber"`); // only quoted dockets are asked
   const saved: string[] = [], published: Array<{ to: string; text: string }> = [];
   const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "no_response", status: "NR", reverseAuction: null, lostStillScope: null, note: "client not reached" } }) } })) as unknown as () => MessagesClient;
   const publish = async (m: { recipient: { to: string }; text: string }) => (published.push({ to: m.recipient.to, text: m.text }), true);
@@ -107,6 +108,7 @@ it("no reply: the same docket again after 20 minutes, then 20 minutes later Puja
   const db = pg as unknown as Db;
   await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
   await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName") VALUES ('t1', now(), 'ENQ-1', 'ASMITA', 'ACME')`);
+  await db.query(`UPDATE "SmartsheetTender" SET "quotationNumber" = 'Q-' || "docketNumber"`); // only quoted dockets are asked
   const published: string[] = [];
   const publish = async (m: { recipient: { to: string }; text: string }) => (published.push(`${m.recipient.to} ${m.text.split("\n")[0]}`), true);
   const at = (min: number) => runFollowups({ db, publish, save: async () => ({ success: true }), now: new Date(Date.parse("2026-12-15T10:00:00Z") + min * 60_000) });
