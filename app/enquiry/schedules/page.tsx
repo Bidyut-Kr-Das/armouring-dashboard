@@ -35,11 +35,13 @@ type FitRow = { schedule: string; fit: Fit; profitTier: string; loadTier: string
 // Tile colour per company interest (Puja, 15-Dec-26): soft tint + border, the word always shown (never colour alone).
 const FIT_STYLE: Record<Fit, string> = {
   "Best fit": "border-good bg-good-soft text-good",
-  "Good fit": "border-warn bg-warn-soft text-warn",
-  "Low fit": "border-bad bg-bad-soft text-bad",
+  "Good fit": "border-accent bg-accent-soft text-accent-ink",
+  "Low fit": "border-warn bg-warn-soft text-warn",
+  Overbooked: "border-bad bg-bad-soft text-bad",
   "Capacity not recorded": "border-line bg-sunken text-ink-2",
 };
-const FIT_BORDER: Record<Fit, string> = { "Best fit": "border-good", "Good fit": "border-warn", "Low fit": "border-bad", "Capacity not recorded": "border-line" };
+// The whole tile is tinted (Puja, 15-Dec-26: no tile carried a colour), not only its border.
+const FIT_BORDER: Record<Fit, string> = { "Best fit": "border-good bg-good-soft", "Good fit": "border-accent bg-accent-soft", "Low fit": "border-warn bg-warn-soft", Overbooked: "border-bad bg-bad-soft", "Capacity not recorded": "border-line bg-surface" };
 const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 export default async function SchedulesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -72,7 +74,7 @@ export default async function SchedulesPage({ searchParams }: { searchParams: Pr
             const f = fits.get(t.schedule);
             const fit: Fit = f?.fit ?? "Capacity not recorded";
             return (
-            <section key={t.schedule} className={`card grid gap-2 rounded-xl border-2 bg-surface p-3 ${FIT_BORDER[fit]}`}>
+            <section key={t.schedule} className={`card grid gap-2 rounded-xl border-2 p-3 ${FIT_BORDER[fit]}`}>
               <header className="flex items-start gap-1.5">
                 <Link href={`/enquiry/schedules/lines?schedule=${encodeURIComponent(t.schedule)}${rangeQs}`} className="min-w-0 flex-1 text-sm font-semibold hover:underline">{t.schedule}</Link>
                 {/* what the tile includes, on hover (Puja, 15-Dec-26) */}
