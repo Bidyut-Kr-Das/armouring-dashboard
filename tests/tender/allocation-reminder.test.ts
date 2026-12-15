@@ -47,3 +47,39 @@ it("phone number normalisation", () => {
   expect(toWhatsAppNumber("123")).toBeNull();
   expect(toWhatsAppNumber(null)).toBeNull();
 });
+
+it("follow-up: one docket per person, Purchase first then oldest; signed link; send run", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO enquiry (docket_no, enquiry_date, enquiry_category) VALUES
+    ('ENQ-1', '2026-11-01', 'Tender'), ('ENQ-2', '2026-12-05', 'Purchase'), ('ENQ-3', '2026-12-01', 'Purchase'), ('ENQ-4', '2026-10-01', 'Purchase')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", status, "partyName") VALUES
+    ('a', now(), 'ENQ-1', 'PRITIKANA, TASHMITA', NULL, 'Old Tender Co'),
+    ('b', now(), 'ENQ-2', 'PRITIKANA', NULL, 'New Buyer'),
+    ('c', now(), 'ENQ-3', 'Pritikana', '', 'ABC Ltd'),
+    ('d', now(), 'ENQ-4', 'PRITIKANA', 'quoted', 'Done Co')`);
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('PRITIKANA', '+91 98300-00000'), ('TASHMITA', NULL) ON CONFLICT (name) DO UPDATE SET phone = excluded.phone`);
+
+  const { buildFollowupText, followupMessages, readFollowups, sendFollowups, signFollowup, verifyFollowup } = await import("../../lib/tender/allocation-reminder");
+  const picks = await readFollowups(db);
+  expect(picks.find((p) => p.name === "PRITIKANA")).toEqual({ name: "PRITIKANA", docket: "ENQ-3", category: "Purchase", party: "ABC Ltd", dateLabel: "01 Dec 2026", more: 2 });
+  expect(picks.find((p) => p.name === "TASHMITA")).toMatchObject({ docket: "ENQ-1", more: 0 });
+  expect(buildFollowupText(picks.find((p) => p.name === "PRITIKANA")!, "https://x/f")).toBe(
+    "*Follow-up needed: ENQ-3 (Purchase)*\nHi PRITIKANA, party: ABC Ltd, enquiry date: 01 Dec 2026.\n" +
+      "Please update the status and the other details here:\nhttps://x/f\n\n2 more pending after this one.",
+  );
+
+  const token = signFollowup("ENQ-3", "PRITIKANA", "s3cret", 1000);
+  expect(verifyFollowup(token, "s3cret", 2000)).toEqual({ docket: "ENQ-3", name: "PRITIKANA" });
+  expect(verifyFollowup(token, "other", 2000)).toBeNull();
+  expect(verifyFollowup(token, undefined, 2000)).toBeNull();
+  expect(verifyFollowup(token, "s3cret", 1000 + 8 * 86_400_000)).toBeNull(); // past the week
+  expect(verifyFollowup(signFollowup("ENQ-9", "PRITIKANA", "s3cret", 1000).split(".")[0] + "." + token.split(".")[1], "s3cret", 2000)).toBeNull(); // another docket, this signature
+  expect(verifyFollowup("junk", "s3cret")).toBeNull();
+
+  const sent: unknown[] = [];
+  const run = await sendFollowups(await followupMessages(db, (f) => `L/${f.docket}`), async (p) => (sent.push(p), true));
+  expect(run).toEqual({ people: 2, sent: ["PRITIKANA: ENQ-3"], failed: [], noPhone: ["TASHMITA"] });
+  expect(sent).toEqual([expect.objectContaining({ version: 1, notification_platform: "whatsapp", type: "whatsapp_text", recipient: { to: "919830000000" }, text: expect.stringContaining("L/ENQ-3") })]);
+});

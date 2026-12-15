@@ -2573,7 +2573,7 @@ model SyncLog {
   @@map("sync_log")
 }
 
-// People tenders are allocated to; phone (digits with country code) is for laser-tender's WhatsApp status reminder (not ported).
+// People tenders are allocated to; phone (digits with country code) is for the WhatsApp enquiry follow-up (lib/tender/allocation-reminder.ts).
 model TenderAssignee {
   name  String  @id
   phone String?
