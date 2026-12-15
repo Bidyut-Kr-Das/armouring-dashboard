@@ -16,14 +16,14 @@ export const SMARTSHEETS = config.smartsheet as SheetCfg[];
 
 // TENDER_SMARTSHEET_* first (user, 14-Dec-26): the deployment's existing SMARTSHEET_* values are left as they are; the plain name is the fallback.
 const env = (name: string) => process.env[`TENDER_${name}`]?.trim() || process.env[name]?.trim();
-function token(): string {
+export function token(): string {
   const t = env("SMARTSHEET_API_TOKEN");
   if (!t) throw new Error("TENDER_SMARTSHEET_API_TOKEN is not set");
   return t;
 }
 
 // laser-tender sync/smartsheet_sync.ts:14 – retries the rate limit (300 requests/min/token) and 5xx.
-async function ssGet(path: string, tok: string, attempt = 0): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
+export async function ssGet(path: string, tok: string, attempt = 0): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
   const res = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${tok}` }, cache: "no-store" });
   if (res.status === 429 || res.status >= 500) {
     if (attempt >= 6) throw new Error(`Smartsheet ${res.status} on ${path} after retries`);

@@ -24,6 +24,8 @@ export const TENDER_PAGES: TenderPage[] = [
     summary: "Item-wise view of enquiries, quotations and contracts: how an ERP item has been quoted and ordered across parties." },
   { slug: "item-check", table: "tq-item-compare", label: "Item check (app vs Smartsheet)", group: "Enquiry", stage: "enquiry", icon: "layers",
     summary: "Parallel run: the item the app proposed against the item Smartsheet proposed for the same line; differences highlighted." },
+  { slug: "attachments", table: "tq-docket-attachments", label: "Docket attachments", group: "Enquiry", stage: "enquiry", icon: "file-text",
+    summary: "Every file and link attached to a docket in Smartsheet (row and comment attachments of Sales Enquiry and the item lists), annexed here daily; a click opens the file." },
   { slug: "item-docs", table: "tq-item-docs", label: "GTP, CSD and drum drawing", group: "Enquiry", stage: "enquiry", icon: "file-text",
     summary: "Per item line: whether a GTP, CSD or drum drawing is required (line, else docket), the AI document made on a click, and the GTP Sunilji provided before for the same item." },
   { slug: "pv-terms", table: "tq-pv-terms", label: "Offer basis and PV terms", group: "Enquiry", stage: "enquiry", icon: "file-text",

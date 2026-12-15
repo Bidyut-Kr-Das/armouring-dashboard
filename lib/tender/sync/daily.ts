@@ -20,6 +20,7 @@ export interface DailyResult {
   error?: string;
   refresh: { status: "ok" | "partial" | "failed"; inserted?: number; updated?: number; skipped?: number; failed?: number; enquiry?: unknown; enquiryError?: string; current?: number };
   allocate: { status: "ok" | "skipped" | "failed"; reason?: string; updated?: number; matched?: number; perPerson?: Record<string, number> };
+  attachments?: unknown;
   sheets?: { status: "ok" | "partial" | "failed"; reason?: string } & Partial<GsheetsResult>;
   supply?: { status: "ok" | "failed"; reason?: string } & Partial<SupplyCounts>;
   logistics?: { status: "ok" | "partial" | "failed"; reason?: string } & Partial<LogisticsResult>;
@@ -69,6 +70,19 @@ export async function runTenderDaily(client: PrismaClient, opts: { allocate?: bo
         }
       } catch (err) {
         console.error("[TenderDaily] Refresh failed:", msg(err));
+      }
+    }
+
+    // Smartsheet attachments annexed to their dockets (Puja, 15-Dec-26): after the rows are in, so new rows find their files.
+    if (want("smartsheet")) {
+      try {
+        const { syncSmartsheetAttachments } = await import("../smartsheet-attachments.ts");
+        const a = await syncSmartsheetAttachments(db, { dryRun });
+        result.attachments = a;
+        console.log(`[TenderDaily] Attachments: ${a.listed} listed, ${a.annexed} new, ${a.updated} refreshed, ${a.noDocket} without a docket`);
+      } catch (err) {
+        result.attachments = { error: msg(err) };
+        console.error("[TenderDaily] Attachments failed:", msg(err));
       }
     }
 

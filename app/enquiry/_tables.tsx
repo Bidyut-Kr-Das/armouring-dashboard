@@ -25,7 +25,7 @@ export function EnquiriesTable({ props, assignees, clear, mayCost }: { props: Se
   return (
     <ServerDataTable
       {...props}
-      expand={DOCKET_ITEMS}
+      expand={docketItems(mayCost)}
       edit={{
         key: "docketNumber",
         options: { allocatedTo: assignees },
@@ -36,20 +36,6 @@ export function EnquiriesTable({ props, assignees, clear, mayCost }: { props: Se
           return r.success ? null : (r.error ?? "Could not save the change.");
         },
       }}
-      rowActions={
-        mayCost
-          ? {
-              header: "Costing",
-              width: 130,
-              cell: (r) =>
-                str(r.docketNumber) ? (
-                  <Link href={deskLinks.costing(str(r.docketNumber))} className={link}>
-                    Draft costing<span className="sr-only"> of {str(r.docketNumber)}</span>
-                  </Link>
-                ) : null,
-            }
-          : undefined
-      }
     />
   );
 }
@@ -261,7 +247,41 @@ function PvTerms({ p }: { p: PvLine }) {
   );
 }
 
-function DocketItems({ docket }: { docket: string }) {
+type DocketFile = { id: string; file: string; kind: string | null; attachedTo: string; item: string | null; source: string };
+
+/** The docket's own part, nested under it (Puja, 15-Dec-26): price basis, RM rates, every attachment (Smartsheet ones annexed), costing. */
+function DocketPart({ r, files, mayCost }: { r: Row; files: DocketFile[]; mayCost: boolean }) {
+  const docket = str(r.docketNumber);
+  const att = str(r.attachment);
+  return (
+    <div className="grid gap-1 rounded-sm bg-surface px-2 py-1.5 text-label">
+      <div className="flex flex-wrap gap-x-6 gap-y-1">
+        <span><span className="text-ink-2">Price basis: </span>{str(r.priceBasis) || "–"}</span>
+        <span><span className="text-ink-2">Raw materials / rate (Rs/kg): </span>{str(r.rawMaterials) || "–"}</span>
+        <span><span className="text-ink-2">CVA value: </span>{str(r.cvaValue) || "–"}</span>
+        {mayCost && docket && <Link href={deskLinks.costing(docket)} className={link}>Draft costing<span className="sr-only"> of {docket}</span></Link>}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="text-ink-2">Attachments ({files.length + (att ? 1 : 0)}):</span>
+        {att && (/^https?:\/\//i.test(att) ? <a className={link} href={att} target="_blank" rel="noreferrer">Enquiry attachment</a> : <span>{att}</span>)}
+        {files.map((f) => (
+          <a key={f.id} className={link} href={`/api/enquiry/attachment?id=${encodeURIComponent(f.id)}`} target="_blank" rel="noreferrer"
+            title={`${f.source}${f.attachedTo === "Item line" && f.item ? `, item line: ${f.item}` : ""}${f.kind ? `, ${f.kind}` : ""}`}>{f.file}</a>
+        ))}
+        {!att && !files.length && <span className="text-ink-2">none</span>}
+      </div>
+    </div>
+  );
+}
+
+function DocketItems({ r, mayCost }: { r: Row; mayCost: boolean }) {
+  const docket = str(r.docketNumber);
+  const [files, setFiles] = useState<DocketFile[]>([]);
+  useEffect(() => {
+    const ac = new AbortController();
+    docketRows<DocketFile>("tq-docket-attachments", "docket", docket, ac.signal).then(setFiles);
+    return () => ac.abort();
+  }, [docket]);
   const [lines, setLines] = useState<ItemLine[] | null>(null);
   const [pv, setPv] = useState<Map<string, PvLine>>(new Map());
   const [mails, setMails] = useState<DocketMail[]>([]);
@@ -292,11 +312,13 @@ function DocketItems({ docket }: { docket: string }) {
       .catch((e) => { if ((e as Error).name !== "AbortError") setFailed(true); });
     return () => ac.abort();
   }, [docket]);
-  if (failed) return <p className="text-label text-critical">Could not load the item lines.</p>;
-  if (!lines) return <p className="text-label text-ink-2">Loading item lines</p>;
+  const part = <DocketPart r={r} files={files} mayCost={mayCost} />;
+  if (failed) return <div className="grid gap-2">{part}<p className="text-label text-critical">Could not load the item lines.</p></div>;
+  if (!lines) return <div className="grid gap-2">{part}<p className="text-label text-ink-2">Loading item lines</p></div>;
   if (!lines.length)
     return (
       <div className="grid gap-3">
+        {part}
         <p className="text-label text-ink-2">No item lines on this docket yet.</p>
         <DocketMails mails={mails} />
       </div>
@@ -304,6 +326,7 @@ function DocketItems({ docket }: { docket: string }) {
   const parallel = lines.some((l) => l.smartsheetItem || (l.match && l.match !== "Smartsheet docket"));
   return (
     <div role="list" aria-label={`Item lines of ${docket}`} className="grid gap-1 text-label">
+      {part}
       {lines.map((l, i) => (
         <div role="listitem" key={l.id} className="grid grid-cols-[2rem_minmax(12rem,1.4fr)_minmax(12rem,1.6fr)_minmax(12rem,1.6fr)_6rem_7rem] items-start gap-3 rounded-sm bg-surface px-2 py-1.5">
           <span className="text-ink-2">{i + 1}</span>
@@ -324,7 +347,8 @@ function DocketItems({ docket }: { docket: string }) {
   );
 }
 
-const DOCKET_ITEMS = { label: "item lines", render: (r: Row) => <DocketItems docket={str(r.docketNumber)} /> };
+const docketItems = (mayCost: boolean) => ({ label: "docket details", render: (r: Row) => <DocketItems r={r} mayCost={mayCost} /> });
+const DOCKET_ITEMS = docketItems(false);
 
 /** The enquiry list for those who may not edit it: the same collapsible item lines, no edits. */
 export function EnquiriesReadTable({ props }: { props: ServerDataTableProps }) {

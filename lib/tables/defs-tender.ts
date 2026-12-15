@@ -214,13 +214,11 @@ export const TENDER_TABLES = {
       dayCol("enquiryDate", "Enquiry Date"),
       text("partyName", "Party Name", { copy: true }),
       text("docketNumber", "Docket Number", { copy: true }),
-      text("createdIn", "Created in", { search: false, tones: { App: "good", Smartsheet: "neutral" } }),
       text("parallelDocket", "Parallel docket (App / Smartsheet)", { copy: true }),
       text("utility", "Location / Utility"),
-      text("quotationNumber", "Quotation Number", { copy: true }),
-      text("contractNo", "Contract Number"),
+      { key: "contractNo", label: "Contract Number", kind: "text", hidden: true }, // not required on the list (Puja, 15-Dec-26)
       text("lostStillScope", "Lost / Still Scope", { search: false, tones: { Awarded: "good", Lost: "warning", "Still Scope": "neutral" }, edit: ["Lost", "Still Scope", CLEAR_EDIT] }),
-      dayCol("quotationDate", "Quotation Date"),
+      { key: "quotationDate", label: "Quotation Date", kind: "day", hidden: true }, // not required on the list (Puja, 15-Dec-26)
       text("accountHolder", "Account Holder"),
       // laser-tender app/page.tsx:1652-1960: the list's own edits (lib/tender/enquiry-edit.ts EDIT_COLUMNS); the page gives the names.
       text("allocatedTo", "Allocated To", { edit: [], array: true }),
@@ -229,13 +227,12 @@ export const TENDER_TABLES = {
       text("emailSubjectLine", "Email Subject Line", { editText: true }),
       text("contactNo", "Contact No", { editText: true }),
       text("reverseAuction", "Reverse Auction", { search: false, edit: ["yes", "no", CLEAR_EDIT] }),
-      text("cvaValue", "CVA Value", { search: false }),
       text("tenderPurchase", "Tender / Purchase / Budgetary / Laser Tender", { search: false }),
-      text("itemName", "Item Name"),
-      text("tenderQty", "Tender Qty", { search: false }),
-      text("attachment", "Attachment", { search: false, link: true }),
-      text("priceBasis", "Price Basis", { search: false }),
-      text("rawMaterials", "Raw Materials / Rate (₹/kg)", { search: false }),
+      text("quotationNumber", "Quotation Number", { copy: true }),
+      // Item lines, attachments, price basis, RM rates and costing are shown nested under each docket (Puja, 15-Dec-26), not as columns.
+      { key: "itemName", label: "Item Name", kind: "text", hidden: true }, { key: "tenderQty", label: "Tender Qty", kind: "text", hidden: true },
+      { key: "attachment", label: "Attachment", kind: "text", hidden: true }, { key: "priceBasis", label: "Price Basis", kind: "text", hidden: true },
+      { key: "rawMaterials", label: "Raw Materials / Rate (₹/kg)", kind: "text", hidden: true }, { key: "cvaValue", label: "CVA Value", kind: "text", hidden: true },
     ],
     defaultOrder: Prisma.sql`"enquiryDate" DESC NULLS LAST`,
     defaultSort: { key: "enquiryDate", dir: "desc" },
@@ -327,6 +324,27 @@ export const TENDER_TABLES = {
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
     tiebreak: Prisma.sql`"id" DESC`,
+  }),
+  // Every attachment of a docket: the Smartsheet files and links annexed by the attachments sync (Puja, 15-Dec-26), and uploads.
+  "tq-docket-attachments": def({
+    name: "tq-docket-attachments",
+    title: "Docket attachments",
+    source: () => Prisma.sql`(
+      SELECT a.id, a.docket_no AS "docket", e.party_name AS "party", a.filename AS "file", a.kind AS "kind",
+             CASE WHEN a.item_id IS NULL THEN 'Docket' ELSE 'Item line' END AS "attachedTo",
+             i.party_item_name AS "item", CASE a.source WHEN 'smartsheet' THEN 'Smartsheet' WHEN 'upload' THEN 'Upload' ELSE a.source END AS "source",
+             round(a.bytes / 1024.0)::float8 AS "kb", a.uploaded_by AS "by", to_char(a.uploaded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "added"
+        FROM attachment a LEFT JOIN enquiry e ON e.docket_no = a.docket_no LEFT JOIN enquiry_item i ON i.id = a.item_id) t`,
+    columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party"), text("file", "File"),
+      text("kind", "Type", { search: false }), text("attachedTo", "Attached to", { search: false }), text("item", "Item line"),
+      text("source", "Source", { search: false }), num("kb", "Size (KB)"), text("by", "Added by"), dayCol("added", "Added on")],
+    defaultOrder: Prisma.sql`"docket" DESC, "id"`,
+    defaultSort: null,
+    tiebreak: Prisma.sql`"id" DESC`,
+    stats: [
+      { label: "Attachments", sql: Prisma.sql`count(*)` },
+      { label: "Dockets", sql: Prisma.sql`count(DISTINCT "docket")` },
+    ],
   }),
   // GTP, CSD and drum drawing per item line (Puja, 15-Dec-26): required or not, the latest click's status, and what Sunilji provided before
   // (the Real GTP of this docket's Smartsheet twin, else of the latest other docket with the same ERP item; Real GTP list = GTP sheet's Drive links).
