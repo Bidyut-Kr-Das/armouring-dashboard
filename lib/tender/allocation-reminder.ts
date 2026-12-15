@@ -18,7 +18,7 @@ const PENDING_SQL = `
   WITH p AS (
     SELECT t."docketNumber" AS docket, t."allocatedTo" AS allocated, NULLIF(btrim(t."partyName"), '') AS party,
            COALESCE(NULLIF(btrim(e.enquiry_category), ''), NULLIF(btrim(t."tenderPurchase"), '')) AS category,
-           NULLIF(btrim(t.status), '') IS NULL AS no_status,
+           NULLIF(btrim(t.status), '') IS NULL AS no_status, NULLIF(btrim(t.status), '') AS status,
            array_to_string(ARRAY[${empty("status", "Status")}, ${empty('"reverseAuctionApplicable"', "Reverse Auction")},
              CASE WHEN NULLIF(btrim(t."contractNo"), '') IS NULL THEN ${empty('"LostStillScope"', "Lost / Still Scope")} END], ', ') AS missing,
            COALESCE(e.enquiry_date, CASE WHEN t."enquiryDate" ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN t."enquiryDate"::date END) AS d
@@ -29,12 +29,12 @@ const PENDING_SQL = `
        AND e.deleted_at IS NULL)
   SELECT docket, allocated, party, category, missing, to_char(d, 'YYYY-MM-DD') AS date, to_char(d, 'DD Mon YYYY') AS "dateLabel",
          to_char(date_trunc('week', d), 'YYYY-MM-DD') AS week,
-         to_char(date_trunc('week', d), 'DD Mon YYYY') AS "weekLabel"
-    FROM p WHERE no_status`;
+         to_char(date_trunc('week', d), 'DD Mon YYYY') AS "weekLabel", status, no_status
+    FROM p WHERE no_status OR docket = ANY($1::text[])`; // $1: dockets asked again although their Status is filled (a "no response" reply)
 
 /** laser-tender lib/allocationReminder.ts:28. Pending dockets per person (upper-cased name). "A, B" in Allocated To counts for both. */
 export async function readPendingByPerson(db: Db): Promise<Map<string, PendingDocket[]>> {
-  const { rows } = await db.query(PENDING_SQL);
+  const { rows } = await db.query(PENDING_SQL, [[]]);
   const byPerson = new Map<string, PendingDocket[]>();
   for (const r of rows as Array<PendingDocket & { allocated: string }>) {
     for (const name of r.allocated.split(",").map((n) => n.trim().toUpperCase()).filter(Boolean)) {
@@ -79,7 +79,8 @@ export function toWhatsAppNumber(phone: string | null): string | null {
 /** The fields the follow-up form offers and asks for. */
 export const FOLLOWUP_FIELDS = ["status", "reverseAuction", "lostStillScope"] as const;
 
-export interface Followup { name: string; docket: string; category: string | null; party: string | null; dateLabel: string | null; missing: string; more: number }
+/** lastStatus: the Status saved from a "no response" reply, when the docket is asked again the next day. */
+export interface Followup { name: string; docket: string; category: string | null; party: string | null; dateLabel: string | null; missing: string; more: number; lastStatus?: string | null }
 
 /**
  * Per allocated person, the one enquiry to ask about now: of those whose Status is empty (user, 15-Dec-26: only those are due),
@@ -87,10 +88,11 @@ export interface Followup { name: string; docket: string; category: string | nul
  * `keep` (person -> docket): the docket already asked of that person, picked again while still pending (one at a time, user, 15-Dec-26).
  */
 export async function readFollowups(db: Db, keep = new Map<string, string>()): Promise<Followup[]> {
-  type Row = Omit<Followup, "name" | "more"> & { allocated: string; date: string | null };
+  type Row = Omit<Followup, "name" | "more" | "lastStatus"> & { allocated: string; date: string | null; status: string | null; no_status: boolean };
   const byPerson = new Map<string, Row[]>();
-  for (const r of (await db.query(PENDING_SQL)).rows as Row[]) {
+  for (const r of (await db.query(PENDING_SQL, [[...keep.values()]])).rows as Row[]) {
     for (const name of r.allocated.split(",").map((n) => n.trim().toUpperCase()).filter(Boolean)) {
+      if (!r.no_status && keep.get(name) !== r.docket) continue; // a filled Status is due only for whom it is asked again
       if (!byPerson.has(name)) byPerson.set(name, []);
       byPerson.get(name)!.push(r);
     }
@@ -99,7 +101,7 @@ export async function readFollowups(db: Db, keep = new Map<string, string>()): P
   return [...byPerson].map(([name, rows]) => {
     rows.sort((a, b) => purchase(a) - purchase(b) || (b.date ?? "").localeCompare(a.date ?? "") || b.docket.localeCompare(a.docket, undefined, { numeric: true }));
     const top = rows.find((r) => r.docket === keep.get(name)) ?? rows[0];
-    return { name, docket: top.docket, category: top.category, party: top.party, dateLabel: top.dateLabel, missing: top.missing, more: rows.length - 1 };
+    return { name, docket: top.docket, category: top.category, party: top.party, dateLabel: top.dateLabel, missing: top.missing, more: rows.length - 1, ...(top.no_status ? {} : { lastStatus: top.status }) };
   });
 }
 
@@ -107,7 +109,7 @@ export async function readFollowups(db: Db, keep = new Map<string, string>()): P
 export function buildFollowupText(f: Followup): string {
   return `*Follow-up needed: ${f.docket}${f.category ? ` (${f.category})` : ""}*\n` +
     `Hi ${f.name}, ${f.party ? `party: ${f.party}, ` : ""}enquiry date: ${f.dateLabel ?? "not given"}.\n` +
-    `Still to fill: ${f.missing}.\nPlease reply to this WhatsApp with the current status of this enquiry ` +
+    (f.lastStatus ? `Last update: "${f.lastStatus}". Please reply to this WhatsApp with the latest status of this enquiry ` : `Still to fill: ${f.missing}.\nPlease reply to this WhatsApp with the current status of this enquiry `) +
     `(and Reverse Auction yes / no, Lost / Still Scope, if known).\n\n` +
     (f.more ? `${f.more} more pending after this one.` : "This is your last pending docket.");
 }

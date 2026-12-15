@@ -2600,6 +2600,8 @@ model EnquiryFollowup {
   escalated_at     DateTime?
   escalation_note  String?
   test             Boolean   @default(false)
+  no_response_count Int      @default(0)
+  resend_after     DateTime?
 
   @@index([state, person])
   @@map("enquiry_followup")

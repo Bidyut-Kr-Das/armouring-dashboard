@@ -16,9 +16,14 @@ import type { Db } from "./sql.ts";
 export type Publish = (payload: WhatsAppNotification) => Promise<boolean>;
 export type Save = (actor: string, docket: string, field: "status" | "reverseAuction" | "lostStillScope", value: string) => Promise<{ success: boolean; error?: string }>;
 export interface Deps { db: Db; publish: Publish; save: Save; now?: Date }
-export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean };
+export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null };
 
 const RESEND_MS = 15 * 60_000;
+/** 9 am India time the next day: the follow-up job's first run then (no runs on Sunday, so Monday's). */
+export function nextDayMorning(now: Date): Date {
+  const ist = new Date(now.getTime() + 330 * 60_000);
+  return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1, 9, 0) - 330 * 60_000);
+}
 /** Puja Agarwal, the manager told about unanswered and negative follow-ups (user, 15-Dec-26). */
 export const escalateTo = () => process.env.FOLLOWUP_ESCALATE_TO?.trim() || "918820044755";
 
@@ -40,9 +45,11 @@ async function escalate(d: Deps, now: Date, ask: Ask, why: string, party: string
 export async function runFollowups(d: Deps, opt: { only?: string; to?: string | null } = {}) {
   const now = d.now ?? new Date();
   const test = !!opt.to;
-  // Status filled on the dashboard meanwhile: that ask is over.
+  // Status filled on the dashboard meanwhile: that ask is over. One asked again after a "no response" reply holds that reply as
+  // its Status: over only when the Status is changed from it.
   await d.db.query(`UPDATE enquiry_followup f SET state = 'closed' FROM "SmartsheetTender" t
-                     WHERE f.state = 'waiting' AND t."docketNumber" = f.docket AND NULLIF(btrim(t.status), '') IS NOT NULL`);
+                     WHERE f.state = 'waiting' AND t."docketNumber" = f.docket AND NULLIF(btrim(t.status), '') IS NOT NULL
+                       AND (f.resend_after IS NULL OR btrim(t.status) IS DISTINCT FROM btrim(f.reply_text))`);
   const asks = new Map(((await d.db.query(`SELECT * FROM enquiry_followup WHERE state = 'waiting' AND test = $1`, [test])).rows as Ask[]).map((a) => [a.person, a]));
   const due = (await followupMessages(d.db, new Map([...asks].map(([p, a]) => [p, a.docket])))).filter((m) => !opt.only || m.name === opt.only);
   const run = { people: due.length, sent: [] as string[], waiting: [] as string[], escalated: [] as string[], failed: [] as string[], noPhone: [] as string[] };
@@ -55,6 +62,7 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
     const to = opt.to ? toWhatsAppNumber(opt.to) : m.to;
     const label = `${m.name}: ${m.docket}`;
     if (!to) { run.noPhone.push(m.name); continue; }
+    if (ask && ask.resend_after && now < new Date(ask.resend_after)) { run.waiting.push(label); continue; } // "no response": tomorrow
     if (ask && now.getTime() - new Date(ask.last_sent_at).getTime() < RESEND_MS) { run.waiting.push(label); continue; }
     if (ask && ask.sends >= 2 && !ask.escalated_at && (await escalate(d, now, ask, "no reply after 2 messages", m.party))) run.escalated.push(label);
     if (!(await d.publish(whatsapp(to, m.text)))) { run.failed.push(label); continue; }
@@ -97,7 +105,7 @@ export async function waitingAsk(db: Db, from: string): Promise<Ask | null> {
 }
 
 export const Verdict = z.object({
-  verdict: z.enum(["update", "no_reply", "issue"]),
+  verdict: z.enum(["update", "no_reply", "no_response", "issue"]),
   status: z.string().nullable(),
   reverseAuction: z.enum(["yes", "no"]).nullable(),
   lostStillScope: z.enum(["Lost", "Still Scope"]).nullable(),
@@ -110,10 +118,11 @@ export const COULD_NOT_JUDGE = "could not be judged automatically";
 const JUDGE_SYSTEM = `You read one WhatsApp reply from a sales person who was asked for the current status of one sales enquiry (docket).
 Return JSON only:
 - verdict:
-  "no_reply" when the reply gives no actual status: "call back later", "call back next day", "will check", "busy", greetings, thanks, an acknowledgement, a question back.
-  "issue" for a negative outcome or any problem: still pending, waiting for approval or not getting approval, lost, client not responding, any other problem.
+  "no_reply" when the reply says nothing about the enquiry: "will check", "busy", greetings, thanks, an acknowledgement, a question back.
+  "no_response" when the client could not be reached or gave no answer: "NR", "no response", "not responding", "switched off", "not reachable", "not picking up", "call back", "call back later", "call back next day".
+  "issue" for a negative outcome or any other problem: still pending, waiting for approval or not getting approval, lost.
   "update" for a clear status of the enquiry.
-- status: for "update" or "issue", the status to save, in short plain words taken from the reply; null for "no_reply".
+- status: for "update", "no_response" or "issue", the status in short plain words taken from the reply; null for "no_reply".
 - reverseAuction: "yes" or "no" only when the reply says whether a reverse auction applies; else null.
 - lostStillScope: "Lost" when the reply says the enquiry is lost, "Still Scope" when it says it is still in scope; else null.
 - note: one line on why you chose the verdict.`;
@@ -163,6 +172,23 @@ export async function handleReply(
   if (v.verdict === "no_reply") return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note };
 
   const actor = `${ask.person} (WhatsApp reply)`;
+  if (v.verdict === "no_response") {
+    // Saved as the latest update; asked again tomorrow; the second time the manager is told and the person moves on (user, 15-Dec-26).
+    const r = await d.save(actor, ask.docket, "status", reply);
+    if (!r.success) return { matched: true, docket: ask.docket, verdict: v.verdict, error: `status not saved: ${r.error}` };
+    const count = Number(ask.no_response_count ?? 0) + 1;
+    if (count < 2) {
+      await d.db.query(`UPDATE enquiry_followup SET no_response_count = $2, resend_after = $3 WHERE id = $1`, [ask.id, count, nextDayMorning(now)]);
+      return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note, again: nextDayMorning(now) };
+    }
+    await d.db.query(`UPDATE enquiry_followup SET no_response_count = $2, state = 'closed' WHERE id = $1`, [ask.id, count]);
+    const next = await d.notify(async (publish) => {
+      const dp = { ...d, publish, now };
+      await escalate(dp, now, ask, "no response from the client twice", party, reply, v.note);
+      return runFollowups(dp, { only: ask.person, to: ask.test ? ask.phone : null });
+    });
+    return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note, escalated: true, next };
+  }
   // Status = their reply as they wrote it (user, 15-Dec-26); the judge only fills Reverse Auction and Lost / Still Scope.
   const saves = [["status", reply], ["reverseAuction", v.reverseAuction], ["lostStillScope", v.lostStillScope]] as const;
   for (const [field, value] of saves) {
