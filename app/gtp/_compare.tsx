@@ -11,7 +11,7 @@ import type { AutoTable } from "./_preview";
 
 // The Compare window of a docket on the GTP page (user, 14-Dec-26): the Real GTP file against the AUTO GTP draft, item by
 // item. The comparison is made and kept by POST /api/gtp/compare (lib/gtp/desk.ts runCompare, lib/gtp/compare.ts) on a
-// click here; this window shows the docket's newest one: how many values differ in which items, only the mismatches on the
+// click here, or by itself when the window opens on a docket that has none yet (user, 15-Dec-26); this window shows the docket's newest one: how many values differ in which items, only the mismatches on the
 // shared table "gtp-compare-rows", and that everything else matches (user, 15-Dec-26). Every signed-in reader sees it;
 // running it needs the edit.gtp right.
 
@@ -22,7 +22,7 @@ type State = { compare: Stored | null } | { error: string; noTable: boolean };
 type Item = { value: string; count: number };
 
 const plain = "text-sm text-ink-2";
-const isWord = (f: FileRef) => /\.(docx|xlsx|xlsm|xls)$/i.test(f.name.trim()); // read by code; any other file is read by the AI (lib/gtp/read-any.ts)
+const isWord = (f: FileRef) => /\.(docx|xlsx|xlsm|xlsb|xls|ods|fods|csv)$/i.test(f.name.trim()); // read by code; any other file is read by the AI (lib/gtp/read-any.ts)
 const values = (n: number) => `${n} ${n === 1 ? "value" : "values"}`;
 
 function Compare({ recordId, files, mayWrite, table }: { recordId: string; files: FileRef[]; mayWrite: boolean; table: AutoTable }) {
@@ -72,6 +72,15 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
     }
     setBusy(false);
   };
+
+  // No comparison yet: one is started as the window opens, for a reader who may run it (once per opening).
+  const none = state !== null && "compare" in state && !state.compare;
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    if (!none || !mayWrite || !fileId || started) return;
+    setStarted(true);
+    void run();
+  });
 
   if (!state) {
     return (
@@ -130,7 +139,7 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
       </section>
 
       {!stored ? (
-        <p className={plain}>No comparison has been run for this docket yet.</p>
+        <p className={plain}>{busy ? "Comparing the Real GTP with the AUTO GTP draft..." : "No comparison has been run for this docket yet."}</p>
       ) : (
         <>
           <section aria-label="About the comparison" className="space-y-1">

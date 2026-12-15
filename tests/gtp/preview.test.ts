@@ -81,7 +81,7 @@ describe("what the Real GTP pane shows", () => {
     expect(await realPreview("GTP filled.PDF", load(bytes))).toEqual({ type: "application/pdf", bytes });
     expect(await realPreview("scan.jpeg", load(bytes))).toEqual({ type: "image/jpeg", bytes });
     expect(await realPreview("scan.png ", load(bytes))).toEqual({ type: "image/png", bytes });
-    expect(asked).toEqual([PREVIEW_MAX_BYTES, PREVIEW_MAX_BYTES, PREVIEW_MAX_BYTES]);
+    expect(asked).toEqual([DOCX_MAX_BYTES, PREVIEW_MAX_BYTES, PREVIEW_MAX_BYTES]); // a PDF is read up to the larger limit
   });
 
   it("a .docx comes back as HTML; a broken one says so", async () => {
@@ -92,10 +92,20 @@ describe("what the Real GTP pane shows", () => {
     expect(await realPreview("GTP.docx", load(bytes))).toMatchObject({ status: 422 });
   });
 
-  it("anything else is download only, and is not even fetched", async () => {
+  it("any other file shows its text, escaped: an .svg or .html never runs; nothing readable says so", async () => {
+    const page = await realPreview("drawing.svg", load(new TextEncoder().encode(`<svg onload="alert(1)"><text>Rated voltage 1.1 kV</text></svg>`)));
+    expect("html" in page && page.html).toContain("&lt;svg onload=&quot;alert(1)&quot;&gt;&lt;text&gt;Rated voltage 1.1 kV");
+    expect("html" in page && page.html).not.toContain("<svg");
+    const doc = await realPreview("GTP.doc", load(Buffer.concat([Buffer.from([0, 1]), Buffer.from("Conductor material Aluminium", "utf16le")])));
+    expect("html" in doc && doc.html).toContain("Conductor material Aluminium");
+    for (const name of ["GTP.pptx", "no ending", "constructor"]) expect(await realPreview(name, load(bytes)), name).toMatchObject({ status: 422 });
+  });
+
+  it("a PDF over the answer limit is shown as its text instead; a PDF is read up to the larger limit", async () => {
+    expect(await realPreview("big.pdf", load(new Uint8Array(PREVIEW_MAX_BYTES + 1)))).toMatchObject({ status: 422 }); // not a real PDF: says it could not be read
     asked.length = 0;
-    for (const name of ["GTP.pptx", "GTP.doc", "drawing.svg", "page.html", "GTP.pdf.exe", "no ending", "constructor"]) expect(await realPreview(name, load(bytes)), name).toMatchObject({ status: 415 });
-    expect(asked).toEqual([]);
+    await realPreview("small.pdf", load(bytes));
+    expect(asked).toEqual([DOCX_MAX_BYTES]);
   });
 
   it("a file over the limit is too large, by its stated length or found while reading", async () => {
