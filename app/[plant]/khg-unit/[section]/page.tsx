@@ -7,8 +7,14 @@ import { sectionOf } from "@/lib/khg-unit/data";
 import { KHG_SECTIONS, tabsKey, type KhgSection } from "@/lib/khg-unit/sections";
 import { plantOf } from "@/lib/plant-request";
 import type { KHG_TABLES } from "@/lib/tables/defs-khg";
-import { ShedPlan } from "@/components/khg/shed-plan";
-import { OPEN, REVS } from "@/lib/khg-unit/shed-layout";
+import Link from "next/link";
+import CallListApp from "@/components/khg/apps/call-list";
+import DrumCagesApp from "@/components/khg/apps/drum-cages";
+import ExtruderApp from "@/components/khg/apps/extruder-assembly";
+import LandFillingApp from "@/components/khg/apps/land-filling";
+import LintuShedApp from "@/components/khg/apps/lintu-shed";
+import ShedLayoutApp from "@/components/khg/apps/shed-layout";
+import ShedDiscussionApp from "@/components/khg/apps/shed-layout-discussion";
 import { CopyText } from "@/components/khg/copy-text";
 import { DocText } from "@/components/khg/doc-text";
 import { GPT_PROMPTS, kickoff, layoutBrief, type HandoverDoc } from "@/lib/khg-unit/handover-docs";
@@ -20,6 +26,40 @@ import { KhgShell, SubjectPanel } from "../_shell";
 // (14-Dec-26), then its data from the KHG website database (schema khg, the MD's handover of 14-Dec-26), loaded from
 // the Capital Goods Vendor Master by npm run khg:sync. Read only: nothing here approves, sends or writes a sheet.
 export const instant = false;
+
+// The MD's subject apps, rebuilt with their own look (docs/khg-apps-rules.md sections 6–7; Puja 14-Dec-26), per section.
+// A section with two apps shows one at a time (?app=<key>); the first is the default. Read only in this pass.
+type KhgApp = { key: string; label: string; App: () => Promise<React.ReactNode> };
+const APPS: Record<string, readonly KhgApp[]> = {
+  "shed-layout": [
+    { key: "layout", label: "Full layout (drawing)", App: ShedLayoutApp },
+    { key: "discussion", label: "Layout discussion", App: ShedDiscussionApp },
+  ],
+  "lintu-shed": [{ key: "app", label: "Lintu shed", App: LintuShedApp }],
+  "land-filling": [{ key: "app", label: "Land filling and barricading", App: LandFillingApp }],
+  "drum-cages": [{ key: "app", label: "Drum storage cages", App: DrumCagesApp }],
+  "extruder-assembly": [{ key: "app", label: "Extruder assembly", App: ExtruderApp }],
+  "call-list": [{ key: "app", label: "Vendor call list", App: CallListApp }],
+};
+
+/** The section's app, edge to edge inside the page (the shell's side padding taken back), with a switch when there are two. */
+function AppSlot({ apps, pick, path }: { apps: readonly KhgApp[]; pick: string; path: string }) {
+  const cur = apps.find((a) => a.key === pick) ?? apps[0];
+  return (
+    <div id="app" className="-mx-4 sm:-mx-6">
+      {apps.length > 1 && (
+        <nav aria-label="Apps of this page" className="flex flex-wrap gap-2 px-4 pb-3 sm:px-6">
+          {apps.map((a) => (
+            <Link key={a.key} href={a === apps[0] ? path : `${path}?app=${a.key}`} aria-current={a === cur ? "page" : undefined} className={`rounded-full border px-3 py-1 text-label font-semibold ${a === cur ? "border-accent bg-accent text-white" : "border-line text-ink-2"}`}>
+              {a.label}
+            </Link>
+          ))}
+        </nav>
+      )}
+      <cur.App />
+    </div>
+  );
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ section: string }> }) {
   const { section } = await params;
@@ -81,7 +121,7 @@ function TrackerGroup({ g, T }: { g: NonNullable<KhgSection["groups"]>[number]; 
   );
 }
 
-export default async function KhgUnitSection({ params }: { params: Promise<{ plant: string; section: string }> }) {
+export default async function KhgUnitSection({ params, searchParams }: { params: Promise<{ plant: string; section: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
   const plant = await plantOf(params);
   const { section } = await params;
@@ -89,25 +129,19 @@ export default async function KhgUnitSection({ params }: { params: Promise<{ pla
   const s = x && sectionOf(x.no);
   if (!x || !s || plant !== "kgp") notFound(); // Kharagpur only (user, 14-Dec-26)
   const st = await khgStatus();
+  const apps = APPS[x.slug];
+  const appKey = (await searchParams).app;
   const key = tabsKey(x);
   const T = (name: KhgTable, scope?: string) => <ServerTable name={name} machineCode="KGP" scopeKey={scope || undefined} />;
   return (
     <KhgShell plant={plant} section={x.slug} title={x.label}>
+      {apps && <AppSlot apps={apps} pick={typeof appKey === "string" ? appKey : ""} path={`/${plant}/khg-unit/${x.slug}`} />}
       <SubjectPanel s={s} />
       {x.layout && (
         <>
-          <Panel id="drawing" title={`Shed A, B, C full layout – ${REVS[REVS.length - 1][0]}`} subtitle="The MD's working drawing, to scale in metres: tap a block for its size and notes. Draft for discussion; not sent to anyone">
-            <ShedPlan />
-          </Panel>
-          <Panel id="decide" title="Points to decide on this drawing">
-            <ol className="list-decimal space-y-1 pl-5 text-md">{OPEN.map((o) => <li key={o}>{o}</li>)}</ol>
-          </Panel>
-          <Panel id="blocks" title="All blocks" subtitle="Sizes are typical estimates (length × width, metres) until vendor drawings come">{T("khg-shed-blocks")}</Panel>
+          {/* The drawing, its points to decide, all blocks and revisions are in the Full layout app above. */}
           <Doc id="layout-brief" d={layoutBrief} note="Drum handling basis, crane facts, building facts, machines, open points" />
           <Doc id="kickoff" d={kickoff} note="Scope of the expansion as listed by the MD; points unclear in the recording" />
-          <Panel id="revisions" title="Revisions">
-            <ul className="space-y-1 text-md">{[...REVS].reverse().map(([r, t]) => <li key={r + t}><b>{r}</b>: {t}</li>)}</ul>
-          </Panel>
         </>
       )}
       {x.cages && (
