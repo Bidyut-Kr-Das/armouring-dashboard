@@ -22,7 +22,7 @@ type State = { compare: Stored | null } | { error: string; noTable: boolean };
 type Item = { value: string; count: number };
 
 const plain = "text-sm text-ink-2";
-const isWord = (f: FileRef) => /\.(docx|xlsx|xlsm|xlsb|xls|ods|fods|csv)$/i.test(f.name.trim()); // read by code; any other file is read by the AI (lib/gtp/read-any.ts)
+const isWord = (f: FileRef) => /\.(docx|xlsx|xlxs|xlsm|xlsb|xls|ods|fods|csv)$/i.test(f.name.trim()); // read by code; any other file is read by the AI (lib/gtp/read-any.ts)
 const values = (n: number) => `${n} ${n === 1 ? "value" : "values"}`;
 const answer = async (res: Response): Promise<State> => {
   const body = await res.json().catch(() => null);
