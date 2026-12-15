@@ -222,8 +222,49 @@ function LineDocs({ d, onDone }: { d: DocLine; onDone: () => void }) {
   );
 }
 
+type PvLine = { id: string; offerBasis: string | null; pvFormula: string | null; baseDate: string | null; pvTerms: string | null; baseDateCheck: string | null };
+type DocketMail = { threadId: string; mailDate: string | null; status: string | null; from: string | null; subject: string | null; files: string | null };
+/** Rows of one table for one docket (its docket column), page 1 of 100: the dropdown's extra parts, empty on failure. */
+const docketRows = <T,>(table: string, column: string, docket: string, signal: AbortSignal): Promise<T[]> =>
+  fetch(tableUrl(table, { machine: "FLOW", key: "", page: 1, size: 100, sort: null, dir: "asc", q: "", filters: { [column]: [docket] }, text: {}, range: {} }), { signal })
+    .then((r) => (r.ok ? r.json() : { rows: [] }))
+    .then((j: { rows?: T[] }) => j.rows ?? [], () => []);
+
+/** The docket's enquiry mails (tq-enquiry-mails), under its item lines. */
+function DocketMails({ mails }: { mails: DocketMail[] }) {
+  if (!mails.length) return <p className="text-label text-ink-2">No enquiry mails linked to this docket.</p>;
+  return (
+    <div role="list" aria-label="Enquiry mails" className="grid gap-1 text-label">
+      <p className="font-medium text-ink-2">Enquiry mails</p>
+      {mails.map((m) => (
+        <div role="listitem" key={m.threadId} className="grid grid-cols-[9rem_minmax(10rem,1fr)_minmax(14rem,2fr)_minmax(10rem,1fr)] gap-3 rounded-sm bg-surface px-2 py-1.5">
+          <span className="text-ink-2">{m.mailDate ?? "–"}</span>
+          <span>{m.from ?? "–"}</span>
+          <span>{m.subject ?? "–"}</span>
+          <span className="text-ink-2">{m.files || "No files"}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** One line's offer basis and PV terms (tq-pv-terms). */
+function PvTerms({ p }: { p: PvLine }) {
+  return (
+    <p className="col-span-full pl-8 text-ink-2">
+      Offer: <span className="text-ink">{p.offerBasis}</span>
+      {p.pvFormula && <> · PV formula {p.pvFormula}</>}
+      {p.offerBasis === "VARIABLE" && <> · base date {p.baseDate ?? "not found"}</>}
+      {p.baseDateCheck && <> · check {p.baseDateCheck}</>}
+      {p.pvTerms && <> · {p.pvTerms}</>}
+    </p>
+  );
+}
+
 function DocketItems({ docket }: { docket: string }) {
   const [lines, setLines] = useState<ItemLine[] | null>(null);
+  const [pv, setPv] = useState<Map<string, PvLine>>(new Map());
+  const [mails, setMails] = useState<DocketMail[]>([]);
   const [docs, setDocs] = useState<Map<string, DocLine>>(new Map());
   const [failed, setFailed] = useState(false);
   const [tick, setTick] = useState(0);
@@ -238,6 +279,12 @@ function DocketItems({ docket }: { docket: string }) {
   }, [docket, tick]);
   useEffect(() => {
     const ac = new AbortController();
+    docketRows<PvLine>("tq-pv-terms", "docket", docket, ac.signal).then((r) => setPv(new Map(r.map((x) => [String(x.id), x]))));
+    docketRows<DocketMail>("tq-enquiry-mails", "enquiry", docket, ac.signal).then(setMails);
+    return () => ac.abort();
+  }, [docket]);
+  useEffect(() => {
+    const ac = new AbortController();
     const url = tableUrl("tq-item-compare", { machine: "FLOW", key: "", page: 1, size: 100, sort: null, dir: "asc", q: "", filters: { docket: [docket] }, text: {}, range: {} });
     fetch(url, { signal: ac.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
@@ -247,7 +294,13 @@ function DocketItems({ docket }: { docket: string }) {
   }, [docket]);
   if (failed) return <p className="text-label text-critical">Could not load the item lines.</p>;
   if (!lines) return <p className="text-label text-ink-2">Loading item lines</p>;
-  if (!lines.length) return <p className="text-label text-ink-2">No item lines on this docket yet.</p>;
+  if (!lines.length)
+    return (
+      <div className="grid gap-3">
+        <p className="text-label text-ink-2">No item lines on this docket yet.</p>
+        <DocketMails mails={mails} />
+      </div>
+    );
   const parallel = lines.some((l) => l.smartsheetItem || (l.match && l.match !== "Smartsheet docket"));
   return (
     <div role="list" aria-label={`Item lines of ${docket}`} className="grid gap-1 text-label">
@@ -260,9 +313,13 @@ function DocketItems({ docket }: { docket: string }) {
           <span className="text-ink-2">{l.howProposed?.startsWith("auto:") ? "Auto" : ""}</span>
           <span>{l.match && l.match !== "Smartsheet docket" && <span className={`rounded-full px-2 py-0.5 ${MATCH_TONE[l.match] ?? "bg-warning-soft text-warning"}`}>{l.match}</span>}</span>
           {l.whyDifferent && <p className="col-span-full pl-8 text-ink-2">{l.whyDifferent}</p>}
+          {pv.get(String(l.id))?.offerBasis && <PvTerms p={pv.get(String(l.id))!} />}
           {docs.get(String(l.id)) && <LineDocs d={docs.get(String(l.id))!} onDone={() => setTick((t) => t + 1)} />}
         </div>
       ))}
+      <div className="mt-2">
+        <DocketMails mails={mails} />
+      </div>
     </div>
   );
 }

@@ -1,12 +1,12 @@
 "use client";
 
 // Ported from laser-tender components/EnquiryForm.tsx (whole component), in our field and button components.
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select } from "@/components/ui/field";
 import type { FormField } from "@/lib/tender/enquiry-write";
-import { addItemAction, createEnquiryAction, updateEnquiryAction, updateItemAction } from "./actions";
+import { addItemAction, createEnquiryAction, newEnquiryFormAction, updateEnquiryAction, updateItemAction } from "./actions";
 
 export type EnquiryFormTarget = { op: "createEnquiry" } | { op: "updateEnquiry"; docketNo: string } | { op: "addItem"; docketNo: string } | { op: "updateItem"; id: string };
 
@@ -173,4 +173,15 @@ export function EnquiryForm({
       </div>
     </form>
   );
+}
+
+/** The New enquiry dialog's form (Enquiries page): fields and lists are fetched when the dialog opens. */
+export function NewEnquiryForm() {
+  const [form, setForm] = useState<Awaited<ReturnType<typeof newEnquiryFormAction>> | null>(null);
+  useEffect(() => {
+    newEnquiryFormAction().then(setForm, (e) => setForm({ success: false, error: e instanceof Error ? e.message : String(e) }));
+  }, []);
+  if (!form) return <p className="text-label text-ink-2">Loading the form</p>;
+  if (!form.success) return <p className="text-label text-critical">{form.error}</p>;
+  return <EnquiryForm fields={form.fields} options={form.options} target={{ op: "createEnquiry" }} submitLabel="Create enquiry" />;
 }

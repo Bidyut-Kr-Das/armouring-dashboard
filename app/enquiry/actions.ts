@@ -5,7 +5,7 @@ import { changed } from "@/lib/cached";
 import { db } from "@/lib/db";
 import { mayWriteEnquiry, NO_ENQUIRY_WRITE } from "./_access";
 import { prismaDb, type Db } from "@/lib/tender/sql";
-import { addItem, createEnquiry, updateEnquiry, updateItem, type Values } from "@/lib/tender/enquiry-write";
+import { addItem, createEnquiry, formFields, picklistOptions, updateEnquiry, updateItem, type Values } from "@/lib/tender/enquiry-write";
 import { runMailIngest, runProcessOne } from "@/lib/tender/mail-ingest";
 
 // Enquiry create / edit and enquiry-mail actions, ported from laser-tender actions/enquiryWrite.ts and actions/enquiryMail.ts.
@@ -36,6 +36,17 @@ async function write<T>(fn: (db: Db, actor: string) => Promise<T>): Promise<Enqu
     const data = await fn(prismaDb(db), actor);
     changed();
     return { success: true, data };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** The New enquiry dialog's form: read when it opens, not with every Enquiries page (the lists are ~6,000 names, ~320 KB). */
+export async function newEnquiryFormAction() {
+  try {
+    await writer();
+    const fields = formFields("sales_enquiry");
+    return { success: true as const, fields, options: await picklistOptions(prismaDb(db), fields.flatMap((f) => (f.picklist ? [f.picklist] : []))) };
   } catch (err) {
     return fail(err);
   }

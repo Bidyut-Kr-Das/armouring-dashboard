@@ -111,7 +111,7 @@ export const tenderPage = (stage: TenderStage, slug: string) => TENDER_PAGES.fin
 /** The sidebar of one stage's desk: its pages, grouped as in laser-tender. */
 export function tenderSide(stage: TenderStage, role?: string | null): SideItem[] {
   const all = TENDER_PAGES.filter((p) => p.stage === stage && (role === undefined || !p.roles || (!!role && p.roles.includes(role))));
-  // The enquiry desk is one page, Enquiries; its other pages are its inner tabs (?tab=<slug>), linked by docket (user, 15-Dec-26).
+  // The enquiry desk is one page, Enquiries; a docket's items, documents, PV terms and mails are in its row's dropdown (user, 15-Dec-26).
   const pages = stage === "enquiry" ? all.slice(0, 1) : all;
   const groups = [...new Set(pages.map((p) => p.group))];
   const item = (p: TenderPage): SideItem => ({ label: p.label, path: `/${stage}/${p.slug}`, icon: p.icon, abs: true });
