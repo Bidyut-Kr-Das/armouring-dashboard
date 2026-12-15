@@ -103,9 +103,9 @@ async function QuickFilters({ path, sp, picks }: { path: string; sp: Record<stri
              ARRAY(SELECT DISTINCT coalesce(i.offer_basis, 'FIRM') FROM enquiry_item i WHERE i.docket_no = e.docket_no AND i.deleted_at IS NULL) AS bases
         FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no) WHERE e.deleted_at IS NULL)
     SELECT 'stage' AS k, stage AS v, count(*)::int AS n FROM d WHERE stage IS NOT NULL GROUP BY 2
-    UNION ALL SELECT 'type', type, count(*)::int FROM d WHERE type IS NOT NULL GROUP BY 2
-    UNION ALL SELECT 'scope', scope, count(*)::int FROM d WHERE scope IS NOT NULL GROUP BY 2
-    UNION ALL SELECT 'holder', holder, count(*)::int FROM d WHERE holder IS NOT NULL GROUP BY 2
+    UNION ALL SELECT 'type', coalesce(type, ''), count(*)::int FROM d GROUP BY 2
+    UNION ALL SELECT 'scope', coalesce(scope, ''), count(*)::int FROM d GROUP BY 2
+    UNION ALL SELECT 'holder', coalesce(holder, ''), count(*)::int FROM d GROUP BY 2
     UNION ALL SELECT 'basis', b, count(*)::int FROM d, unnest(bases) b GROUP BY 2`);
   const href = (key: QuickKey, value: string | null) => {
     const q = new URLSearchParams();
@@ -127,7 +127,7 @@ async function QuickFilters({ path, sp, picks }: { path: string; sp: Record<stri
             key={g.key}
             label={g.label}
             current={picks[g.key] ?? ALL}
-            options={[{ value: ALL, label: "All", href: href(g.key, null) }, ...opts.map((o) => ({ value: o.v, label: o.v, count: o.n, href: href(g.key, o.v) }))]}
+            options={[{ value: ALL, label: "All", href: href(g.key, null) }, ...opts.map((o) => ({ value: o.v, label: o.v || "Blank", count: o.n, href: href(g.key, o.v) }))]}
           />
         );
       })}

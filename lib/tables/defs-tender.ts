@@ -185,7 +185,7 @@ export const TENDER_TABLES = {
     name: "tq-enquiries",
     title: "Enquiries",
     source: () => Prisma.sql`(
-      SELECT btrim(e.docket_no) AS "docketNumber", ${ymd("e.enquiry_date")} AS "enquiryDate", to_char(e.enquiry_date, 'DD Mon YYYY') AS "enquiryDateShort", nullif(btrim(e.party_name), '') AS "partyName",
+      SELECT btrim(e.docket_no) AS "docketNumber", ${ymd("e.enquiry_date")} AS "enquiryDate", to_char(e.enquiry_date, 'DD Mon YYYY') AS "enquiryDateShort", to_char(e.quotation_date, 'DD Mon YYYY') AS "quotationDateShort", nullif(btrim(e.party_name), '') AS "partyName",
              nullif(btrim(e.utility), '') AS "utility", nullif(btrim(e.quotation_no), '') AS "quotationNumber", t."contractNo" AS "contractNo",
              -- laser-tender app/page.tsx:100-111,157-163: a contract makes it "Awarded", whatever was set.
              CASE WHEN nullif(btrim(t."contractNo"), '') IS NOT NULL THEN 'Awarded' ELSE nullif(btrim(t."LostStillScope"), '') END AS "lostStillScope", ${ymd("e.quotation_date")} AS "quotationDate", nullif(btrim(e.account_holder), '') AS "accountHolder",
@@ -243,8 +243,8 @@ export const TENDER_TABLES = {
       WHERE e.deleted_at IS NULL) t`,
     columns: [
       // Docket number and enquiry date in one column (Puja, 15-Dec-26): the date small under the docket (and its parallel docket).
-      text("docketNumber", "Docket Number / Enquiry Date", { copy: true, note: "enquiryDateShort" }),
-      { key: "enquiryDate", label: "Enquiry Date", kind: "day", hidden: true }, { key: "enquiryDateShort", label: "Enquiry date", kind: "text", hidden: true },
+      text("docketNumber", "Docket Number / Enquiry Date", { copy: true, note: "enquiryDateShort", rangeOf: "enquiryDate" }),
+      { key: "enquiryDate", label: "Enquiry Date", kind: "day", hidden: true }, { key: "enquiryDateShort", label: "Enquiry date", kind: "text", hidden: true }, { key: "quotationDateShort", label: "Quotation date", kind: "text", hidden: true },
       text("partyName", "Party Name", { copy: true }),
       text("stage", "Stage", { search: false, tones: { Quoted: "good", "Costed, not quoted": "accent", "Not costed": "warning" } }),
       text("utility", "Location / Utility"),
@@ -271,7 +271,7 @@ export const TENDER_TABLES = {
       text("lineGtp", "GTP", { array: true, search: false }),
       text("lineCsd", "CSD", { array: true, search: false }),
       text("lineDd", "Drum drawing", { array: true, search: false }),
-      text("quotationNumber", "Quotation Number", { copy: true }),
+      text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
       text("emailId", "Email Id", { editText: true }),
       text("emailSubjectLine", "Email Subject Line", { editText: true }),
       // Item lines, attachments, price basis, RM rates and costing are shown nested under each docket (Puja, 15-Dec-26), not as columns.
@@ -685,7 +685,7 @@ export const TENDER_TABLES = {
       FROM "SalesContract") t`,
     columns: [
       { key: "id", label: "id", kind: "text", hidden: true }, { key: "createdAt", label: "Added", kind: "time", hidden: true },
-      text("contractNumber", "Contract No"), text("quotationNumber", "Quotation Number", { copy: true }), dayCol("contractDate", "Contract Date"),
+      text("contractNumber", "Contract No"), text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }), dayCol("contractDate", "Contract Date"),
       text("customerName", "Customer Name", { copy: true }), text("partyOrderNo", "Party Order No"), dayCol("partyOrderDate", "Party Order Date"),
       text("itemCode", "Item Code"), text("itemName", "Item Name"), text("priceBasis", "Price Basis", { search: false }), dayCol("deliveryDate", "Delivery Date"),
       text("contractQty", "Contract Qty", { search: false }), text("netContractQty", "Net Contract Qty", { search: false }), text("rate", "Rate", { search: false }),

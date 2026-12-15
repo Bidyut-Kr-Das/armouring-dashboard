@@ -142,6 +142,7 @@ type FilterProps<Row> = Pick<DataTableProps<Row>, "getFilterOptions" | "onFilter
 export function ColumnFilterPanel<Row>({
   column,
   state,
+  rangeState,
   sortDirection,
   onSort,
   onFilterChange,
@@ -149,6 +150,7 @@ export function ColumnFilterPanel<Row>({
 }: {
   column: DataTableColumn<Row>;
   state: FilterState | undefined;
+  rangeState?: FilterState | undefined;
   sortDirection: "asc" | "desc" | null;
   onSort: (columnId: string, direction: "asc" | "desc") => void;
   onFilterChange: DataTableProps<Row>["onFilterChange"];
@@ -163,13 +165,14 @@ export function ColumnFilterPanel<Row>({
 
   const clear = () => {
     for (const key of Object.keys(state ?? {}) as ColumnFilterType[]) onChange(key, undefined);
+    if (column.rangeOf && rangeState?.range) onFilterChange(column.rangeOf.id, "range", undefined);
   };
 
   return (
     <div className="flex w-72 flex-col gap-3">
       <div className="flex items-center gap-2">
         <h3 className="min-w-0 flex-1 truncate font-semibold">{column.header}</h3>
-        {isFilterActive(state) && (
+        {(isFilterActive(state) || isFilterActive(rangeState)) && (
           <Button size="sm" variant="ghost" onClick={clear}>
             Clear
           </Button>
@@ -200,6 +203,12 @@ export function ColumnFilterPanel<Row>({
       )}
       {filter?.type === "dateRange" && <RangeFilter state={state} onChange={onChange} type="date" />}
       {filter?.type === "numberRange" && <RangeFilter state={state} onChange={onChange} type="number" />}
+      {column.rangeOf && (
+        <div className="grid gap-1.5">
+          <p className="text-label font-medium text-ink-2">{column.rangeOf.label}</p>
+          <RangeFilter state={rangeState} onChange={(type, value) => onFilterChange(column.rangeOf!.id, type, value)} type="date" />
+        </div>
+      )}
     </div>
   );
 }

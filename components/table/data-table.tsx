@@ -53,10 +53,12 @@ function HeaderCellInner<Row>({
   onResize: (columnId: string, width: number) => void;
 } & Pick<DataTableProps<Row>, "onFilterChange" | "getFilterOptions" | "onFilterOpen" | "onFilterSearch" | "onFilterMore"> & {
     state: DataTableProps<Row>["filters"][string] | undefined;
+    /** The filter state of `column.rangeOf`, a date shown in this column (e.g. the enquiry date under the docket). */
+    rangeState?: DataTableProps<Row>["filters"][string] | undefined;
   }) {
   const sortable = column.sortable !== false;
   const hasFilter = !!column.search || !!column.filter || sortable;
-  const active = isFilterActive(panel.state);
+  const active = isFilterActive(panel.state) || isFilterActive(panel.rangeState);
 
   // Pointer capture keeps the drag alive when the cursor leaves the handle.
   const onHandleDown = (e: React.PointerEvent<HTMLSpanElement>) => {
@@ -677,6 +679,7 @@ export function DataTable<Row>({
                     onPick={handlePick}
                     onResize={handleResize}
                     state={filters[column.id]}
+                    rangeState={column.rangeOf ? filters[column.rangeOf.id] : undefined}
                     onFilterChange={onFilterChange}
                     getFilterOptions={getFilterOptions}
                     onFilterOpen={onFilterOpen}
