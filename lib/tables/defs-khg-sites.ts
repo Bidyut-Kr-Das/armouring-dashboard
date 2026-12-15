@@ -4,6 +4,7 @@
 // ("LAYOUT,EXPANSION~crane").
 import { Prisma } from "../generated/prisma/client.ts";
 import { BLOCKS, KIND_LABEL } from "../khg-unit/shed-layout.ts";
+import { PENDING as SLD_WAITING, PLAN as SLD_PLAN, machineRows as sldMachineRows, waitingRows as sldWaitingRows } from "../khg/apps/shed-layout-discussion.ts";
 import type { RowsTableDef, SqlTableDef, TableScope } from "./defs.ts";
 
 const ROLES = ["admin", "director"] as const;
@@ -359,5 +360,34 @@ export const KHG_LAYOUT_TABLES = {
     defaultSize: 50,
     roles: ROLES,
     rows: async () => BLOCKS.map(([id, block, bay, , , w, h, k, note]) => ({ id, block, kind: KIND_LABEL[k], bay, size: `${w} × ${h}`, note })),
+  },
+  // The two lists typed into the Shed layout discussion app (lib/khg/apps/shed-layout-discussion.ts), headings as in the app.
+  "khg-sld-machines": {
+    name: "khg-sld-machines",
+    title: SLD_PLAN.machines.title,
+    columns: [
+      { key: "no", label: SLD_PLAN.machines.head[0], kind: "text", search: true },
+      { key: "block", label: SLD_PLAN.machines.head[1], kind: "text", search: true },
+      { key: "size", label: SLD_PLAN.machines.head[2], kind: "text" },
+      { key: "bay", label: SLD_PLAN.machines.head[3], kind: "text", search: true },
+    ],
+    defaultSort: null,
+    defaultSize: 50,
+    roles: ROLES,
+    rows: async () => sldMachineRows(),
+  },
+  "khg-sld-waiting": {
+    name: "khg-sld-waiting",
+    title: SLD_WAITING.title,
+    columns: [
+      { key: "who", label: SLD_WAITING.head[0], kind: "text", search: true },
+      { key: "what", label: SLD_WAITING.head[1], kind: "text", search: true },
+      { key: "asked", label: SLD_WAITING.head[2], kind: "text" },
+      { key: "status", label: SLD_WAITING.head[3], kind: "text", search: true },
+    ],
+    defaultSort: null,
+    defaultSize: 50,
+    roles: ROLES,
+    rows: async () => sldWaitingRows(),
   },
 } satisfies Record<string, RowsTableDef>;
