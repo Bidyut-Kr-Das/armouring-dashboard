@@ -9,7 +9,7 @@ const QUEUE = "notifications";
 export async function withNotifier<T>(fn: (publish: (payload: WhatsAppNotification) => Promise<boolean>) => Promise<T>): Promise<T> {
   const url = process.env.RABBITMQ_URL;
   if (!url) throw new Error("RABBITMQ_URL is not set: WhatsApp messages cannot be sent");
-  const conn = await amqp.connect(url);
+  const conn = await amqp.connect(url, { timeout: 8000 });
   try {
     const ch = await conn.createConfirmChannel();
     await ch.checkQueue(QUEUE);
