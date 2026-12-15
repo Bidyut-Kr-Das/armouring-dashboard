@@ -21,7 +21,7 @@ type State = { compare: Stored | null } | { error: string; noTable: boolean };
 
 const plain = "text-sm text-ink-2";
 const heading = "text-label font-semibold text-ink";
-const isWord = (f: FileRef) => /\.docx$/i.test(f.name.trim());
+const isWord = (f: FileRef) => /\.(docx|xlsx|xlsm|xls)$/i.test(f.name.trim()); // the files lib/gtp/desk.ts canCompareFile reads
 
 function Compare({ recordId, files, mayWrite, table }: { recordId: string; files: FileRef[]; mayWrite: boolean; table: AutoTable }) {
   const [state, setState] = useState<State | null>(null);
@@ -112,7 +112,7 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
             </Button>
           )}
         </div>
-        {file && !isWord(file) && <p className={plain}>This file type cannot be compared yet: only a Word file (.docx) is read. Use Preview to compare it by eye.</p>}
+        {file && !isWord(file) && <p className={plain}>This file type cannot be compared yet: a Word (.docx) or Excel (.xlsx, .xls) file is read. Use Preview to compare it by eye.</p>}
         {!mayWrite && <p className={plain}>You can read a comparison, but not run one: that needs the GTP right (ask the admin).</p>}
         {failed && (
           <p role="alert" className="text-sm text-bad">

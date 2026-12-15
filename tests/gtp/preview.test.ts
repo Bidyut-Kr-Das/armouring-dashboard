@@ -94,7 +94,7 @@ describe("what the Real GTP pane shows", () => {
 
   it("anything else is download only, and is not even fetched", async () => {
     asked.length = 0;
-    for (const name of ["GTP.xlsx", "GTP.doc", "drawing.svg", "page.html", "GTP.pdf.exe", "no ending", "constructor"]) expect(await realPreview(name, load(bytes)), name).toMatchObject({ status: 415 });
+    for (const name of ["GTP.pptx", "GTP.doc", "drawing.svg", "page.html", "GTP.pdf.exe", "no ending", "constructor"]) expect(await realPreview(name, load(bytes)), name).toMatchObject({ status: 415 });
     expect(asked).toEqual([]);
   });
 

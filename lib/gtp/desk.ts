@@ -11,6 +11,7 @@ import type { GenerateResult, GtpSource } from "./generate-for-record.ts";
 import { gtpEnv } from "./env.ts";
 import { compareGtp, realGtpRows, type CompareSummary } from "./compare.ts";
 import { docxBlocks, DOCX_MAX_BYTES } from "./preview.ts";
+import { isSheetFile, xlsxBlocks } from "./xlsx.ts";
 
 export type GtpUser = { email?: string | null; name?: string | null; role?: string | null } | null | undefined;
 export type Fail = { ok: false; status: number; error: string };
@@ -145,9 +146,9 @@ export async function realGtpFile(db: Db, user: GtpUser, id: string): Promise<{ 
 // ---------------------------------------------------------------- compare: the Real GTP file against the AUTO GTP draft
 export const COMPARE_MIGRATION = "20261214210000_gtp_compare";
 export const COMPARE_NO_TABLE = `Comparisons cannot be kept yet: the gtp_compare table is not in this database. The migration ${COMPARE_MIGRATION} has to be applied first.`;
-// shortcut: only a Word file is read. A PDF needs its tables found from text positions, an Excel file its sheet cells, a scan OCR; add a reader to lib/gtp/compare.ts when such Real GTPs need comparing.
-export const COMPARE_ONLY_DOCX = "This file type cannot be compared yet: only a Word file (.docx) is read. Use Preview to compare it by eye.";
-export const canCompareFile = (name: string) => /\.docx$/i.test(name.trim());
+// shortcut: a Word or an Excel file is read. A PDF needs its tables found from text positions, a scan OCR; add a reader to lib/gtp/compare.ts when such Real GTPs need comparing.
+export const COMPARE_ONLY_DOCX = "This file type cannot be compared yet: a Word (.docx) or Excel (.xlsx, .xls) file is read. Use Preview to compare it by eye.";
+export const canCompareFile = (name: string) => /\.docx$/i.test(name.trim()) || isSheetFile(name);
 
 /** The comparison shown for a docket: the newest one. `stale`: a newer draft has been made since. */
 export type GtpCompare = { id: string; fileId: string; fileName: string; summary: CompareSummary; createdAt: string; createdBy: string | null; stale: boolean };
@@ -188,9 +189,9 @@ export async function runCompare(db: Db, user: GtpUser, body: Record<string, unk
   if (!bytes) return fail("This file is too large to compare here.", 413);
   let real;
   try {
-    real = realGtpRows(await docxBlocks(bytes));
+    real = realGtpRows(isSheetFile(name) ? xlsxBlocks(bytes) : await docxBlocks(bytes));
   } catch {
-    return fail("This Word file could not be read.", 422);
+    return fail(`This ${isSheetFile(name) ? "Excel" : "Word"} file could not be read.`, 422);
   }
   if (!real.length) return fail("No GTP table was found in this file: it needs a table with a Description column and a Required, Offered or Guaranteed value column.", 422);
   const { rows, summary } = compareGtp(real, typeof run.result === "string" ? JSON.parse(run.result) : run.result);

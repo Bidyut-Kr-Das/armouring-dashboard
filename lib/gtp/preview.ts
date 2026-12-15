@@ -2,6 +2,7 @@
 // The file is read from Smartsheet by our server and shown from our own origin: a PDF or an image as it is, a .docx as
 // simple HTML made here. Nothing is sent to an outside viewer. The download is passed in, so tests need no network.
 import JSZip from "jszip";
+import { isSheetFile, xlsxBody } from "./xlsx.ts";
 
 /** A Vercel function answers with 4.5 MB at most; a file above this is offered as a download instead. */
 export const PREVIEW_MAX_BYTES = 4 * 1024 * 1024;
@@ -19,15 +20,16 @@ const TOO_LARGE = { status: 413, error: "This file is too large to preview here.
 export async function realPreview(name: string, load: (maxBytes: number) => Promise<Uint8Array | null>): Promise<Preview> {
   const ext = /\.([a-z0-9]+)$/i.exec(name.trim())?.[1].toLowerCase() ?? "";
   const type = Object.hasOwn(SHOWN_AS, ext) ? SHOWN_AS[ext] : null;
-  if (!type && ext !== "docx") return { status: 415, error: "This kind of file cannot be previewed here. Download it to open it." };
+  const excel = isSheetFile(name);
+  if (!type && ext !== "docx" && !excel) return { status: 415, error: "This kind of file cannot be previewed here. Download it to open it." };
   const bytes = await load(type ? PREVIEW_MAX_BYTES : DOCX_MAX_BYTES);
   if (!bytes) return TOO_LARGE;
   if (type) return { type, bytes };
   let html: string;
   try {
-    html = await docxToHtml(bytes);
+    html = excel ? page(xlsxBody(bytes)) : await docxToHtml(bytes);
   } catch {
-    return { status: 422, error: "This Word file could not be read. Download it to open it." };
+    return { status: 422, error: `This ${excel ? "Excel" : "Word"} file could not be read. Download it to open it.` };
   }
   return Buffer.byteLength(html) > PREVIEW_MAX_BYTES ? TOO_LARGE : { html };
 }
@@ -76,7 +78,11 @@ const PAGE_STYLE =
  * download is the real document. Move to a full converter only if people need to read those here.
  */
 export async function docxToHtml(docx: Uint8Array): Promise<string> {
-  const { body } = await readDocx(docx);
+  return page((await readDocx(docx)).body);
+}
+
+/** The one page both kinds of file are shown in: nothing in it can run or load anything. */
+function page(body: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>${PAGE_STYLE}</style></head><body>${body}</body></html>`;
 }
 
