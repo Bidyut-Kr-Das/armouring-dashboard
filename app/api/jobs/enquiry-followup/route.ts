@@ -2,14 +2,14 @@ import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
 import { followupMessages, toWhatsAppNumber } from "@/lib/tender/allocation-reminder";
 import { updateField } from "@/lib/tender/enquiry-edit";
-import { evolutionMessages, followupClient, readReplies, runFollowups } from "@/lib/tender/followup";
-import { withNotifier } from "@/lib/tender/notify";
+import { followupClient, readReplies, runFollowups } from "@/lib/tender/followup";
+import { readReplyQueue, withNotifier } from "@/lib/tender/notify";
 import { prismaDb } from "@/lib/tender/sql";
 import { jobAuthorized as authorized } from "@/lib/tender/sync/job-auth";
 
 // Enquiry follow-up on WhatsApp (user, 15-Dec-26; replaces laser-tender app/api/scheduler/allocation-reminder), for the office
 // scheduler with Authorization: Bearer JOB_SECRET, every 20 minutes 9 am to 7 pm. Each allocated person is asked about ONE enquiry
-// whose Status is empty, Purchase first, and replies on WhatsApp: each run first reads the replies from Evolution (readReplies). The same docket goes again 15 minutes or
+// whose Status is empty, Purchase first, and replies on WhatsApp: each run first reads the replies from Evolution's RabbitMQ queue (readReplies). The same docket goes again 15 minutes or
 // more after the last send until a real answer comes; after 2 unanswered sends the manager is told once (lib/tender/followup.ts).
 //   GET  /api/jobs/enquiry-followup   the asks as they stand – nothing is sent or written.
 //   POST /api/jobs/enquiry-followup   sends what is due through RabbitMQ (RABBITMQ_URL) to the notification-service.
@@ -44,8 +44,8 @@ export async function POST(req: Request) {
     const opt = options(req);
     const sql = prismaDb(db);
     const save = (actor: string, docket: string, field: "status" | "reverseAuction" | "lostStillScope", value: string) => updateField(db, actor, docket, field, value);
-    // Replies first, so an answered person gets the next docket now; Evolution down must not stop the sends.
-    const replies = await readReplies({ db: sql, client: followupClient, notify: withNotifier, save }, evolutionMessages()).catch((e) => {
+    // Replies first, so an answered person gets the next docket now; the queue missing must not stop the sends.
+    const replies = await readReplies({ db: sql, client: followupClient, notify: withNotifier, save }, readReplyQueue).catch((e) => {
       console.error("[EnquiryFollowup] reading replies", e);
       return { error: e instanceof Error ? e.message : String(e) };
     });

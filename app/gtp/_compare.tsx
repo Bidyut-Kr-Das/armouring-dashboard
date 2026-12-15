@@ -69,18 +69,33 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
 
   const stored = state && "compare" in state ? state.compare : null;
   const storedId = stored?.id ?? "";
+  // Item by item (user, 15-Dec-26): the items with their count of differences, one chosen in the dropdown, its differences in the table.
   const params = { machine: table.machine, key: recordId, page: 1, size: table.defaultSize, sort: null, dir: "desc" as const, q: "", filters: {}, text: {}, range: {} };
-  const first = tableUrl(table.table, params);
-  const perItem = tableUrl(table.table, params, { column: "product", oq: "", offset: 0 }); // the mismatches per item
+  const perItem = tableUrl(table.table, params, { column: "product", oq: "", offset: 0 });
+  const [items, setItems] = useState<{ id: string; list: Item[] | null } | null>(null);
   useEffect(() => {
     if (!storedId) return;
     const stop = new AbortController();
-    const read = (url: string) => fetch(url, { signal: stop.signal }).then((res) => (res.ok ? res.json() : null));
-    Promise.all([read(first), read(perItem)])
-      .then(([data, facet]) => setPage({ id: storedId, data, items: ((facet?.options ?? []) as Item[]).filter((o) => o.count > 0) }))
-      .catch(() => stop.signal.aborted || setPage({ id: storedId, data: null, items: [] }));
+    fetch(perItem, { signal: stop.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((facet) => setItems({ id: storedId, list: facet ? ((facet.options ?? []) as Item[]).filter((o) => o.count > 0) : null }))
+      .catch(() => stop.signal.aborted || setItems({ id: storedId, list: null }));
     return () => stop.abort();
-  }, [first, perItem, storedId]);
+  }, [perItem, storedId]);
+  const list = items?.id === storedId ? items.list : undefined; // undefined: still reading; null: could not be read
+  const [chosen, setChosen] = useState("");
+  const item = list?.some((o) => o.value === chosen) ? chosen : (list?.[0]?.value ?? "");
+  const itemView = { filters: { product: [item] } };
+  const first = tableUrl(table.table, { ...params, ...itemView });
+  useEffect(() => {
+    if (!storedId || !list?.length) return;
+    const stop = new AbortController();
+    fetch(first, { signal: stop.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => setPage({ id: `${storedId}|${item}`, data, items: [] }))
+      .catch(() => stop.signal.aborted || setPage({ id: `${storedId}|${item}`, data: null, items: [] }));
+    return () => stop.abort();
+  }, [first, storedId, item, list?.length]);
 
   if (!state) {
     return (
@@ -105,7 +120,7 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const matched = counts.Match ?? 0;
   const differ = total - matched;
-  const shown = page?.id === storedId ? page : null;
+  const shown = page?.id === `${storedId}|${item}` ? page : null;
   return (
     <>
       <section aria-label="Run a comparison" className="space-y-2">
@@ -158,32 +173,32 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
               <CircleCheck className="size-4 shrink-0" aria-hidden />
               Everything matches perfectly: all {values(total)} are the same in the Real GTP and the AUTO GTP.
             </p>
-          ) : !shown ? (
-            <p role="status" className={cn(plain, "flex items-center gap-2")}>
-              <Spinner className="size-3.5" /> Reading the differences...
-            </p>
-          ) : !shown.data ? (
+          ) : list === null || (shown && !shown.data) ? (
             <p role="alert" className={plain}>
               The differences could not be read. Close this window and open it again.
             </p>
+          ) : !list || !shown?.data ? (
+            <p role="status" className={cn(plain, "flex items-center gap-2")}>
+              <Spinner className="size-3.5" /> Reading the differences...
+            </p>
           ) : (
             <>
-              <section aria-label="What differs" className="space-y-1">
+              <section aria-label="What differs" className="space-y-2">
                 <h3 className="text-base font-semibold text-ink">
-                  {differ} {differ === 1 ? "value differs" : "values differ"}
-                  {shown.items.length > 0 && ` in ${shown.items.length} ${shown.items.length === 1 ? "item" : "items"}`}
+                  {differ} {differ === 1 ? "value differs" : "values differ"} in {list.length} {list.length === 1 ? "item" : "items"}
                 </h3>
-                {shown.items.length > 0 && (
-                  <ul className="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-ink-2">
-                    {shown.items.map((it) => (
-                      <li key={it.value}>
-                        <span className="font-medium text-ink">{it.value || "No item"}</span>: {it.count} to check
-                      </li>
+                <label className="flex flex-wrap items-center gap-2 text-sm text-ink-2">
+                  <span className="font-medium text-ink">Item</span>
+                  <select className={cn(FIELD, "h-8 w-auto max-w-full text-xs")} value={item} onChange={(e) => setChosen(e.target.value)}>
+                    {list.map((it) => (
+                      <option key={it.value} value={it.value}>
+                        {it.value || "No item"} ({it.count} to check)
+                      </option>
                     ))}
-                  </ul>
-                )}
+                  </select>
+                </label>
               </section>
-              <ServerDataTable {...table} initial={shown.data} version={storedId} scopeKey={recordId} />
+              <ServerDataTable key={item} {...table} initial={shown.data} version={storedId} scopeKey={recordId} start={itemView} />
               {matched > 0 && (
                 <p className="flex items-center gap-2 text-sm font-medium text-good">
                   <CircleCheck className="size-4 shrink-0" aria-hidden />

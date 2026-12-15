@@ -1,8 +1,8 @@
 // Enquiry follow-up asks and WhatsApp replies (user, 15-Dec-26). Each person is asked about ONE docket (readFollowups) and the next
 // is asked only after a reply that a small model judges a real answer. Every ask is a row of enquiry_followup (the record). Each
 // job run re-sends a waiting ask once 15 minutes have passed; when it has gone twice unanswered the manager is told once.
-// Replies are read from Evolution (the reminder-bot WhatsApp the asks go out on) by each job run (readReplies), or posted to
-// /api/whatsapp/inbound; the status they give is saved to the docket with updateField.
+// Replies are read by each job run from Evolution's RabbitMQ queue of the reminder-bot WhatsApp the asks go out on (readReplies),
+// or posted to /api/whatsapp/inbound; the status they give is saved to the docket with updateField.
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { randomUUID } from "node:crypto";
@@ -179,51 +179,23 @@ export async function handleReply(
   return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note, next };
 }
 
-// ── Reading replies from Evolution ─────────────────────────────────────────────────────────────────────────────────────
+// ── Reading replies from RabbitMQ ──────────────────────────────────────────────────────────────────────────────────────
 
-/** The messages the WhatsApp got since `since` (Evolution message records). */
-export type FindMessages = (since: Date) => Promise<unknown[]>;
+/** Hands each queued WhatsApp event to `each` (notify.ts readReplyQueue); returns how many were read. */
+export type ReplyQueue = (each: (body: unknown) => Promise<void>) => Promise<number>;
 
 /**
- * Evolution's stored messages, read as curing_automation's catch-up does (chat/findMessages). The asks go out on the same
- * WhatsApp (reminder-bot), whose webhook stays curing_automation's: we only read. Reached from Vercel through the Cloudflare
- * tunnel (whatsapp.gmdalui.co.in, service token CF_WHATSAPP_CLIENT_ID / _SECRET, as n8n does).
+ * Every message reminder-bot received since the last run, from Evolution's queue (only that number publishes to it). Kept: a
+ * one-to-one text from a phone with a waiting ask, sent after that ask (handleReply); groups, our own messages and every other
+ * sender are dropped unsaved.
  */
-export function evolutionMessages(): FindMessages {
-  const base = (process.env.EVOLUTION_URL?.trim() || "https://whatsapp.gmdalui.co.in").replace(/\/+$/, "");
-  const instance = process.env.EVOLUTION_INSTANCE?.trim() || "reminder-bot";
-  const key = process.env.EVOLUTION_API_KEY?.trim();
-  if (!key) throw new Error("EVOLUTION_API_KEY is not set");
-  const id = process.env.CF_WHATSAPP_CLIENT_ID?.trim(), secret = process.env.CF_WHATSAPP_CLIENT_SECRET?.trim();
-  const headers = { apikey: key, "content-type": "application/json", ...(id && secret ? { "CF-Access-Client-Id": id, "CF-Access-Client-Secret": secret } : {}) };
-  return async (since) => {
-    const records: unknown[] = [];
-    for (let page = 1, pages = 1; page <= pages && page <= 20; page++) { // 20 pages of 100: far more than 20 minutes bring
-      const res = await fetch(`${base}/chat/findMessages/${encodeURIComponent(instance)}`, {
-        method: "POST", headers, signal: AbortSignal.timeout(20_000),
-        body: JSON.stringify({ where: { messageTimestamp: { gte: since.toISOString() } }, page, offset: 100 }),
-      });
-      if (!res.ok) throw new Error(`Evolution findMessages: HTTP ${res.status}`);
-      const found = (await res.json())?.messages ?? {};
-      records.push(...(found.records ?? []));
-      pages = found.pages || 1;
-    }
-    return records;
-  };
-}
-
-/** Every reply that came since the oldest waiting ask went out, judged in the order sent (handleReply). */
-export async function readReplies(d: Parameters<typeof handleReply>[0], find: FindMessages) {
-  const since = (await d.db.query(`SELECT min(last_sent_at) AS since FROM enquiry_followup WHERE state = 'waiting'`)).rows[0]?.since;
-  if (!since) return { read: 0, answered: [] as unknown[] };
-  const msgs = (await find(new Date(since)))
-    .map((data) => parseInbound({ event: "messages.upsert", data }))
-    .filter((m): m is Inbound => !!m)
-    .sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0));
-  const answered = [];
-  for (const m of msgs) {
+export async function readReplies(d: Parameters<typeof handleReply>[0], queue: ReplyQueue) {
+  const answered: unknown[] = [];
+  const read = await queue(async (body) => {
+    const m = parseInbound(body);
+    if (!m) return;
     const out = await handleReply(d, m);
     if (out.matched && !("duplicate" in out)) answered.push(out);
-  }
-  return { read: msgs.length, answered };
+  });
+  return { read, answered };
 }
