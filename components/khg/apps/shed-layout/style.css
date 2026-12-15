@@ -1,0 +1,71 @@
+/*
+ * Shed A, B, C full layout – the <style> block of reference/khg-apps/shed-layout.html, copied as it is and scoped under
+ * .khg-shed (docs/khg-apps-rules.md section 7). Light mode only: the first value of each light-dark(a, b); no
+ * color-scheme. Changed, and nothing else:
+ *   - :root / body  → .khg-shed
+ *   - "Red Hat Text" / "Red Hat Display" → var(--font-red-hat-text) / var(--font-red-hat-display) (next/font names, same fonts)
+ *   - bare element selectors carry :not(.khg-tbl *) so they do not restyle the dashboard's shared table in the
+ *     "All blocks" slot (CLAUDE.md: one shared table)
+ *   - first block below: gives back the browser defaults the source relies on and the dashboard's reset takes away
+ */
+
+/* browser defaults the source relies on (the dashboard's CSS reset removes them) */
+.khg-shed p:not(.khg-tbl *){margin:1em 0}
+.khg-shed ul:not(.khg-tbl *){list-style:disc}
+.khg-shed ol:not(.khg-tbl *){list-style:decimal}
+.khg-shed h1:not(.khg-tbl *),.khg-shed h2:not(.khg-tbl *),.khg-shed h3:not(.khg-tbl *){font-weight:bold}
+
+/* ===== source <style>, scoped ===== */
+.khg-shed{--bg:#f4f6fb;--panel:#fff;--ink:#0e1530;--mute:#4f5872;--line:#d6dbe8;--band:#0b1f4b;--acc:#e0115f;--accs:#fde7ef;--ok:#0f6e56;--oks:#e3f4ee;--wait:#8a5a00}
+.khg-shed *:not(.khg-tbl *){box-sizing:border-box;min-width:0}
+.khg-shed{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--font-red-hat-text),system-ui,sans-serif;overflow-x:clip}
+.khg-shed h1:not(.khg-tbl *),.khg-shed h2:not(.khg-tbl *),.khg-shed h3:not(.khg-tbl *){font-family:var(--font-red-hat-display),system-ui,sans-serif;line-height:1.15;margin:0}
+.khg-shed h1:not(.khg-tbl *){font-size:clamp(26px,4.4vw,40px)}.khg-shed h2:not(.khg-tbl *){font-size:clamp(22px,3vw,28px);margin-bottom:12px}.khg-shed h3:not(.khg-tbl *){font-size:18px;margin-bottom:6px}
+.khg-shed .wrap{max-width:1500px;margin:0 auto;padding:0 16px}
+.khg-shed header:not(.khg-tbl *){background:var(--band);color:#fff;padding:22px 0 18px}
+.khg-shed header:not(.khg-tbl *) p{color:#c9d3f0;max-width:80ch;margin:8px 0 0}
+.khg-shed .rev{display:inline-block;background:#e0115f;color:#fff;font-weight:600;font-size:13px;padding:2px 10px;border-radius:99px;margin-bottom:8px}
+.khg-shed section:not(.khg-tbl *){padding:24px 0;border-bottom:1px solid var(--line)}
+.khg-shed .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}
+.khg-shed button:not(.khg-tbl *){font:600 15px var(--font-red-hat-text),sans-serif;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.khg-shed button[aria-pressed=false]:not(.khg-tbl *){opacity:.5}
+.khg-shed button:focus-visible:not(.khg-tbl *){outline:2px solid var(--acc);outline-offset:2px}
+.khg-shed .canvas{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:auto;max-height:82vh;touch-action:pan-x pan-y}
+.khg-shed #plan{display:block;width:1400px;height:auto}
+.khg-shed .leg{font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:6px 16px;margin:10px 0 0}
+.khg-shed .leg i{display:inline-block;width:16px;height:11px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.khg-shed #info{position:sticky;bottom:10px;margin-top:10px;background:var(--panel);border:2px solid var(--acc);border-radius:12px;padding:12px 14px;display:none}
+.khg-shed #info.on{display:block}
+.khg-shed #info b{font-family:var(--font-red-hat-display),sans-serif;font-size:18px}
+.khg-shed #info .meta{color:var(--mute);font-size:14px}
+.khg-shed .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:14px}
+.khg-shed .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.khg-shed .card ul,.khg-shed .card ol{margin:6px 0 0;padding-left:20px}.khg-shed .card li{margin:5px 0}
+.khg-shed table:not(.khg-tbl *){border-collapse:collapse;width:100%;background:var(--panel);font-size:14px}
+.khg-shed th:not(.khg-tbl *),.khg-shed td:not(.khg-tbl *){text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.khg-shed th:not(.khg-tbl *){font-weight:600;background:#eef1f8;position:sticky;top:0}
+.khg-shed tr[data-id]:not(.khg-tbl *){cursor:pointer}.khg-shed tr.sel:not(.khg-tbl *){background:var(--accs)}
+.khg-shed .tw{overflow:auto;max-height:70vh;border:1px solid var(--line);border-radius:12px}
+.khg-shed .k{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.khg-shed footer:not(.khg-tbl *){padding:20px 0 40px;color:var(--mute);font-size:13px}
+/* drawing */
+.khg-shed .bd{fill:#fff;stroke:#0e1530;stroke-width:.35}
+.khg-shed .gl{stroke:#9aa3bd;stroke-width:.15;stroke-dasharray:1 .8}
+.khg-shed .col{fill:#0e1530}
+.khg-shed .lbl{font:600 1.9px var(--font-red-hat-text),sans-serif;fill:#4f5872}
+.khg-shed .shed{font:700 4px var(--font-red-hat-display),sans-serif;fill:#0e1530;opacity:.85}
+.khg-shed .blk{stroke-width:.25;cursor:pointer}.khg-shed .blk:hover,.khg-shed .blk.sel{stroke-width:.6;stroke:#e0115f}
+.khg-shed .bt{font:600 1.75px var(--font-red-hat-text),sans-serif;fill:#0e1530;pointer-events:none}
+.khg-shed .m{fill:#cfe0ff;stroke:#2f5bd3}
+.khg-shed .s{fill:#eceef3;stroke:#4f5872}
+.khg-shed .c{fill:#fde7ef;stroke:#e0115f}
+.khg-shed .n{fill:#e3f4ee;stroke:#0f6e56;stroke-dasharray:1 .6}
+.khg-shed .x{fill:#e0115f;fill-opacity:.12;stroke:#e0115f;stroke-dasharray:1.2 .8}
+.khg-shed .p{fill:#fff2d6;stroke:#8a5a00}
+.khg-shed .ccv{stroke:#e0115f;stroke-width:.7;fill:none}
+.khg-shed .crn{stroke:#8a5a00;stroke-opacity:.55;stroke-width:.2;stroke-dasharray:2 1;fill:none}
+.khg-shed .ct{font:600 1.7px var(--font-red-hat-text),sans-serif;fill:#8a5a00}
+.khg-shed .gate{fill:#8a5a00}.khg-shed .gate.new{fill:none;stroke:#8a5a00;stroke-width:.35;stroke-dasharray:.8 .5}
+.khg-shed .rail{stroke:#8a5a00;stroke-width:.3}
+.khg-shed .hide-m .m,.khg-shed .hide-m .m+text{display:none}
+@media(prefers-reduced-motion:reduce){.khg-shed *{scroll-behavior:auto!important}}
