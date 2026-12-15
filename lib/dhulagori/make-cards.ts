@@ -4,7 +4,8 @@
 import type { PrismaClient } from "../generated/prisma/client.ts";
 import { storePpCardIssue } from "./cards.ts";
 import { loadHtPlan } from "./ht-load.ts";
-import { mirrorSheetLots, PP_HT_LOTS, type SheetLots } from "./lot-sheet.ts";
+import { mirrorSheetLots, PP_HT_LOTS, syncLotSheet, type SheetLots } from "./lot-sheet.ts";
+import { PP_SERIES } from "./club-sync.ts";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "2026-12-12T13:20:00Z" → "12-Dec-26 18:50" (IST), as the cards print a read time. */
@@ -16,6 +17,9 @@ export function istText(iso: string) {
 
 /** `d0`: first plan day; by default the plant's today. */
 export async function makePpCards(db: PrismaClient, by: string, d0?: string) {
+  // A5: the lots are read fresh from the Club & Run working sheet for every new version (MD 15-Dec-26); a failed read
+  // keeps the lots read last.
+  await syncLotSheet(db, PP_SERIES);
   const sheet = (await db.setting.findUnique({ where: { key: PP_HT_LOTS } }))?.value as SheetLots | undefined;
   const club = sheet?.readAt ? await mirrorSheetLots(db, sheet) : null;
   const ht = await loadHtPlan(new Date(), d0);
