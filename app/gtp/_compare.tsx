@@ -24,6 +24,10 @@ type Item = { value: string; count: number };
 const plain = "text-sm text-ink-2";
 const isWord = (f: FileRef) => /\.(docx|xlsx|xlsm|xlsb|xls|ods|fods|csv)$/i.test(f.name.trim()); // read by code; any other file is read by the AI (lib/gtp/read-any.ts)
 const values = (n: number) => `${n} ${n === 1 ? "value" : "values"}`;
+const answer = async (res: Response): Promise<State> => {
+  const body = await res.json().catch(() => null);
+  return res.ok ? { compare: body?.compare ?? null } : { error: body?.error || `The comparison could not be read (${res.status}).`, noTable: res.status === 503 };
+};
 
 function Compare({ recordId, files, mayWrite, table }: { recordId: string; files: FileRef[]; mayWrite: boolean; table: AutoTable }) {
   const [state, setState] = useState<State | null>(null);
@@ -32,17 +36,35 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
   const [failed, setFailed] = useState("");
   const [page, setPage] = useState<{ id: string; data: ServerDataTableProps["initial"] | null; items: Item[] } | null>(null);
 
-  const answer = async (res: Response): Promise<State> => {
-    const body = await res.json().catch(() => null);
-    return res.ok ? { compare: body?.compare ?? null } : { error: body?.error || `The comparison could not be read (${res.status}).`, noTable: res.status === 503 };
+  // Makes a comparison and shows it, or says why not.
+  const make = async (id: string) => {
+    setBusy(true);
+    setFailed("");
+    try {
+      const next = await answer(await fetch("/api/gtp/compare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recordId, fileId: id }) }));
+      if ("compare" in next) setState(next);
+      else setFailed(next.error);
+    } catch (e) {
+      setFailed((e as Error).message || "The comparison could not be made.");
+    }
+    setBusy(false);
   };
+  const run = () => make(fileId);
 
+  // No comparison yet: one is started as the window opens, for a reader who may run it (user, 15-Dec-26).
+  const auto = mayWrite ? fileId : "";
   useEffect(() => {
     const stop = new AbortController();
     fetch(`/api/gtp/compare?recordId=${encodeURIComponent(recordId)}`, { signal: stop.signal })
-      .then(async (res) => setState(await answer(res)))
+      .then(async (res) => {
+        const read = await answer(res);
+        setState(read);
+        if ("compare" in read && !read.compare && auto && !stop.signal.aborted) void make(auto);
+      })
       .catch((e) => stop.signal.aborted || setState({ error: (e as Error).message || "The comparison could not be read.", noTable: false }));
     return () => stop.abort();
+    // Read once per docket: choosing another file does not read again or start another comparison.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recordId]);
 
   const stored = state && "compare" in state ? state.compare : null;
@@ -59,28 +81,6 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
       .catch(() => stop.signal.aborted || setPage({ id: storedId, data: null, items: [] }));
     return () => stop.abort();
   }, [first, perItem, storedId]);
-
-  const run = async () => {
-    setBusy(true);
-    setFailed("");
-    try {
-      const next = await answer(await fetch("/api/gtp/compare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recordId, fileId }) }));
-      if ("compare" in next) setState(next);
-      else setFailed(next.error);
-    } catch (e) {
-      setFailed((e as Error).message || "The comparison could not be made.");
-    }
-    setBusy(false);
-  };
-
-  // No comparison yet: one is started as the window opens, for a reader who may run it (once per opening).
-  const none = state !== null && "compare" in state && !state.compare;
-  const [started, setStarted] = useState(false);
-  useEffect(() => {
-    if (!none || !mayWrite || !fileId || started) return;
-    setStarted(true);
-    void run();
-  });
 
   if (!state) {
     return (
