@@ -379,13 +379,14 @@ const cell = (text: string, extra: Partial<GTPCell> = {}): GTPCell =>
 
 /**
  * One table per item. "client": Sl. no., particulars, unit and the values that are OK to print.
- * "internal": every value with its source, the tender requirement and its status.
+ * "internal": every value with its source and the tender requirement. Never a Status column: the Real GTP has none (user, 15-Dec-26);
+ * a value with no source shows why in the Source cell.
  */
 export function toTables(items: GtpItem[], mode: "client" | "internal"): GTPTable[] {
   const internal = mode === "internal";
-  const headers = ["Sl. No.", "Particulars", "Unit", "Guaranteed Value", ...(internal ? ["Source", "Tender Requirement", "Status"] : [])];
+  const headers = ["Sl. No.", "Particulars", "Unit", "Guaranteed Value", ...(internal ? ["Source", "Tender Requirement"] : [])];
   // v1.0 layout: Sl. no. 8 %, Particulars 52 %, Unit 12 %, Guaranteed value 28 %.
-  const columnWidths = internal ? [5, 26, 8, 20, 24, 24, 16] : [8, 52, 12, 28];
+  const columnWidths = internal ? [6, 30, 8, 22, 17, 17] : [8, 52, 12, 28];
 
   return items.map((item, index) => ({
     sheetName: `Item ${index + 1}`,
@@ -406,9 +407,8 @@ export function toTables(items: GtpItem[], mode: "client" | "internal"): GTPTabl
           cell(internal || v.status === "OK" ? v.value : ""),
           ...(internal
             ? [
-                cell(v.sourceType ? `${v.sourceType}: ${v.sourceRef ?? ""}` : ""),
+                cell(v.sourceType ? `${v.sourceType}: ${v.sourceRef ?? ""}${v.flag ? ` (${v.flag})` : ""}` : v.flag ?? ""),
                 cell(v.tenderValue ? `${v.tenderValue} (${v.tenderRef})` : ""),
-                cell(v.flag ? `${v.status}: ${v.flag}` : v.status),
               ]
             : []),
         ],

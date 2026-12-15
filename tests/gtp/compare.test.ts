@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { BLANK_FORMAT_NOTE, compareGtp, flagWords, realGtpRows, sourceWords, type RealRow } from "../../lib/gtp/compare.ts";
 import { COMPARE_MIGRATION, compareInfo, runCompare, type GtpUser } from "../../lib/gtp/desk.ts";
 import { docxBlocks } from "../../lib/gtp/preview.ts";
+import { aiBlocks, looseText } from "../../lib/gtp/read-any.ts";
 import { TABLES } from "../../lib/tables/defs.ts";
 import { GTP_TABLES } from "../../lib/tables/defs-gtp.ts";
 import { mayRead } from "../../lib/tables/handlers.ts";
@@ -263,7 +264,10 @@ describe("running, storing and reading a comparison", () => {
   it("refuses a file of another docket, a file type it cannot read, a docket without a draft, a file too large and a broken file", async () => {
     expect(await runCompare(db, tech, { recordId: "d1", fileId: "9003" }, load)).toMatchObject({ ok: false, status: 404 });
     expect(await runCompare(db, tech, { recordId: "d1", fileId: "9001 OR 1=1" }, load)).toMatchObject({ ok: false, status: 400 });
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9002" }, load)).toMatchObject({ ok: false, status: 415, error: expect.stringContaining("cannot be compared yet") });
+    // A PDF (or any file that is not Word or Excel) goes to the AI reader; when it cannot read, the reader's words are shown.
+    const cannot = async () => { throw new Error("No readable text was found in this file."); };
+    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9002" }, load, cannot)).toMatchObject({ ok: false, status: 422, error: "This file could not be read. No readable text was found in this file." });
+    loaded.length = 0;
     expect(await runCompare(db, tech, { recordId: "d2", fileId: "9003" }, load)).toMatchObject({ ok: false, status: 409 });
     expect(loaded).toEqual([]); // none of these was downloaded
     expect(await runCompare(db, tech, { recordId: "d1", fileId: "9009" }, load)).toMatchObject({ ok: false, status: 413 });
@@ -306,5 +310,26 @@ describe("running, storing and reading a comparison", () => {
     expect(await runCompare(db, tech, { recordId: "d1", fileId: "9001" }, load)).toMatchObject({ ok: true, compare: { stale: false, summary: { counts: { "Only in Real": 7 } } } });
     expect((await pg.pg.query(`SELECT "runId" FROM gtp_compare ORDER BY "createdAt"`)).rows).toEqual([{ runId: "run1" }, { runId: "run2" }]);
     expect((await page("d1")).every((r) => r.result === "Only in Real")).toBe(true);
+  });
+});
+
+describe("a Real GTP read by the AI (PDF, scan, picture, .doc …)", () => {
+  it("its tables become the rows the comparison reads, each value where the AI put it", () => {
+    const blocks = aiBlocks({ tables: [{ title: "4C x 50 AB cable", rows: [
+      { description: "Rated voltage", unit: "kV", required: "1.1", offered: "1.1" },
+      { description: "Conductor material", unit: "", required: "", offered: "Aluminium" },
+    ] }, { title: "", rows: [{ description: "Drum length", unit: "m", required: "500", offered: "" }] }] });
+    expect(realGtpRows(blocks)).toEqual([
+      { product: "4C x 50 AB cable", description: "Rated voltage", unit: "kV", required: "1.1", offered: "1.1" },
+      { product: "4C x 50 AB cable", description: "Conductor material", unit: "", required: "", offered: "Aluminium" },
+      { product: "Table 2", description: "Drum length", unit: "m", required: "500", offered: "" },
+    ]);
+  });
+
+  it("an old .doc gives its text, as single bytes or as UTF-16", async () => {
+    const latin = Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from("Rated voltage 1.1 kV", "latin1"), Buffer.from([0, 0])]);
+    expect(await looseText("GTP.doc", latin)).toContain("Rated voltage 1.1 kV");
+    const wide = Buffer.concat([Buffer.from([0, 1]), Buffer.from("Conductor material Aluminium", "utf16le")]);
+    expect(await looseText("GTP.doc", wide)).toContain("Conductor material Aluminium");
   });
 });

@@ -9,7 +9,7 @@ import { TABLES } from "../../lib/tables/defs.ts";
 import { GTP_TABLES } from "../../lib/tables/defs-gtp.ts";
 import { mayRead } from "../../lib/tables/handlers.ts";
 import { defaultParams } from "../../lib/tables/params.ts";
-import { fetchFacet, fetchRows } from "../../lib/tables/query.ts";
+import { fetchRows } from "../../lib/tables/query.ts";
 import type { Db } from "../../lib/tender/sql.ts";
 import { freshDb } from "./_db.ts";
 
@@ -119,7 +119,7 @@ describe("rights and the AUTO GTP table", () => {
       items: [
         { title: "Item A", erpCode: "A1", flags: [], values: [
           { sl: "1", param: "maker", particulars: "Maker", unit: "", value, sourceType: "CONSTANT", sourceRef: "Company name", status: "OK" },
-          { sl: "2", param: "kv", particulars: "Voltage <grade>", unit: "kV", value: "1.1", sourceType: "ERP", sourceRef: "row 7", tenderValue: "1.1", tenderRef: "spec.pdf p.4", status: "FLAGGED", flag: "Check the grade" },
+          { sl: "2", param: "kv", particulars: "Voltage <grade>", unit: "kV", value: "1.1", sourceType: "ERP", sourceRef: "row 7", tenderValue: "1.1", tenderRef: "spec.pdf p.4", flag: "Check the grade" },
         ] },
         { title: "Item B", erpCode: "B1", flags: ["x"], values: [{ sl: "1", param: "len", particulars: "Drum length", unit: "m", value: "", tenderValue: "500", status: "MISSING" }] },
         { title: "Item C (nothing read)", erpCode: "C1", flags: [] },
@@ -152,17 +152,14 @@ describe("rights and the AUTO GTP table", () => {
     expect(await mayRead(def, async () => "viewer")).toBe(true);
   });
 
-  it("shows the values of the newest finished draft, in the draft's order, with source, tender requirement and status", async () => {
+  it("shows the values of the newest finished draft, in the draft's order, with source and tender requirement, never a status", async () => {
     const rows = await page("d1");
     expect(rows.map(({ n, ...r }) => (void n, r))).toEqual([
-      { item: "Item A", sl: "1", particulars: "Maker", unit: "", value: "New Maker", source: "CONSTANT: Company name", tender: "", status: "OK", flag: "" },
-      { item: "Item A", sl: "2", particulars: "Voltage <grade>", unit: "kV", value: "1.1", source: "ERP: row 7", tender: "1.1 (spec.pdf p.4)", status: "FLAGGED", flag: "Check the grade" },
-      { item: "Item B", sl: "1", particulars: "Drum length", unit: "m", value: "", source: "", tender: "500", status: "MISSING", flag: "" },
+      { item: "Item A", sl: "1", particulars: "Maker", unit: "", value: "New Maker", source: "CONSTANT: Company name", tender: "", flag: "" },
+      { item: "Item A", sl: "2", particulars: "Voltage <grade>", unit: "kV", value: "1.1", source: "ERP: row 7", tender: "1.1 (spec.pdf p.4)", flag: "Check the grade" },
+      { item: "Item B", sl: "1", particulars: "Drum length", unit: "m", value: "", source: "", tender: "500", flag: "" },
     ]);
     expect((await page("d1", { q: "drum" })).map((r) => r.particulars)).toEqual(["Drum length"]);
-    expect((await page("d1", { filters: { status: ["FLAGGED"] } })).map((r) => r.sl)).toEqual(["2"]);
-    const facet = await fetchFacet(def, "status", defaultParams(def, "FLOW", "d1"), "", 0, db.env);
-    expect(facet.options.filter((o) => o.count).map((o) => `${o.value}:${o.count}`).sort()).toEqual(["FLAGGED:1", "MISSING:1", "OK:1"]);
   });
 
   it("no finished draft, another docket's id or a draft of an odd shape: no rows, no error", async () => {

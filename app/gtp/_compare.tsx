@@ -22,7 +22,7 @@ type State = { compare: Stored | null } | { error: string; noTable: boolean };
 type Item = { value: string; count: number };
 
 const plain = "text-sm text-ink-2";
-const isWord = (f: FileRef) => /\.(docx|xlsx|xlsm|xls)$/i.test(f.name.trim()); // the files lib/gtp/desk.ts canCompareFile reads
+const isWord = (f: FileRef) => /\.(docx|xlsx|xlsm|xls)$/i.test(f.name.trim()); // read by code; any other file is read by the AI (lib/gtp/read-any.ts)
 const values = (n: number) => `${n} ${n === 1 ? "value" : "values"}`;
 
 function Compare({ recordId, files, mayWrite, table }: { recordId: string; files: FileRef[]; mayWrite: boolean; table: AutoTable }) {
@@ -115,12 +115,12 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
             </span>
           )}
           {mayWrite && (
-            <Button size="sm" variant="primary" disabled={busy || !file || !isWord(file)} onClick={run} icon={busy ? <Spinner className="size-3.5" /> : <GitCompareArrows className="size-3.5" aria-hidden />}>
+            <Button size="sm" variant="primary" disabled={busy || !file} onClick={run} icon={busy ? <Spinner className="size-3.5" /> : <GitCompareArrows className="size-3.5" aria-hidden />}>
               {busy ? "Comparing..." : stored ? "Compare again" : "Compare"}
             </Button>
           )}
         </div>
-        {file && !isWord(file) && <p className={plain}>This file type cannot be compared yet: a Word (.docx) or Excel (.xlsx, .xls) file is read. Use Preview to compare it by eye.</p>}
+        {file && !isWord(file) && mayWrite && <p className={plain}>This file is read by the AI, which takes up to a few minutes.</p>}
         {!mayWrite && <p className={plain}>You can read a comparison, but not run one: that needs the GTP right (ask the admin).</p>}
         {failed && (
           <p role="alert" className="text-sm text-bad">

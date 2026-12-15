@@ -82,7 +82,6 @@ export const GTP_TABLES = {
       text("value", "Guaranteed Value"),
       text("source", "Source"),
       text("tender", "Tender Requirement"),
-      word("status", "Status", { tones: { OK: "good", FLAGGED: "warning", MISSING: "critical" } }),
       text("flag", "Reason"),
       { key: "n", label: "n", kind: "number", format: "int", hidden: true },
     ],
@@ -91,7 +90,7 @@ export const GTP_TABLES = {
         coalesce(v.val->>'particulars', '') AS "particulars", coalesce(v.val->>'unit', '') AS "unit", coalesce(v.val->>'value', '') AS "value",
         CASE WHEN coalesce(v.val->>'sourceType', '') = '' THEN '' ELSE (v.val->>'sourceType') || ': ' || coalesce(v.val->>'sourceRef', '') END AS "source",
         CASE WHEN coalesce(v.val->>'tenderValue', '') = '' THEN '' ELSE (v.val->>'tenderValue') || coalesce(' (' || (v.val->>'tenderRef') || ')', '') END AS "tender",
-        coalesce(v.val->>'status', '') AS "status", coalesce(v.val->>'flag', '') AS "flag"
+        coalesce(v.val->>'flag', '') AS "flag"
       FROM (SELECT x."result" FROM gtp_auto_run x WHERE x."recordId" = ${key ?? ""} AND x.status = 'done' ORDER BY x."createdAt" DESC LIMIT 1) r
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(r."result"->'items') = 'array' THEN r."result"->'items' ELSE '[]'::jsonb END) WITH ORDINALITY AS i(item, ord)
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(i.item->'values') = 'array' THEN i.item->'values' ELSE '[]'::jsonb END) WITH ORDINALITY AS v(val, ord)

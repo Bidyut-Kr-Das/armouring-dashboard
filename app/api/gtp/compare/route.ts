@@ -8,7 +8,7 @@ import { prismaDb } from "@/lib/tender/sql";
 // Compare on the GTP page (app/gtp/_compare.tsx): a docket's Real GTP file against its AUTO GTP draft.
 // GET  ?recordId=  the docket's newest stored comparison (signed-in users); its rows are the shared table "gtp-compare-rows".
 // POST { recordId, fileId }  reads the file from Drive (lib/gtp/real-sheet.ts), compares and stores it (edit.gtp right). No AI, no mail.
-export const maxDuration = 60;
+export const maxDuration = 300; // a PDF or scan is read by the AI (lib/gtp/read-any.ts)
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 const broken = (error: unknown) => {
