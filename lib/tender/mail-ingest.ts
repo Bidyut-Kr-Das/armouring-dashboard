@@ -324,3 +324,18 @@ export async function runProcessOne(client: PrismaClient, threadId: string, forc
   const db = prismaDb(client), today = istToday();
   return processOne(db, threadId, { today, read: await aiReader(db, today) }, force);
 }
+
+/**
+ * Pushed mails (Puja, 15-Dec-26): the enquiry mails picked from her own mailbox by her triage rule (a mail in Sent whose To / Cc holds
+ * an entry address = triaged as an enquiry; the original client mail is the enquiry) are sent here as feed threads, then linked, read
+ * and created exactly as the Email Dashboard feed's would be. The pushed batch is the whole page; the feed position is left as it was.
+ */
+export function runMailIngestFrom(client: PrismaClient, threads: FeedThread[]): Promise<MailRunResult> {
+  g.mailRun ??= (async () => {
+    const db = prismaDb(client), today = istToday(), read = await aiReader(db, today);
+    const feed: Feed = { async page(since) { return { threads, next_since: since, more: false }; } };
+    const res = await ingestMail(db, { feed, today, read, maxAi: Number(process.env.MAIL_AI_MAX_PER_RUN) || 25 });
+    return { ...res, ...(await reconcileMailEnquiries(db, today)), ai: !!read };
+  })().finally(() => { g.mailRun = null; });
+  return g.mailRun;
+}
