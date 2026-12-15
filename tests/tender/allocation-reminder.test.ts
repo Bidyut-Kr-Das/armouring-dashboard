@@ -48,26 +48,28 @@ it("phone number normalisation", () => {
   expect(toWhatsAppNumber(null)).toBeNull();
 });
 
-it("follow-up: one docket per person, Purchase first then oldest; signed link; send run", async () => {
+it("follow-up: one docket per person with a field still empty, Purchase first then oldest; signed link; send run", async () => {
   const pg = new PGlite();
   await pg.exec(schemaSql());
   const db = pg as unknown as Db;
   await db.query(`INSERT INTO enquiry (docket_no, enquiry_date, enquiry_category) VALUES
     ('ENQ-1', '2026-11-01', 'Tender'), ('ENQ-2', '2026-12-05', 'Purchase'), ('ENQ-3', '2026-12-01', 'Purchase'), ('ENQ-4', '2026-10-01', 'Purchase')`);
-  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", status, "partyName") VALUES
-    ('a', now(), 'ENQ-1', 'PRITIKANA, TASHMITA', NULL, 'Old Tender Co'),
-    ('b', now(), 'ENQ-2', 'PRITIKANA', NULL, 'New Buyer'),
-    ('c', now(), 'ENQ-3', 'Pritikana', '', 'ABC Ltd'),
-    ('d', now(), 'ENQ-4', 'PRITIKANA', 'quoted', 'Done Co')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", status, "partyName", "contactNo") VALUES
+    ('a', now(), 'ENQ-1', 'PRITIKANA, TASHMITA', NULL, 'Old Tender Co', NULL),
+    ('b', now(), 'ENQ-2', 'PRITIKANA', NULL, 'New Buyer', NULL),
+    ('c', now(), 'ENQ-3', 'Pritikana', 'quoted', 'ABC Ltd', ' '),
+    ('d', now(), 'ENQ-4', 'PRITIKANA', 'quoted', 'Done Co', '98300')`);
+  // ENQ-4 (the oldest Purchase) has every field: not asked. Lost / Still Scope is not needed once a contract exists.
+  await db.query(`UPDATE "SmartsheetTender" SET "emailId" = 'a@b.c', "emailSubjectLine" = 'RFQ', "reverseAuctionApplicable" = 'no', "contractNo" = 'C-1' WHERE "docketNumber" = 'ENQ-4'`);
   await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('PRITIKANA', '+91 98300-00000'), ('TASHMITA', NULL) ON CONFLICT (name) DO UPDATE SET phone = excluded.phone`);
 
   const { buildFollowupText, followupMessages, readFollowups, sendFollowups, signFollowup, verifyFollowup } = await import("../../lib/tender/allocation-reminder");
   const picks = await readFollowups(db);
-  expect(picks.find((p) => p.name === "PRITIKANA")).toEqual({ name: "PRITIKANA", docket: "ENQ-3", category: "Purchase", party: "ABC Ltd", dateLabel: "01 Dec 2026", more: 2 });
+  expect(picks.find((p) => p.name === "PRITIKANA")).toEqual({ name: "PRITIKANA", docket: "ENQ-3", category: "Purchase", party: "ABC Ltd", dateLabel: "01 Dec 2026", missing: "Contact No, Email Id, Email Subject Line, Reverse Auction, Lost / Still Scope", more: 2 });
   expect(picks.find((p) => p.name === "TASHMITA")).toMatchObject({ docket: "ENQ-1", more: 0 });
   expect(buildFollowupText(picks.find((p) => p.name === "PRITIKANA")!, "https://x/f")).toBe(
     "*Follow-up needed: ENQ-3 (Purchase)*\nHi PRITIKANA, party: ABC Ltd, enquiry date: 01 Dec 2026.\n" +
-      "Please update the status and the other details here:\nhttps://x/f\n\n2 more pending after this one.",
+      "Still to fill: Contact No, Email Id, Email Subject Line, Reverse Auction, Lost / Still Scope.\nPlease fill all the fields here:\nhttps://x/f\n\n2 more pending after this one.",
   );
 
   const token = signFollowup("ENQ-3", "PRITIKANA", "s3cret", 1000);
