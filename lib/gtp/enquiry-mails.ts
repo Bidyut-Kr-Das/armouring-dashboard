@@ -14,7 +14,7 @@ export function mailFiles(rows: MailRow[]): MailFile[] {
   return rows.flatMap((row) => {
     const names = split(row.attach_names);
     return split(row.attach_links).flatMap((link, i): MailFile[] => {
-      if (link.startsWith("enquiry-mail/")) return [{ name: names[i] ?? `attachment-${i + 1}`, path: link, app: "STORE", thread_id: row.thread_id, subject: row.subject }];
+      if (/^enquiry-mail\/[a-f0-9]+\/[^/]+$/.test(link)) return [{ name: names[i] ?? `attachment-${i + 1}`, path: link, app: "STORE", thread_id: row.thread_id, subject: row.subject }];
       const id = (link.match(/\/d\/([A-Za-z0-9_-]{10,})/) ?? link.match(/[?&]id=([A-Za-z0-9_-]{10,})/))?.[1];
       return id ? [{ name: names[i] ?? `attachment-${i + 1}`, path: `/api/drive-file/${id}`, app: "EMAILS", thread_id: row.thread_id, subject: row.subject }] : [];
     });

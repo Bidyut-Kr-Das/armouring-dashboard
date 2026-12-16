@@ -389,7 +389,10 @@ export async function fetchOfficeFiles(docket: string): Promise<{ files: SourceF
           source: label,
           download: async () => {
             if (f.url && /^https?:\/\//i.test(f.url)) return downloadUrl(f.url);
-            if (f.app === "STORE") return gtpFileBytes(f.path ?? "");
+            if (f.app === "STORE") {
+              if (label !== "Enquiry dashboard") throw new Error("no link"); // another app's list may not name a file of our store
+              return gtpFileBytes(f.path ?? "");
+            }
             // The path is appended to our own base URL (which carries the key), so it must be a plain path.
             if (!f.path?.startsWith("/")) throw new Error("no link");
             // Mail attachments live in Drive and are served by the Match Emails app.
