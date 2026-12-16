@@ -32,7 +32,7 @@ export function StageTabs({ plant, query = "", account, pages: given }: { plant:
       <div className="flex h-12 items-center gap-1 px-3">
         <Link href="/" aria-label="Home" className="mr-3 flex shrink-0 items-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={BRAND.logo} alt="Laser Power & Infra" height={28} className="h-7 w-auto rounded-sm bg-white px-1.5 py-0.5" referrerPolicy="no-referrer" />
+          <img src={BRAND.logo} alt="Laser Power & Infra" width={32} height={32} className="size-8 rounded-md bg-white object-contain p-0.5" />
         </Link>
         <nav aria-label="Stages" className="flex min-w-0 flex-1 items-center overflow-x-auto">
           {visibleStages(plant, may).map((s) => {
