@@ -23,7 +23,7 @@ const page = (t: { label: string; path: string; abs?: boolean }): AccessPage => 
 
 /** Every page that can be granted, by section, in the order of the top bar. Kharagpur's stages hold every page. */
 export const ACCESS_SECTIONS: AccessSection[] = [
-  ...stages("kgp").map((s) => ({ key: s.key, label: s.label, pages: s.subs.map(page) })),
+  ...stages("kgp").map((s) => ({ key: s.key, label: s.label, pages: s.subs.filter((t) => !t.of).map(page) })),
   { key: "other", label: "Other pages", pages: SIDE_TABS.map(page) },
   { key: "admin", label: "Admin", pages: ADMIN },
 ];
@@ -80,6 +80,8 @@ const TABLE_PAGES: [string, string[]][] = [
   ["admin-usage", ["/admin/usage"]],
   ["tq-log-", ["/logistics"]],
   ["tq-car", ["/asset"]],
+  ["standard-csd", ["/enquiry", "/masters"]],
+  ["type-test-reports", ["/enquiry", "/masters"]],
   // The tender tables open on the desks and inside an enquiry's row; the desk pages say which one first.
   ["tq-", ["/enquiry", "/quotation", "/contract", "/masters", "/gtp"]],
 ];

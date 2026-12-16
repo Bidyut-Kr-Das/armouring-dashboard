@@ -198,7 +198,7 @@ export function MailTable({ props, mayWrite }: { props: ServerDataTableProps; ma
 // run each line also shows the item Smartsheet proposed for the same line, and whether the two agree (table tq-item-compare).
 type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null; priceExGst: number | null };
 type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; csdDocId?: string | null; preGtp?: string | null; preGtpNote?: string | null; preGtpFileId?: string | null; ddStatus: string | null; ddDocId?: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null;
-  saved?: { CSD?: SavedDrawing; DD?: SavedDrawing }; gtpDiff: string | null; csdFile: string | null; csdFileId: string | null; ddFile: string | null; ddFileId: string | null };
+  saved?: { CSD?: SavedDrawing; DD?: SavedDrawing; standard?: { code: string; url: string } }; gtpDiff: string | null; csdFile: string | null; csdFileId: string | null; ddFile: string | null; ddFileId: string | null };
 // The cells look and work as the GTP page's (app/gtp/_table.tsx; user, 16-Dec-26): its badges, small buttons with icons, progress and windows.
 const DOC_STATUS: Record<string, readonly ["good" | "warning" | "critical" | "neutral", string]> = { GENERATED: ["good", "Draft ready"], GENERATING: ["warning", "Running"], FAILED: ["critical", "Failed"], "NOT BUILT": ["neutral", "Not built"] };
 const muted = "text-xs text-ink-2";
@@ -369,7 +369,12 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
     );
   };
   if (part === "dims") return drawing("") ?? <span className={muted}>{saved ? "The saved CSD has other dimensions" : "No saved CSD of this item or specification"}</span>;
-  if (part === "plain") return drawing("&format=pictorial") ?? <span className={muted}>No saved CSD of this item or specification</span>;
+  if (part === "plain") {
+    // Laser's standard CSD of the item code (user, 16-Dec-26): it carries no dimensions
+    const std = k === "CSD" ? d.saved?.standard : undefined, own = drawing("&format=pictorial");
+    if (!own && !std) return <span className={muted}>No saved CSD of this item or specification</span>;
+    return <div className={cellBox}>{own}{std && <><ToneBadge tone="neutral">Standard CSD {std.code}</ToneBadge><Open href={std.url}>Open</Open></>}</div>;
+  }
   if (part === "real") {
     const real = existing ?? pre;
     return (

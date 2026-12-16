@@ -42,9 +42,10 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   if (!page && stage === "quotation" && tenderPage("masters", slug)) redirect(`/masters/${slug}`);
   if (!page) notFound();
   // The enquiry desk is one page, Enquiries: a docket's items, documents, PV terms and mails are in its row's dropdown (user, 15-Dec-26).
-  if (stage === "enquiry" && slug !== "enquiries") redirect("/enquiry/enquiries");
+  // Standard CSD and Type test reports are masters of their own under 1 Enquiry (user, 16-Dec-26).
+  if (stage === "enquiry" && slug !== "enquiries" && page.group !== "Standard documents") redirect("/enquiry/enquiries");
   // AI costing runs by itself in the background whenever the desk is opened (at most one batch every 10 minutes), 16-Dec-26
-  if (stage === "enquiry" || stage === "quotation")
+  if ((stage === "enquiry" && slug === "enquiries") || stage === "quotation")
     after(async () => {
       try {
         const { autoCostBatch } = await import("@/lib/tender/auto-cost");

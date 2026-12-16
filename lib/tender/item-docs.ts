@@ -11,6 +11,7 @@ import { conductorStrands } from './conductor.ts';
 import { assessLayers, specValues } from './costing/spec-consumption.ts';
 import { chooseDrum, drumGa, drumKey, drumMasters, drumSvg } from './drum-drawing.ts';
 
+import { standardCsd } from './standard/index.ts';
 import { csdKeys, findSaved, saveDrawing, type Keys, type Saved } from './drawing-library.ts';
 import { COLS, isRequired, isRequiredKind, type DocKind } from './item-docs-rules.ts';
 import { requiredSql } from './item-docs-rules.ts';
@@ -56,19 +57,24 @@ async function ddPlan(db: Db, line: Line) {
   return { name, code, od: a.od, lengthM, fit: pick.fit, note: pick.note, steel, key, keys };
 }
 
-export type SavedForLine = Partial<Record<'CSD' | 'DD', Saved>>;
+export type SavedForLine = Partial<Record<'CSD' | 'DD', Saved>> & { /** Laser's standard CSD of the line's item code (lib/tender/standard). */ standard?: { code: string; url: string } };
 /** The saved drawings that fit each line of a docket that needs one (user, 16-Dec-26), by line id. Nothing is written. */
 export async function savedForDocket(db: Db, docket: string): Promise<Record<string, SavedForLine>> {
-  if (!(await db.query('SELECT 1 FROM drawing_library LIMIT 1')).rows.length) return {};
+  const anySaved = (await db.query('SELECT 1 FROM drawing_library LIMIT 1')).rows.length > 0;
   const lines = (await db.query(
     `SELECT i.id::text, i.docket_no, i.propose_erp_item, i.party_item_name, i.std_length::text AS std_length, (${requiredSql('CSD')}) AS csd, (${requiredSql('DD')}) AS dd,
             (SELECT x.inputs FROM item_document x WHERE x.item_id = i.id AND x.kind = 'CSD' AND x.inputs IS NOT NULL ORDER BY x.id DESC LIMIT 1) AS typed
        FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no WHERE i.docket_no = $1 AND i.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY i.id`, [docket])).rows;
   const out: Record<string, SavedForLine> = {};
   for (const l of lines) {
-    const own: SavedForLine = (out[l.id] = {});
-    if (l.csd) { const p = await csdPlan(db, l, l.typed ?? {}); own.CSD = (await findSaved(db, 'CSD', p.code, p.keys)) ?? undefined; }
-    if (l.dd) { const p = await ddPlan(db, l); if (!('error' in p)) own.DD = (await findSaved(db, 'DD', p.code, p.keys)) ?? undefined; }
+    const own: SavedForLine = {};
+    if (l.csd) {
+      const p = await csdPlan(db, l, l.typed ?? {}), std = standardCsd(p.code);
+      if (std) own.standard = { code: std.code, url: std.url };
+      if (anySaved) own.CSD = (await findSaved(db, 'CSD', p.code, p.keys)) ?? undefined;
+    }
+    if (l.dd && anySaved) { const p = await ddPlan(db, l); if (!('error' in p)) own.DD = (await findSaved(db, 'DD', p.code, p.keys)) ?? undefined; }
+    if (Object.values(own).some(Boolean)) out[l.id] = own;
   }
   return out;
 }

@@ -260,7 +260,7 @@ describe("navigation (§2)", async () => {
   const { MARKETING_PAGES } = await import("../../lib/marketing/pages.ts");
   const { TABLES } = await import("../../lib/tables/defs.ts");
   it("puts Marketing before Enquiry, each page listed once", () => {
-    expect(stages("kgp").map((s) => s.key).slice(0, 2)).toEqual(["marketing", "enquiry"]);
+    expect(stages("kgp").map((s) => s.key).filter((k) => k === "marketing" || k === "enquiry")).toEqual(["marketing", "enquiry"]); // 0 Purchase and 0 Logistics came between (user, 16-Dec-26)
     expect(locate("kgp", "/marketing/tenders/12").stage?.key).toBe("marketing");
     expect(locate("kgp", "/flow/tenders").stage?.key).toBe("marketing");
     const side = sideFor("kgp", "/marketing")!.find((i) => i.label === "Marketing desk")!.children!.map((i) => i.path);

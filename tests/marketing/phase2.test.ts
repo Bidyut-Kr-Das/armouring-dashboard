@@ -58,7 +58,13 @@ describe("QR line match (§5.2)", () => {
     const l = line({ category: "Type test", min_value: null });
     const typeTests = [{ certNo: "CPRI-1", expire: "2026-12-31" }, { certNo: "ERDA-2", expire: "2025-01-01" }];
     expect(matchLine(l, ev({ typeTests }), TODAY, "2026-12-31")).toMatchObject({ status: "Met", evidence: ["Type test CPRI-1"] });
-    expect(matchLine(l, ev({ typeTests }), TODAY, "2027-01-01")).toMatchObject({ status: "Not met", gap: "Type test report(s) found but none valid on 2027-01-01: CPRI-1, ERDA-2" });
+    // ERDA-2 was valid when CEA extended validity for Covid: 2 more years, only with the letter (user, 16-Dec-26)
+    expect(matchLine(l, ev({ typeTests }), TODAY, "2027-01-01")).toMatchObject({ status: "Partly", evidence: ["Type test ERDA-2"] });
+    expect(matchLine(l, ev({ typeTests }), TODAY, "2027-01-02")).toMatchObject({ status: "Not met", gap: "Type test report(s) found but none valid on 2027-01-02: CPRI-1, ERDA-2" });
+    // the tests the requirement names, against those read in the report
+    const read = [{ certNo: "CPRI-1", expire: "2026-12-31", tests: ["Hot set test"] }];
+    expect(matchLine(l, ev({ typeTests: read, testsAsked: ["Hot set test"] }), TODAY, "2026-12-31")).toMatchObject({ status: "Met", evidence: ["Type test CPRI-1: Hot set test"] });
+    expect(matchLine(l, ev({ typeTests: read, testsAsked: ["Impulse withstand test"] }), TODAY, "2026-12-31")).toMatchObject({ status: "Partly", gap: "Test not found in the valid reports read: Impulse withstand test" });
     expect(matchLine(l, ev({}), TODAY, null)).toMatchObject({ status: "Not met", gap: "No type test report found" });
   });
   it("has no formula for capacity, ISO/BIS and other lines: they stay as set by hand", () => {
