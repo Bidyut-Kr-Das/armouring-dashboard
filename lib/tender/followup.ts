@@ -14,6 +14,7 @@ import { followupMessages, noQuotation, toWhatsAppNumber, type WhatsAppNotificat
 import { MAX_TEXT } from "./enquiry-edit.ts";
 import type { MessagesClient } from "./mail-extract.ts";
 import type { Db } from "./sql.ts";
+import { logReply } from "./whatsapp-log.ts";
 
 export type Publish = (payload: WhatsAppNotification) => Promise<boolean>;
 export type Save = (actor: string, docket: string, field: "status" | "reverseAuction" | "lostStillScope", value: string) => Promise<{ success: boolean; error?: string }>;
@@ -222,10 +223,23 @@ export async function judgeReply(client: () => MessagesClient, reply: string, ct
  * update / issue = the status (and Reverse Auction, Lost / Still Scope when given) saved to the docket, the ask answered,
  * an issue told to the manager, and that person's next docket asked at once. `notify` opens the WhatsApp queue only when needed.
  */
-export async function handleReply(
-  d: Omit<Deps, "publish"> & { client: () => MessagesClient; notify: <T>(fn: (publish: Publish) => Promise<T>) => Promise<T> },
-  msg: Inbound,
-) {
+export async function handleReply(d: ReplyDeps, msg: Inbound) {
+  let read: { ask: Ask; v: Verdict } | undefined;
+  const log = (result: string, ok = true) => (read ? logReply(d.db, msg, read.ask, read.v, result, ok) : undefined);
+  try {
+    const out = await answerAsk(d, msg, (ask, v) => (read = { ask, v }));
+    await log("error" in out && out.error ? out.error : "kept" in out ? "Not saved: the earlier answer is kept" : "Saved as the docket's Status", !("error" in out));
+    return out;
+  } catch (e) {
+    await log(`Failed: ${e instanceof Error ? e.message : String(e)}`, false);
+    throw e;
+  }
+}
+
+type ReplyDeps = Omit<Deps, "publish"> & { client: () => MessagesClient; notify: <T>(fn: (publish: Publish) => Promise<T>) => Promise<T> };
+
+/** `judged` is told how the reply was read, as soon as it is. */
+async function answerAsk(d: ReplyDeps, msg: Inbound, judged: (ask: Ask, v: Verdict) => void) {
   // A re-delivered message is not read again: after an answer the next ask waits on the same phone.
   if (msg.messageId && (await d.db.query(`SELECT 1 FROM enquiry_followup WHERE reply_message_id = $1`, [msg.messageId])).rows.length) return { matched: true, duplicate: true };
   const ask = await askAnswered(d.db, msg.from, msg.docket);
@@ -237,10 +251,11 @@ export async function handleReply(
   const party = ((await d.db.query(`SELECT "partyName" AS party FROM "SmartsheetTender" WHERE "docketNumber" = $1`, [ask.docket])).rows[0]?.party as string | null) ?? null;
   const reply = msg.text.slice(0, MAX_TEXT);
   const v = await judgeReply(d.client, reply, { docket: ask.docket, party });
+  judged(ask, v);
   if (v.verdict === "no_reply" && ask.state !== "waiting" && ask.reply_text) {
     // An "ok" / "thanks" after the real answer does not replace that answer in Status.
     await d.db.query(`UPDATE enquiry_followup SET reply_at = $2, reply_message_id = $3 WHERE id = $1`, [ask.id, msg.at ?? now, msg.messageId]);
-    return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note };
+    return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note, kept: true };
   }
   // Marked as read only once its Status is saved: when the save fails, the message is sent here again and must not look read.
   const read = () => d.db.query(`UPDATE enquiry_followup SET reply_text = $2, reply_at = $3, reply_message_id = $4, verdict = $5, verdict_note = $6 WHERE id = $1`,

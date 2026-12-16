@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { Download, ExternalLink, Eye, Mail, Ruler, Sparkles } from "lucide-react";
-import { CompareSheet, type Summary } from "@/app/gtp/_compare";
-import { PreviewSheet, type AutoTable } from "@/app/gtp/_preview";
+import { CompareSheet, type Summary } from "./_gtp-compare";
+import { PreviewSheet, type AutoTable } from "./_gtp-preview";
 import { tableUrl } from "@/lib/tables/client";
 import { Button } from "@/components/ui/button";
 import { DownloadButton } from "@/components/ui/download";
@@ -199,7 +199,7 @@ export function MailTable({ props, mayWrite }: { props: ServerDataTableProps; ma
 type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null; priceExGst: number | null };
 type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; csdDocId?: string | null; preGtp?: string | null; preGtpNote?: string | null; preGtpFileId?: string | null; ddStatus: string | null; ddDocId?: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null;
   saved?: { CSD?: SavedDrawing; DD?: SavedDrawing; standard?: { code: string; url: string } }; gtpDiff: string | null; csdFile: string | null; csdFileId: string | null; ddFile: string | null; ddFileId: string | null };
-// The cells look and work as the GTP page's (app/gtp/_table.tsx; user, 16-Dec-26): its badges, small buttons with icons, progress and windows.
+// The cells look and work as the former GTP page's (user, 16-Dec-26): its badges, small buttons with icons, progress and windows.
 const DOC_STATUS: Record<string, readonly ["good" | "warning" | "critical" | "neutral", string]> = { GENERATED: ["good", "Draft ready"], GENERATING: ["warning", "Running"], FAILED: ["critical", "Failed"], "NOT BUILT": ["neutral", "Not built"] };
 const muted = "text-xs text-ink-2";
 const cellBox = "flex flex-col items-start gap-1";
@@ -223,7 +223,7 @@ const setMade = (key: string, m: Made) => { madeDocs.set(key, m); madeListeners.
 function useGtpProgress(recordId: string | null | undefined, running: boolean, done: (run: GtpRun) => void) {
   const [run, setRun] = useState<GtpRun | null>(null);
   const finish = useEffectEvent(done);
-  // While a run is in progress, ask for its progress every few seconds, as the GTP page does.
+  // While a run is in progress, ask for its progress every few seconds.
   useEffect(() => {
     if (!recordId || !running) return;
     let live = true;

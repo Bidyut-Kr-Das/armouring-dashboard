@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["192.168.1.200", "192.168.1.123"],
   // @sparticuz/chromium finds its compressed browser at run time, so the trace misses it and the card PDF fails on Vercel.
   // Keys use * for the plant: Turbopack reads "[plant]" as a character class, so "/[plant]/cards/pdf" never matched (14-Dec-26).
-  // GTP (lib/gtp): the DOCX and PDF read their templates and images from templates/gtp at run time; both routes can print a PDF.
+  // GTP (lib/gtp): the DOCX and PDF read their templates and images from templates/gtp at run time, and the route can print a PDF.
   outputFileTracingIncludes: {
     "/*/cards/pdf": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/*/cards/zip": ["./node_modules/@sparticuz/chromium/bin/**"],
@@ -16,7 +16,6 @@ const nextConfig: NextConfig = {
     "/api/enquiry/item-doc": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/enquiry/gtp-view": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/gtp/generate": ["./node_modules/@sparticuz/chromium/bin/**", "./templates/gtp/**"],
-    "/api/gtp/review": ["./node_modules/@sparticuz/chromium/bin/**", "./templates/gtp/**"],
   },
   // Club & Run is the dashboard now; the old machine dashboard is retired and its URLs land there.
   async redirects() {

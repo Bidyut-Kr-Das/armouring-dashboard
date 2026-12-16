@@ -7,9 +7,9 @@ import { Button, cn, FIELD, Spinner } from "@/components/table/ui";
 import { NotConnected } from "@/components/ui/not-connected";
 import { SettingsSheet } from "@/components/ui/sheet";
 import { tableUrl } from "@/lib/tables/client";
-import type { AutoTable } from "./_preview";
+import type { AutoTable } from "./_gtp-preview";
 
-// The Compare window of a docket on the GTP page (user, 14-Dec-26): the Real GTP file against the AUTO GTP draft, item by
+// The Compare window of a docket on the Enquiry desk (user, 14-Dec-26): the Real GTP file against the AUTO GTP draft, item by
 // item. The comparison is made and kept by POST /api/gtp/compare (lib/gtp/desk.ts runCompare, lib/gtp/compare.ts) on a
 // click here, or by itself when the window opens on a docket that has none yet (user, 15-Dec-26); this window shows the docket's newest one: how many values differ in which items, only the mismatches on the
 // shared table "gtp-compare-rows", and that everything else matches (user, 15-Dec-26). Every signed-in reader sees it;
@@ -111,7 +111,7 @@ function Compare({ recordId, files, mayWrite, table, onCompared }: { recordId: s
   }
   if ("error" in state) {
     return state.noTable ? (
-      <NotConnected message={state.error}>The rest of the GTP page does not use this table and works as before.</NotConnected>
+      <NotConnected message={state.error}>The rest of the page does not use this table and works as before.</NotConnected>
     ) : (
       <p role="alert" className={plain}>
         {state.error}

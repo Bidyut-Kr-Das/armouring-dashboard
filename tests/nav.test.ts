@@ -7,9 +7,8 @@ describe("navigation", () => {
     expect(locate("kgp", "/kgp/factory").sub?.label).toBe("Factory home");
     expect(locate("kgp", "/kgp/factory/orders/P1").stage?.key).toBe("contract");
     expect(locate("kgp", "/flow/quotations").stage?.key).toBe("quotation");
-    // GTP (merge of laser-gtp-generation, 14-Dec-26): a sub-tab of stage 2, company-wide
-    expect(locate("kgp", "/gtp")).toMatchObject({ stage: { key: "quotation" }, sub: { label: "GTP" } });
-    expect(pathOf("dhulagori", locate("dhulagori", "/gtp").sub!)).toBe("/gtp");
+    expect(pathOf("dhulagori", locate("dhulagori", "/quotation").sub!)).toBe("/quotation"); // company-wide
+    expect(locate("kgp", "/gtp").stage).toBeNull(); // the GTP page is removed (user, 16-Dec-26)
     expect(locate("kgp", "/flow").stage).toBeNull();
     expect(sideTabOf("kgp", "/flow/profit")?.label).toBe("Flow overview");
     expect(sideTabOf("kgp", "/flow/enquiries")).toBeNull();

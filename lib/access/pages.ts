@@ -16,6 +16,7 @@ const ADMIN: AccessPage[] = [
   { key: "/admin/assistant", label: "Unanswered questions", abs: true },
   { key: "/admin/users", label: "Users", abs: true },
   { key: "/admin/usage", label: "Usage log", abs: true },
+  { key: "/admin/whatsapp", label: "WhatsApp log", abs: true },
   { key: "/admin/page-status", label: "Page status", abs: true },
 ];
 
@@ -58,7 +59,7 @@ const TABLE_PAGES: [string, string[]][] = [
   ["mkt-", ["/marketing"]],
   ["dist-", ["/dist"]],
   ["flow-", FLOW],
-  ["gtp-", ["/gtp"]],
+  ["gtp-", ["/enquiry"]],
   ["khg-", ["/khg-unit"]],
   ["dp-", ["/drum-purchase"]],
   ["club-", ["/club-run"]],
@@ -79,12 +80,13 @@ const TABLE_PAGES: [string, string[]][] = [
   ["admin-users", ["/admin/users"]],
   ["admin-assistant", ["/admin/assistant"]],
   ["admin-usage", ["/admin/usage"]],
+  ["admin-whatsapp", ["/admin/whatsapp"]],
   ["tq-log-", ["/logistics"]],
   ["tq-car", ["/asset"]],
   ["standard-csd", ["/enquiry", "/masters"]],
   ["type-test-reports", ["/enquiry", "/masters"]],
   // The tender tables open on the desks and inside an enquiry's row; the desk pages say which one first.
-  ["tq-", ["/enquiry", "/quotation", "/contract", "/masters", "/gtp"]],
+  ["tq-", ["/enquiry", "/quotation", "/contract", "/masters"]],
 ];
 /** The pages a table is read on; [] = none known: developers only. */
 export const tablePages = (table: string) =>
@@ -110,7 +112,7 @@ export const isOpenPath = (pathname: string) => OPEN.some((p) => under(pathname,
 
 /** API routes that serve one page's data: checked as that page (read for GET, write otherwise). */
 const API_PAGES: [string, string][] = [
-  ["/api/gtp", "/gtp"],
+  ["/api/gtp", "/enquiry"],
   ["/api/enquiry", "/enquiry"],
   ["/api/costing-run", "/quotation"],
   ["/api/marketing", "/marketing"],
@@ -127,9 +129,9 @@ const T = (read: string[], write: string[] = []) => ({ read, write });
 const ROLE_PAGES: Record<string, { read: string[]; write: string[] }> = {
   admin: T([...WORK, ...ADMIN_KEYS], [...WORK, ...ADMIN_KEYS]),
   director: T([...WORK, "/admin/usage"], ["/dist"]),
-  costing: T(WORK, ["/quotation", "/gtp"]),
+  costing: T(WORK, ["/quotation"]),
   quotation: T(WORK, ["/quotation"]),
-  technical: T(WORK, ["/enquiry", "/gtp"]),
+  technical: T(WORK, ["/enquiry"]),
   tender: T(WORK, ["/quotation", "/marketing"]),
   enquiry: T(WORK, ["/enquiry", "/marketing"]),
   user: T(WORK, ["/enquiry"]),

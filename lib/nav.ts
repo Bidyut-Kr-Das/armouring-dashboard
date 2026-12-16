@@ -74,6 +74,7 @@ const ADMIN_SIDE: SideItem[] = [
   { label: "Unanswered questions", path: "/admin/assistant", icon: "help", abs: true },
   { label: "Users", path: "/admin/users", icon: "user-cog", abs: true },
   { label: "Usage log", path: "/admin/usage", icon: "history", abs: true },
+  { label: "WhatsApp log", path: "/admin/whatsapp", icon: "message", abs: true },
   { label: "Page status", path: "/admin/page-status", icon: "file-text", abs: true },
 ];
 
@@ -87,7 +88,7 @@ export const stages = (plant: PlantId): Stage[] => [
   { key: "purchase", label: "0 Purchase", subs: [{ label: "Purchase", path: "/purchase", abs: true, icon: "inbox" }] },
   { key: "logistics", label: "0 Logistics", subs: [{ label: "Rate chart", path: "/rate-chart", abs: true, icon: "file-text" }] },
   { key: "enquiry", label: "1 Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, { label: "Standard CSD", path: "/enquiry/standard-csd", abs: true, of: "/enquiry", icon: "layers" }, { label: "Type test reports", path: "/enquiry/type-test-reports", abs: true, of: "/enquiry", icon: "file-text" }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" }] },
-  { key: "quotation", label: "2 Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, { label: "GTP", path: "/gtp", abs: true, icon: "file-text" }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" }] },
+  { key: "quotation", label: "2 Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" }] },
   {
     key: "contract",
     label: "3 Contract",

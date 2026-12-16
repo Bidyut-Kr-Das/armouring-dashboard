@@ -527,4 +527,59 @@ export const MISC_TABLES = {
     tiebreak: Prisma.sql`"id" DESC`,
     defaultSize: 50,
   }),
+  // The WhatsApp log (lib/tender/whatsapp-log.ts), newest first. "Target price read" is target-offer.ts's reading of the same words (audit_log TARGET).
+  "admin-whatsapp": sqlDef({
+    name: "admin-whatsapp",
+    title: "WhatsApp log",
+    roles: rolesWith("edit.users"),
+    source: () => Prisma.sql`(
+      SELECT w.id::text AS id, to_char(w.at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day, w.at,
+             CASE w.direction WHEN 'sent' THEN 'Sent' ELSE 'Received' END AS direction, w.person, w.phone, w.docket, e.party_name AS party,
+             CASE WHEN w.direction = 'received' THEN 'Reply'
+                  WHEN w.text LIKE '*ESCALATED%' THEN 'Follow-up, escalated'
+                  WHEN w.text LIKE '*Follow-up needed:%(target price)*%' OR w.text LIKE 'Text not kept%Target price question%' THEN 'Target price question'
+                  WHEN w.text LIKE '*Follow-up needed:%' OR w.text LIKE 'Text not kept%' THEN 'Follow-up'
+                  WHEN w.text LIKE '*Target price%' THEN 'Target price, to manager'
+                  WHEN w.text LIKE '*Enquiry follow-up: please check*%' THEN 'Please check, to manager'
+                  WHEN w.text LIKE '*Enquiries without a quotation number%' THEN 'No quotation number, to manager'
+                  ELSE 'Other' END AS type,
+             w.text, CASE WHEN w.ok THEN 'OK' ELSE 'Failed' END AS ok, w.result,
+             CASE w.verdict WHEN 'update' THEN 'Clear status' WHEN 'no_response' THEN 'Client not reached' WHEN 'issue' THEN 'Problem or pending' WHEN 'no_reply' THEN 'No information' ELSE w.verdict END AS verdict,
+             w.ai_status AS "aiStatus", w.ai_note AS "aiNote", initcap(w.reverse_auction) AS "reverseAuction", w.lost_still_scope AS "lostStillScope", w.no_contact AS "noContact", tp.target
+      FROM whatsapp_log w
+      LEFT JOIN LATERAL (SELECT party_name FROM enquiry WHERE docket_no = w.docket) e ON true
+      LEFT JOIN LATERAL (
+        SELECT CASE WHEN jsonb_typeof(b.changes->'target') IS DISTINCT FROM 'object' THEN 'Not a target price'
+                    ELSE (b.changes->'target'->>'low') || CASE WHEN b.changes->'target'->>'high' <> b.changes->'target'->>'low' THEN ' to ' || (b.changes->'target'->>'high') ELSE '' END
+                      || CASE WHEN (b.changes->'target'->>'noUnit')::boolean THEN ', unit not stated' ELSE ' rupees, ' || replace(b.changes->'target'->>'basis', '_', ' ') END
+                      || coalesce(', ' || (b.changes->'target'->>'terms'), '') || CASE WHEN (b.changes->'target'->>'paymentTerms')::boolean THEN ', payment terms asked' ELSE '' END END AS target
+          FROM audit_log a JOIN audit_log b ON b.table_name = 'enquiry' AND b.pk = a.pk AND b.action = 'TARGET' AND b.changes->>'status' = a.id::text
+         WHERE w.direction = 'received' AND a.table_name = 'SmartsheetTender' AND a.pk = w.docket AND btrim(a.changes->'status'->>'new') = btrim(w.text)
+         ORDER BY b.id DESC LIMIT 1) tp ON true) t`,
+    columns: [
+      { key: "id", label: "Id", kind: "text", hidden: true },
+      { key: "day", label: "Day", kind: "day" },
+      { key: "at", label: "When", kind: "time" },
+      { key: "direction", label: "Sent / received", kind: "text", tones: { Sent: "neutral", Received: "accent" } },
+      { key: "person", label: "Person", kind: "text" },
+      { key: "phone", label: "Phone", kind: "text", format: "phone" },
+      { key: "docket", label: "Docket", kind: "text", copy: true },
+      { key: "party", label: "Party", kind: "text" },
+      { key: "type", label: "Type", kind: "text" },
+      { key: "text", label: "Message", kind: "text", wrap: true },
+      { key: "verdict", label: "AI: reply is", kind: "text", tones: { "Clear status": "good", "Client not reached": "warning", "Problem or pending": "critical", "No information": "neutral" } },
+      { key: "aiNote", label: "AI: why", kind: "text", wrap: true },
+      { key: "aiStatus", label: "AI: status in short", kind: "text", wrap: true },
+      { key: "target", label: "AI: target price read", kind: "text", wrap: true },
+      { key: "reverseAuction", label: "AI: reverse auction", kind: "text" },
+      { key: "lostStillScope", label: "AI: lost / still scope", kind: "text" },
+      { key: "noContact", label: "AI: no contact number", kind: "bool" },
+      { key: "ok", label: "OK / failed", kind: "text", tones: { OK: "good", Failed: "critical" } },
+      { key: "result", label: "What happened", kind: "text", wrap: true },
+    ],
+    defaultOrder: Prisma.sql`"at" DESC`,
+    defaultSort: { key: "at", dir: "desc" },
+    tiebreak: Prisma.sql`"id" DESC`,
+    defaultSize: 50,
+  }),
 } satisfies Record<string, TableDef>;
