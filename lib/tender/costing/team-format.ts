@@ -38,7 +38,7 @@ function pcts(it: Item) {
   return { extra: p.extra ?? 0, mfg: p.mfg, prof: p.profit + n(it.va_pct), intt: n(it.intt_pct) / 100, insp: p.insp, ttr: p.ttr, gst: p.gst };
 }
 
-export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer: Buffer; notes: string[] }> {
+export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer: Buffer; notes: string[]; itemNotes: string[][]; docketNotes: string[] }> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.readFile(TEMPLATE);
   const auto = wb.getWorksheet(AUTO)!, s1 = wb.getWorksheet("Sheet1")!;
@@ -83,7 +83,7 @@ export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer:
     const [name, code] = (it.erp_item ?? "").split("@");
     const set = (col: string, v: ExcelJS.CellValue, fmt?: string) => { const cell = row.getCell(col); cell.value = v; if (fmt) cell.numFmt = fmt; };
     const f = (formula: string) => ({ formula });
-    set("A", run.docket_no); set("B", run.rm_base_date ?? ""); set("C", (code ?? "").trim()); set("D", (name ?? "").trim());
+    set("A", run.docket_no); set("B", String(run.created_at).slice(0, 10)); // base date = the day the costing was made (Puja, 16-Dec-26) set("C", (code ?? "").trim()); set("D", (name ?? "").trim());
     set("E", f(`ROUND((CS${r}+CU${r}+CW${r}+CY${r}),-1)`), MONEY);
     set("F", n(it.freight), MONEY);
     set("G", f(`ROUNDUP((E${r}+F${r}),0)`), MONEY);
@@ -121,7 +121,7 @@ export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer:
   run.items.forEach((it, i) => {
     const r = 2 + i, row = s1.getRow(r), p = pcts(it);
     const [name, code] = (it.erp_item ?? "").split("@");
-    row.getCell("A").value = run.docket_no; row.getCell("B").value = run.rm_base_date ?? ""; row.getCell("C").value = (code ?? "").trim(); row.getCell("D").value = (name ?? "").trim();
+    row.getCell("A").value = run.docket_no; row.getCell("B").value = String(run.created_at).slice(0, 10); row.getCell("C").value = (code ?? "").trim(); row.getCell("D").value = (name ?? "").trim();
     for (const [c, kg] of placed[i]) {
       const g = cols.find((x) => x.col === c)!;
       const b = blocks.find((x) => layerKey(x.layer) === layerKey(g.group)) ?? blocks.find((x) => layerKey(g.group).includes(layerKey(x.layer)) || layerKey(x.layer).includes(layerKey(g.group)));
@@ -148,5 +148,8 @@ export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer:
   nt.getColumn(1).width = 160;
   nt.addRow(["AI costing in the costing team's format. Draft for the costing team's review; nothing here changes the source sheets."]);
   for (const line of notes) nt.addRow([line]);
-  return { buffer: Buffer.from(await wb.xlsx.writeBuffer()), notes };
+  // notes per line (shown beside the line, Puja 16-Dec-26) and the docket's own
+  const itemNotes = run.items.map((it) => notes.filter((x) => x.startsWith(`${it.it_code}: `)).map((x) => x.slice(it.it_code.length + 2)));
+  const docketNotes = notes.filter((x) => !run.items.some((it) => x.startsWith(`${it.it_code}: `)));
+  return { buffer: Buffer.from(await wb.xlsx.writeBuffer()), notes, itemNotes, docketNotes };
 }
