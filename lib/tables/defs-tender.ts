@@ -180,6 +180,9 @@ const drawingIn = (re: string) => `e.docket_no IN (SELECT a.docket_no FROM attac
 const madeIn = (kind: "CSD" | "DD") => `e.docket_no IN (SELECT x.docket_no FROM item_document x WHERE x.kind = '${kind}' AND x.status = 'GENERATED')`;
 const words = (test: string, yes: string, no: string) => `(CASE WHEN ${test} THEN '${yes}' ELSE '${no}' END)`;
 const CSD_FILE = "(\\mcsd\\M|cross[ ._-]?section)", DD_FILE = "drum";
+/** The files behind "Available" in the Real columns, per docket as JSON [{id, name}], newest first: the docket row links them (Puja, 16-Dec-26). */
+const filesOf = (re: string) => `(SELECT a.docket_no, json_agg(json_build_object('id', a.id::text, 'name', a.filename) ORDER BY a.uploaded_at DESC, a.id DESC)::text AS files FROM attachment a WHERE a.filename ~* '${re}' GROUP BY 1)`;
+const GTP_FILES = `(SELECT "docketNumber" AS docket_no, json_agg(json_build_object('id', "id", 'name', "name") ORDER BY "name")::text AS files FROM gtp_smartsheet_file GROUP BY 1)`;
 export const DOC_STATES = {
   realGtp: words(`e.docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file) OR e.smartsheet_docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file)`, "Available", "Not available"),
   compareGtp: words(`e.docket_no IN (SELECT gd."docketNumber" FROM gtp_compare gc JOIN gtp_docket gd ON gd."id" = gc."recordId")`, "Compared", "Not compared"),
@@ -250,6 +253,7 @@ export const TENDER_TABLES = {
              ${Prisma.raw(DOC_STATES.realGtp)} AS "realGtp", ${Prisma.raw(DOC_STATES.compareGtp)} AS "compareGtp",
              ${Prisma.raw(DOC_STATES.csdDims)} AS "csdDims", ${Prisma.raw(DOC_STATES.csdDims)} AS "csdPlain", ${Prisma.raw(DOC_STATES.realCsd)} AS "realCsd", ${Prisma.raw(DOC_STATES.compareCsd)} AS "compareCsd",
              ${Prisma.raw(DOC_STATES.realDd)} AS "realDd", ${Prisma.raw(DOC_STATES.compareDd)} AS "compareDd",
+             coalesce(rg.files, rt.files) AS "realGtpFiles", rc.files AS "realCsdFiles", rd.files AS "realDdFiles",
              coalesce(nullif(btrim(e.smartsheet_docket_no), ''),
                (SELECT a.docket_no FROM enquiry a WHERE a.smartsheet_docket_no = btrim(e.docket_no) AND a.deleted_at IS NULL LIMIT 1)) AS "parallelDocket",
              -- costing comparison (Puja, 15-Dec-26): the AI sheet, the costing team's sheet ("Cost" upload) and the differences with reasons
@@ -264,6 +268,10 @@ export const TENDER_TABLES = {
                   WHEN abs(cc.max_diff_pct) <= 0.03 THEN 'Within 3%' ELSE 'Over 3%' END AS "costingGap"
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
       LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
+      LEFT JOIN ${Prisma.raw(GTP_FILES)} rg ON rg.docket_no = e.docket_no
+      LEFT JOIN ${Prisma.raw(GTP_FILES)} rt ON rt.docket_no = e.smartsheet_docket_no
+      LEFT JOIN ${Prisma.raw(filesOf(CSD_FILE))} rc ON rc.docket_no = e.docket_no
+      LEFT JOIN ${Prisma.raw(filesOf(DD_FILE))} rd ON rd.docket_no = e.docket_no
       LEFT JOIN LATERAL (
         SELECT string_agg(coalesce(nullif(btrim(i.propose_erp_item), ''), nullif(btrim(i.party_item_name), ''), '-'), '; ' ORDER BY i.id) AS "items",
                string_agg(coalesce(trim(to_char(i.qty, 'FM999999990.###')) || coalesce(' ' || nullif(btrim(i.unit), ''), ''), '-'), '; ' ORDER BY i.id) AS "qtys",
@@ -313,6 +321,7 @@ export const TENDER_TABLES = {
       text("lineOfferBasis", "Offer basis", { array: true, tones: { FIRM: "neutral", VARIABLE: "accent" } }),
       text("linePrice", "Draft price ex GST"),
       // Each document is one column; its header's dropdown opens Auto, Real and Compare (user, 16-Dec-26).
+      { key: "realGtpFiles", label: "Real GTP files", kind: "text", hidden: true }, { key: "realCsdFiles", label: "Real CSD files", kind: "text", hidden: true }, { key: "realDdFiles", label: "Real drum drawing files", kind: "text", hidden: true },
       text("lineGtp", "Auto GTP", { array: true, wrap: true, group: "GTP" }), text("realGtp", "Real GTP", { wrap: true, group: "GTP" }), text("compareGtp", "Compare GTP", { wrap: true, group: "GTP" }),
       text("lineCsd", "Auto CSD", { array: true, wrap: true, group: "CSD" }), text("csdDims", "CSD with dimensions", { wrap: true, group: "CSD" }), text("csdPlain", "CSD without dimensions", { wrap: true, group: "CSD" }), text("realCsd", "Real CSD", { wrap: true, group: "CSD" }), text("compareCsd", "Compare CSD", { wrap: true, group: "CSD" }),
       text("lineDd", "Auto drum drawing", { array: true, wrap: true, group: "Drum drawing" }), text("realDd", "Real drum drawing", { wrap: true, group: "Drum drawing" }), text("compareDd", "Compare drum drawing", { wrap: true, group: "Drum drawing" }),

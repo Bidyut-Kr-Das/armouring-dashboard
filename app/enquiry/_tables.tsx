@@ -216,7 +216,9 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
   const compare = useContext(GtpCompareContext);
   const [k, req, st, label] = kind;
   if (!d) return null;
-  if (d[req] !== "Required") return part === "auto" ? <span className="text-ink-2">Not required</span> : null;
+  // a real document is linked whether or not one is required on the line (Puja, 16-Dec-26)
+  const hasReal = k === "GTP" ? d.sunilFileId : k === "CSD" ? d.csdFileId : d.ddFileId;
+  if (d[req] !== "Required" && !(part === "real" && hasReal)) return part === "auto" ? <span className="text-ink-2">Not required</span> : null;
   const make = (inputs?: Record<string, string>) => start(async () => {
     const r = await fetch("/api/enquiry/item-doc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: d.id, kind: k, inputs }) });
     const j = (await r.json().catch(() => ({}))) as { note?: string; error?: string; documentId?: string; status?: string };
@@ -538,10 +540,29 @@ async function loadLines(r: Row): Promise<Row[]> {
   });
 }
 
-/** The GTP / CSD / drum drawing cells of a line row, by part; the docket row shows its own words. */
+/** The docket row's real documents: each file as a link (Puja, 16-Dec-26: "only available dikha rha h, link kyun ni h"). */
+const REAL_FILES: Record<string, [string, (id: string) => string]> = {
+  realGtp: ["realGtpFiles", (id) => `/api/gtp/real?id=${encodeURIComponent(id)}`],
+  realCsd: ["realCsdFiles", (id) => `/api/enquiry/attachment?id=${encodeURIComponent(id)}`],
+  realDd: ["realDdFiles", (id) => `/api/enquiry/attachment?id=${encodeURIComponent(id)}`],
+};
+function RealFiles({ r, column }: { r: Row; column: string }) {
+  const [key, href] = REAL_FILES[column];
+  const files = r[key] ? (JSON.parse(str(r[key])) as { id: string; name: string }[]) : [];
+  if (!files.length) return <span>{str(r[column]) || "–"}</span>;
+  return (
+    <div className="grid max-h-24 justify-items-start gap-1 overflow-y-auto">
+      {files.map((f) => (
+        <a key={f.id} href={href(f.id)} target="_blank" rel="noopener noreferrer" title={f.name} onClick={(e) => e.stopPropagation()} className={`${link} wrap-break-word`}>{f.name}</a>
+      ))}
+    </div>
+  );
+}
+
+/** The GTP / CSD / drum drawing cells of a line row, by part; the docket row shows its own words, and links to its real files. */
 const docCells: Record<string, (r: Row) => ReactNode> = Object.fromEntries(DOCS.flatMap((kind) => (Object.entries(DOC_KEYS[kind[0]]) as [DocPart, string][]).map(([part, key]) => [
   key,
-  (r: Row) => (r.__child ? <DocCell d={r.__doc as unknown as DocLine | undefined} kind={kind} part={part} /> : <span>{str(r[key]) || "–"}</span>),
+  (r: Row) => (r.__child ? <DocCell d={r.__doc as unknown as DocLine | undefined} kind={kind} part={part} /> : part === "real" ? <RealFiles r={r} column={key} /> : <span>{str(r[key]) || "–"}</span>),
 ])));
 
 /** The AI costing sheet, opened in Google Sheets only: no PDF, no download (Puja, 16-Dec-26). */

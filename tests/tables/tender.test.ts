@@ -132,10 +132,17 @@ describe("enquiry list against the database (PGlite)", () => {
         ('ENQ-4', '2026-12-04', 'Budgetary', 'Q-4'), ('ENQ-5', '2026-12-05', NULL, NULL);
       INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "attachmentUrl") VALUES
         ('1', now(), 'ENQ-1', 'ENC1.aXY=.dGFn.ZGF0YQ=='), ('2', now(), 'ENQ-2', 'https://drive.example/f'), ('3', now(), 'ENQ-3', '');`);
+    await pg.exec(`INSERT INTO gtp_smartsheet_file ("id", "docketNumber", "name") VALUES ('DRIVE-B', 'ENQ-1', 'b.docx'), ('DRIVE-A', 'ENQ-1', 'a "1".docx');
+      INSERT INTO attachment (id, docket_no, filename, storage_path) VALUES (7, 'ENQ-2', 'CSD 3C.pdf', 'x'), (8, 'ENQ-2', 'Drum.pdf', 'x'), (9, 'ENQ-2', 'BOQ.pdf', 'x');`);
     const def = TENDER_TABLES["tq-enquiries"];
     const client = { $queryRaw: async <T,>(q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows as T };
     const page = await fetchRows(def, { ...defaultParams(def, "FLOW"), sort: "docketNumber", dir: "asc" }, { client, since: new Date() });
     expect(page.rows.map((r) => r.attachment)).toEqual([ON_OFFICE_SERVER, "https://drive.example/f", null, null, null]);
+    // the Real columns carry their files, so the docket row links them (Puja, 16-Dec-26)
+    const files = (i: number, k: string) => JSON.parse(String(page.rows[i][k] ?? "null"));
+    expect(files(0, "realGtpFiles")).toEqual([{ id: "DRIVE-A", name: 'a "1".docx' }, { id: "DRIVE-B", name: "b.docx" }]);
+    expect([files(1, "realGtpFiles"), files(1, "realCsdFiles"), files(1, "realDdFiles")]).toEqual([null, [{ id: "7", name: "CSD 3C.pdf" }], [{ id: "8", name: "Drum.pdf" }]]);
+    expect(page.rows.map((r) => r.realGtp)).toEqual(["Available", "Not available", "Not available", "Not available", "Not available"]);
     expect(JSON.stringify(page.rows)).not.toContain("ENC1.");
     expect(sheetRows(def.columns, page.rows).flat().join("|")).not.toContain("ENC1.");
     // laser-tender app/page.tsx:1073-1078: Tenders 2 (Tender, Laser Tender), Purchases 1, Unclassified 2 (Budgetary, blank), With Quotation 2 (" " is none)
