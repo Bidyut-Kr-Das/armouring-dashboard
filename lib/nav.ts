@@ -86,7 +86,6 @@ export const stages = (plant: PlantId): Stage[] => [
   { key: "marketing", label: "0 Marketing", subs: [{ label: "Marketing desk", path: "/marketing", abs: true, icon: "file-text", side: marketingSide() }, flow("Tender flow", "/flow/tenders")] },
   // Purchase and Logistics (user, 16-Dec-26): their own stages before an enquiry; pages to come (logic from the user).
   { key: "purchase", label: "0 Purchase", subs: [{ label: "Purchase", path: "/purchase", abs: true, icon: "inbox" }] },
-  { key: "logistics", label: "0 Logistics", subs: [{ label: "Rate chart", path: "/rate-chart", abs: true, icon: "file-text" }] },
   { key: "enquiry", label: "1 Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, { label: "Standard CSD", path: "/enquiry/standard-csd", abs: true, of: "/enquiry", icon: "layers" }, { label: "Type test reports", path: "/enquiry/type-test-reports", abs: true, of: "/enquiry", icon: "file-text" }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" }] },
   { key: "quotation", label: "2 Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" }] },
   {
@@ -128,6 +127,7 @@ export const stages = (plant: PlantId): Stage[] => [
   { key: "nomination", label: "7 Nomination", subs: [{ label: "Cut-section", path: "/factory/samples", icon: "layers" }] },
   { key: "report", label: "8 Inspection report", subs: [{ label: "Inspection to DI", path: "/factory/di", icon: "file-text" }] },
   { key: "dispatch", label: "9 Dispatch instruction", subs: [{ label: "Logistics", path: "/logistics", abs: true, icon: "calendar", side: tenderSide("logistics") }] },
+  { key: "logistics", label: "10 Logistics", subs: [{ label: "Rate chart", path: "/rate-chart", abs: true, icon: "file-text" }] },
 ];
 
 /** Pages outside the stages, at the right end of the stage row; their sidebar is their own pages. */
