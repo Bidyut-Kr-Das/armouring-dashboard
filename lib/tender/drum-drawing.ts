@@ -55,7 +55,23 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
  * drums"): front view (flange with arbor hole, drive holes, bolts and cable-end slot) and side elevation (flanges, barrel, tie rods,
  * cable space within the freeboard), every component numbered and listed; dimensions in inch and mm; no material grade or wood type.
  */
-export function drumSvg(f: DrumFit, info: { docket: string; item: string; od: number; lengthM: number; note: string; date: string; steel?: boolean }): string {
+export function drumSvg(f: DrumFit, info: { docket: string; item: string; od: number; lengthM: number; note: string; date: string; steel?: boolean }, template?: string): string {
+  // A drum size drawn once is reused for every later docket (Puja, 16-Dec-26): only the capacity working and title change.
+  const ga = template ?? drumGa(f, !!info.steel);
+  const work: [string, string][] = [
+    ["Drum", `${f.code} - ${f.size} (F x B x T x flange thk, inch)${info.steel ? " - steel drum" : ""}`], ["Cable overall diameter (d)", `${info.od} mm`], ["Length per drum required", `${info.lengthM} m`],
+    ["Freeboard / winding efficiency", `${FREEBOARD_MM} mm / ${WINDING_EFF * 100} %`], ["Layers n = floor((F - B - 2 x 50) / 2d)", String(f.layers)],
+    ["Turns per layer m = floor(T / d)", String(f.turns)], ["Capacity = sum pi (B + d(2i+1)) m / 1000 x 0.95", `${f.capacityM} m`], ["Result", info.note],
+  ];
+  return `<div class="dd">${ga}<table class="layers"><tr><th>Capacity working</th><th>Value</th></tr>${work.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table></div>
+  <table class="title"><tr><td colspan="2"><b>GENERAL ARRANGEMENT (GA) DRAWING OF ${info.steel ? "STEEL " : ""}DRUM</b> - DRAFT for technical review (rule: DRUM_CAPACITY_STANDARD, 14-Dec-26)</td></tr>
+  <tr><td>Item</td><td>${esc(info.item)}</td></tr><tr><td>Docket</td><td>${esc(info.docket)}</td></tr><tr><td>Date</td><td>${esc(info.date)}</td></tr>
+  <tr><td colspan="2">Laser Power &amp; Infra Limited. Not to scale; dimensions in inch (mm).</td></tr></table></div>`;
+}
+
+/** The drum's own GA (views and component list), the same for every docket using this drum size. */
+export function drumGa(f: DrumFit, steel: boolean): string {
+  const info = { steel };
   const { drum } = f, F = drum.flangeIn * IN, B = drum.barrelIn * IN, T = drum.traverseIn * IN, t = drum.flangeThkIn * IN;
   const W = T + 2 * t;
   const s = Math.min(300 / F, 300 / W);
@@ -113,14 +129,8 @@ export function drumSvg(f: DrumFit, info: { docket: string; item: string; od: nu
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 520" width="760" height="520">
   <defs><marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c00"/></marker></defs>
   ${front}${side}${balloons}</svg>`;
-  const work: [string, string][] = [
-    ["Drum", `${f.code} - ${f.size} (F x B x T x flange thk, inch)${info.steel ? " - steel drum" : ""}`], ["Cable overall diameter (d)", `${info.od} mm`], ["Length per drum required", `${info.lengthM} m`],
-    ["Freeboard / winding efficiency", `${FREEBOARD_MM} mm / ${WINDING_EFF * 100} %`], ["Layers n = floor((F - B - 2 x 50) / 2d)", String(f.layers)],
-    ["Turns per layer m = floor(T / d)", String(f.turns)], ["Capacity = sum pi (B + d(2i+1)) m / 1000 x 0.95", `${f.capacityM} m`], ["Result", info.note],
-  ];
-  return `<div class="dd"><div>${svg}</div><div><table class="layers"><tr><th>No.</th><th>Component</th><th>Details</th></tr>${parts.map(([a, b], i) => `<tr><td>${i + 1}</td><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table>
-  <table class="layers"><tr><th>Capacity working</th><th>Value</th></tr>${work.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table></div>
-  <table class="title"><tr><td colspan="2"><b>GENERAL ARRANGEMENT (GA) DRAWING OF ${info.steel ? "STEEL " : ""}DRUM</b> - DRAFT for technical review (rule: DRUM_CAPACITY_STANDARD, 14-Dec-26)</td></tr>
-  <tr><td>Item</td><td>${esc(info.item)}</td></tr><tr><td>Docket</td><td>${esc(info.docket)}</td></tr><tr><td>Date</td><td>${esc(info.date)}</td></tr>
-  <tr><td colspan="2">Laser Power &amp; Infra Limited. Not to scale; dimensions in inch (mm).</td></tr></table></div>`;
+  return `<div>${svg}</div><div><table class="layers"><tr><th>No.</th><th>Component</th><th>Details</th></tr>${parts.map(([a, b], i) => `<tr><td>${i + 1}</td><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table>`;
 }
+
+/** The template key of a drum: its size (F x B x T x flange thk) and kind. */
+export const drumKey = (f: DrumFit, steel: boolean) => `${steel ? "STEEL " : ""}${f.drum.flangeIn}x${f.drum.barrelIn}x${f.drum.traverseIn}x${f.drum.flangeThkIn}`;

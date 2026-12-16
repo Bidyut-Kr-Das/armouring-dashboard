@@ -8,7 +8,7 @@ import { splitNameCode } from '../gtp/auto/parse-item.ts';
 import { startAutoRun, type AutoJob, type GtpUser } from '../gtp/desk.ts';
 import { csdSpec, csdSvg, CSD_FIELDS, type CsdInputs } from './csd.ts';
 import { assessLayers, specValues } from './costing/spec-consumption.ts';
-import { chooseDrum, drumMasters, drumSvg } from './drum-drawing.ts';
+import { chooseDrum, drumGa, drumKey, drumMasters, drumSvg } from './drum-drawing.ts';
 
 import { COLS, isRequired, isRequiredKind, type DocKind } from './item-docs-rules.ts';
 export { DOC_KINDS, isRequired, isRequiredKind, requiredSql, type DocKind } from './item-docs-rules.ts';
@@ -65,7 +65,18 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
     else {
       const pick = chooseDrum(await drumMasters(db), a.od, lengthM, { fixed, standard: std?.drum ? String(std.drum).trim() : undefined });
       if (!pick.fit) { status = 'FAILED'; note = `drum drawing not made: ${pick.note}`; }
-      else { note = `drum drawing: ${pick.note}`; content = drumSvg(pick.fit, { docket: line.docket_no, item: name, od: a.od, lengthM, note: pick.note, date: new Date().toISOString().slice(0, 10), steel: /steel/i.test(`${fixed ?? ''} ${pick.fit.code} ${pick.fit.size}`) || /^SD/i.test(pick.fit.code) }); }
+      else {
+        const steel = /steel/i.test(`${fixed ?? ''} ${pick.fit.code} ${pick.fit.size}`) || /^SD/i.test(pick.fit.code);
+        // the drum size's GA, made once and reused (Puja, 16-Dec-26)
+        const key = drumKey(pick.fit, steel);
+        let tpl: string | undefined = (await db.query(`SELECT content FROM drum_ga_template WHERE drum_key = $1`, [key])).rows[0]?.content;
+        if (!tpl) {
+          tpl = drumGa(pick.fit, steel);
+          await db.query(`INSERT INTO drum_ga_template (drum_key, drum_code, content, first_docket) VALUES ($1,$2,$3,$4) ON CONFLICT (drum_key) DO NOTHING`, [key, pick.fit.code, tpl, line.docket_no]);
+        }
+        note = `drum drawing: ${pick.note}`;
+        content = drumSvg(pick.fit, { docket: line.docket_no, item: name, od: a.od, lengthM, note: pick.note, date: new Date().toISOString().slice(0, 10), steel }, tpl);
+      }
     }
     const id = (await db.query(
       `INSERT INTO item_document (item_id, docket_no, kind, status, note, requested_by, content, file_name) VALUES ($1::bigint,$2,'DD',$3,$4,$5,$6,$7) RETURNING id::text`,
