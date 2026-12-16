@@ -75,6 +75,7 @@ const TABLE_PAGES: [string, string[]][] = [
   ["sfg-", ["/connectors"]],
   ["connectors", ["/connectors"]],
   ["deliveries", ["/logistics"]],
+  ["master-contacts", ["/contacts"]],
   ["offers-", ["/factory/offers"]],
   ["factory-", ACCESS_SECTIONS.flatMap((s) => s.pages).filter((p) => p.key.startsWith("/factory")).map((p) => p.key)],
   ["admin-users", ["/admin/users"]],

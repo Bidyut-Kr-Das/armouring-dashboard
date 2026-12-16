@@ -68,11 +68,12 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
   const cell = <Cell column={column} value={value} />;
   if (value === null || value === undefined || value === "") return cell;
   // Phone numbers stand out as badges (user, 15-Dec-26); a tap dials. Several numbers in one cell: split on , ; / or a new line.
+  // "Name: number" dials the number only, and may wrap so a long name never hides it.
   if (column.format === "phone" && typeof value === "string")
     return (
       <span className="inline-flex flex-wrap gap-1">
         {value.split(/[,;/\n]+/).map((n) => n.trim()).filter(Boolean).map((n) => (
-          <a key={n} href={`tel:${n.replace(/[^\d+]/g, "")}`} className="whitespace-nowrap rounded-md bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent-ink hover:underline">
+          <a key={n} href={`tel:${n.slice(n.lastIndexOf(":") + 1).replace(/[^\d+]/g, "")}`} className={cn("rounded-md bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent-ink hover:underline", !n.includes(":") && "whitespace-nowrap")}>
             {n}
           </a>
         ))}

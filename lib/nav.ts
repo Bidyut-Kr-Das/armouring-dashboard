@@ -136,6 +136,8 @@ export const SIDE_TABS: SubTab[] = [
   { label: "Asset", path: "/asset", abs: true, side: tenderSide("asset") },
   // EPC projects: the Invoice → Payment follow-up end of the flow (MD mail 14-Dec-26; docs/distribution-projects).
   { label: "Distribution projects", path: "/dist", abs: true, side: DIST_SIDE },
+  // WhatsApp contacts of every party, Laser, GMD and others (user, 16-Dec-26).
+  { label: "Contacts", path: "/contacts", abs: true },
   { label: "Connectors", path: "/connectors" },
 ];
 

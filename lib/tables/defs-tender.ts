@@ -186,6 +186,10 @@ const CSD_FILE = "(\\mcsd\\M|cross[ ._-]?section)", DD_FILE = "drum";
 /** The files behind "Available" in the Real columns, per docket as JSON [{id, name}], newest first: the docket row links them (Puja, 16-Dec-26). */
 const filesOf = (re: string) => `(SELECT a.docket_no, json_agg(json_build_object('id', a.id::text, 'name', a.filename) ORDER BY a.uploaded_at DESC, a.id DESC)::text AS files FROM attachment a WHERE a.filename ~* '${re}' GROUP BY 1)`;
 const GTP_FILES = `(SELECT "docketNumber" AS docket_no, json_agg(json_build_object('id', "id", 'name', "name") ORDER BY "name")::text AS files FROM gtp_smartsheet_file GROUP BY 1)`;
+/** Each party's saved contacts (master_contact) as "Name: +number", by UTIL_KEY; those marked Verify are left out (user, 16-Dec-26).
+ *  The marks a phone cell splits on are dropped from the name. */
+const PARTY_PHONES = `(SELECT ${UTIL_KEY("party_company")} AS key, array_agg(btrim(regexp_replace(contact_name, '[,;/:\\s]+', ' ', 'g')) || ': +' || whatsapp_no ORDER BY contact_name, whatsapp_no) AS phones
+         FROM master_contact WHERE match_status IS DISTINCT FROM 'Verify' GROUP BY 1)`;
 /** A pre-approved GTP's utility is the enquiry's: matched loosely, see tq-item-docs. */
 const sameUtility = (pUtil: string, eUtil: string) => `(${UTIL_KEY(pUtil)} = ${UTIL_KEY(eUtil)}
                    OR upper(btrim(${pUtil})) = upper(substring(${eUtil} FROM '\\(([^)]+)\\)'))
@@ -711,8 +715,10 @@ export const TENDER_TABLES = {
       SELECT e.quotation_no AS "quotationNo", ${ymd("e.quotation_date")} AS "quotationDate", e.docket_no AS "docket", e.party_name AS "party", e.utility,
              e.account_holder AS "accountHolder", coalesce(f.fit, 'Capacity not recorded') AS "fit", f.schedule AS "fitSchedule",
              nullif(btrim(e.enquiry_category), '') AS "enquiryType", ${ymd("e.enquiry_date")} AS "enquiryDate",
-             concat_ws(' · ', to_char(e.quotation_date, 'DD Mon YYYY'), e.docket_no) AS "quoteNote"
+             concat_ws(' · ', to_char(e.quotation_date, 'DD Mon YYYY'), e.docket_no) AS "quoteNote",
+             array_to_string(pc.phones, ', ') AS "phone", coalesce(pc.phones, '{}') AS "phoneArr"
       FROM enquiry e LEFT JOIN (${Prisma.raw(docketFitSql("(now() AT TIME ZONE 'Asia/Kolkata')::date"))}) f ON f.docket_no = e.docket_no
+      LEFT JOIN ${Prisma.raw(PARTY_PHONES)} pc ON pc.key = ${Prisma.raw(UTIL_KEY("e.party_name"))} AND pc.key <> ''
       WHERE e.deleted_at IS NULL AND coalesce(btrim(e.quotation_no), '') <> '') t`,
     // Company interest (Puja, 15-Dec-26): the same colour as the item-schedule tiles, for the docket's best-fitting schedule.
     // Quotation no., its date and the docket in one column (Puja, 15-Dec-26); the date's From / To sits in that column's filter.
@@ -720,7 +726,7 @@ export const TENDER_TABLES = {
       { key: "quoteNote", label: "Quotation date and docket", kind: "text", hidden: true },
       { ...dayCol("quotationDate", "Quotation date"), hidden: true }, { ...text("docket", "Docket", { copy: true }), hidden: true },
       text("enquiryType", "Enquiry type"), dayCol("enquiryDate", "Enquiry date"), text("party", "Party", { copy: true }),
-      text("utility", "Utility"), text("accountHolder", "Account holder"),
+      text("phone", "Phone number", { format: "phone", array: true, width: 300 }), text("utility", "Utility"), text("accountHolder", "Account holder"),
       text("fit", "Company interest", { tones: FIT_TONES, note: "fitSchedule" }), { key: "fitSchedule", label: "Schedule (interest)", kind: "text", hidden: true }],
     defaultOrder: Prisma.sql`"quotationDate" DESC NULLS LAST`,
     defaultSort: { key: "quotationDate", dir: "desc" },
@@ -957,8 +963,11 @@ export const TENDER_TABLES = {
   ]),
   "tq-log-planning": logistics("tq-log-planning", "Requisitions to plan: pending, no FO, needed by tomorrow", "planning", [
     text("company", "Company"), text("reqNo", "REQ NO"), text("reqDateText", "Requirement date"), text("urgency", "Urgency"),
-    text("loading", "Loading"), text("unloading", "Unloading"), text("trucks", "Trucks"), text("truckType", "Truck type"),
-    text("weightMt", "Approx weight (MT)"), text("items", "Items"), text("drums", "Drums"), text("diNos", "ERP DI no"),
+    text("loading", "Loading"), text("loadingAddress", "Loading full address and contact", { wrap: true, copy: true }),
+    text("unloading", "Unloading"), text("unloadingAddress", "Unloading full address and contact", { wrap: true, copy: true }),
+    text("trucks", "Trucks"), text("truckType", "Truck type"), text("dalaLengthFt", "Dala length (ft)"),
+    text("weightMt", "Approx weight (MT)"), text("items", "Items"), text("drums", "No. of drums"), text("drumType", "Drum type"),
+    text("drumSize", "Drum size"), text("weightPerDrumKg", "Weight per drum (kg)"), text("diNos", "ERP DI no"),
     text("party", "Party", { copy: true }), text("requisitionBy", "Requisition by"),
   ]),
   "tq-log-preplan": logistics("tq-log-preplan", "Inspected, DI not yet made (tentative)", "preplan", [
