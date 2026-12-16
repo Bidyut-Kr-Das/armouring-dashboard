@@ -24,7 +24,7 @@ export function RevisedOffer({ docket, offer }: { docket: string; offer: OfferVi
     <div className="grid gap-3">
       {offer && (
         <p className="text-body text-ink">
-          Rev {offer.revision}: {lakh(offer.revised)} ex GST{offer.offered ? `, against ${lakh(offer.offered)} in the costing sheet` : ""}.
+          Rev {offer.revision}: {lakh(offer.revised)} ex GST{offer.rateDate ? `, RM rates of ${offer.rateDate.split("-").reverse().join("-")}` : ""}{offer.offered ? `, against ${lakh(offer.offered)} in the costing sheet` : ""}.
           {offer.target ? ` Party's target: ${offer.target}.` : ""}
           {offer.sentAt ? ` Sent on ${offer.sentAt}.` : !offer.today ? " Made on an earlier day: make it again at today's rates before sending." : ""}
         </p>
@@ -42,7 +42,7 @@ export function RevisedOffer({ docket, offer }: { docket: string; offer: OfferVi
         {canSend && !asking && <Button variant="primary" disabled={!!busy} onClick={() => setAsking(true)}>Approve and send</Button>}
         {canSend && asking && offer?.mail && (
           <>
-            <span className="text-label text-ink">Send Rev {offer.revision} to {offer.mail.to}?</span>
+            <span className="text-label text-ink">Send Rev {offer.revision} ({lakh(offer.revised)}) to {offer.mail.to}? Check it against any offer already mailed by hand.</span>
             <Button variant="primary" loading={busy === "send"} disabled={!!busy} onClick={() => run("send", () => approveRevisedOffer(docket, offer.revision))}>Yes, send</Button>
             <Button disabled={!!busy} onClick={() => setAsking(false)}>Cancel</Button>
           </>

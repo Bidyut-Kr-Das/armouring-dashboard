@@ -9,7 +9,7 @@ import type { TeamSheet } from "../../lib/tender/costing/team-sheet.ts";
 import { readCostingRuns } from "../../lib/tender/costing/run.ts";
 import { teamFormatWorkbook } from "../../lib/tender/costing/team-format.ts";
 import { parseInbound, askAnswered } from "../../lib/tender/followup.ts";
-import { offerView, readTarget, reviseOffer, runTargetOffers, sendOffer, TARGET_HINT } from "../../lib/tender/target-offer.ts";
+import { offerView, ratesFromGrid, readTarget, reviseOffer, runTargetOffers, sendOffer, TARGET_HINT } from "../../lib/tender/target-offer.ts";
 import { schemaSql } from "./_schema.ts";
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -39,6 +39,11 @@ test("only the RM rates are revised: weights, drum and percentages as in the tea
   expect(o.rmTotal).toBeCloseTo((1271784.5 - 2835 * 31) * 4, 0);
   const none = reviseOffer(sheet, rates({}));
   expect([none.revisedTotal, none.notes.length]).toEqual([none.offeredTotal, 5]); // unknown rates are kept and named
+});
+
+test("rates straight from the sheet: newest on or before today, blanks carried forward", () => {
+  const r = ratesFromGrid([["DATE", "Alumimium", "Copper"], ["14-Dec-2026", "326", "1,186"], ["16-Dec-2026", "316", ""], ["17-Dec-2026", "1", "1"]], "2026-12-16");
+  expect([r.get("aluminium"), r.get("copper")]).toEqual([{ rate: 316, date: "2026-12-16" }, { rate: 1186, date: "2026-12-14" }]);
 });
 
 /** The team's template as a file. */

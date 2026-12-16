@@ -15,7 +15,8 @@ import { driveDownload, driveFileId, type Download } from "./costing-compare.ts"
 import { rmKey } from "./costing/compare.ts";
 import { parseTeamSheet, type TeamSheet } from "./costing/team-sheet.ts";
 import { proven, type MessagesClient } from "./mail-extract.ts";
-import { DEFAULT_RULES, DESIGN_RATE_TAB, type Mail } from "./price-move.ts";
+import { DEFAULT_RULES, DEFAULT_SOURCE, DESIGN_RATE_TAB, fetchTab, sheetId, STALE_DAYS, type Mail } from "./price-move.ts";
+import { parseSheetDate } from "./pv.ts";
 import { inTransaction, type Db } from "./sql.ts";
 
 export const TARGET_ASK = "target price";
@@ -110,15 +111,39 @@ async function teamSheet(db: Db, docket: string, download: Download): Promise<Te
   return id ? parseTeamSheet(await download(id)) : null;
 }
 
-export async function revisedOffer(db: Db, docket: string, today: string, download: Download = driveDownload): Promise<RevisedOffer | null> {
+type Rates = Map<string, { rate: number; date: string }>;
+/** Pure. DAILY RM RATES as read from the sheet: each RM's newest rate on or before today (a blank day carries the last rate forward). */
+export function ratesFromGrid(grid: unknown[][], today: string): Rates {
+  const head = (grid[0] ?? []).map((h) => String(h ?? "").trim()), di = head.indexOf("DATE"), out: Rates = new Map();
+  if (di < 0) return out;
+  for (const row of grid.slice(1)) {
+    const date = parseSheetDate(String(row[di] ?? ""));
+    if (!date || date > today) continue;
+    head.forEach((h, c) => {
+      const rate = Number(String(row[c] ?? "").replace(/[,₹\s]/g, "")), k = rmKey(h);
+      if (c === di || !k || !(rate > 0)) return;
+      const had = out.get(k);
+      if (!had || date > had.date) out.set(k, { rate, date });
+    });
+  }
+  return out;
+}
+/** Read live: the app's own copy (rm_rate) can be a day or two behind, and an offer must not go at old rates (ENQ-21975, 16-Dec-26). */
+const liveRates = async (today: string) => ratesFromGrid(await fetchTab(sheetId(DEFAULT_SOURCE.sheetUrl)!, DESIGN_RATE_TAB), today);
+
+export async function revisedOffer(db: Db, docket: string, today: string, download: Download = driveDownload, live: (today: string) => Promise<Rates> = liveRates): Promise<RevisedOffer | null> {
   const sheet = await teamSheet(db, docket, download);
   if (!sheet?.items.length) return null;
+  let why = "";
+  const now = await live(today).catch((e) => { why = e instanceof Error ? e.message : String(e); return new Map() as Rates; });
+  if (now.size) return reviseOffer(sheet, now);
   const rows = (await db.query(`SELECT DISTINCT ON (rm_name) rm_name, rate::float8 AS rate, to_char(rate_date, 'YYYY-MM-DD') AS date FROM rm_rate
       WHERE source_tab = $1 AND rate_date <= $2::date ORDER BY rm_name, rate_date DESC`, [DESIGN_RATE_TAB, today])).rows as { rm_name: string; rate: number; date: string }[];
   const rates = new Map<string, { rate: number; date: string }>();
   for (const r of rows) if (!rates.has(rmKey(r.rm_name)) || rates.get(rmKey(r.rm_name))!.date < r.date) rates.set(rmKey(r.rm_name), r);
   if (!rates.size) throw new Error("no RM rates in DAILY RM RATES");
-  return reviseOffer(sheet, rates);
+  const o = reviseOffer(sheet, rates);
+  return { ...o, notes: [`RM rates from the app's copy of ${o.rateDate ? dmy(o.rateDate) : "?"}: the Circulars sheet could not be read (${why || "no rates found"})`, ...o.notes] };
 }
 
 /** The revised offer kept as the docket's newest costing revision. The same prices as the revision already there: that one. */
@@ -250,7 +275,7 @@ export async function runTargetOffers(d: TargetDeps): Promise<TargetRun> {
 }
 
 // ── The mail, after an admin's approval ────────────────────────────────────────────────────────────────────────────────
-export interface OfferView { runId: string; revision: number; madeOn: string; today: boolean; sentAt: string | null; mail: Mail | null; problem: string | null; offered: number | null; revised: number; target: string | null }
+export interface OfferView { runId: string; revision: number; madeOn: string; today: boolean; rateDate: string | null; sentAt: string | null; mail: Mail | null; problem: string | null; offered: number | null; revised: number; target: string | null }
 const VALID_DAYS = 2; // as Puja's own final offers (ENQ-21975, 14-Dec-26)
 
 /** The docket's newest revision when it is a revised offer, with the mail exactly as it would go. */
@@ -266,7 +291,10 @@ export async function offerView(db: Db, docket: string, today: string, cc = ""):
   const emails = (s: unknown) => [...new Set(String(s ?? "").match(/[^\s@,;<>"]+@[^\s@,;<>"]+\.[a-z]{2,}/gi) ?? [])];
   const to = emails(e.email).filter((x) => !/@laserpowerinfra\.com$/i.test(x)), total = round2(items.reduce((a, i) => a + i.price * i.qty, 0)), freight = items.some((i) => i.freight > 0);
   const km = (u: string) => (/^k/i.test(u ?? "") ? "km" : u || "unit"), holder = String(e.holder ?? "").trim().replace(/\S+/g, (w: string) => w[0].toUpperCase() + w.slice(1).toLowerCase());
-  const problem = !to.length ? "no e-mail address of the party on the docket" : !e.quotation ? "no quotation number on the docket" : !holder ? "no account holder on the docket" : items.some((i) => !(i.price > 0)) ? "a line has no price" : null;
+  const rateDate = /(\d{2})-(\d{2})-(\d{4})/.exec(r.created_by)?.slice(1).reverse().join("-") ?? null;
+  const before = log.find((x) => x.action === "OFFER_SENT" && Number(x.changes.revision) !== Number(r.revision)) as { changes: { total?: number } } | undefined;
+  const problem = rateDate && Date.parse(today) - Date.parse(rateDate) > STALE_DAYS * 86_400_000 ? `its RM rates are of ${dmy(rateDate)}` : before?.changes.total && total > before.changes.total ? `it is higher than the offer already sent (Rs ${inr(before.changes.total)})`
+    : !to.length ? "no e-mail address of the party on the docket" : !e.quotation ? "no quotation number on the docket" : !holder ? "no account holder on the docket" : items.some((i) => !(i.price > 0)) ? "a line has no price" : null;
   const mail: Mail | null = problem ? null : {
     to: to.join(", "), cc: [...new Set([...emails(e.holder_contact), ...emails(cc)])].join(", "), ref: `revised-offer-${docket}-R${r.revision}`,
     subject: `${e.subject ? `Re: ${String(e.subject).replace(/^((re|fwd?)\s*:\s*)+/i, "")} - ` : ""}Revised Offer (Our Ref. ${e.quotation})`,
@@ -274,7 +302,7 @@ export async function offerView(db: Db, docket: string, today: string, cc = ""):
       items.map((i, n) => `${n + 1}. ${i.erp_item.split("@")[0]}\n   Qty ${i.qty} ${km(i.unit)} x Rs ${inr(i.price)} per ${km(i.unit)} = Rs ${inr(round2(i.price * i.qty))}`).join("\n") +
       `\n\nTotal (excluding GST): Rs ${inr(total)}\n\nTerms:\n- Prices are firm, ${freight ? "inclusive of freight" : "ex-works; freight extra at actuals"}.\n- GST extra as applicable.\n- Validity: ${VALID_DAYS} days from today.\n- All other terms remain as per our quotation ${e.quotation}.\n\nWe look forward to your valuable order.\n\nThanks & Regards,\n${holder}\nLaser Power & Infra Limited`,
   };
-  return { runId: r.id, revision: Number(r.revision), madeOn: r.made, today: r.made === today, sentAt: sent?.at ?? null, mail, problem, offered: asked?.changes.offered ?? null, revised: total, target: asked?.changes.target ? targetText(asked.changes.target) : null };
+  return { runId: r.id, revision: Number(r.revision), madeOn: r.made, today: r.made === today, rateDate, sentAt: sent?.at ?? null, mail, problem, offered: asked?.changes.offered ?? null, revised: total, target: asked?.changes.target ? targetText(asked.changes.target) : null };
 }
 
 /** Sends the mail shown, once per revision, on the day its rates were taken. Throws with the reason. */
