@@ -181,7 +181,7 @@ export function MailTable({ props, mayWrite }: { props: ServerDataTableProps; ma
 // Puja, 15-Dec-26: the Smartsheet item list is a collapsible row under its docket in the Enquiries list. During the parallel
 // run each line also shows the item Smartsheet proposed for the same line, and whether the two agree (table tq-item-compare).
 type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null; priceExGst: number | null };
-type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; csdDocId?: string | null; ddStatus: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null;
+type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; csdDocId?: string | null; preGtp?: string | null; preGtpNote?: string | null; ddStatus: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null;
   gtpDiff: string | null; csdFile: string | null; csdFileId: string | null; ddFile: string | null; ddFileId: string | null };
 const DOC_TONE: Record<string, string> = { GENERATED: "bg-good-soft text-good", GENERATING: "bg-accent-soft text-accent-ink", FAILED: "bg-critical-soft text-critical", "NOT BUILT": "bg-warning-soft text-warning" };
 const DOCS = [["GTP", "gtpRequired", "gtpStatus", "GTP"], ["CSD", "csdRequired", "csdStatus", "CSD"], ["DD", "ddRequired", "ddStatus", "Drum drawing"]] as const;
@@ -203,8 +203,10 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
   const existing = k === "GTP" ? (d.sunilFileId ? { href: `/api/gtp/real?id=${encodeURIComponent(d.sunilFileId)}`, name: d.sunilFile ?? "Sunilji's GTP" } : null)
     : k === "CSD" ? (d.csdFileId ? { href: `/api/enquiry/attachment?id=${d.csdFileId}`, name: d.csdFile ?? "CSD" } : null)
     : d.ddFileId ? { href: `/api/enquiry/attachment?id=${d.ddFileId}`, name: d.ddFile ?? "Drum drawing" } : null;
+  // no existing GTP: the same utility's pre-approved GTP stands in for the comparison (Puja, 16-Dec-26)
+  const pre = k === "GTP" && !existing && d.preGtp ? { href: d.preGtp, name: d.preGtpNote ?? "Pre-approved GTP" } : null;
   const diff = k === "GTP"
-    ? d.gtpDiff ?? (d[st] !== "GENERATED" ? "Generate the AI GTP to compare" : !existing ? "No existing GTP to compare with" : "Not compared yet: Compare on the GTP page")
+    ? d.gtpDiff ?? (d[st] !== "GENERATED" ? "Generate the AI GTP to compare" : pre ? "Compare the AI GTP (View AI GTP) with the pre-approved GTP of this utility" : !existing ? "No existing or pre-approved GTP of this utility to compare with" : "Not compared yet: Compare on the GTP page")
     : k === "CSD" ? (d[st] === "GENERATED" ? (existing ? "Compare the drawing with the existing CSD" : "No existing CSD to compare with") : null)
     : d[st] === "NOT BUILT" || !d[st] ? `No AI ${label.toLowerCase()} yet: the generator is not built, nothing to compare` : null;
   return (
@@ -218,7 +220,8 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
           <a href={`/api/enquiry/csd?doc=${d.csdDocId}&format=pictorial`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">CSD materials only</a>
         </>}
       </div>
-      <div><span className="font-medium text-ink-2">Existing </span>{existing ? <a href={existing.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{existing.name}</a> : <span className="text-ink-2">none found</span>}</div>
+      <div><span className="font-medium text-ink-2">Existing </span>{existing ? <a href={existing.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{existing.name}</a>
+        : pre ? <a href={pre.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{pre.name}</a> : <span className="text-ink-2">none found</span>}</div>
       {diff && <div className="whitespace-pre-line wrap-break-word"><span className="font-medium text-ink-2">Differences </span>{diff}</div>}
       {k === "GTP" && d.gtpStatus === "GENERATED" && d.gtpRecordId && <a href={`/api/enquiry/gtp-view?record=${encodeURIComponent(d.gtpRecordId)}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">View AI GTP</a>}
       {k === "GTP" && d.gtpStatus === "GENERATED" && <FinalGtpMail d={d} />}
