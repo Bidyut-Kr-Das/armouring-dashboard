@@ -97,7 +97,7 @@ export type ColumnDef = {
   hidden?: boolean;
   /** Another column's value shown small under this cell, also while it is edited (e.g. when a status was last updated). */
   note?: string;
-  /** Long text (party item names): shown whole, wrapping over as many lines as it needs, wider column, never scrolling inside the cell (Puja, 15-Dec-26). */
+  /** Long text (party item names): wider column, wrapped, three lines shown and the rest scrolls inside the cell; rows keep one height (user, 16-Dec-26). */
   wrap?: boolean;
   /** The column's width in px, when its custom cell needs more than the label gives (a picture and a name, a meter). */
   width?: number;
