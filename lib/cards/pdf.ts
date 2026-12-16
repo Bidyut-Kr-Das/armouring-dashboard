@@ -49,6 +49,18 @@ export const printPdf = (url: string) =>
     }
   });
 
+/** A self-contained HTML page (no scripts, no files of its own) as an A4 PDF. */
+export const htmlPdf = (html: string) =>
+  slot(async () => {
+    const page = await (await browser()).newPage();
+    try {
+      await page.setContent(html, { waitUntil: "load" });
+      return await page.pdf({ format: "A4", printBackground: true, margin: { top: "10mm", bottom: "10mm" } });
+    } finally {
+      await page.close();
+    }
+  });
+
 /** Content-Disposition for a download: ASCII name plus the exact UTF-8 name. */
 export const attachment = (name: string) => `attachment; filename="${name.replace(/[^\w.-]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 

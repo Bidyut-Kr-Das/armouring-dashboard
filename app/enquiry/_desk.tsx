@@ -9,6 +9,9 @@ import { CLEAR_EDIT } from "@/lib/tables/defs-tender";
 import { allocatedToOptions } from "@/lib/tender/enquiry-detail";
 import { readAssignedCounts } from "@/lib/tender/enquiry-edit";
 import { prismaDb } from "@/lib/tender/sql";
+import { mayWriteGtp } from "@/lib/gtp/desk";
+import { clientColumns } from "@/lib/tables/defs";
+import { GTP_TABLES } from "@/lib/tables/defs-gtp";
 import { EnquiriesReadTable, EnquiriesTable } from "./_tables";
 import { NewEnquiryForm } from "./_form";
 import { mayWriteEnquiry } from "./_access";
@@ -72,7 +75,10 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   // "Draft costing" on the rows needs the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts): the admin, who may also edit.
   const mayWrite = enquiries && mayWriteEnquiry(user);
   const below = enquiries ? <QuickFilters path={`/${stage}/${slug}`} sp={sp} picks={quick} /> : null;
-  const table = mayEditRows ? <EnquiriesTable props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} belowStats={below} /> : enquiries ? <EnquiriesReadTable props={await tableProps(options)} belowStats={below} /> : <ServerTable {...options} />;
+  // The Compare window of a line's GTP cell, as on the GTP page (app/gtp/page.tsx)
+  const diff = GTP_TABLES["gtp-compare-rows"];
+  const compare = { mayWrite: mayWriteGtp(user), table: { table: diff.name, machine: "FLOW", title: diff.title, columns: clientColumns(diff), defaultSort: diff.defaultSort, defaultSize: diff.defaultSize } };
+  const table = mayEditRows ? <EnquiriesTable compare={compare} props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} belowStats={below} /> : enquiries ? <EnquiriesReadTable compare={compare} props={await tableProps(options)} belowStats={below} /> : <ServerTable {...options} />;
   return (
     <FlowFrame>
       <FlowPage

@@ -492,7 +492,7 @@ export const TENDER_TABLES = {
              CASE WHEN g.id IS NULL THEN NULL WHEN g.status <> 'GENERATING' THEN g.status
                   WHEN r."status" = 'done' THEN 'GENERATED' WHEN r."status" = 'failed' THEN 'FAILED' ELSE 'GENERATING' END AS "gtpStatus",
              g.gtp_record_id AS "gtpRecordId", coalesce(r."message", g.note) AS "gtpNote",
-             c.status AS "csdStatus", c.id::text AS "csdDocId", d.status AS "ddStatus", d.id::text AS "ddDocId", pre.link AS "preGtp", coalesce(pre.note, CASE WHEN nullif(btrim(e.utility), '') IS NOT NULL THEN 'Never approved for ' || btrim(e.utility) END) AS "preGtpNote",
+             c.status AS "csdStatus", c.id::text AS "csdDocId", d.status AS "ddStatus", d.id::text AS "ddDocId", pre.link AS "preGtp", substring(pre.link FROM '(?:/d/|[?&]id=)([A-Za-z0-9_-]{20,})') AS "preGtpFileId", coalesce(pre.note, CASE WHEN nullif(btrim(e.utility), '') IS NOT NULL THEN 'Never approved for ' || btrim(e.utility) END) AS "preGtpNote",
              coalesce(own.docket_no, tw.docket_no) AS "sunilDocket", coalesce(own."name", tw."name") AS "sunilFile", coalesce(own."id", tw."id") AS "sunilFileId",
              -- AI document, existing document and the differences (Puja, 15-Dec-26). GTP: the newest Compare of the line's AUTO GTP with the Real GTP.
              (SELECT 'Match ' || coalesce(gc."summary"->'counts'->>'Match', '0') || ' of ' || coalesce(gc."summary"->>'rows', '0') || ' rows'
@@ -539,7 +539,7 @@ export const TENDER_TABLES = {
       text("ddStatus", "Drum drawing (AI)", { tones: { "NOT BUILT": "warning" } }),
       text("sunilDocket", "Sunilji's GTP: docket", { copy: true }), text("sunilFile", "Sunilji's GTP: file"),
       text("gtpDiff", "GTP: AI vs existing", { wrap: true }), text("csdFile", "Existing CSD"), text("ddFile", "Existing drum drawing"),
-      { key: "gtpRecordId", label: "gtpRecordId", kind: "text", hidden: true }, text("preGtp", "Pre-approved GTP (same utility)", { link: true, note: "preGtpNote" }), { key: "preGtpNote", label: "Pre-approved GTP note", kind: "text", hidden: true }, { key: "ddDocId", label: "Drum drawing document", kind: "text", hidden: true }, { key: "sunilFileId", label: "sunilFileId", kind: "text", hidden: true },
+      { key: "gtpRecordId", label: "gtpRecordId", kind: "text", hidden: true }, text("preGtp", "Pre-approved GTP (same utility)", { link: true, note: "preGtpNote" }), { key: "preGtpNote", label: "Pre-approved GTP note", kind: "text", hidden: true }, { key: "preGtpFileId", label: "Pre-approved GTP file", kind: "text", hidden: true }, { key: "ddDocId", label: "Drum drawing document", kind: "text", hidden: true }, { key: "sunilFileId", label: "sunilFileId", kind: "text", hidden: true },
       { key: "csdFileId", label: "csdFileId", kind: "text", hidden: true }, { key: "ddFileId", label: "ddFileId", kind: "text", hidden: true }],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,

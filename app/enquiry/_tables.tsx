@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
+import { CompareSheet } from "@/app/gtp/_compare";
+import type { AutoTable } from "@/app/gtp/_preview";
 import { tableUrl } from "@/lib/tables/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
@@ -10,6 +12,10 @@ import type { Row } from "@/lib/tables/shared";
 import { deskLinks } from "@/lib/flow/types";
 import { checkMailNowAction, createFromMailAction, ignoreMailAction, linkMailAction, type MailActionResponse } from "./actions";
 import { editEnquiry } from "./docket/actions";
+
+/** What the Compare window of a GTP cell needs from the server: its table, and whether the reader may run a comparison. */
+type GtpCompareProps = { table: AutoTable; mayWrite: boolean };
+const GtpCompareContext = createContext<GtpCompareProps | null>(null);
 
 const link = "font-medium text-accent-ink hover:underline";
 const str = (v: Row[string] | undefined) => (v === null || v === undefined ? "" : String(v));
@@ -21,8 +27,9 @@ const DocketLink = ({ docket }: { docket: string }) => (docket ? <Link href={des
  * Lost / Still Scope as choices ("Awarded" comes from the contract, so it is not a choice). `clear` = the choice that empties a cell.
  * `mayCost`: "Draft costing" on each row (app/page.tsx:2034-2046, the admin only there) – opens the docket's costing page, which has the run button.
  */
-export function EnquiriesTable({ props, assignees, clear, mayCost, belowStats }: { props: ServerDataTableProps; assignees: string[]; clear: string; mayCost: boolean; belowStats?: ReactNode }) {
+export function EnquiriesTable({ props, assignees, clear, mayCost, belowStats, compare }: { compare: GtpCompareProps; props: ServerDataTableProps; assignees: string[]; clear: string; mayCost: boolean; belowStats?: ReactNode }) {
   return (
+    <GtpCompareContext value={compare}>
     <ServerDataTable
       {...props}
       belowStats={belowStats}
@@ -39,6 +46,7 @@ export function EnquiriesTable({ props, assignees, clear, mayCost, belowStats }:
         },
       }}
     />
+    </GtpCompareContext>
   );
 }
 
@@ -181,7 +189,7 @@ export function MailTable({ props, mayWrite }: { props: ServerDataTableProps; ma
 // Puja, 15-Dec-26: the Smartsheet item list is a collapsible row under its docket in the Enquiries list. During the parallel
 // run each line also shows the item Smartsheet proposed for the same line, and whether the two agree (table tq-item-compare).
 type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null; priceExGst: number | null };
-type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; csdDocId?: string | null; preGtp?: string | null; preGtpNote?: string | null; ddStatus: string | null; ddDocId?: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null;
+type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; csdDocId?: string | null; preGtp?: string | null; preGtpNote?: string | null; preGtpFileId?: string | null; ddStatus: string | null; ddDocId?: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null;
   gtpDiff: string | null; csdFile: string | null; csdFileId: string | null; ddFile: string | null; ddFileId: string | null };
 const DOC_TONE: Record<string, string> = { GENERATED: "bg-good-soft text-good", GENERATING: "bg-accent-soft text-accent-ink", FAILED: "bg-critical-soft text-critical", "NOT BUILT": "bg-warning-soft text-warning" };
 const DOCS = [["GTP", "gtpRequired", "gtpStatus", "GTP"], ["CSD", "csdRequired", "csdStatus", "CSD"], ["DD", "ddRequired", "ddStatus", "Drum drawing"]] as const;
@@ -192,6 +200,7 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
   const [msg, setMsg] = useState<string | null>(null);
   // the document just made: shown at once, without waiting for the list to reload (Puja, 16-Dec-26: "no link found")
   const [made, setMade] = useState<{ id: string; status: string } | null>(null);
+  const compare = useContext(GtpCompareContext);
   const [k, req, st, label] = kind;
   if (!d) return null;
   if (d[req] !== "Required") return <span className="text-ink-2">Not required</span>;
@@ -209,9 +218,11 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
   // no existing GTP: the same utility's pre-approved GTP stands in for the comparison (Puja, 16-Dec-26)
   const pre = k === "GTP" && !existing && d.preGtp ? { href: d.preGtp, name: d.preGtpNote ?? "Pre-approved GTP" } : null;
   const diff = k === "GTP"
-    ? d.gtpDiff ?? (d[st] !== "GENERATED" ? "Generate the AI GTP to compare" : pre ? "Compare the AI GTP (View AI GTP) with the pre-approved GTP of this utility" : !existing ? (d.preGtpNote ?? "No existing or pre-approved GTP of this utility to compare with") : "Not compared yet: Compare on the GTP page")
+    ? d.gtpDiff ?? (d[st] !== "GENERATED" ? "Generate the AI GTP to compare" : pre ? "Not compared yet with the pre-approved GTP of this utility" : !existing ? (d.preGtpNote ?? "No existing or pre-approved GTP of this utility to compare with") : "Not compared yet")
     : k === "CSD" ? (d[st] === "GENERATED" ? (existing ? "Compare the drawing with the existing CSD" : "No existing CSD to compare with") : null)
     : (made?.status ?? d[st]) === "GENERATED" ? (existing ? `Compare the AI ${label.toLowerCase()} with the existing one` : `No existing ${label.toLowerCase()} to compare with`) : null;
+  const realFile = existing ? { id: d.sunilFileId!, name: existing.name } : pre && d.preGtpFileId ? { id: d.preGtpFileId, name: pre.name } : null;
+  const view = `/api/enquiry/gtp-view?record=${encodeURIComponent(d.gtpRecordId ?? "")}`;
   return (
     <div className="grid justify-items-start gap-1.5 text-label">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -228,7 +239,13 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
       <div><span className="font-medium text-ink-2">Existing </span>{existing ? <a href={existing.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{existing.name}</a>
         : pre ? <a href={pre.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{pre.name}</a> : <span className="text-ink-2">{k === "GTP" && d.preGtpNote ? d.preGtpNote : "none found"}</span>}</div>
       {diff && <div className="whitespace-pre-line wrap-break-word"><span className="font-medium text-ink-2">Differences </span>{diff}</div>}
-      {k === "GTP" && d.gtpStatus === "GENERATED" && d.gtpRecordId && <a href={`/api/enquiry/gtp-view?record=${encodeURIComponent(d.gtpRecordId)}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">View AI GTP</a>}
+      {k === "GTP" && d.gtpStatus === "GENERATED" && d.gtpRecordId && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          {compare && realFile && <CompareSheet recordId={d.gtpRecordId} docket={d.docket ?? ""} files={[realFile]} mayWrite={compare.mayWrite} table={compare.table} />}
+          <a href={view} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">View AI GTP</a>
+          <a href={`${view}&format=pdf`} className="text-accent-ink hover:underline">Download PDF</a>
+        </div>
+      )}
       {k === "GTP" && d.gtpStatus === "GENERATED" && <FinalGtpMail d={d} />}
       {k === "CSD" && <CsdFields itemId={d.id} busy={busy} onDraw={(inputs) => make(inputs)} />}
       {msg && <span className="text-ink-2">{msg}</span>}
@@ -494,6 +511,6 @@ const docketItems = (mayCost: boolean) => ({ label: "item lines and docket detai
 const DOCKET_ITEMS = docketItems(false);
 
 /** The enquiry list for those who may not edit it: the same collapsible item lines, no edits. */
-export function EnquiriesReadTable({ props, belowStats }: { props: ServerDataTableProps; belowStats?: ReactNode }) {
-  return <ServerDataTable {...props} belowStats={belowStats} expand={DOCKET_ITEMS} cells={{ ...DOCKET_CELL, ...docCells }} />;
+export function EnquiriesReadTable({ props, belowStats, compare }: { compare: GtpCompareProps; props: ServerDataTableProps; belowStats?: ReactNode }) {
+  return <GtpCompareContext value={compare}><ServerDataTable {...props} belowStats={belowStats} expand={DOCKET_ITEMS} cells={{ ...DOCKET_CELL, ...docCells }} /></GtpCompareContext>;
 }

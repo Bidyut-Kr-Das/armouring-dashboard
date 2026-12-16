@@ -245,7 +245,9 @@ describe("running, storing and reading a comparison", () => {
     file = await docx(TWO_PRODUCTS);
     pg = await freshDb();
     db = { query: (text, params) => pg.pg.query(text, params) };
-    await pg.pg.exec(seed);
+    await pg.pg.exec(seed + `
+      CREATE TABLE enquiry (docket_no text, smartsheet_docket_no text); CREATE TABLE sheet_snapshot (sheet_key text, data jsonb);
+      INSERT INTO sheet_snapshot VALUES ('PRE_APPROVED_GTP', '{"GTP ATTACHMENT": "https://drive.google.com/open?id=preApprovedFile_00001"}');`);
   }, 120_000);
 
   it("until the migration is applied both doors say so, and no file is fetched", async () => {
@@ -276,6 +278,18 @@ describe("running, storing and reading a comparison", () => {
     expect(await runCompare(db, tech, { recordId: "d1", fileId: "9009" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 413 });
     expect(await runCompare(db, tech, { recordId: "d1", fileId: "9004" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 422 });
     expect((await pg.pg.query(`SELECT count(*)::int AS n FROM gtp_compare`)).rows).toEqual([{ n: 0 }]);
+  });
+
+  it("also takes a pre-approved GTP by its exact Drive id, and the parallel docket's Real GTP", async () => {
+    const nameOf = async () => "Approved.docx";
+    const run = (fileId: string) => runCompare(db, tech, { recordId: "d1", fileId }, load, undefined, noPair, noSame, nameOf);
+    expect(await run("preApprovedFile_00001")).toMatchObject({ ok: true, compare: { fileId: "preApprovedFile_00001", fileName: "Approved.docx" } });
+    expect(await run("preApprovedFile_0000")).toMatchObject({ ok: false, status: 404 }); // only a part of the id
+    expect(await run("9003")).toMatchObject({ ok: false, status: 404 });
+    await pg.pg.exec(`INSERT INTO enquiry VALUES ('ENQ-00001-25-26', 'ENQ-00002-25-26')`);
+    expect(await run("9003")).toMatchObject({ ok: true, compare: { fileName: "GTP other.docx" } });
+    await pg.pg.exec(`DELETE FROM enquiry; DELETE FROM gtp_compare`);
+    loaded.length = 0;
   });
 
   it("stores the comparison with who ran it, and the shared table reads its rows", async () => {

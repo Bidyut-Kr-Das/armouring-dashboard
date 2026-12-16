@@ -3,7 +3,7 @@
 // every write asks for the `edit.gtp` right (the old app let any signed-in user write); a field edit takes loiNo and
 // project only (the old PATCH also took docketNumber and generationVersion); files are in private Blob, not Drive.
 // Plain SQL on a Db, and the document builder, the AI run and the mail sender are passed in, so tests need none of them.
-import { replaceRealGtpsFromSheet, type RealGtp } from "./real-sheet.ts";
+import { driveFileName, driveIdOf, replaceRealGtpsFromSheet, type RealGtp } from "./real-sheet.ts";
 import { can, onlyPath } from "../access/roles.ts";
 import type { Db } from "../tender/sql.ts";
 import { GTP_RUN_STALE_MINUTES } from "../tables/defs-gtp.ts";
@@ -178,6 +178,17 @@ export async function compareInfo(db: Db, user: GtpUser, recordId: unknown): Pro
   return { ok: true, compare: r.rows[0] ?? null };
 }
 
+/** The name of a file this docket may be compared with: its own Real GTP, its parallel docket's, or a pre-approved GTP of the
+ *  Pre-approved GTP sheet (user, 16-Dec-26). null: none of these. */
+async function comparableName(db: Db, recordId: string, fileId: string, nameOf: (fileId: string) => Promise<string>): Promise<string | null> {
+  const own = (await db.query(
+    `SELECT s."name" FROM gtp_smartsheet_file s JOIN gtp_docket d ON d."id" = $2
+      WHERE s."id" = $1 AND (s."docketNumber" = d."docketNumber" OR s."docketNumber" IN (SELECT e.smartsheet_docket_no FROM enquiry e WHERE e.docket_no = d."docketNumber"))`, [fileId, recordId])).rows[0];
+  if (own) return String(own.name ?? "");
+  const pre = await db.query(`SELECT data->>'GTP ATTACHMENT' AS "link" FROM sheet_snapshot WHERE sheet_key = 'PRE_APPROVED_GTP' AND strpos(data->>'GTP ATTACHMENT', $1) > 0`, [fileId]);
+  return pre.rows.some((r) => driveIdOf(String(r.link)) === fileId) ? nameOf(fileId) : null;
+}
+
 /**
  * Compares one Real GTP file of the docket with its newest finished draft and keeps the result. A write (it adds a row and
  * downloads a file), so it asks for the edit.gtp right. `load` reads the file from Smartsheet, or gives null when it is too large.
@@ -190,16 +201,15 @@ export async function runCompare(
   readAny: (name: string, bytes: Uint8Array) => Promise<DocxBlock[]> = readAnyGtp,
   pair: (real: string[], auto: string[]) => Promise<Record<string, string>> = pairLabels,
   same: (list: { label: string; real: string; auto: string }[]) => Promise<number[]> = sameValues,
+  nameOf: (fileId: string) => Promise<string> = driveFileName,
 ): Promise<{ ok: true; compare: GtpCompare } | Fail> {
   const no = writeBlock(user);
   if (no) return no;
   const { recordId, fileId } = body;
   if (!recordId || typeof recordId !== "string" || typeof fileId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(fileId)) return fail("Missing recordId or fileId");
   if (!(await compareTable(db))) return fail(COMPARE_NO_TABLE, 503);
-  // Only a file the daily job listed on this docket's own row.
-  const file = (await db.query(`SELECT s."name" FROM gtp_smartsheet_file s JOIN gtp_docket d ON d."docketNumber" = s."docketNumber" WHERE s."id" = $1 AND d."id" = $2`, [fileId, recordId])).rows[0];
-  if (!file) return fail("Not a Real GTP file of this docket from the last refresh.", 404);
-  const name = String(file.name ?? "");
+  const name = await comparableName(db, recordId, fileId, nameOf);
+  if (name === null) return fail("Not a Real GTP file of this docket from the last refresh.", 404);
   const run = (await db.query(`SELECT r."id", r."result" FROM gtp_auto_run r WHERE r."id" = (${NEWEST_DRAFT})`, [recordId])).rows[0];
   if (!run) return fail("This docket has no finished AUTO GTP draft yet. Run AUTO GTP first.", 409);
   const bytes = await load(fileId, DOCX_MAX_BYTES);
