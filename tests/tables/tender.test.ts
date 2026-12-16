@@ -188,7 +188,7 @@ describe("page summaries (laser-tender lib/pageSummary.ts)", () => {
     expect(new Set(cols.map((c) => c.key))).toEqual(new Set([...Object.keys(EDIT_COLUMNS), "tenderPurchase"]));
     // every fixed choice but the clearing one is a value the server check takes as it is
     for (const c of cols.filter((c) => c.key !== "tenderPurchase")) for (const v of (c.edit ?? []).filter((v) => v !== CLEAR_EDIT)) expect(checkValue(c.key as EditField, v)).toEqual({ ok: true, value: v });
-    expect(cols.filter((c) => c.editText).map((c) => c.key)).toEqual(["status", "contactNo", "emailId", "emailSubjectLine"]);
+    expect(cols.filter((c) => c.editText).map((c) => c.key)).toEqual(["contactNo", "status", "emailId", "emailSubjectLine"]);
     expect(cols.filter((c) => c.editText === "multiline").map((c) => c.key)).toEqual(["status"]);
   });
 });

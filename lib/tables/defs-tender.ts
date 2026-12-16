@@ -281,6 +281,9 @@ export const TENDER_TABLES = {
     columns: [
       // Docket number and enquiry date in one column (Puja, 15-Dec-26): the date small under the docket (and its parallel docket).
       text("docketNumber", "Docket Number / Enquiry Date", { copy: true, note: "enquiryDateShort", rangeOf: "enquiryDate" }),
+      // beside the docket (user, 16-Dec-26)
+      text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
+      text("contactNo", "Contact No", { editText: true }),
       { key: "enquiryDate", label: "Enquiry Date", kind: "day", hidden: true }, { key: "enquiryDateShort", label: "Enquiry date", kind: "text", hidden: true }, { key: "quotationDateShort", label: "Quotation date", kind: "text", hidden: true },
       text("partyName", "Party Name", { copy: true }),
       text("stage", "Stage", { tones: { Quoted: "good", "Costed, not quoted": "accent", "Not costed": "warning" } }),
@@ -293,7 +296,6 @@ export const TENDER_TABLES = {
       text("allocatedTo", "Allocated To", { edit: [], array: true }),
       text("status", "Status", { editText: "multiline", note: "statusUpdated" }), // last update, short, under the comment (Puja, 15-Dec-26)
       text("nextStep", "Next step (AI)"),
-      text("contactNo", "Contact No", { editText: true }),
       text("reverseAuction", "Reverse Auction", { edit: ["yes", "no", CLEAR_EDIT] }),
       text("tenderPurchase", "Tender / Purchase / Budgetary / Laser Tender", { edit: ["Laser Tender", "Purchase", "Tender", "Budgetary", CLEAR_EDIT] }),
       // Each item line's own fields, as columns (Puja, 15-Dec-26): the docket row shows all its lines' values (a value common to all
@@ -314,7 +316,6 @@ export const TENDER_TABLES = {
       text("costingGap", "Compare costing", { wrap: true, note: "costingDiff", group: "Costing", tones: { "Within 0.5%": "good", "Within 3%": "accent", "Over 3%": "warning", "Not read": "neutral" } }),
       { key: "costingDiff", label: "Costing differences and reasons", kind: "text", hidden: true },
       { key: "aiCostingNote", label: "AI costing revision", kind: "text", hidden: true }, { key: "teamCostingNote", label: "Team sheet uploaded", kind: "text", hidden: true },
-      text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
       text("emailId", "Email Id", { editText: true }),
       text("emailSubjectLine", "Email Subject Line", { editText: true }),
       // Item lines, attachments, price basis, RM rates and costing are shown nested under each docket (Puja, 15-Dec-26), not as columns.
