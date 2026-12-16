@@ -22,7 +22,6 @@ import { DIST_TABLES } from "./defs-dist.ts";
 import { GTP_TABLES } from "./defs-gtp.ts";
 import { CONTACT_TABLES } from "./defs-contacts.ts";
 import { LOGISTICS_TABLES } from "./defs-logistics.ts";
-import { CONTACT_TABLES } from "./defs-contacts.ts";
 
 // The whitelist. Table names, column names and SQL sources reach the database only from this file;
 // request input is only ever matched against it and bound as values.
