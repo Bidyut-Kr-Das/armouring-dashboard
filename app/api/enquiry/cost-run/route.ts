@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
-import { prismaDb } from "@/lib/tender/costing/prisma-db";
+import { prismaDb } from "@/lib/tender/sql";
 import { processPending, SPEC_COSTING_FROM } from "@/lib/tender/pending";
 import { mayWriteEnquiry } from "../../../enquiry/_access";
 
