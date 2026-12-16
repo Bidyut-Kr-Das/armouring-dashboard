@@ -434,16 +434,13 @@ function StatusHistory({ entries }: { entries: StatusEntry[] }) {
   );
 }
 
-/** The docket's own part, nested under it (Puja, 15-Dec-26): price basis, RM rates, every attachment (Smartsheet ones annexed), costing. */
+/** The docket's own part, nested under it (Puja, 15-Dec-26): every attachment (Smartsheet ones annexed), costing. Not what a column already shows: offer basis, RM rates, CVA (user, 16-Dec-26). */
 function DocketPart({ r, files, history, mayCost }: { r: Row; files: DocketFile[]; history: StatusEntry[]; mayCost: boolean }) {
   const docket = str(r.docketNumber);
   const att = str(r.attachment);
   return (
     <div className="grid gap-1 rounded-sm bg-surface px-2 py-1.5 text-label">
       <div className="flex flex-wrap gap-x-6 gap-y-1">
-        <span><span className="text-ink-2">Price basis: </span>{str(r.priceBasis) || "–"}</span>
-        <span><span className="text-ink-2">Raw materials / rate (Rs/kg): </span>{str(r.rawMaterials) || "–"}</span>
-        <span><span className="text-ink-2">CVA value: </span>{str(r.cvaValue) || "–"}</span>
         {str(r.notCostedWhy) && <span className="text-warning">Not costed yet: {str(r.notCostedWhy)}</span>}
         {mayCost && docket && <Link href={deskLinks.costing(docket)} className={link}>Draft costing<span className="sr-only"> of {docket}</span></Link>}
       </div>

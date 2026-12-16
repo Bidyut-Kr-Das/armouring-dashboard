@@ -228,7 +228,7 @@ export const TENDER_TABLES = {
              coalesce(nullif(btrim(t."proposedQty"::text), ''), il."qtys") AS "tenderQty", t."priceBasis" AS "priceBasis",
              -- an encrypted office file-server path is never sent to the page or the export (lib/tender/attachment.ts)
              CASE WHEN btrim(t."attachmentUrl") LIKE 'ENC1.%' THEN ${ON_OFFICE_SERVER} ELSE nullif(btrim(t."attachmentUrl"), '') END AS "attachment",
-             ${rmRates} AS "rawMaterials",
+             ${rmRates} AS "rawMaterials", t."aluminiumPrice" AS "aluminiumRate", t."copperTapePrice" AS "copperRate",
              -- parallel run (15-Dec-26): app docket (ENQ-<n>-<fy>-A) and Smartsheet docket of the same enquiry, shown on both rows
              CASE e.master WHEN 'dashboard' THEN 'App' ELSE 'Smartsheet' END AS "createdIn",
              -- no quotation no. = not quoted yet; no costing = not costed yet (Puja, 15-Dec-26)
@@ -316,7 +316,10 @@ export const TENDER_TABLES = {
       // No PV columns here (Puja, 15-Dec-26): a variable docket shows its lines' PV terms in its opened panel; a firm one shows none.
       text("linePartyItem", "Party item", { array: true, wrap: true }),
       text("lineQty", "Qty"),
-      text("lineErpItem", "ERP item (proposed)", { array: true, wrap: true }),
+      // laser-tender app/page.tsx:1501-1545: aluminium and copper rate, min and max, in the header (user, 16-Dec-26)
+      text("lineErpItem", "ERP item (proposed)", { array: true, wrap: true, headerRanges: [{ key: "aluminiumRate", label: "Aluminium (Rs/kg)", short: "Al" }, { key: "copperRate", label: "Copper (Rs/kg)", short: "Cu" }] }),
+      { key: "aluminiumRate", label: "Aluminium (Rs/kg)", kind: "number", hidden: true }, { key: "copperRate", label: "Copper (Rs/kg)", kind: "number", hidden: true },
+      text("rawMaterials", "Raw materials / rate (Rs/kg)", { wrap: true }), text("cvaValue", "CVA value", { wrap: true }),
       text("lineStdLength", "Std length (m)"),
       text("lineOfferBasis", "Offer basis", { array: true, tones: { FIRM: "neutral", VARIABLE: "accent" } }),
       text("linePrice", "Draft price ex GST"),
@@ -332,10 +335,9 @@ export const TENDER_TABLES = {
       { key: "aiCostingNote", label: "AI costing revision", kind: "text", hidden: true }, { key: "teamCostingNote", label: "Team sheet uploaded", kind: "text", hidden: true },
       text("emailId", "Email Id", { editText: true }),
       text("emailSubjectLine", "Email Subject Line", { editText: true }),
-      // Item lines, attachments, price basis, RM rates and costing are shown nested under each docket (Puja, 15-Dec-26), not as columns.
+      // Item lines, attachments and costing are shown nested under each docket (Puja, 15-Dec-26), not as columns.
       { key: "itemName", label: "Item Name", kind: "text", hidden: true }, { key: "tenderQty", label: "Tender Qty", kind: "text", hidden: true },
       { key: "attachment", label: "Attachment", kind: "text", hidden: true }, { key: "priceBasis", label: "Price Basis", kind: "text", hidden: true },
-      { key: "rawMaterials", label: "Raw Materials / Rate (₹/kg)", kind: "text", hidden: true }, { key: "cvaValue", label: "CVA Value", kind: "text", hidden: true },
       { key: "notCostedWhy", label: "Why not costed", kind: "text", hidden: true }, { key: "statusUpdated", label: "Status updated", kind: "text", hidden: true }, { key: "createdIn", label: "Created in", kind: "text", hidden: true },
       { key: "parallelDocket", label: "Parallel docket (App / Smartsheet)", kind: "text", hidden: true }, // shown under the docket number (Puja, 15-Dec-26)
     ],

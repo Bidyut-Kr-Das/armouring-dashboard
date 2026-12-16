@@ -102,6 +102,8 @@ export type ColumnDef = {
   width?: number;
   /** A hidden "day" column whose date shows in this cell (as its note): its From / To filter goes in this column's filter. */
   rangeOf?: string;
+  /** Hidden "number" columns whose Min / Max boxes stand in this column's header, under its name (user, 16-Dec-26). */
+  headerRanges?: readonly { key: string; label: string; short: string }[];
   /** Neighbouring columns of one group show as a single column with this name; the dropdown in its header opens all of them (user, 16-Dec-26). */
   group?: string;
 };
@@ -338,6 +340,6 @@ export type TableName = keyof typeof TABLES;
 export const isTableName = (s: string): s is TableName => Object.hasOwn(TABLES, s);
 
 /** What the browser needs to draw the table. No SQL crosses to the client. */
-export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "copy" | "words" | "edit" | "editText" | "href" | "hrefKey" | "link" | "tones" | "hidden" | "note" | "wrap" | "width" | "rangeOf" | "group">;
+export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "copy" | "words" | "edit" | "editText" | "href" | "hrefKey" | "link" | "tones" | "hidden" | "note" | "wrap" | "width" | "rangeOf" | "headerRanges" | "group">;
 export const clientColumns = (def: TableDef): ClientColumn[] =>
-  def.columns.map(({ key, label, kind, format, copy, words, edit, editText, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf, group }) => ({ key, label, kind, format, copy, words, edit, editText, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf, group }));
+  def.columns.map(({ key, label, kind, format, copy, words, edit, editText, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf, headerRanges, group }) => ({ key, label, kind, format, copy, words, edit, editText, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf, headerRanges, group }));

@@ -136,6 +136,35 @@ function RangeFilter({ state, onChange, type }: { state: FilterState | undefined
   );
 }
 
+/** Min and Max in a column's header, under its name: applied on Enter or on leaving the box. */
+export function HeaderRange({ label, short, state, onChange }: { label: string; short: string; state: FilterState | undefined; onChange: (range: FilterState["range"] | undefined) => void }) {
+  const range = { ge: state?.range?.ge ?? "", le: state?.range?.le ?? "" };
+  const box = (which: "ge" | "le", word: string) => (
+    <input
+      type="number"
+      inputMode="decimal"
+      aria-label={`${label} ${word.toLowerCase()}`}
+      title={`${label} ${word.toLowerCase()}`}
+      placeholder={word}
+      defaultValue={range[which]}
+      key={`${which}${range[which]}`}
+      onBlur={(e) => {
+        const next = { ...range, [which]: e.target.value };
+        if (next[which] !== range[which]) onChange(next.ge || next.le ? next : undefined);
+      }}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      className="h-6 w-full min-w-0 flex-1 rounded-sm bg-surface px-1.5 text-label font-normal text-ink placeholder:text-ink-3"
+    />
+  );
+  return (
+    <div className="flex items-center gap-1 text-label font-medium text-on-accent">
+      <span className="w-5 shrink-0" title={label}>{short}</span>
+      {box("ge", "Min")}
+      {box("le", "Max")}
+    </div>
+  );
+}
+
 type FilterProps<Row> = Pick<DataTableProps<Row>, "getFilterOptions" | "onFilterOpen" | "onFilterSearch" | "onFilterMore">;
 
 /** Body of a column's filter popover. Mounted only while open, so mounting is the moment to load its values. */

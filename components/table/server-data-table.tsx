@@ -118,7 +118,7 @@ function Cell({ column, value }: { column: ClientColumn; value: Row[string] | un
   if (column.kind === "time") return time(new Date(value));
   if (column.kind === "day") return shortDay(value);
   return (
-    <span className={cn("line-clamp-3 wrap-break-word", column.editText === "multiline" && "whitespace-pre-wrap")} title={value}>
+    <span className={cn("wrap-break-word", !column.wrap && "line-clamp-3", column.editText === "multiline" && "whitespace-pre-wrap")} title={value}>
       {value}
     </span>
   );
@@ -384,6 +384,7 @@ export function ServerDataTable({
         width: c.width ?? (c.wrap ? 360 : Math.max(WIDTH[c.kind], Math.min(260, 24 + c.label.length * 8))),
         wrap: c.wrap,
         group: c.group,
+        headerRanges: c.headerRanges,
         rangeOf: c.rangeOf ? { id: c.rangeOf, label: columns.find((x) => x.key === c.rangeOf)?.label ?? c.rangeOf } : undefined,
         align: c.kind === "number" ? "right" : undefined,
         frozen: i === 0,
