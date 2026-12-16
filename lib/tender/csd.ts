@@ -64,8 +64,14 @@ export function csdSpec(erpName: string, typed: CsdInputs, standard = ""): CsdSp
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-/** The drawing as an SVG page (A4 landscape proportions): cross-section, layer table with sources, title block. */
-export function csdSvg(spec: CsdSpec, title: { docket: string; item: string; party?: string; date: string }): { svg: string; complete: boolean; missing: string[] } {
+/**
+ * Two formats (Puja, 16-Dec-26): "dimensioned" = the drawing with each layer's thickness written on it by a leader line, plus the
+ * value / source table; "pictorial" = the same picture with each layer named by its material and the spec's parameters (standard,
+ * voltage, cores x size), no dimensions.
+ */
+export type CsdFormat = "dimensioned" | "pictorial";
+
+export function csdSvg(spec: CsdSpec, title: { docket: string; item: string; party?: string; date: string }, format: CsdFormat = "dimensioned"): { svg: string; complete: boolean; missing: string[] } {
   const v = (k: CsdKey) => num(spec[k].value) ?? 0;
   const missing: string[] = (["conductorDia", "insThk", "outerThk"] as CsdKey[]).filter((k) => !spec[k].value).map((k) => CSD_FIELDS.find(([x]) => x === k)![1]);
   if (!/none/i.test(spec.armour.value) && !spec.armour.value) missing.push("Armour");
@@ -78,33 +84,56 @@ export function csdSvg(spec: CsdSpec, title: { docket: string; item: string; par
   const armT = /none/i.test(spec.armour.value) ? 0 : spec.armour.value ? ((/x/i.test(spec.armour.value) ? num(spec.armour.value.split(/x/i)[1]) : num(spec.armour.value)) ?? thin) : thin;
   const innerR = laidR + (n > 1 || armT ? t("innerThk") : 0);
   const armR = innerR + armT, outerR = armR + t("outerThk");
-  const scale = 230 / outerR, cx = 300, cy = 300, S = (mm: number) => mm * scale;
+  const scale = 200 / outerR, cx = 250, cy = 300, S = (mm: number) => mm * scale;
   const circle = (r: number, fill: string, stroke = "#333") => `<circle cx="${cx}" cy="${cy}" r="${S(r).toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`;
   const cores: string[] = [];
   const ring = n === 1 ? 0 : laidR - coreR;
+  let core0 = { x: cx, y: cy };
   for (let i = 0; i < n; i++) {
     const a = (2 * Math.PI * i) / n - Math.PI / 2, x = cx + S(ring) * Math.cos(a), y = cy + S(ring) * Math.sin(a);
+    if (i === 0) core0 = { x, y };
     const c = (r: number, fill: string) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${S(r).toFixed(1)}" fill="${fill}" stroke="#333" stroke-width="0.8"/>`;
     cores.push(c(coreR, "#e9eef7"), c(dc / 2 + v("condScreen"), "#444"), c(dc / 2, /cop/i.test(spec.conductor.value) ? "#c87533" : "#b8bcc4"));
   }
-  const rows = CSD_FIELDS.map(([k, label]) => {
-    const f = spec[k];
-    return `<tr><td>${esc(label)}</td><td>${f.value ? esc(f.value) : "<b>to be filled</b>"}</td><td>${esc(f.source)}${f.ref ? ` - ${esc(f.ref)}` : ""}</td></tr>`;
+  // leader lines: one per layer, from a point inside the layer to a label column on the right
+  const val = (k: CsdKey, unit = " mm") => (spec[k].value ? `${spec[k].value}${/^[\d.]+$/.test(spec[k].value) ? unit : ""}` : "to be filled");
+  const dims = format === "dimensioned";
+  const labels: { r: number; at: { x: number; y: number }; text: string }[] = [
+    { r: 0, at: { x: core0.x, y: core0.y }, text: dims ? `Conductor: ${spec.conductor.value || "-"} ${spec.size.value} sq mm, dia ${val("conductorDia")}` : `Conductor: ${spec.conductor.value || "-"}, ${spec.size.value} sq mm` },
+    { r: 0, at: { x: core0.x + S(dc / 2 + v("condScreen") + t("insThk") / 2), y: core0.y }, text: dims ? `Insulation: ${spec.insulation.value || "-"}, ${val("insThk")}` : `Insulation: ${spec.insulation.value || "-"}` },
+    ...(n > 1 || armT ? [{ r: (laidR + innerR) / 2, at: { x: 0, y: 0 }, text: dims ? `Inner sheath: ${val("innerThk")}` : "Inner sheath: extruded PVC" }] : []),
+    ...(armT ? [{ r: (innerR + armR) / 2, at: { x: 0, y: 0 }, text: dims ? `Armour: ${spec.armour.value}` : `Armour: galvanised steel ${/wire/i.test(spec.armour.value) ? "round wire" : "flat strip"}` }] : []),
+    { r: (armR + outerR) / 2, at: { x: 0, y: 0 }, text: dims ? `Outer sheath: ${spec.outerMaterial.value || "PVC"}, ${val("outerThk")}` : `Outer sheath: ${spec.outerMaterial.value || "PVC"}` },
+  ];
+  if (v("condScreen")) labels.splice(1, 0, { r: 0, at: { x: core0.x + S(dc / 2 + v("condScreen") / 2), y: core0.y - 2 }, text: dims ? `Conductor screen: ${val("condScreen")}` : "Conductor screen: semi-conducting" });
+  if (spec.metalScreen.value) labels.push({ r: 0, at: { x: core0.x - S(coreR), y: core0.y }, text: dims ? `Metallic screen: ${spec.metalScreen.value}` : `Metallic screen: ${spec.metalScreen.value.replace(/[\d.]+\s*mm/gi, "").trim() || "copper"}` });
+  const lead = labels.map((l, i) => {
+    const ang = -Math.PI / 4 + (i * Math.PI) / 2 / Math.max(labels.length - 1, 1) - Math.PI / 4;
+    const p = l.r ? { x: cx + S(l.r) * Math.cos(ang), y: cy + S(l.r) * Math.sin(ang) } : l.at;
+    const ly = 70 + i * (460 / Math.max(labels.length - 1, 1));
+    return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.5" fill="#c00"/><polyline points="${p.x.toFixed(1)},${p.y.toFixed(1)} 480,${ly.toFixed(1)} 495,${ly.toFixed(1)}" fill="none" stroke="#c00" stroke-width="0.8"/>
+    <text x="500" y="${(ly + 4).toFixed(1)}" font-family="Arial" font-size="12">${esc(l.text)}</text>`;
   }).join("");
-  const dia = `Approx. overall diameter: ${r1(outerR * 2)} mm${missing.length ? " (incomplete: blank layers drawn thin)" : " (calculated)"}`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
-  ${circle(outerR, "#2b2b2b")}${armT ? circle(armR, "#8f969e") : ""}${circle(innerR, "#d9d2c3")}${circle(laidR, "#f4f1ea", "#bbb")}${cores.join("")}
-  <text x="300" y="590" font-family="Arial" font-size="12" text-anchor="middle">${esc(dia)}</text></svg>`;
-  const html = `<div class="csd"><div class="draw">${svg}</div><table class="layers"><tr><th>Parameter</th><th>Value</th><th>Source</th></tr>${rows}</table>
-  <table class="title"><tr><td colspan="2"><b>CROSS SECTIONAL DRAWING (CSD)</b> - ${missing.length ? "DRAFT, INCOMPLETE" : "DRAFT"} for technical review</td></tr>
+  const params = [`Standard: ${spec.standard.value || "as per spec"}`, `Voltage grade: ${spec.kv.value || "-"}`, `Cores x size: ${spec.cores.value || "-"} x ${spec.size.value || "-"} sq mm`];
+  const foot = dims ? `Approx. overall diameter: ${r1(outerR * 2)} mm${missing.length ? " (incomplete: blank layers drawn thin)" : " (calculated)"}` : params.join("   |   ");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 600" width="860" height="600">
+  ${circle(outerR, "#2b2b2b")}${armT ? circle(armR, "#8f969e") : ""}${circle(innerR, "#d9d2c3")}${circle(laidR, "#f4f1ea", "#bbb")}${cores.join("")}${lead}
+  <text x="430" y="590" font-family="Arial" font-size="12" text-anchor="middle">${esc(foot)}</text></svg>`;
+  const rows = CSD_FIELDS.filter(([k]) => dims || !/Thk|Dia|Screen$/.test(k) || k === "metalScreen").map(([k, label]) => {
+    const f = spec[k];
+    const shown = dims ? f.value : f.value.replace(/(^|\s)[\d.]+\s*mm\b/gi, "").trim() || (/Thk|Dia/.test(k) ? "" : f.value);
+    return `<tr><td>${esc(label)}</td><td>${shown ? esc(shown) : "<b>to be filled</b>"}</td>${dims ? `<td>${esc(f.source)}${f.ref ? ` - ${esc(f.ref)}` : ""}</td>` : ""}</tr>`;
+  }).join("");
+  const html = `<div class="csd"><div class="draw">${svg}</div><table class="layers"><tr><th>Parameter</th><th>${dims ? "Value" : "Material / parameter"}</th>${dims ? "<th>Source</th>" : ""}</tr>${rows}</table>
+  <table class="title"><tr><td colspan="2"><b>CROSS SECTIONAL DRAWING (CSD)</b> - ${dims ? "with dimensions" : "materials and parameters (no dimensions)"} - ${missing.length && dims ? "DRAFT, INCOMPLETE" : "DRAFT"} for technical review</td></tr>
   <tr><td>Item</td><td>${esc(title.item)}</td></tr><tr><td>Docket</td><td>${esc(title.docket)}${title.party ? ` - ${esc(title.party)}` : ""}</td></tr>
-  <tr><td>Date</td><td>${esc(title.date)}</td></tr><tr><td colspan="2">Laser Power &amp; Infra Limited. Not to scale; dimensions in mm.</td></tr></table></div>`;
+  <tr><td>Date</td><td>${esc(title.date)}</td></tr><tr><td colspan="2">Laser Power &amp; Infra Limited. Not to scale${dims ? "; dimensions in mm" : ""}.</td></tr></table></div>`;
   return { svg: html, complete: missing.length === 0, missing };
 }
 
 /** A printable page around the drawing (Print / Save as PDF from the browser). */
 export const csdPage = (body: string, name: string) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(name)}</title><style>
   @page{size:A4 landscape;margin:12mm} body{font-family:Arial,sans-serif;font-size:11px;color:#111}
-  .csd{display:grid;grid-template-columns:600px 1fr;gap:16px;align-items:start} .layers,.title{border-collapse:collapse;width:100%;margin-bottom:10px}
+  .csd{display:grid;grid-template-columns:860px 1fr;gap:16px;align-items:start} .layers,.title{border-collapse:collapse;width:100%;margin-bottom:10px}
   .layers td,.layers th,.title td{border:1px solid #888;padding:3px 6px;text-align:left;vertical-align:top} .title{grid-column:1 / -1}
 </style></head><body>${body}</body></html>`;

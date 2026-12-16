@@ -15,7 +15,10 @@ export async function GET(request: Request) {
   if (doc && /^\d+$/.test(doc)) {
     const r = (await sql.query(`SELECT content, file_name FROM item_document WHERE id::text = $1 AND kind = 'CSD' AND content IS NOT NULL`, [doc])).rows[0];
     if (!r) return Response.json({ error: "Drawing not found" }, { status: 404 });
-    return new Response(csdPage(r.content, r.file_name ?? "CSD"), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+    // two formats (16-Dec-26): ?format=pictorial = materials and spec parameters only; default = with dimensions
+    let body = r.content as string;
+    try { const both = JSON.parse(body); body = sp.get("format") === "pictorial" ? both.pictorial : both.dimensioned; } catch { /* a drawing kept before the two formats */ }
+    return new Response(csdPage(body, r.file_name ?? "CSD"), { headers: { "Content-Type": "text/html; charset=utf-8" } });
   }
   if (item && /^\d+$/.test(item)) {
     const line = (await sql.query(`SELECT propose_erp_item, party_item_name FROM enquiry_item WHERE id::text = $1 AND deleted_at IS NULL`, [item])).rows[0];

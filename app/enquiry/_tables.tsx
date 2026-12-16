@@ -213,7 +213,10 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
         <span className="font-medium text-ink-2">AI</span>
         {d[st] && <span className={`rounded-full px-2 py-0.5 ${DOC_TONE[d[st]!] ?? "bg-(--row-hover-bg) text-ink-2"}`}>{d[st]}</span>}
         <Button variant="secondary" loading={busy} disabled={d[st] === "GENERATING"} onClick={() => make()}>{d[st] && d[st] !== "NOT BUILT" ? "Generate again" : "Generate"}</Button>
-        {k === "CSD" && d.csdDocId && d.csdStatus === "GENERATED" && <a href={`/api/enquiry/csd?doc=${d.csdDocId}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">Open drawing</a>}
+        {k === "CSD" && d.csdDocId && d.csdStatus === "GENERATED" && <>
+          <a href={`/api/enquiry/csd?doc=${d.csdDocId}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">CSD with dimensions</a>
+          <a href={`/api/enquiry/csd?doc=${d.csdDocId}&format=pictorial`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">CSD materials only</a>
+        </>}
       </div>
       <div><span className="font-medium text-ink-2">Existing </span>{existing ? <a href={existing.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{existing.name}</a> : <span className="text-ink-2">none found</span>}</div>
       {diff && <div className="whitespace-pre-line wrap-break-word"><span className="font-medium text-ink-2">Differences </span>{diff}</div>}

@@ -39,11 +39,13 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
     for (const [k] of CSD_FIELDS) { const v = (inputs as Record<string, unknown> | undefined)?.[k]; if (typeof v === 'string' && v.trim()) typed[k] = v.trim().slice(0, 80); }
     const { name } = splitNameCode(String(line.propose_erp_item ?? line.party_item_name ?? ''));
     const spec = csdSpec(name, typed);
-    const draw = csdSvg(spec, { docket: line.docket_no, item: name, party: line.party_name ?? undefined, date: new Date().toISOString().slice(0, 10) });
+    const head = { docket: line.docket_no, item: name, party: line.party_name ?? undefined, date: new Date().toISOString().slice(0, 10) };
+    const draw = csdSvg(spec, head, "dimensioned");
+    const picture = csdSvg(spec, head, "pictorial");
     const note = draw.complete ? 'CSD drawn: check the values and their sources' : `CSD drawn, incomplete: fill ${draw.missing.join(', ')}`;
     const id = (await db.query(
       `INSERT INTO item_document (item_id, docket_no, kind, status, note, requested_by, inputs, content, file_name) VALUES ($1::bigint,$2,'CSD','GENERATED',$3,$4,$5::jsonb,$6,$7) RETURNING id::text`,
-      [line.id, line.docket_no, note, user.email, JSON.stringify(typed), draw.svg, `CSD - ${line.docket_no} - ${name}`.slice(0, 200)])).rows[0].id;
+      [line.id, line.docket_no, note, user.email, JSON.stringify(typed), JSON.stringify({ dimensioned: draw.svg, pictorial: picture.svg }), `CSD - ${line.docket_no} - ${name}`.slice(0, 200)])).rows[0].id;
     return { ok: true, kind, status: 'GENERATED', note, job: null, documentId: String(id) };
   }
   if (kind !== 'GTP') {
