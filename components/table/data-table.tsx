@@ -594,7 +594,9 @@ export function DataTable<Row>({
     const fit = () => {
       const box = el.getBoundingClientRect();
       // What really comes under the rows (footer, later blocks, padding): not main's own bottom, which flex-1 stretches to the window.
-      const last = main?.lastElementChild?.getBoundingClientRect().bottom ?? box.bottom;
+      // offsetParent is null for a closed or fixed side window: it takes no room, and measured as 0 it made the table grow without end.
+      const inFlow = ([...(main?.children ?? [])] as HTMLElement[]).filter((c) => c.offsetParent);
+      const last = Math.max(box.bottom, ...inFlow.map((c) => c.getBoundingClientRect().bottom + parseFloat(getComputedStyle(c).marginBottom)));
       const below = main ? last - box.bottom + parseFloat(getComputedStyle(main).paddingBottom) : 24;
       const room = Math.floor(window.innerHeight - (box.top + window.scrollY) - below);
       setFitHeight(Math.max(room, MIN_HEIGHT));
