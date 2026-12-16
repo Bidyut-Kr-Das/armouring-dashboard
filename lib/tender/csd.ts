@@ -3,7 +3,7 @@
 // from, by the GTP value-source rule (claude/GTP_VALUE_SOURCE_RULE.md): what a person typed (tender / GTP), the IS table (IS 7098-2
 // for HT XLPE only, the one verified here), a calculation (CALC), or blank. Blank thicknesses are never guessed: the layer is drawn
 // thin and marked "to be filled", and the drawing says it is incomplete.
-import { armour, innerSheath, insulationThickness, outerSheath, usesIs7098Part2 } from "../gtp/auto/is-tables.ts";
+import { armour, innerSheath, insulationThickness, lt7098Armour, lt7098InnerSheath, lt7098Insulation, lt7098OuterSheath, outerSheath, usesIs7098Part2 } from "../gtp/auto/is-tables.ts";
 import { parseItem } from "../gtp/auto/parse-item.ts";
 
 export interface CsdField { value: string; source: "ENTERED" | "ERP NAME" | "IS" | "CALC" | "BLANK"; ref?: string }
@@ -38,7 +38,10 @@ export function csdSpec(erpName: string, typed: CsdInputs, standard = ""): CsdSp
   // CALC: diameter of a round compacted conductor of that area (fill factor 0.92), to be replaced by the BOM / GTP value when known
   s.conductorDia = f("conductorDia", area ? { value: String(r1(Math.sqrt((4 * area) / (Math.PI * 0.92)))), source: "CALC", ref: "round compacted, fill 0.92" } : null);
   const ht = usesIs7098Part2(s.standard.value, s.insulation.value, s.kv.value);
-  const ins = ht ? insulationThickness(s.kv.value) : null;
+  // LT XLPE (up to 1.1 kV): IS 7098-1 tables, read from the Laser copy (16-Dec-26)
+  const lt = !ht && /xlpe/i.test(s.insulation.value) && (parseFloat(s.kv.value) || 1.1) <= 1.1;
+  const armouredName = p.armour !== "Unarmoured";
+  const ins = ht ? insulationThickness(s.kv.value) : lt && area ? lt7098Insulation(area, num(s.cores.value) === 1 && armouredName) : null;
   s.condScreen = f("condScreen", null);
   s.insThk = f("insThk", ins ? { value: String(num(ins.value)), source: "IS", ref: ins.ref } : null);
   s.insScreen = f("insScreen", null);
@@ -48,15 +51,15 @@ export function csdSpec(erpName: string, typed: CsdInputs, standard = ""): CsdSp
   const core = (num(s.conductorDia.value) ?? 0) + 2 * ((num(s.condScreen.value) ?? 0) + (num(s.insThk.value) ?? 0) + (num(s.insScreen.value) ?? 0));
   const laid = r1(layUp(n, core));
   const armoured = p.armour !== "Unarmoured";
-  const inner = ht && armoured && core ? innerSheath(laid) : null;
+  const inner = armoured && core ? (ht ? innerSheath(laid) : lt ? lt7098InnerSheath(laid) : null) : null;
   s.innerThk = f("innerThk", inner ? { value: String(num(inner.value)), source: "IS", ref: inner.ref } : null);
   const underArm = r1(laid + 2 * (num(s.innerThk.value) ?? 0));
   const kind = /WIRE/i.test(erpName) ? "wire" : "strip";
-  const arm = ht && armoured && core ? armour(underArm, kind) : null;
+  const arm = armoured && core ? (ht ? armour(underArm, kind) : lt ? lt7098Armour(underArm, kind) : null) : null;
   s.armour = f("armour", !armoured ? { value: "none", source: "ERP NAME" } : arm ? { value: arm.value, source: "IS", ref: arm.ref } : null);
   const armT = /none/i.test(s.armour.value) ? 0 : (/x/i.test(s.armour.value) ? num(s.armour.value.split(/x/i)[1]) : num(s.armour.value)) ?? 0;
   const underOuter = r1(underArm + 2 * armT);
-  const outer = ht && core ? outerSheath(underOuter) : null;
+  const outer = core ? (ht ? outerSheath(underOuter) : lt ? lt7098OuterSheath(underOuter, armoured) : null) : null;
   s.outerThk = f("outerThk", outer ? { value: String(num(outer.value)), source: "IS", ref: outer.ref } : null);
   s.outerMaterial = f("outerMaterial", null);
   return s as CsdSpec;

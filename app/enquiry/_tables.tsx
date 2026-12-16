@@ -190,13 +190,16 @@ const DOCS = [["GTP", "gtpRequired", "gtpStatus", "GTP"], ["CSD", "csdRequired",
 function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DOCS)[number]; onDone: () => void }) {
   const [busy, start] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
+  // the document just made: shown at once, without waiting for the list to reload (Puja, 16-Dec-26: "no link found")
+  const [made, setMade] = useState<{ id: string; status: string } | null>(null);
   const [k, req, st, label] = kind;
   if (!d) return null;
   if (d[req] !== "Required") return <span className="text-ink-2">Not required</span>;
   const make = (inputs?: Record<string, string>) => start(async () => {
     const r = await fetch("/api/enquiry/item-doc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: d.id, kind: k, inputs }) });
-    const j = (await r.json().catch(() => ({}))) as { note?: string; error?: string };
+    const j = (await r.json().catch(() => ({}))) as { note?: string; error?: string; documentId?: string; status?: string };
     setMsg(j.error ?? j.note ?? null);
+    if (j.documentId && j.status) setMade({ id: j.documentId, status: j.status });
     onDone();
   });
   // AI document (made only on a click), the existing document, and the differences (Puja, 15-Dec-26)
@@ -213,11 +216,11 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
     <div className="grid justify-items-start gap-1.5 text-label">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="font-medium text-ink-2">AI</span>
-        {d[st] && <span className={`rounded-full px-2 py-0.5 ${DOC_TONE[d[st]!] ?? "bg-(--row-hover-bg) text-ink-2"}`}>{d[st]}</span>}
+        {(made?.status ?? d[st]) && <span className={`rounded-full px-2 py-0.5 ${DOC_TONE[(made?.status ?? d[st])!] ?? "bg-(--row-hover-bg) text-ink-2"}`}>{made?.status ?? d[st]}</span>}
         <Button variant="secondary" loading={busy} disabled={d[st] === "GENERATING"} onClick={() => make()}>{d[st] && d[st] !== "NOT BUILT" ? "Generate again" : "Generate"}</Button>
-        {k === "CSD" && d.csdDocId && d.csdStatus === "GENERATED" && <>
-          <a href={`/api/enquiry/csd?doc=${d.csdDocId}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">CSD with dimensions</a>
-          <a href={`/api/enquiry/csd?doc=${d.csdDocId}&format=pictorial`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">CSD materials only</a>
+        {k === "CSD" && (made?.status === "GENERATED" || (d.csdDocId && d.csdStatus === "GENERATED")) && <>
+          <a href={`/api/enquiry/csd?doc=${made?.id ?? d.csdDocId}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">CSD with dimensions</a>
+          <a href={`/api/enquiry/csd?doc=${made?.id ?? d.csdDocId}&format=pictorial`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">CSD materials only</a>
         </>}
       </div>
       <div><span className="font-medium text-ink-2">Existing </span>{existing ? <a href={existing.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{existing.name}</a>
