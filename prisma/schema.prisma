@@ -1980,6 +1980,17 @@ model MasterSheetRow {
   @@map("master_sheet_rows")
 }
 
+/// WhatsApp contacts by party and the company they relate to, imported from the party contact sheet (lib/master/contacts.ts).
+model MasterContact {
+  whatsappNo   String  @id @map("whatsapp_no") // digits with country code
+  partyCompany String? @map("party_company") // null: the sheet has no party for this contact
+  contactName  String  @map("contact_name") // as saved in WhatsApp
+  relation     String // LASER, GMD, OTHER
+  matchStatus  String? @map("match_status") // Confirmed, Likely, Verify (check before messaging)
+
+  @@map("master_contact")
+}
+
 /// The usage log (lib/access/usage.ts): sign-ins, page views and changes – who, when, which screen, what, old and new value.
 /// who = the user's name (else email), or "Claude (draft)" for changes made by Claude or a script.
 model UsageLog {
