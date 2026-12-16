@@ -33,7 +33,7 @@ export async function sfgDef(table: string, client: SqlClient): Promise<SqlTable
     name: table,
     title: name,
     source: () => Prisma.raw(`(SELECT ctid AS "__row", ${select} FROM sfg.${quoted(name)}) t`),
-    columns: columns.map((c): ColumnDef => (c.numeric ? { key: c.column, label: c.column, kind: "number", format: "plain" } : { key: c.column, label: c.column, kind: "text", search: true })),
+    columns: columns.map((c): ColumnDef => (c.numeric ? { key: c.column, label: c.column, kind: "number", format: "plain" } : { key: c.column, label: c.column, kind: "text" })),
     defaultOrder: order,
     defaultSort: null,
     tiebreak: order,

@@ -6,7 +6,7 @@ import type { ColumnDef, SqlTableDef } from "./defs.ts";
 // The hidden columns carry what the row's buttons need (app/gtp/_table.tsx): file lists as JSON text, the latest AUTO GTP
 // run and the latest review step. Column names inside the SQL are the source's (migration 20261214180000_gtp).
 
-const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", search: true, ...o });
+const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...o });
 const word = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...o });
 const hidden = (key: string): ColumnDef => ({ key, label: key, kind: "text", hidden: true });
 

@@ -13,10 +13,10 @@ export const CARD_ACCESS_TABLES = {
     "card-access",
     "Production Cards access",
     [
-      { key: "name", label: "Name", kind: "text", search: true },
-      { key: "email", label: "Email ID (login)", kind: "text", search: true },
-      { key: "parts", label: "Parts", kind: "text", search: true },
-      { key: "machines", label: "Plan vs Actual machines", kind: "text", search: true },
+      { key: "name", label: "Name", kind: "text" },
+      { key: "email", label: "Email ID (login)", kind: "text" },
+      { key: "parts", label: "Parts", kind: "text" },
+      { key: "machines", label: "Plan vs Actual machines", kind: "text" },
       { key: "note", label: "Note", kind: "text" },
       { key: "updatedBy", label: "Changed by", kind: "text" },
       { key: "updatedAt", label: "Changed on", kind: "time" },
@@ -32,10 +32,10 @@ export const CARD_ACCESS_TABLES = {
     "Access changes",
     [
       { key: "at", label: "Date", kind: "time" },
-      { key: "email", label: "Email ID", kind: "text", search: true },
+      { key: "email", label: "Email ID", kind: "text" },
       { key: "before", label: "Before", kind: "text" },
       { key: "after", label: "After", kind: "text" },
-      { key: "by", label: "By", kind: "text", search: true },
+      { key: "by", label: "By", kind: "text" },
     ],
     { key: "at", dir: "desc" },
     async () => {

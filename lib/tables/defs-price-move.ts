@@ -6,7 +6,7 @@ import type { Row } from "./shared.ts";
 // Registered in TABLES (defs.ts). Commercial: signed-in readers only (roles: []). The live columns (Move now, Left for
 // negotiation, Trigger now) come from lib/tender/price-move.ts with today's aluminium price, as laser's page.
 
-const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", search: true, ...o });
+const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...o });
 const num = (key: string, label: string): ColumnDef => ({ key, label, kind: "number", format: "plain" });
 const int = (key: string, label: string): ColumnDef => ({ key, label, kind: "number", format: "int" });
 const r2 = (n: number | null | undefined) => (n == null ? null : Math.round(n * 100) / 100);
@@ -22,8 +22,8 @@ export const PRICE_MOVE_TABLES = {
   "tq-price-move": {
     name: "tq-price-move",
     title: "Quotations",
-    columns: [int("id", "No"), text("quotationNo", "Quotation no.", { copy: true }), text("party", "Party", { copy: true }), text("item", "Item"), num("qty", "Qty"), text("unit", "Unit", { search: false }),
-      text("basis", "Basis", { search: false }), text("accountHolder", "Account holder"), { key: "firstQuotation", label: "First quotation", kind: "day" }, int("rev", "Rev"),
+    columns: [int("id", "No"), text("quotationNo", "Quotation no.", { copy: true }), text("party", "Party", { copy: true }), text("item", "Item"), num("qty", "Qty"), text("unit", "Unit"),
+      text("basis", "Basis"), text("accountHolder", "Account holder"), { key: "firstQuotation", label: "First quotation", kind: "day" }, int("rev", "Rev"),
       num("quotedRate", "Quoted rate"), { key: "validTill", label: "Valid till", kind: "day" }, num("baseAl", "Base Al price"), num("moveNow", "Move now %"),
       num("discountOffered", "Discount offered"), num("leftForNegotiation", "Left for negotiation"), text("triggerNow", "Trigger now")],
     defaultSort: { key: "id", dir: "desc" },

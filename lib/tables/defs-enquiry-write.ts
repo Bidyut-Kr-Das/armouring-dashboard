@@ -4,7 +4,7 @@ import type { ColumnDef, SqlTableDef } from "./defs.ts";
 // The enquiry create / edit pages' lists (app/enquiry/new, app/enquiry/edit/[docket]; laser-tender app/enquiries/**), 12-Dec-26.
 // Registered in TABLES (defs.ts). Commercial: signed-in readers only (roles: []).
 
-const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", search: true, ...o });
+const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...o });
 
 export const ENQUIRY_WRITE_TABLES = {
   // "Created in the dashboard": laser-tender lib/enquiryRead.ts:100-116 (NEW_ENQUIRY_COLS, readNewEnquiries; there newest 500 only)
@@ -27,7 +27,7 @@ export const ENQUIRY_WRITE_TABLES = {
       text("status", "Status"),
       text("createdBy", "Created by"),
       { key: "created", label: "Created", kind: "time" },
-      text("smartsheet", "Smartsheet", { search: false }),
+      text("smartsheet", "Smartsheet"),
     ],
     defaultOrder: Prisma.sql`"created" DESC NULLS LAST`,
     defaultSort: { key: "created", dir: "desc" },
@@ -45,12 +45,12 @@ export const ENQUIRY_WRITE_TABLES = {
       FROM enquiry_item WHERE docket_no = ${key ?? ""} AND deleted_at IS NULL) t`,
     columns: [
       { key: "id", label: "Line no", kind: "number", format: "int", hidden: true },
-      text("line", "Line", { search: false }),
+      text("line", "Line"),
       text("partyItemName", "Party item name", { wrap: true }),
       text("proposedErpItem", "Proposed ERP item"),
       { key: "qty", label: "Qty", kind: "number", format: "plain" },
-      text("unit", "Unit", { search: false }),
-      text("source", "Source", { search: false }),
+      text("unit", "Unit"),
+      text("source", "Source"),
       { key: "master", label: "master", kind: "text", hidden: true },
     ],
     defaultOrder: Prisma.sql`"id" ASC`,

@@ -1,12 +1,16 @@
 import { connection } from "next/server";
 import { auth } from "@/auth";
+import { attachment, htmlPdf } from "@/lib/cards/pdf";
 import { db } from "@/lib/db";
 import { csdPage, csdSpec } from "@/lib/tender/csd";
 import { splitNameCode } from "@/lib/gtp/auto/parse-item";
 import { prismaDb } from "@/lib/tender/sql";
 
 // GET /api/enquiry/csd?doc=<id>: a drawn CSD or drum drawing as a printable page (Print / Save as PDF).
+// &pdf=1: the same page as a PDF download (user, 16-Dec-26). next.config.ts traces Chromium for this path.
 // GET /api/enquiry/csd?item=<id>: the line's CSD fields with their values and sources, to fill before drawing (Puja, 15-Dec-26).
+export const maxDuration = 60;
+
 export async function GET(request: Request) {
   await connection();
   if (!(await auth())?.user) return Response.json({ error: "Sign in first" }, { status: 401 });
@@ -18,7 +22,17 @@ export async function GET(request: Request) {
     // two formats (16-Dec-26): ?format=pictorial = materials and spec parameters only; default = with dimensions
     let body = r.content as string;
     try { const both = JSON.parse(body); body = sp.get("format") === "pictorial" ? both.pictorial : both.dimensioned; } catch { /* a drawing kept before the two formats */ }
-    return new Response(csdPage(body, r.file_name ?? "CSD"), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+    const html = csdPage(body, r.file_name ?? "CSD");
+    if (sp.get("pdf")) {
+      const name = String(r.file_name ?? "CSD").replace(/\.(svg|html?|pdf)$/i, "") + (sp.get("format") === "pictorial" ? " (materials only)" : "");
+      try {
+        return new Response(new Uint8Array(await htmlPdf(html)), { headers: { "Content-Type": "application/pdf", "Content-Disposition": attachment(`${name}.pdf`), "Cache-Control": "private, no-store" } });
+      } catch (e) {
+        console.error("[CSD] PDF:", e);
+        return Response.json({ error: "The PDF could not be made. Try again." }, { status: 500 });
+      }
+    }
+    return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } });
   }
   if (item && /^\d+$/.test(item)) {
     const line = (await sql.query(`SELECT propose_erp_item, party_item_name FROM enquiry_item WHERE id::text = $1 AND deleted_at IS NULL`, [item])).rows[0];

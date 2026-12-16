@@ -20,7 +20,7 @@ export async function POST(req: Request) {
       { db: prismaDb(db), client: followupClient, notify: withNotifier, save: (actor, docket, field, value) => updateField(db, actor, docket, field, value) },
       msg,
     );
-    if ("verdict" in out && out.verdict !== "no_reply") changedOutside();
+    if ("verdict" in out) changedOutside();
     return Response.json({ ok: !("error" in out), ...out });
   } catch (e) {
     console.error("[EnquiryFollowup] inbound", e);

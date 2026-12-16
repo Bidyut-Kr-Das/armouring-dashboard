@@ -169,7 +169,7 @@ describe("rights and the AUTO GTP table", () => {
       { item: "Item A", sl: "2", particulars: "Voltage <grade>", unit: "kV", value: "1.1", source: "ERP: row 7", tender: "1.1 (spec.pdf p.4)", flag: "Check the grade" },
       { item: "Item B", sl: "1", particulars: "Drum length", unit: "m", value: "", source: "", tender: "500", flag: "" },
     ]);
-    expect((await page("d1", { q: "drum" })).map((r) => r.particulars)).toEqual(["Drum length"]);
+    expect((await page("d1", { text: { particulars: "drum" } })).map((r) => r.particulars)).toEqual(["Drum length"]);
   });
 
   it("no finished draft, another docket's id or a draft of an odd shape: no rows, no error", async () => {

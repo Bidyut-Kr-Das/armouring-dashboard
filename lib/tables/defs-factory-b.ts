@@ -17,7 +17,7 @@ const NOT_LINKED = "Not linked"; // as lib/factory/entry-data.ts (not imported: 
 export const istText = (d: Date | null) => (d ? new Date(d.getTime() + 5.5 * 3_600_000).toISOString().slice(0, 16).replace("T", " ") : null);
 const ymd = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
-const t = (key: string, label: string, more: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", search: true, ...more });
+const t = (key: string, label: string, more: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...more });
 const n = (key: string, label: string, format: ColumnDef["format"] = "plain"): ColumnDef => ({ key, label, kind: "number", format });
 const day = (key: string, label: string): ColumnDef => ({ key, label, kind: "day" });
 const hidden = (key: string): ColumnDef => ({ key, label: key, kind: "text", hidden: true });

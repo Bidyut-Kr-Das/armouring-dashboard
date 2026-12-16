@@ -70,7 +70,7 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
   const stored = state && "compare" in state ? state.compare : null;
   const storedId = stored?.id ?? "";
   // Item by item (user, 15-Dec-26): the items with their count of differences, one chosen in the dropdown, its differences in the table.
-  const params = { machine: table.machine, key: recordId, page: 1, size: table.defaultSize, sort: null, dir: "desc" as const, q: "", filters: {}, text: {}, range: {} };
+  const params = { machine: table.machine, key: recordId, page: 1, size: table.defaultSize, sort: null, dir: "desc" as const, filters: {}, text: {}, range: {} };
   const perItem = tableUrl(table.table, params, { column: "product", oq: "", offset: 0 });
   const [items, setItems] = useState<{ id: string; list: Item[] | null } | null>(null);
   useEffect(() => {

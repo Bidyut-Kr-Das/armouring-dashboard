@@ -145,7 +145,7 @@ export function csdSvg(spec: CsdSpec, title: CsdTitle, format: CsdFormat = "dime
 /** A printable page around the drawing (Print / Save as PDF from the browser). */
 export const csdPage = (body: string, name: string) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(name)}</title><style>
   @page{size:A4 landscape;margin:12mm} body{font-family:Arial,sans-serif;font-size:11px;color:#111}
-  .csd,.dd{display:block} .sheet svg{width:100%;max-width:1123px;height:auto;display:block;margin-bottom:14px} .draftnote{color:#555;font-size:12px} @media print{@page{size:A4 landscape;margin:6mm} .layers,.draftnote{break-before:page}} .layers,.title{border-collapse:collapse;width:100%;margin-bottom:10px}
+  .csd,.dd{display:block} .sheet svg{width:100%;max-width:1123px;height:auto;display:block;margin-bottom:14px} .draftnote{color:#555;font-size:12px} @media print{@page{size:A4 landscape;margin:6mm} .sheet svg{max-height:196mm;margin:0} .sheet{break-after:page} .layers{break-inside:avoid}} .layers,.title{border-collapse:collapse;width:100%;margin-bottom:10px}
   .layers td,.layers th,.title td{border:1px solid #888;padding:3px 6px;text-align:left;vertical-align:top} .title{grid-column:1 / -1}
 </style></head><body>${body}</body></html>`;
 

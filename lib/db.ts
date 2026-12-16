@@ -1,4 +1,5 @@
 import { PrismaNeon } from "@prisma/adapter-neon";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "./generated/prisma/client.ts";
 import { PLANTS, type PlantId } from "./plants.ts";
 
@@ -12,7 +13,11 @@ if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = clients;
 export function dbFor(id: PlantId): PrismaClient {
   const schema = (PLANTS[id] as { schema?: string }).schema;
   const old = clients[id];
-  return (clients[id] = old instanceof PrismaClient ? old : new PrismaClient({ adapter: new PrismaNeon({ connectionString: process.env.DATABASE_URL }, schema ? { schema } : undefined) }));
+  // A local Postgres (dev, e.g. Podman) speaks plain TCP, not Neon's websocket protocol: the pg driver (a dev dependency) for it.
+  const url = process.env.DATABASE_URL;
+  const local = !!url && /@(localhost|127\.0\.0\.1)[:/]/.test(url);
+  const opts = schema ? { schema } : undefined;
+  return (clients[id] = old instanceof PrismaClient ? old : new PrismaClient({ adapter: local ? new PrismaPg({ connectionString: url }, opts) : new PrismaNeon({ connectionString: url }, opts) }));
 }
 
 /** Kharagpur's database, and what is not per plant: users, the assistant, feedback, the Dhulagori ERP/Grid tables. */

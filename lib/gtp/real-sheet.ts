@@ -7,7 +7,7 @@ import { inTransaction, type Db } from "../tender/sql.ts";
 
 export const REAL_GTP_SHEET = process.env.GTP_REAL_SHEET_ID || "1dKcyG5iacaw0SqTgid4PRDnxuNQzXSQGcZVH39lKw18";
 export const isDriveId = (id: string) => /^[A-Za-z0-9_-]{20,}$/.test(id);
-export const driveIdOf = (link: string) => link.match(/drive\.google\.com\/.*?(?:\/d\/|[?&]id=)([A-Za-z0-9_-]{20,})/)?.[1] ?? null;
+export const driveIdOf = (link: string) => link.match(/(?:drive|docs)\.google\.com\/.*?(?:\/d\/|[?&]id=)([A-Za-z0-9_-]{20,})/)?.[1] ?? null;
 /** "ENQ-22391-25-26", "22391" -> "22391": the docket's own number. */
 export const docketNo = (s: unknown) => String(s ?? "").match(/(?:^|ENQ-?)\s*(\d{3,})/i)?.[1] ?? "";
 
@@ -38,10 +38,22 @@ export async function readRealGtpSheet(): Promise<RealGtp[]> {
   return realGtpsOf(res.data.values ?? []);
 }
 
+const driveMeta = async (id: string) => {
+  const drive = google.drive({ version: "v3", auth: auth("https://www.googleapis.com/auth/drive.readonly") });
+  const meta = await drive.files.get({ fileId: id, fields: "name,size", supportsAllDrives: true }).catch((e) => {
+    // Drive answers "File not found" for a file that is not shared with the account.
+    if (Number(e?.code ?? e?.status) === 404) throw new Error(`The app cannot open this file in Google Drive. Share it, or its folder, with ${process.env.TENDER_GOOGLE_CLIENT_EMAIL} (Viewer), then try again.`);
+    throw e;
+  });
+  return { drive, meta };
+};
+
+/** The file's own name in Drive: its extension says how it is read. */
+export const driveFileName = async (id: string) => (await driveMeta(id)).meta.data.name ?? "";
+
 /** A Real GTP file's bytes from Drive; null when larger than `max`. */
 export async function driveFileBytes(id: string, max: number): Promise<Uint8Array | null> {
-  const drive = google.drive({ version: "v3", auth: auth("https://www.googleapis.com/auth/drive.readonly") });
-  const meta = await drive.files.get({ fileId: id, fields: "size", supportsAllDrives: true });
+  const { drive, meta } = await driveMeta(id);
   if (Number(meta.data.size ?? 0) > max) return null;
   const res = await drive.files.get({ fileId: id, alt: "media", supportsAllDrives: true }, { responseType: "arraybuffer" });
   return new Uint8Array(res.data as ArrayBuffer);

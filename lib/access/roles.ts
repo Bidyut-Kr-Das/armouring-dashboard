@@ -4,6 +4,8 @@
 
 export const DRAFT_NOTE = "Draft – MD Sir to confirm";
 
+import type { Role } from "../generated/prisma/enums.ts";
+
 export const PERMISSIONS = [
   { key: "view.all", label: "View everything", hint: "Every page and table, also those kept to a few roles" },
   { key: "view.profit", label: "View profit", hint: "Profit and margins by order and business" },
@@ -81,7 +83,7 @@ export const ROLE_KEYS = ROLE_DEFS.map((r) => r.key);
 /** The roles with every right: the admin, and the developers who code the app (Puja 15-Dec-26). Code that checks for the admin asks this. */
 export const FULL_ACCESS: readonly string[] = ["admin", "developer"];
 export const fullAccess = (role: string | null | undefined) => FULL_ACCESS.includes(role ?? "");
-export const isRole = (s: string) => ROLE_KEYS.includes(s);
+export const isRole = (s: string): s is Role => ROLE_KEYS.includes(s);
 export const roleDef = (role: string | null | undefined): RoleDef => ROLE_DEFS.find((r) => r.key === role) ?? ROLE_DEFS.find((r) => r.key === "viewer")!;
 /** "Director (draft – MD Sir to confirm)"; a role from before 10-Dec-26 is shown by its name only. */
 export const roleLabel = (role: string | null | undefined) => {
@@ -106,11 +108,8 @@ export const NO_PERMISSION = (permission: Permission) =>
   `You can view this, but not change it: it needs the "${PERMISSIONS.find((p) => p.key === permission)!.label}" permission (${permission === "edit.settings" ? "the admin" : "ask the admin"}).`;
 
 /** The roles that have a permission, for table `roles` lists (lib/tables). */
-export const rolesWith = (permission: Permission) => ROLE_DEFS.filter((r) => r.permissions.includes(permission)).map((r) => r.key);
+export const rolesWith = (permission: Permission) => ROLE_DEFS.filter((r) => r.permissions.includes(permission)).map((r) => r.key as Role);
 
 const ONLY_PATHS: Record<string, string> = { asset: "/asset", cards: "/dhulagori/cards", capgoods: "/kgp/khg-unit/capital-goods" };
 /** A role kept to one desk (laser-tender proxy.ts:7-13): its path, or null when the role is not limited. */
 export const onlyPath = (role: string | null | undefined): string | null => ONLY_PATHS[role ?? ""] ?? null;
-
-/** /admin pages (proxy.ts): the usage log for those who may view it, every other admin page for those who manage users. */
-export const adminPermission = (pathname: string): Permission => (pathname === "/admin/usage" || pathname.startsWith("/admin/usage/") ? "view.usage" : "edit.users");

@@ -29,7 +29,7 @@ describe("distribution tables", () => {
       expect(TABLES[name as keyof typeof TABLES]).toBe(def);
       expect(def.roles).toBe(DIST_ROLES);
       expect(new Set(def.columns.map((c) => c.key)).size, name).toBe(def.columns.length);
-      expect(defaultParams(def, "DIST", "")).toMatchObject({ filters: {}, q: "" }); // ground rule 6: no saved filters
+      expect(defaultParams(def, "DIST", "")).toMatchObject({ filters: {}, text: {}, range: {} }); // ground rule 6: no saved filters
     }
     expect([...DIST_ROLES].sort()).toEqual(["accounts", "admin", "audit", "developer", "director", "projects"]);
     for (const [role, may] of [["viewer", false], ["costing", false], [null, false], ["audit", true], ["projects", true]] as const) expect(await mayRead(DIST_TABLES["dist-bills"], async () => role), String(role)).toBe(may);
@@ -38,7 +38,7 @@ describe("distribution tables", () => {
   it("every source runs, pages and gives filter choices", async () => {
     for (const def of Object.values(DIST_TABLES)) {
       const p = defaultParams(def, "DIST", "");
-      const out = await fetchRows(def, { ...p, q: "a" }, db.env);
+      const out = await fetchRows(def, p, db.env);
       expect(out.total, def.name).toBeGreaterThanOrEqual(0);
       const col = def.columns.find((c) => c.kind === "text" || c.kind === "bool" || c.kind === "day")!;
       expect((await fetchFacet(def, col.key, p, "", 0, db.env)).options.length, def.name).toBeGreaterThan(0);

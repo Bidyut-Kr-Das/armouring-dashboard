@@ -25,12 +25,6 @@ const contains = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
 export function buildWhere(def: SqlTableDef, p: TableParams, exceptColumn?: string): Prisma.Sql {
   const conditions: Prisma.Sql[] = [];
 
-  if (p.q) {
-    const pattern = contains(p.q);
-    const hits = def.columns.filter((c) => c.search).map((c) => Prisma.sql`(${ident(def, c.key)})::text ILIKE ${pattern} ESCAPE '\\'`);
-    if (hits.length) conditions.push(Prisma.sql`(${Prisma.join(hits, " OR ")})`);
-  }
-
   for (const [key, values] of Object.entries(p.filters)) {
     const column = def.columns.find((c) => c.key === key);
     if (!column || !FILTER_KINDS.includes(column.kind)) throw new Error(`Not a filter column for ${def.name}`);

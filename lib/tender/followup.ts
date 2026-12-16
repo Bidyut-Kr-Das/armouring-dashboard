@@ -17,10 +17,11 @@ import type { Db } from "./sql.ts";
 export type Publish = (payload: WhatsAppNotification) => Promise<boolean>;
 export type Save = (actor: string, docket: string, field: "status" | "reverseAuction" | "lostStillScope", value: string) => Promise<{ success: boolean; error?: string }>;
 export interface Deps { db: Db; publish: Publish; save: Save; now?: Date }
-export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; first_sent_at: Date; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null };
+export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; first_sent_at: Date; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null; state: string; reply_text: string | null };
 
 const RESEND_MS = 20 * 60_000;
-/** 9 am India time the next day: the follow-up job's first run then (no runs on Sunday, so Monday's). */
+const FIRST_HOUR = 10; // India time: nothing is sent to anyone before 10 am (user, 16-Dec-26)
+/** 9 am India time the next day: ready before that day's first send at 10 am (no runs on Sunday, so Monday's). */
 export function nextDayMorning(now: Date): Date {
   const ist = new Date(now.getTime() + 330 * 60_000);
   return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1, 9, 0) - 330 * 60_000);
@@ -51,15 +52,8 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   await d.db.query(`UPDATE enquiry_followup f SET state = 'closed' FROM "SmartsheetTender" t
                      WHERE f.state = 'waiting' AND t."docketNumber" = f.docket AND NULLIF(btrim(t.status), '') IS NOT NULL
                        AND (f.resend_after IS NULL OR btrim(t.status) IS DISTINCT FROM btrim(f.reply_text))`);
-  // A docket parked by a "no response" reply comes back the next morning ahead of the one the person is on (that one is asked
-  // again later); not when its Status has been changed from that reply meanwhile, nor after a second "no response" (user, 15-Dec-26).
-  const back = (await d.db.query(`SELECT f.id, f.person FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
-                                    WHERE f.state = 'closed' AND f.test = $1 AND f.verdict = 'no_response' AND f.no_response_count = 1
-                                      AND f.resend_after <= $2 AND btrim(t.status) = btrim(f.reply_text)`, [test, now])).rows as { id: string; person: string }[];
-  for (const b of back) {
-    await d.db.query(`UPDATE enquiry_followup SET state = 'closed' WHERE state = 'waiting' AND test = $1 AND person = $2`, [test, b.person]);
-    await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0 WHERE id = $1`, [b.id]);
-  }
+  if (!test && new Date(now.getTime() + 330 * 60_000).getUTCHours() < FIRST_HOUR)
+    return { people: 0, sent: [], waiting: [], escalated: [], failed: [], noPhone: [], noQuotation: [] };
   const asks = new Map(((await d.db.query(`SELECT * FROM enquiry_followup WHERE state = 'waiting' AND test = $1`, [test])).rows as Ask[]).map((a) => [a.person, a]));
   // Sent twice and 20 minutes more with no reply: the manager is told, that docket is dropped for the person and their next one
   // goes now (user, 15-Dec-26). Not told (queue down): tried again next run.
@@ -72,6 +66,18 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
     await d.db.query(`UPDATE enquiry_followup SET state = 'closed', escalation_note = $2 WHERE id = $1`, [a.id, NO_REPLY]);
     escalated.push(`${person}: ${a.docket}`);
     asks.delete(person);
+  }
+  // A docket parked by a "no response" reply comes back from the next morning as the person's next one: never in place of a docket
+  // they have not answered yet (user, 16-Dec-26). Not when its Status was changed from that reply, nor after a second "no response"
+  // or two unanswered messages.
+  const back = (await d.db.query(`SELECT DISTINCT ON (f.person) f.* FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
+                                    WHERE f.state = 'closed' AND f.test = $1 AND f.verdict = 'no_response' AND f.no_response_count = 1
+                                      AND f.resend_after <= $2 AND btrim(t.status) = btrim(f.reply_text) AND f.escalation_note IS DISTINCT FROM $3
+                                    ORDER BY f.person, f.resend_after, f.first_sent_at`, [test, now, NO_REPLY])).rows as Ask[];
+  for (const b of back) {
+    if (asks.has(b.person) || (opt.only && b.person !== opt.only)) continue;
+    await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0 WHERE id = $1`, [b.id]);
+    asks.set(b.person, { ...b, state: "waiting", sends: 0 });
   }
   const skip = new Map<string, Set<string>>();
   for (const r of (await d.db.query(`SELECT person, docket FROM enquiry_followup WHERE state = 'closed' AND test = $1 AND escalation_note = $2`, [test, NO_REPLY])).rows as { person: string; docket: string }[])
@@ -101,6 +107,8 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
 
 const NO_QUOTE = "no quotation number for 2 days";
 const NO_REPLY = "no reply after 2 messages";
+/** Asked of the manager; the docket is not sent to the person again (user, 16-Dec-26). */
+const NO_CONTACT = "contact number not available. What should be done about this enquiry?";
 
 /**
  * Dockets with no quotation number 2 days after the enquiry date: one WhatsApp to the manager listing the new ones; each is told once
@@ -121,8 +129,9 @@ async function tellNoQuotation(d: Deps, now: Date): Promise<string[]> {
 
 // ── Replies ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** at: when it was sent on WhatsApp (Evolution's messageTimestamp), so a message read again by a later run is not judged twice. */
-export interface Inbound { from: string; text: string; messageId: string | null; at?: Date }
+/** at: when it was sent on WhatsApp (Evolution's messageTimestamp), so a message read again by a later run is not judged twice.
+ *  docket: the one in the follow-up message they replied to (WhatsApp's quoted message), when they used Reply. */
+export interface Inbound { from: string; text: string; messageId: string | null; at?: Date; docket?: string }
 
 /** `{ from, text, messageId? }`, or an Evolution API "messages.upsert" webhook. null = nothing to read (own message, group, no text). */
 export function parseInbound(body: unknown): Inbound | null {
@@ -134,19 +143,25 @@ export function parseInbound(body: unknown): Inbound | null {
     const jid: string = [key.remoteJidAlt, key.remoteJid].find((j) => String(j ?? "").endsWith("@s.whatsapp.net")) ?? key.remoteJidAlt ?? key.remoteJid ?? "";
     const text = b.data?.message?.conversation ?? b.data?.message?.extendedTextMessage?.text;
     const ts = Number(b.data?.messageTimestamp);
+    const quoted = (b.data?.contextInfo ?? b.data?.message?.extendedTextMessage?.contextInfo)?.quotedMessage;
+    const docket = String(quoted?.conversation ?? quoted?.extendedTextMessage?.text ?? "").match(/^\*Follow-up needed: (ENQ-[\w-]+)/)?.[1];
     return typeof text === "string" && text.trim()
-      ? { from: jid.split("@")[0].split(":")[0], text: text.trim(), messageId: typeof key.id === "string" ? key.id : null, ...(ts > 0 ? { at: new Date(ts * 1000) } : {}) }
+      ? { from: jid.split("@")[0].split(":")[0], text: text.trim(), messageId: typeof key.id === "string" ? key.id : null, ...(ts > 0 ? { at: new Date(ts * 1000) } : {}), ...(docket ? { docket } : {}) }
       : null;
   }
   if (typeof b?.from !== "string" || typeof b?.text !== "string" || !b.text.trim()) return null;
   return { from: b.from, text: b.text.trim(), messageId: typeof b.messageId === "string" ? b.messageId : null };
 }
 
-/** The newest waiting ask sent to this phone (last 10 digits compared, so 98..., 9198... and +91 98... all match). */
-export async function waitingAsk(db: Db, from: string): Promise<Ask | null> {
+/**
+ * The ask a message from this phone answers (last 10 digits compared, so 98..., 9198... and +91 98... all match): the docket they
+ * replied to, also when it is no longer waiting (a late answer is kept, user, 16-Dec-26); without one, the waiting ask.
+ */
+export async function askAnswered(db: Db, from: string, docket?: string): Promise<Ask | null> {
   const tail = from.replace(/\D/g, "").slice(-10);
   if (tail.length < 10) return null;
-  const { rows } = await db.query(`SELECT * FROM enquiry_followup WHERE state = 'waiting' AND right(phone, 10) = $1 ORDER BY last_sent_at DESC LIMIT 1`, [tail]);
+  const { rows } = await db.query(`SELECT * FROM enquiry_followup WHERE right(phone, 10) = $1 AND CASE WHEN $2::text IS NULL THEN state = 'waiting' ELSE docket = $2 END
+                                     ORDER BY (state = 'waiting') DESC, last_sent_at DESC LIMIT 1`, [tail, docket ?? null]);
   return (rows[0] as Ask) ?? null;
 }
 
@@ -155,6 +170,7 @@ export const Verdict = z.object({
   status: z.string().nullable(),
   reverseAuction: z.enum(["yes", "no"]).nullable(),
   lostStillScope: z.enum(["Lost", "Still Scope"]).nullable(),
+  noContact: z.boolean(),
   note: z.string(),
 });
 export type Verdict = z.infer<typeof Verdict>;
@@ -172,6 +188,7 @@ Return JSON only:
 - status: for "update", "no_response" or "issue", the status in short plain words taken from the reply; null for "no_reply".
 - reverseAuction: "yes" or "no" only when the reply says whether a reverse auction applies; else null.
 - lostStillScope: "Lost" when the reply says the enquiry is lost, "Still Scope" when it says it is still in scope; else null.
+- noContact: true only when the reply says they do not have the client's contact details (phone number, email, contact person's details): "contact no not available", "no contact number", "number not given"; the verdict is then "issue". False when there is a number but no one answered it ("not reachable", "switched off", "contact person not available": "no_response").
 - note: one line on why you chose the verdict.`;
 
 export const followupClient = (): MessagesClient => new Anthropic(gtpEnv("ANTHROPIC_API_KEY") ? { apiKey: gtpEnv("ANTHROPIC_API_KEY") } : undefined); // as lib/gtp/auto
@@ -188,15 +205,15 @@ export async function judgeReply(client: () => MessagesClient, reply: string, ct
       output_config: { format: zodOutputFormat(Verdict) },
     });
     const v = Verdict.safeParse(res.parsed_output);
-    if (res.stop_reason === "end_turn" && v.success) return v.data;
+    if (res.stop_reason === "end_turn" && v.success) return v.data.noContact ? { ...v.data, verdict: "issue" } : v.data; // never "no_response": that is asked again
   } catch (e) {
     console.error("[EnquiryFollowup] judge", e);
   }
-  return { verdict: "issue", status: reply, reverseAuction: null, lostStillScope: null, note: COULD_NOT_JUDGE };
+  return { verdict: "issue", status: reply, reverseAuction: null, lostStillScope: null, noContact: false, note: COULD_NOT_JUDGE };
 }
 
 /**
- * A reply to a waiting ask: recorded and judged. no_reply = still waiting (re-sends and escalation go on), nothing saved.
+ * A reply to a waiting ask: recorded and judged. no_reply ("ok", "will check") is an answer too: saved, the manager gets it as written, next docket (user, 16-Dec-26).
  * update / issue = the status (and Reverse Auction, Lost / Still Scope when given) saved to the docket, the ask answered,
  * an issue told to the manager, and that person's next docket asked at once. `notify` opens the WhatsApp queue only when needed.
  */
@@ -206,7 +223,7 @@ export async function handleReply(
 ) {
   // A re-delivered message is not read again: after an answer the next ask waits on the same phone.
   if (msg.messageId && (await d.db.query(`SELECT 1 FROM enquiry_followup WHERE reply_message_id = $1`, [msg.messageId])).rows.length) return { matched: true, duplicate: true };
-  const ask = await waitingAsk(d.db, msg.from);
+  const ask = await askAnswered(d.db, msg.from, msg.docket);
   if (!ask) return { matched: false };
   // Sent before this ask first went out, or before the reply already judged: not an answer to it (or read already). The first
   // send, not the last: a reply that comes just before a re-send of the same docket still answers it (user, 15-Dec-26).
@@ -215,15 +232,22 @@ export async function handleReply(
   const party = ((await d.db.query(`SELECT "partyName" AS party FROM "SmartsheetTender" WHERE "docketNumber" = $1`, [ask.docket])).rows[0]?.party as string | null) ?? null;
   const reply = msg.text.slice(0, MAX_TEXT);
   const v = await judgeReply(d.client, reply, { docket: ask.docket, party });
-  await d.db.query(`UPDATE enquiry_followup SET reply_text = $2, reply_at = $3, reply_message_id = $4, verdict = $5, verdict_note = $6 WHERE id = $1`,
+  if (v.verdict === "no_reply" && ask.state !== "waiting" && ask.reply_text) {
+    // An "ok" / "thanks" after the real answer does not replace that answer in Status.
+    await d.db.query(`UPDATE enquiry_followup SET reply_at = $2, reply_message_id = $3 WHERE id = $1`, [ask.id, msg.at ?? now, msg.messageId]);
+    return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note };
+  }
+  // Marked as read only once its Status is saved: when the save fails, the message is sent here again and must not look read.
+  const read = () => d.db.query(`UPDATE enquiry_followup SET reply_text = $2, reply_at = $3, reply_message_id = $4, verdict = $5, verdict_note = $6 WHERE id = $1`,
     [ask.id, reply, msg.at ?? now, msg.messageId, v.verdict, v.note]);
-  if (v.verdict === "no_reply") return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note };
 
   const actor = `${ask.person} (WhatsApp reply)`;
   if (v.verdict === "no_response") {
     // Saved as the latest update; asked again tomorrow; the second time the manager is told and the person moves on (user, 15-Dec-26).
     const r = await d.save(actor, ask.docket, "status", reply);
     if (!r.success) return { matched: true, docket: ask.docket, verdict: v.verdict, error: `status not saved: ${r.error}` };
+    await read();
+    if (ask.state !== "waiting" && Number(ask.no_response_count) > 0) return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note }; // said again while parked
     const count = Number(ask.no_response_count ?? 0) + 1;
     if (count < 2) {
       // Parked till the morning (runFollowups brings it back); the person gets their next docket now (user, 15-Dec-26).
@@ -246,10 +270,12 @@ export async function handleReply(
     const r = await d.save(actor, ask.docket, field, value);
     if (!r.success) return { matched: true, docket: ask.docket, verdict: v.verdict, error: `${field} not saved: ${r.error}` }; // stays waiting
   }
+  await read();
   await d.db.query(`UPDATE enquiry_followup SET state = 'answered' WHERE id = $1`, [ask.id]);
   const next = await d.notify(async (publish) => {
     const dp = { ...d, publish, now };
-    if (v.verdict === "issue") await escalate(dp, now, ask, v.note === COULD_NOT_JUDGE ? "reply could not be judged automatically" : "negative or pending reply", party, reply, v.note);
+    if (v.verdict === "no_reply") await escalate(dp, now, ask, "unsure reply, no clear status", party, reply, v.note);
+    if (v.verdict === "issue") await escalate(dp, now, ask, v.noContact ? NO_CONTACT : v.note === COULD_NOT_JUDGE ? "reply could not be judged automatically" : "negative or pending reply", party, reply, v.note);
     return runFollowups(dp, { only: ask.person, to: ask.test ? ask.phone : null });
   });
   return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note, next };
@@ -262,7 +288,7 @@ export type ReplyQueue = (each: (body: unknown) => Promise<void>) => Promise<num
 
 /**
  * Every message reminder-bot received since the last run, from Evolution's queue (only that number publishes to it). Kept: a
- * one-to-one text from a phone with a waiting ask, sent after that ask (handleReply); groups, our own messages and every other
+ * one-to-one text from a phone we asked, sent after that ask (handleReply); groups, our own messages and every other
  * sender are dropped unsaved.
  */
 export async function readReplies(d: Parameters<typeof handleReply>[0], queue: ReplyQueue) {
