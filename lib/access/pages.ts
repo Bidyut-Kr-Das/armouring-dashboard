@@ -23,7 +23,7 @@ const page = (t: { label: string; path: string; abs?: boolean }): AccessPage => 
 
 /** Every page that can be granted, by section, in the order of the top bar. Kharagpur's stages hold every page. */
 export const ACCESS_SECTIONS: AccessSection[] = [
-  ...stages("kgp").map((s) => ({ key: s.key, label: s.label, pages: s.subs.map(page) })),
+  ...stages("kgp").map((s) => ({ key: s.key, label: s.label, pages: s.subs.filter((t) => !t.of).map(page) })),
   { key: "other", label: "Other pages", pages: SIDE_TABS.map(page) },
   { key: "admin", label: "Admin", pages: ADMIN },
 ];
@@ -81,6 +81,8 @@ const TABLE_PAGES: [string, string[]][] = [
   ["admin-usage", ["/admin/usage"]],
   ["tq-log-", ["/logistics"]],
   ["tq-car", ["/asset"]],
+  ["standard-csd", ["/enquiry", "/masters"]],
+  ["type-test-reports", ["/enquiry", "/masters"]],
   // The tender tables open on the desks and inside an enquiry's row; the desk pages say which one first.
   ["tq-", ["/enquiry", "/quotation", "/contract", "/masters", "/gtp"]],
 ];
@@ -113,8 +115,8 @@ const API_PAGES: [string, string][] = [
   ["/api/costing-run", "/quotation"],
   ["/api/marketing", "/marketing"],
 ];
-/** Scheduler routes under a page's API: no session, they check Bearer JOB_SECRET themselves (lib/tender/sync/job-auth.ts). */
-const JOB_APIS = ["/api/gtp/docket", "/api/marketing/tenders/sync"];
+/** Scheduler routes under a page's API: no session, they check Bearer JOB_SECRET themselves (lib/tender/sync/job-auth.ts); the mail feed checks its own key or the reader's grant (lib/tender/mail-feed.ts). */
+const JOB_APIS = ["/api/gtp/docket", "/api/marketing/tenders/sync", "/api/enquiry/mail-feed"];
 /** The page an API path is checked as; undefined = not one page's API: the route checks its caller itself (tables, jobs, assistant). */
 export const apiPageOf = (pathname: string) => (JOB_APIS.some((j) => under(pathname, j)) ? undefined : API_PAGES.find(([api]) => under(pathname, api))?.[1]);
 

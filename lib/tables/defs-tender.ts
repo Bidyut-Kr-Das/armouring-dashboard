@@ -7,6 +7,9 @@ const UTIL_KEY = (col: string) => `btrim(regexp_replace(regexp_replace(regexp_re
 import { rolesWith } from "../access/roles.ts";
 import type { ColumnDef, RowsTableDef, SqlTableDef } from "./defs.ts";
 import type { PageSize, Row } from "./shared.ts";
+import { anyDay } from "../marketing/sheet-day.ts";
+import { validity } from "../tender/standard/type-test-validity.ts";
+import { STANDING_TONES, standingCells } from "./defs-standard.ts";
 import { ON_OFFICE_SERVER } from "../tender/attachment.ts";
 import { requiredSql } from "../tender/item-docs-rules.ts";
 
@@ -787,7 +790,23 @@ export const TENDER_TABLES = {
   "tq-spec-master": snap("tq-spec-master", "Specification master", "SPEC_MASTER", "Specification Master", ["ITEM SCHEDULE", "PROPOSE ERP ITEM NAME @ CODE", "Utility",
     "STATE", "Country", "Voltage Grade", "Conductor", "Insulation", "Armouring", "Inner Sheath", "Outer Sheath", "PROPOSE DRUM TYPE", "FIRST DOCKET NO", "Source", "Availibility"]),
   // shortcut: the certificate number does not open the PDF yet (laser-tender serves it from the office file server, app/api/type-test/file); add that route when the files move.
-  "tq-type-test": snap("tq-type-test", "Type test", "TYPE_TEST_LEDGER", "TTR JIST", TYPE_TEST_COLS),
+  // Validity as the rule gives it (user, 16-Dec-26): 5 years from issue, and the Covid extension as CEA's letter gives it (lib/tender/standard/type-test-validity.ts).
+  "tq-type-test": rowsDef({
+    name: "tq-type-test",
+    title: "Type test",
+    columns: [
+      ...TYPE_TEST_COLS.slice(0, 8).map((h) => text(keyOf(h), h)),
+      text("standing", "Validity today", { tones: STANDING_TONES, note: "covidNote" }), { key: "covidNote", label: "With Covid letter", kind: "text", hidden: true }, text("letter", "Covid letter", { link: true }),
+      ...TYPE_TEST_COLS.slice(8).map((h) => text(keyOf(h), h)),
+    ],
+    defaultSort: null,
+    rows: async () => {
+      const [{ todayIst }, client] = await Promise.all([import("../tender/logistics-data.ts"), kgpDb()]);
+      const list = await client.$queryRaw<{ data: Record<string, string> }[]>`SELECT data FROM sheet_snapshot WHERE sheet_key = 'TYPE_TEST_LEDGER' AND tab_name = 'TTR JIST' ORDER BY row_no`;
+      const today = todayIst();
+      return list.map(({ data }) => ({ ...Object.fromEntries(TYPE_TEST_COLS.map((h) => [keyOf(h), data[h] || null])), ...standingCells(validity(anyDay(data["Issued"]), anyDay(data["Expire"])), today) }));
+    },
+  }),
   "tq-approved-gtp": snap("tq-approved-gtp", "Pre-approved GTP", "PRE_APPROVED_GTP", "Pree approved GTP", ["ITEM CODE", "Item Name", "Utility", "STATE", "Country",
     "Project schem", "APPROVAL STATUS", "STATUS", "Attachment Type", "Contract Number", "GTP ATTACHMENT", "Timestamp"], { newestFirst: true, links: ["GTP ATTACHMENT"] }),
   "tq-mail-documents": snap("tq-mail-documents", "Mail documents", "MAIL_DOCUMENTS", "→ Asmita Mallick", ["Mail date", "Company", "Type", "Status", "File name", "Client",

@@ -8,6 +8,7 @@ import { addItem, createEnquiry, type Values } from './enquiry-write.ts';
 import { buildIndex, matchThread, partyOf, type EnquiryIndex, type FeedThread, type KnownEnquiry, type Match } from './mail-match.ts';
 import { compareWithSmartsheet, proposeItems } from './item-propose.ts';
 import { draftCosting } from './costing/run.ts';
+import { annexMailFiles } from './mail-feed.ts';
 import { ensureBaseDates } from './pv-base-date.ts';
 import { anthropicClient, readConfigFromEnv, readMail, type MailReading, type ReadResult } from './mail-extract.ts';
 
@@ -180,10 +181,24 @@ const saveReading = (db: Db, threadId: string, r: ReadResult) => db.query(
   `UPDATE enquiry_mail SET extracted = $2::jsonb, extract_model = $3, input_tokens = input_tokens + $4, output_tokens = output_tokens + $5, cost_usd = cost_usd + $6, extracted_at = now(), updated_at = now() WHERE thread_id = $1`,
   [threadId, JSON.stringify({ reading: r.reading, utility: r.utility, dropped: r.dropped, truncated: r.truncated, escalated: r.escalated, note: r.note ?? null }), r.model, r.input_tokens, r.output_tokens, r.cost_usd]);
 
-/** Read waiting mails (oldest first, at most `max`) and create or park each one. */
-async function readWaiting(db: Db, deps: IngestDeps, ix: EnquiryIndex, out: IngestResult, only?: string) {
+/** One reader at a time, over every server: two reading the same waiting mail would each make it a docket. A reader that died frees it after 6 minutes (a run has 5). */
+const READING = 'mail:reading';
+async function readWaiting(db: Db, deps: IngestDeps, ix: EnquiryIndex, out: IngestResult) {
   if (!deps.read) return;
-  const waiting = (await db.query(`SELECT ${MAIL_SELECT} FROM enquiry_mail WHERE ${only ? 'thread_id = $2' : `status = 'new'`} ORDER BY first_seen_at, thread_id LIMIT $1`, only ? [1, only] : [deps.maxAi ?? 25])).rows;
+  const claimed = (await db.query(`INSERT INTO sync_state (job, last_success_at) VALUES ($1, now())
+    ON CONFLICT (job) DO UPDATE SET last_success_at = now() WHERE sync_state.last_success_at IS NULL OR sync_state.last_success_at < now() - interval '6 minutes' RETURNING job`, [READING])).rows.length;
+  if (!claimed) return; // the mails stay waiting: the next run takes them
+  try {
+    // again while mails came in during the reading: their own run found this one busy
+    for (let before = -1; out.read > before && out.read < (deps.maxAi ?? 25) && !out.errors.length;) { before = out.read; await readMails(db, deps, ix, out); }
+  }
+  finally { await db.query('UPDATE sync_state SET last_success_at = NULL WHERE job = $1', [READING]); }
+}
+
+/** Read waiting mails (oldest first, at most `max`) and create or park each one. */
+async function readMails(db: Db, deps: IngestDeps, ix: EnquiryIndex, out: IngestResult) {
+  if (!deps.read) return;
+  const waiting = (await db.query(`SELECT ${MAIL_SELECT} FROM enquiry_mail WHERE status = 'new' ORDER BY first_seen_at, thread_id LIMIT $1`, [deps.maxAi ?? 25])).rows;
   let failures = 0;
   for (const m of waiting) {
     const t = rowToThread(m);
@@ -330,12 +345,13 @@ export async function runProcessOne(client: PrismaClient, threadId: string, forc
  * an entry address = triaged as an enquiry; the original client mail is the enquiry) are sent here as feed threads, then linked, read
  * and created exactly as the Email Dashboard feed's would be. The pushed batch is the whole page; the feed position is left as it was.
  */
-export function runMailIngestFrom(client: PrismaClient, threads: FeedThread[]): Promise<MailRunResult> {
-  g.mailRun ??= (async () => {
-    const db = prismaDb(client), today = istToday(), read = await aiReader(db, today);
-    const feed: Feed = { async page(since) { return { threads, next_since: since, more: false }; } };
-    const res = await ingestMail(db, { feed, today, read, maxAi: Number(process.env.MAIL_AI_MAX_PER_RUN) || 25 });
-    return { ...res, ...(await reconcileMailEnquiries(db, today)), ai: !!read };
-  })().finally(() => { g.mailRun = null; });
-  return g.mailRun;
+export async function runMailIngestFrom(client: PrismaClient, threads: FeedThread[], opts: { read?: boolean } = {}): Promise<MailRunResult> {
+  // not joined to a run in progress: that run does not hold these threads, and they would be lost
+  const db = prismaDb(client), today = istToday(), read = opts.read === false ? undefined : await aiReader(db, today);
+  const feed: Feed = { async page(since) { return { threads, next_since: since, more: false }; } };
+  const res = await ingestMail(db, { feed, today, read, maxAi: Number(process.env.MAIL_AI_MAX_PER_RUN) || 25 });
+  await annexMailFiles(db);
+  // the Connectors page shows when the feed last came
+  if (threads.length) await db.query(`INSERT INTO sync_state (job, last_success_at) VALUES ($1, now()) ON CONFLICT (job) DO UPDATE SET last_success_at = now()`, [JOB]);
+  return { ...res, ...(opts.read === false ? { paired: [] } : await reconcileMailEnquiries(db, today)), ai: !!read };
 }

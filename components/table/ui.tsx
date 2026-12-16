@@ -125,10 +125,10 @@ export function EmptyState({ icon: Icon, tone = "neutral", title, description, a
   );
 }
 
-/** Content capped at three lines; the rest scrolls inside the cell. */
-export function Clamp({ children, title }: { children: ReactNode; title?: string }) {
+/** Content capped at three lines; the rest scrolls inside the cell. `fixed`: in a table row, three lines tall even when shorter. */
+export function Clamp({ children, title, fixed }: { children: ReactNode; title?: string; fixed?: boolean }) {
   return (
-    <div title={title} className="thumb-scrollbar max-h-[3lh] overflow-hidden whitespace-pre-line wrap-break-word hover:overflow-y-auto pointer-coarse:overflow-y-auto">
+    <div title={title} className={cn("thumb-scrollbar max-h-[3lh] overflow-hidden whitespace-pre-line wrap-break-word hover:overflow-y-auto pointer-coarse:overflow-y-auto", fixed && "[td_&]:h-[3lh]")}>
       {children}
     </div>
   );
