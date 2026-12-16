@@ -114,13 +114,19 @@ export async function costPendingAction(): Promise<{ success: boolean; text: str
   const actor = await editor();
   if (!actor) return { success: false, text: DENIED.error! };
   try {
-    const { processPending } = await import("@/lib/tender/pending");
+    const { processPending, SPEC_COSTING_FROM } = await import("@/lib/tender/pending");
     const { todayIst } = await import("@/lib/tender/logistics-data");
     // Every pending docket, any type (Puja, 15-Dec-26: costing not generated): first those never costed, in the priority order
     // (Laser Tender, Purchase, Tender, Budgetary, blank; newest first); then, if time is left, re-cost the last month's at today's rates.
     const sql = prismaDb(db, 280_000), today = todayIst(), t0 = Date.now();
-    const r = await processPending(sql, { today, budgetMs: 200_000, actor, recost: false });
-    let recosted = 0, more = r.stoppedAtBudget;
+    // Pending dockets first, then the quoted ones (Puja, 16-Dec-26: cost every docket, even one already quoted, to compare); a run
+    // made before consumption came from the spec (SPEC_COSTING_FROM) is made again.
+    const r = await processPending(sql, { today, budgetMs: 200_000, actor, redoBefore: SPEC_COSTING_FROM });
+    let recosted = 0, quoted = 0, more = r.stoppedAtBudget;
+    if (!more) {
+      const rq = await processPending(sql, { today, budgetMs: Math.max(0, 200_000 - (Date.now() - t0)), actor, quoted: true, redoBefore: SPEC_COSTING_FROM });
+      quoted = rq.costed; r.failed.push(...rq.failed); more = rq.stoppedAtBudget;
+    }
     if (!more) {
       const r2 = await processPending(sql, { today, budgetMs: Math.max(0, 200_000 - (Date.now() - t0)), actor, sinceDays: 30, recost: true });
       recosted = r2.costed;
@@ -128,7 +134,7 @@ export async function costPendingAction(): Promise<{ success: boolean; text: str
     }
     changed();
     const why = r.failed.length ? `; not costed: ${[...new Set(r.failed.map((f) => f.reason))].slice(0, 3).join(" / ")}` : "";
-    return { success: true, text: `${r.costed} costed, ${recosted} re-costed at today's rates, ${r.failed.length} not costed${why}${more ? "; more left - click again" : "; all done"}` };
+    return { success: true, text: `${r.costed} pending and ${quoted} quoted dockets costed, ${recosted} re-costed at today's rates, ${r.failed.length} not costed${why}${more ? "; more left - click again" : "; all done"}` };
   } catch (err) {
     console.error("[CostPending] Error:", err);
     return { success: false, text: err instanceof Error ? err.message : "Could not cost the pending dockets." };

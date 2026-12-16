@@ -18,6 +18,20 @@ describe("consumption assessed from the specification (Puja, 16-Dec-26)", () => 
     expect(a.missing).toEqual(expect.arrayContaining(["inner sheath thickness", "armour strip thickness", "outer sheath thickness"]));
     expect(a.od).toBeNull();
   });
+  it("LT XLPE without spec thicknesses: IS 7098-1 tables give insulation, inner sheath, armour and outer sheath (Puja, 16-Dec-26)", () => {
+    const a = assessLayers("3.5 CORE X 300 SQ. MM. AL/ARD - STRIP (XLPE)", new Map());
+    expect(a.missing).toEqual([]);
+    const n = a.notes.join("\n");
+    expect(n).toMatch(/insulation thickness: 1.8 \(IS 7098-1 Table 3, 300 sq mm/);
+    expect(n).toMatch(/reduced neutral 150 sq mm \(IS 7098-1 Table 2/);
+    expect(n).toMatch(/IS 7098-1 Table 6/);
+    expect(n).toMatch(/IS 7098-1 Table 8/);
+    expect(a.layers.map((l) => l.role)).toEqual(["conductor", "insulation", "inner sheath", "armour", "outer sheath"]);
+  });
+  it("names what else the spec asks for that is not weighed", () => {
+    const a = assessLayers("4 CORE X 16 SQ. MM. AL/ARD - STRIP (XLPE)", sv({ filler: "PVC filler with water swellable tape" }));
+    expect(a.notes.join("\n")).toMatch(/water blocking tape \/ yarn: not weighed/);
+  });
   it("maps layers to DAILY RM RATES names, the item's own price-list materials first", () => {
     const names = ["Alumimium", "Alumimium Alloy", "LT-XLPE", "HT-XLPE", "PVC Type ST-2", "Galvanised Steel Flat Strip", "Copper Tape - 0.04 mm"];
     expect(rateName({ role: "conductor", material: "aluminium", kg: 1, formula: "", source: "" }, names, [])).toBe("Alumimium");

@@ -6,6 +6,7 @@
 // pi x (Dout^2 - Din^2) / 4 x density for each extruded layer, and the strip / wire count for the armour. A missing thickness is
 // never guessed: the item is then not costed and the missing values are named.
 import type { Db } from "../sql.ts";
+import { armour as htArmour, innerSheath as htInner, insulationThickness as htIns, lt7098Armour, lt7098InnerSheath, lt7098Insulation, lt7098OuterSheath, lt7098ReducedNeutral, outerSheath as htOuter } from "../../gtp/auto/is-tables.ts";
 
 export interface SpecValue { value: string; source: string }
 export type SpecValues = Map<string, SpecValue>;
@@ -78,8 +79,9 @@ export function assessLayers(erpName: string, sv: SpecValues): SpecAssessment {
   const wire = /wire/i.test(get("armour")?.value ?? "") || /WIRE/.test(name);
   const full = Math.floor(cores), half = cores - full > 0;
   // 3.5 cores: the reduced neutral is half the phase size unless the spec says otherwise (flagged)
-  const neutral = half ? size / 2 : 0;
-  if (half) notes.push(`reduced neutral taken as ${neutral} sq mm (half the phase size): check the spec`);
+  const rn = half ? lt7098ReducedNeutral(size) : null;
+  const neutral = half ? (rn ? Number(rn.value) : size / 2) : 0;
+  if (half) notes.push(rn ? `reduced neutral ${neutral} sq mm (${rn.ref})` : `reduced neutral taken as ${neutral} sq mm (half the phase size; no IS row): check the spec`);
 
   // conductor
   const rhoC = copper ? DENSITY.copper : DENSITY.aluminium;
@@ -88,9 +90,21 @@ export function assessLayers(erpName: string, sv: SpecValues): SpecAssessment {
   const dc = num(get("cond_dia")?.value) ?? r2(Math.sqrt((4 * size) / (Math.PI * 0.92)));
   if (!get("cond_dia")) notes.push(`conductor diameter ${dc} mm calculated (round compacted, fill 0.92)`);
 
-  const thk = (k: string, label: string, required: boolean) => { const v = num(get(k)?.value); if (v == null && required) missing.push(label); return v ?? 0; };
+  // A thickness the spec does not give comes from the IS table (Puja, 16-Dec-26): IS 7098-1 for LT XLPE, IS 7098-2 for HT XLPE, the
+  // row picked by the calculated diameter under that layer. Only what neither gives is missing.
+  const lt = kv <= 1.1 && xlpe, ht = kv > 1.1 && xlpe;
+  const isUsed: string[] = [];
+  const thk = (k: string, label: string, required: boolean, fromIs?: () => { value: string; ref: string } | null) => {
+    const v = num(get(k)?.value);
+    if (v != null) return v;
+    const f = fromIs?.();
+    const n = f ? num(f.value.match(/x\s*([\d.]+)/i)?.[1] ?? f.value) : null;
+    if (f && n != null) { sv.set(k, { value: f.value, source: `IS - ${f.ref}` }); isUsed.push(`${label}: ${f.value} (${f.ref})`); return n; }
+    if (required) missing.push(label);
+    return 0;
+  };
   const condScr = kv > 1.1 ? thk("cond_screen", "conductor screen thickness", true) : 0;
-  const ins = thk("ins_thk", "insulation thickness", true);
+  const ins = thk("ins_thk", "insulation thickness", true, () => lt ? lt7098Insulation(size, cores === 1 && armoured) : ht ? htIns(`${get("kv")?.value ?? ""}`) : null);
   const insScr = kv > 1.1 ? thk("ins_screen", "insulation screen thickness", true) : 0;
   const d1 = dc + 2 * condScr, d2 = d1 + 2 * ins, d3 = d2 + 2 * insScr;
   if (condScr) layers.push({ role: "conductor screen", material: "semicon", kg: r2(annulus(d1, dc, DENSITY.semicon) * cores), formula: `pi/4 x (${r2(d1)}^2 - ${dc}^2) x ${DENSITY.semicon} x ${cores} cores`, source: src("cond_screen", "") });
@@ -108,7 +122,7 @@ export function assessLayers(erpName: string, sv: SpecValues): SpecAssessment {
   }
 
   const laid = layUp(Math.ceil(cores), core);
-  const innerT = armoured || cores > 1 ? thk("inner_sheath_thk", "inner sheath thickness", armoured) : 0;
+  const innerT = armoured || cores > 1 ? thk("inner_sheath_thk", "inner sheath thickness", armoured, () => lt ? lt7098InnerSheath(r2(laid)) : ht ? htInner(r2(laid)) : null) : 0;
   const dInner = laid + 2 * innerT;
   if (innerT) {
     layers.push({ role: "inner sheath", material: "PVC inner sheath", kg: r2(annulus(dInner, laid, DENSITY.pvc)), formula: `pi/4 x (${r2(dInner)}^2 - ${r2(laid)}^2) x ${DENSITY.pvc}`, source: src("inner_sheath_thk", "") });
@@ -116,6 +130,10 @@ export function assessLayers(erpName: string, sv: SpecValues): SpecAssessment {
   }
   let dArm = dInner;
   if (armoured) {
+    if (!get("armour_size")) {
+      const f = lt ? lt7098Armour(r2(dInner), wire ? "wire" : "strip") : ht ? htArmour(r2(dInner), wire ? "wire" : "strip") : null;
+      if (f) { sv.set("armour_size", { value: f.value, source: `IS - ${f.ref}` }); isUsed.push(`armour: ${f.value} (${f.ref})`); }
+    }
     const a = get("armour_size")?.value ?? "";
     if (wire) {
       const d = num(a);
@@ -135,9 +153,15 @@ export function assessLayers(erpName: string, sv: SpecValues): SpecAssessment {
       }
     }
   }
-  const outerT = thk("outer_sheath_thk", "outer sheath thickness", true);
+  const outerT = thk("outer_sheath_thk", "outer sheath thickness", true, () => lt ? lt7098OuterSheath(r2(dArm), armoured) : ht ? htOuter(r2(dArm)) : null);
   const od = dArm + 2 * outerT;
   if (outerT) layers.push({ role: "outer sheath", material: "PVC outer sheath", kg: r2(annulus(od, dArm, DENSITY.pvc)), formula: `pi/4 x (${r2(od)}^2 - ${r2(dArm)}^2) x ${DENSITY.pvc}`, source: src("outer_sheath_thk", "") });
+  if (isUsed.length) notes.push(`not in the spec, taken from the IS table - ${isUsed.join("; ")}`);
+  // anything else the spec asks for (tapes, fillers, water blocking...) that is not weighed here is named, so it is not silently left out
+  const extra = [...sv.entries()].filter(([k]) => !["manufacturer", "standard", "type", "marking", "type_test", "drum", "drum_length", "current_rating", "sc_rating", "bend_radius", "test_voltage", "od", "weight", "cond_res", "core_id"].includes(k))
+    .map(([, v]) => v.value).join(" ");
+  for (const [re, what] of [[/water\s*(block|swell)/i, "water blocking tape / yarn"], [/binder/i, "binder tape"], [/(separator|poly(ester)?\s*tape|mylar)/i, "separator / polyester tape"], [/semi.?cond\w*\s*tape/i, "semi-conducting tape"], [/copper\s*wire/i, "copper wire screen"], [/filler/i, "fillers"], [/bitum/i, "bitumen"], [/glass/i, "glass tape"]] as [RegExp, string][])
+    if (re.test(extra)) notes.push(`the spec asks for ${what}: not weighed in this assessment - add its weight under Costing inputs`);
   return { layers, missing, notes, od: missing.length ? null : r2(od) };
 }
 

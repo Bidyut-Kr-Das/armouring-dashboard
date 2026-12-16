@@ -20,18 +20,25 @@ export interface PendingResult { pending: number; notCosted: number; done: numbe
  * opts.types: only these enquiry types (e.g. Purchase, Laser Tender); opts.sinceDays: enquiry date within that many days;
  * opts.recost: also re-cost dockets already costed, at today's rates, unless costed today ("update all pending costings as on date", Puja, 15-Dec-26).
  */
-export async function processPending(db: Db, opts: { today: string; budgetMs?: number; limit?: number; actor?: string; types?: string[]; sinceDays?: number; recost?: boolean }): Promise<PendingResult> {
+/** Quoted dockets (Puja, 16-Dec-26: "even if the costing was already done, cost against the respective dockets"): live, with a quotation. */
+export const QUOTED_WHERE = `e.deleted_at IS NULL AND nullif(btrim(e.quotation_no), '') IS NOT NULL`;
+/** The day costing moved to consumption assessed from the spec: runs made before it are made again. */
+export const SPEC_COSTING_FROM = '2026-12-16';
+
+export async function processPending(db: Db, opts: { today: string; budgetMs?: number; limit?: number; actor?: string; types?: string[]; sinceDays?: number; recost?: boolean; quoted?: boolean; redoBefore?: string }): Promise<PendingResult> {
+  const WHERE = opts.quoted ? QUOTED_WHERE : PENDING_WHERE;
   const t0 = Date.now(), budget = opts.budgetMs ?? 240_000, actor = opts.actor ?? 'pending-run';
   const counts = (await db.query(`SELECT count(*)::int AS pending, count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no))::int AS not_costed
-      FROM enquiry e WHERE ${PENDING_WHERE}`)).rows[0];
+      FROM enquiry e WHERE ${WHERE}`)).rows[0];
   const dockets = (await db.query(`SELECT e.docket_no, e.master FROM enquiry e
-      WHERE ${PENDING_WHERE}
-        AND NOT EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no AND (NOT $2 OR (r.created_at AT TIME ZONE 'Asia/Kolkata')::date >= $5::date))
+      WHERE ${WHERE}
+        AND NOT EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no AND (NOT $2 OR (r.created_at AT TIME ZONE 'Asia/Kolkata')::date >= $5::date)
+                          AND ($6::date IS NULL OR (r.created_at AT TIME ZONE 'Asia/Kolkata')::date >= $6::date))
         -- a docket waits a day only for missing data (no lines, no ERP item); a failure of the app itself is retried at once
         AND NOT EXISTS (SELECT 1 FROM pending_run_log l WHERE l.docket_no = e.docket_no AND l.outcome = 'NOT COSTED' AND l.note ~ '^no (item lines|ERP item)' AND l.run_at > now() - interval '1 day')
         AND ($3::text[] IS NULL OR lower(btrim(e.enquiry_category)) = ANY ($3::text[]))
         AND ($4::int IS NULL OR e.enquiry_date >= $5::date - $4::int)
-      ORDER BY ${ORDER} LIMIT $1`, [opts.limit ?? 500, !!opts.recost, opts.types?.map(t => t.trim().toLowerCase()) ?? null, opts.sinceDays ?? null, opts.today])).rows as { docket_no: string; master: string }[];
+      ORDER BY ${ORDER} LIMIT $1`, [opts.limit ?? 500, !!opts.recost, opts.types?.map(t => t.trim().toLowerCase()) ?? null, opts.sinceDays ?? null, opts.today, opts.redoBefore ?? null])).rows as { docket_no: string; master: string }[];
   const res: PendingResult = { pending: counts.pending, notCosted: counts.not_costed, done: 0, costed: 0, failed: [], stoppedAtBudget: false };
   for (const d of dockets) {
     if (Date.now() - t0 > budget) { res.stoppedAtBudget = true; break; }
