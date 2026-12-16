@@ -2,12 +2,11 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 const hash = (s: string) => createHash("sha256").update(s).digest();
 
-/** Bearer JOB_SECRET, compared in constant time (as app/api/jobs/master-sheets). No secret set = the job is closed. */
-export function jobAuthorized(req: Request) {
-  const secret = process.env.JOB_SECRET;
-  const given = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
-  return !!secret && !!given && timingSafeEqual(hash(given), hash(secret));
-}
+/** Compared in constant time. No secret set = closed. */
+export const sameSecret = (given: string | null | undefined, secret: string | undefined) => !!secret && !!given && timingSafeEqual(hash(given), hash(secret));
+
+/** Bearer JOB_SECRET (as app/api/jobs/master-sheets). */
+export const jobAuthorized = (req: Request) => sameSecret(req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1], process.env.JOB_SECRET);
 
 export const unauthorized = () => Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
 

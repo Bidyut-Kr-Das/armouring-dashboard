@@ -112,8 +112,8 @@ const API_PAGES: [string, string][] = [
   ["/api/costing-run", "/quotation"],
   ["/api/marketing", "/marketing"],
 ];
-/** Scheduler routes under a page's API: no session, they check Bearer JOB_SECRET themselves (lib/tender/sync/job-auth.ts). */
-const JOB_APIS = ["/api/gtp/docket", "/api/marketing/tenders/sync"];
+/** Scheduler routes under a page's API: no session, they check Bearer JOB_SECRET themselves (lib/tender/sync/job-auth.ts); the mail feed checks its own key or the reader's grant (lib/tender/mail-feed.ts). */
+const JOB_APIS = ["/api/gtp/docket", "/api/marketing/tenders/sync", "/api/enquiry/mail-feed"];
 /** The page an API path is checked as; undefined = not one page's API: the route checks its caller itself (tables, jobs, assistant). */
 export const apiPageOf = (pathname: string) => (JOB_APIS.some((j) => under(pathname, j)) ? undefined : API_PAGES.find(([api]) => under(pathname, api))?.[1]);
 
