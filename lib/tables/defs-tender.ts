@@ -957,8 +957,11 @@ export const TENDER_TABLES = {
   ]),
   "tq-log-planning": logistics("tq-log-planning", "Requisitions to plan: pending, no FO, needed by tomorrow", "planning", [
     text("company", "Company"), text("reqNo", "REQ NO"), text("reqDateText", "Requirement date"), text("urgency", "Urgency"),
-    text("loading", "Loading"), text("unloading", "Unloading"), text("trucks", "Trucks"), text("truckType", "Truck type"),
-    text("weightMt", "Approx weight (MT)"), text("items", "Items"), text("drums", "Drums"), text("diNos", "ERP DI no"),
+    text("loading", "Loading"), text("loadingAddress", "Loading full address and contact", { wrap: true, copy: true }),
+    text("unloading", "Unloading"), text("unloadingAddress", "Unloading full address and contact", { wrap: true, copy: true }),
+    text("trucks", "Trucks"), text("truckType", "Truck type"), text("dalaLengthFt", "Dala length (ft)"),
+    text("weightMt", "Approx weight (MT)"), text("items", "Items"), text("drums", "No. of drums"), text("drumType", "Drum type"),
+    text("drumSize", "Drum size"), text("weightPerDrumKg", "Weight per drum (kg)"), text("diNos", "ERP DI no"),
     text("party", "Party", { copy: true }), text("requisitionBy", "Requisition by"),
   ]),
   "tq-log-preplan": logistics("tq-log-preplan", "Inspected, DI not yet made (tentative)", "preplan", [

@@ -67,7 +67,17 @@ type SheetRow = Record<string, string>;
 const cols = (d: SheetRow) => { const o: SheetRow = {}; for (const [k, v] of Object.entries(d)) o[k.replace(/\s+/g, " ").trim()] = v; return o; };
 
 export interface Requisition { company: string; reqNo: string; loading: string; unloading: string; trucks: string; truckType: string; urgency: string; status: string;
-  reqDate: string; reqDateText: string; requisitionBy: string; diNos: string[]; party: string; items: string; drums: string; weightMt: string; fo: string }
+  reqDate: string; reqDateText: string; requisitionBy: string; diNos: string[]; party: string; items: string; drums: string; weightMt: string; fo: string;
+  /** full address with the contact person and number in one cell (Puja, 16-Dec-26) */
+  loadingAddress: string; unloadingAddress: string; drumType: string; drumSize: string; weightPerDrumKg: string; dalaLengthFt: string }
+/** A full address and its contact (name@number) in one cell; the contact is not repeated when the address already holds it. */
+function withContact(address?: string, contact?: string): string {
+  const a = (address ?? "").replace(/\s+/g, " ").replace(/^"|"$/g, "").trim(), k = (contact ?? "").replace(/@/g, " ").replace(/\s+/g, " ").trim();
+  const digits = k.replace(/\D/g, "");
+  if (!k || (digits.length >= 10 && a.replace(/\D/g, "").includes(digits.slice(-10)))) return a;
+  return a ? `${a} | Contact: ${k}` : `Contact: ${k}`;
+}
+
 /** MERGE ALL REQUIREMENT rows of the truck sheet; FO from the row itself or from REQ VS FREIGHT ORDER (first column = REQ NO). */
 export function requisitions(merge: SheetRow[], reqVsFo: SheetRow[]): Requisition[] {
   const foByReq = new Map<string, string>();
@@ -78,6 +88,10 @@ export function requisitions(merge: SheetRow[], reqVsFo: SheetRow[]): Requisitio
     reqDate: parseDmy(c["REQUIREMENT DATE"]), reqDateText: c["REQUIREMENT DATE"] ?? "", requisitionBy: c["REQUISITION BY"] ?? "",
     diNos: (c["ERP DI NO"] ?? "").toUpperCase().match(/D\d+Y-\d+/g) ?? [], party: c["PARTY NAME"] ?? c["PROJECT NAME"] ?? "", items: c.ITEMS ?? "",
     drums: c["NO OF DRUMS"] ?? "", weightMt: c["APPROX MATERIAL WAIT(MT)"] ?? "",
+    // the sheet's two "CONTACT PERSON NAME@NUMBER" columns: the first beside loading, the second (stored as _2) beside unloading
+    loadingAddress: withContact(c["LOADING POINT FULL ADDRESS (WITH CONTACT DETAILS)"], c["CONTACT PERSON NAME@NUMBER"]),
+    unloadingAddress: withContact(c["UNLOADING POINT FULL ADDRESS (WITH CONTACT DETAILS)"], c["CONTACT PERSON NAME@NUMBER_2"]),
+    drumType: c["DRUM TYPE"] ?? "", drumSize: c["DRUM SIZE"] ?? "", weightPerDrumKg: c["WEIGHT PER DRUM(APPROX) KG"] ?? "", dalaLengthFt: c["DALA LENGTH (FT)"] ?? "",
     fo: (c["FO NO"] || c["FO NO (USE @ IF MULTIPLE)"] || foByReq.get(c["REQ NO"].trim()) || "").trim(),
   }));
 }
