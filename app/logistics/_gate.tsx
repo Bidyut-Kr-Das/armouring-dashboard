@@ -26,7 +26,7 @@ export async function LogisticsGate({ children }: { children: ReactNode }) {
   return (
     <>
       <div className="flex flex-col items-center gap-1">
-        <JobButton label="Refresh and sync" busy="Syncing…" run={refreshLogisticsAction} />
+        <JobButton label="Refresh and sync" busy="Syncing…" run={refreshLogisticsAction} reload />
         <p className="text-label text-ink-2">Truck sheet copied {ist(truck)} · ERP copy {ist(synced)} · the truck sheet refreshes by itself when older than 30 min</p>
       </div>
       <p className="max-w-4xl text-label text-ink-2">{NOTE}</p>

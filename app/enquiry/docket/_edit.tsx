@@ -214,7 +214,8 @@ export function AllocateButton() {
 }
 
 /** A button that runs one server job (Cost pending, Compare costings) and shows its one-line result. */
-export function JobButton({ label, busy, run }: { label: string; busy: string; run: () => Promise<{ success: boolean; text: string }> }) {
+/** `reload`: the page is loaded again once the job has finished, so its table shows the fresh copy (logistics "Refresh and sync", 16-Dec-26). */
+export function JobButton({ label, busy, run, reload }: { label: string; busy: string; run: () => Promise<{ success: boolean; text: string }>; reload?: boolean }) {
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   return (
@@ -230,6 +231,7 @@ export function JobButton({ label, busy, run }: { label: string; busy: string; r
           start(async () => {
             const r = await run().catch(() => ({ success: false, text: "Could not finish. Try again." }));
             setMsg({ ok: r.success, text: r.text });
+            if (reload) setTimeout(() => window.location.reload(), 1500);
           })
         }
       >
