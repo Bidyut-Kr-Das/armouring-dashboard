@@ -7,12 +7,14 @@ import type { ErpItem } from '../gtp/auto/sources.ts';
 import { splitNameCode } from '../gtp/auto/parse-item.ts';
 import { startAutoRun, type AutoJob, type GtpUser } from '../gtp/desk.ts';
 import { csdSpec, csdSvg, CSD_FIELDS, type CsdInputs } from './csd.ts';
+import { assessLayers, specValues } from './costing/spec-consumption.ts';
+import { chooseDrum, drumMasters, drumSvg } from './drum-drawing.ts';
 
 import { COLS, isRequired, isRequiredKind, type DocKind } from './item-docs-rules.ts';
 export { DOC_KINDS, isRequired, isRequiredKind, requiredSql, type DocKind } from './item-docs-rules.ts';
 
 export type Fail = { ok: false; status: number; error: string };
-export type ItemDocResult = { ok: true; kind: DocKind; status: 'GENERATING' | 'GENERATED' | 'NOT BUILT'; note: string; job: AutoJob | null; documentId: string };
+export type ItemDocResult = { ok: true; kind: DocKind; status: 'GENERATING' | 'GENERATED' | 'NOT BUILT' | 'FAILED'; note: string; job: AutoJob | null; documentId: string };
 
 /** One click on a line: checks the need, then starts the GTP for that item (or records that the CSD / DD generator is not built). */
 export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown, kind: unknown, inputs?: unknown): Promise<ItemDocResult | Fail> {
@@ -47,6 +49,28 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
       `INSERT INTO item_document (item_id, docket_no, kind, status, note, requested_by, inputs, content, file_name) VALUES ($1::bigint,$2,'CSD','GENERATED',$3,$4,$5::jsonb,$6,$7) RETURNING id::text`,
       [line.id, line.docket_no, note, user.email, JSON.stringify(typed), JSON.stringify({ dimensioned: draw.svg, pictorial: picture.svg }), `CSD - ${line.docket_no} - ${name}`.slice(0, 200)])).rows[0].id;
     return { ok: true, kind, status: 'GENERATED', note, job: null, documentId: String(id) };
+  }
+  if (kind === 'DD') {
+    // Drum drawing (16-Dec-26): the cable's OD from the spec (IS tables where the spec is silent), the length per drum, the drum
+    // fixed by the tender or the standard / smallest drum that holds it (DRUM_CAPACITY_STANDARD).
+    const { name, code } = splitNameCode(String(line.propose_erp_item ?? line.party_item_name ?? ''));
+    const sv = await specValues(db, line.docket_no, code, line.id);
+    const a = assessLayers(name, sv);
+    const std = (await db.query(`SELECT data->>'DRUM CODE' AS drum, data->>'STD LENGTH' AS len FROM sheet_snapshot WHERE sheet_key = 'CIRCULARS' AND tab_name = 'STD DRUM MAP' AND upper(btrim(data->>'ITEM CODE')) = upper($1) LIMIT 1`, [code])).rows[0];
+    const lengthM = Number(String(line.std_length ?? '').replace(/[^\d.]/g, '')) || Number(String(std?.len ?? '').replace(/[^\d.]/g, '')) || 0;
+    const fixed = sv.get('drum')?.source.includes('TENDER') ? sv.get('drum')!.value : undefined;
+    let status = 'GENERATED', note: string, content: string | null = null;
+    if (!a.od) { status = 'FAILED'; note = `drum drawing not made: cable OD unknown - ${a.missing.join(', ')}`; }
+    else if (!lengthM) { status = 'FAILED'; note = 'drum drawing not made: no length per drum (line standard length or STD DRUM MAP)'; }
+    else {
+      const pick = chooseDrum(await drumMasters(db), a.od, lengthM, { fixed, standard: std?.drum ? String(std.drum).trim() : undefined });
+      if (!pick.fit) { status = 'FAILED'; note = `drum drawing not made: ${pick.note}`; }
+      else { note = `drum drawing: ${pick.note}`; content = drumSvg(pick.fit, { docket: line.docket_no, item: name, od: a.od, lengthM, note: pick.note, date: new Date().toISOString().slice(0, 10) }); }
+    }
+    const id = (await db.query(
+      `INSERT INTO item_document (item_id, docket_no, kind, status, note, requested_by, content, file_name) VALUES ($1::bigint,$2,'DD',$3,$4,$5,$6,$7) RETURNING id::text`,
+      [line.id, line.docket_no, status, note, user.email, content, `Drum drawing - ${line.docket_no} - ${name}`.slice(0, 200)])).rows[0].id;
+    return { ok: true, kind, status: status as 'GENERATED', note, job: null, documentId: String(id) };
   }
   if (kind !== 'GTP') {
     const note = `${c.label} generator is not built in the app yet: request recorded`;

@@ -138,5 +138,5 @@ export function csdSvg(spec: CsdSpec, title: { docket: string; item: string; par
 export const csdPage = (body: string, name: string) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(name)}</title><style>
   @page{size:A4 landscape;margin:12mm} body{font-family:Arial,sans-serif;font-size:11px;color:#111}
   .csd{display:grid;grid-template-columns:860px 1fr;gap:16px;align-items:start} .layers,.title{border-collapse:collapse;width:100%;margin-bottom:10px}
-  .layers td,.layers th,.title td{border:1px solid #888;padding:3px 6px;text-align:left;vertical-align:top} .title{grid-column:1 / -1}
+  .dd{display:grid;grid-template-columns:640px 1fr;gap:16px;align-items:start} .layers td,.layers th,.title td{border:1px solid #888;padding:3px 6px;text-align:left;vertical-align:top} .title{grid-column:1 / -1}
 </style></head><body>${body}</body></html>`;
