@@ -1,5 +1,6 @@
 // Ported from laser-gtp-generation lib/auto-gtp/draft.ts, working tree of 14-Dec-26 (with its uncommitted changes). Same logic; changes are noted where made.
 import type { GTPTable, GTPCell, GTPCellBorders } from "../types.ts";
+import { conductorStrands } from "../../tender/conductor.ts";
 import type { ItemFamily } from "./parse-item.ts";
 import type { ErpItem, SheetRow, SfgBom } from "./sources.ts";
 import { armour, innerSheath, insulationThickness, outerSheath, usesIs7098Part2 } from "./is-tables.ts";
@@ -254,8 +255,11 @@ function fill(key: string, d: ItemData, now: number): Fill | undefined {
       return fromSpec("Armouring") ?? fromErp(erp.armouring || family.armour);
     case "outer_sheath":
       return fromSpec("Outer Sheath");
-    case "stranding":
+    case "stranding": {
+      const st = conductorStrands(erp.erpName || "");
+      if (st) return { value: st.stN ? `Aluminium ${st.alN} / ${st.alD.toFixed(2)} mm, Steel ${st.stN} / ${st.stD.toFixed(2)} mm` : `${st.alN} / ${st.alD.toFixed(2)} mm`, sourceType: st.ref.startsWith("IS") ? "IS" : "ERP", sourceRef: st.ref.startsWith("IS") ? st.ref : erp.ref };
       return fromErp(family.stranding);
+    }
     case "area":
       return fromErp(family.size);
     case "weight": {
@@ -329,8 +333,25 @@ function itemFlags(d: ItemData): string[] {
 }
 
 /** Rule step 2: the referenced standard's table (IS 7098-2 only, the one verified table set), rows by calculated diameter. */
+/** IS 398 (Part 2) final modulus of elasticity and coefficient of linear expansion of ACSR, by stranding (aluminium / steel wires). */
+const ACSR_MECH: Record<string, { modulus: string; expansion: string }> = {
+  "6/1": { modulus: "0.79 x 10^6 kg/sq cm", expansion: "19.1 x 10^-6 per deg C" },
+  "30/7": { modulus: "0.80 x 10^6 kg/sq cm", expansion: "17.8 x 10^-6 per deg C" },
+  "54/7": { modulus: "0.70 x 10^6 kg/sq cm", expansion: "19.3 x 10^-6 per deg C" },
+};
+
+function conductorIs(param: string, d: ItemData): Fill | undefined {
+  const st = conductorStrands(d.erp.erpName || "");
+  if (!st || st.kind !== "ACSR") return undefined;
+  const mech = ACSR_MECH[`${st.alN}/${st.stN}`];
+  const ref = `IS 398 (Part 2), ACSR ${st.alN}/${st.stN} stranding`;
+  if (param === "modulus" && mech) return { value: mech.modulus, sourceType: "IS", sourceRef: ref };
+  if (param === "expansion" && mech) return { value: mech.expansion, sourceType: "IS", sourceRef: ref };
+  return undefined;
+}
+
 function isFill(param: string, d: ItemData): Fill | undefined {
-  if (d.family.type === "conductor") return undefined;
+  if (d.family.type === "conductor") return conductorIs(param, d);
   const standard = d.requirements.get("standard")?.value ?? "";
   const kvText = d.requirements.get("kv")?.value || col(d.spec, "Voltage Grade") || d.erp.voltage || d.family.kv;
   if (!usesIs7098Part2(standard, d.family.insulation, d.family.kv)) return undefined;
@@ -367,7 +388,11 @@ export function buildItem(d: ItemData, now = Date.now()): GtpItem {
     };
     const base = { sl: String(i + 1), param, particulars, unit, ...tender };
 
-    // 1. Tender spec
+    // 1. Tender spec. An ACSR stranding the tender gives for the aluminium only is completed with the steel wires (16-Dec-26).
+    if (req && param === "stranding" && d.family.conductor === "ACSR" && !/steel|\d+\s*\/\s*\d+\s*\/|\+/i.test(req.value)) {
+      const st = conductorStrands(d.erp.erpName || "");
+      if (st?.stN) return { ...base, value: `Aluminium ${st.alN} / ${st.alD.toFixed(2)} mm, Steel ${st.stN} / ${st.stD.toFixed(2)} mm`, sourceType: "TENDER", sourceRef: `Spec ${tender!.tenderRef}; steel wires from ${st.ref}`, status: "OK" };
+    }
     if (req) return { ...base, value: req.value, sourceType: "TENDER", sourceRef: `Spec ${tender!.tenderRef}`, status: "OK" };
     // 2. IS / IEC table (3. calculation feeds the diameters it needs)
     const is = isFill(param, d);
