@@ -27,7 +27,7 @@ import { AllocateButton, JobButton, RefreshButton } from "./docket/_edit";
 import { compareCostingsAction, costPendingAction } from "./docket/actions";
 import { db } from "@/lib/db";
 import { readPageSummaries, summaryKey } from "@/lib/tender/page-summary";
-import { LogisticsGate } from "../logistics/_gate";
+import { LogisticsGate, LogisticsInfo } from "../logistics/_gate";
 import { deskFreshness } from "@/lib/tender/sync/freshness";
 
 /**
@@ -87,7 +87,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
     <FlowFrame>
       <FlowPage
         title={page.label}
-        subtitle={(await readPageSummaries(db))[summaryKey(page)] ?? page.summary}
+        subtitle={<>{(await readPageSummaries(db))[summaryKey(page)] ?? page.summary}{stage === "logistics" && <LogisticsInfo />}</>}
         updated={(await deskFreshness(db, page.table)) || undefined}
         actions={enquiries || mayEdit || mayWrite ? <>{enquiries && <Link href="/enquiry/schedules" className="press inline-flex h-8 items-center rounded-lg bg-surface px-3 text-md font-medium text-ink edge hover:bg-hover">Purchase by item schedule</Link>}{mayWrite && <NewEnquiry />}{mayEdit && <><RefreshButton /><AllocateButton /><JobButton label="Cost pending" busy="Costing…" run={costPendingAction} /><JobButton label="Compare costings" busy="Comparing…" run={compareCostingsAction} /></>}</> : undefined}
       >

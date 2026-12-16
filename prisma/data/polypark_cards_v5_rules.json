@@ -875,7 +875,55 @@
       "seq": 5,
       "machine": "–",
       "orderRef": "K6",
-      "field": "LT / AB cable rules (insulation Extruder 24, 40, 23; PVC 3, 48, 58; AB laying SKIP 1600, DT-7) – parked by the MD.",
+      "field": "LT / AB / covered conductor: routing now given (M, N, O, MD 16-Dec-26). Still to give: rates (km/day) for every LT / AB / covered machine, incl. Skip 6 for 7-strand covered conductor; the planner does not plan these products yet.",
+      "valueUsed": "to confirm",
+      "who": "MD"
+    },
+    {
+      "seq": 6,
+      "machine": "–",
+      "orderRef": "K7",
+      "field": "Covered conductor: 2nd machine when Skip 6 is busy (Jayanta's question).",
+      "valueUsed": "to confirm",
+      "who": "MD"
+    },
+    {
+      "seq": 7,
+      "machine": "–",
+      "orderRef": "K8",
+      "field": "\"Skip 3 / Skip 4\" in Jayanta's LT and AB lists: are these Skip (12+7)-3 and Skip (12+7)-4?",
+      "valueUsed": "to confirm",
+      "who": "MD"
+    },
+    {
+      "seq": 8,
+      "machine": "–",
+      "orderRef": "K9",
+      "field": "LT multi-core: inner sheath and laying machines not given (Jayanta's question: follow HT – inner Ext 59 / 60 / 36, laying DT-3 up to 300, DT-4 above?).",
+      "valueUsed": "to confirm",
+      "who": "MD"
+    },
+    {
+      "seq": 9,
+      "machine": "–",
+      "orderRef": "K10",
+      "field": "LT conductor with 8 to 11 strands: not covered (Skip 3 / Skip 4?).",
+      "valueUsed": "to confirm",
+      "who": "MD"
+    },
+    {
+      "seq": 10,
+      "machine": "–",
+      "orderRef": "K11",
+      "field": "Small AB, up to 5 cores but above 120 sq mm: which machine (DT-7 or DT-3)?",
+      "valueUsed": "to confirm",
+      "who": "MD"
+    },
+    {
+      "seq": 11,
+      "machine": "–",
+      "orderRef": "K12",
+      "field": "HT AB: is the outer sheath before or after rewinding? \"Drum 2000 size\" = drum flange 2000 mm?",
       "valueUsed": "to confirm",
       "who": "MD"
     }
