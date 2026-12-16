@@ -16,6 +16,7 @@ const ADMIN: AccessPage[] = [
   { key: "/admin/assistant", label: "Unanswered questions", abs: true },
   { key: "/admin/users", label: "Users", abs: true },
   { key: "/admin/usage", label: "Usage log", abs: true },
+  { key: "/admin/whatsapp", label: "WhatsApp log", abs: true },
   { key: "/admin/page-status", label: "Page status", abs: true },
 ];
 
@@ -79,6 +80,7 @@ const TABLE_PAGES: [string, string[]][] = [
   ["admin-users", ["/admin/users"]],
   ["admin-assistant", ["/admin/assistant"]],
   ["admin-usage", ["/admin/usage"]],
+  ["admin-whatsapp", ["/admin/whatsapp"]],
   ["tq-log-", ["/logistics"]],
   ["tq-car", ["/asset"]],
   ["standard-csd", ["/enquiry", "/masters"]],

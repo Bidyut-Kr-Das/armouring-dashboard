@@ -1,8 +1,12 @@
 // The WhatsApp route (user, 15-Dec-26): the notification-service on the office network reads queue "notifications". Published
 // straight to it (default exchange, routing key = queue name). The queue belongs to that service, so it is only checked here,
-// never created. One connection per run (a job, not a page), each message confirmed before it closes.
+// never created. One connection per run (a job, not a page), each message confirmed before it closes and kept in the WhatsApp log.
 import amqp from "amqplib";
+import { db } from "../db.ts";
 import type { WhatsAppNotification } from "./allocation-reminder.ts";
+import { escalateTo } from "./followup.ts";
+import { prismaDb } from "./sql.ts";
+import { logSent } from "./whatsapp-log.ts";
 
 const QUEUE = "notifications";
 
@@ -14,8 +18,11 @@ export async function withNotifier<T>(fn: (publish: (payload: WhatsAppNotificati
     const ch = await conn.createConfirmChannel();
     await ch.checkQueue(QUEUE);
     return await fn(
-      (payload) =>
-        new Promise((resolve) => ch.sendToQueue(QUEUE, Buffer.from(JSON.stringify(payload), "utf8"), { persistent: true, contentType: "application/json" }, (err) => resolve(!err))),
+      async (payload) => {
+        const ok = await new Promise<boolean>((resolve) => ch.sendToQueue(QUEUE, Buffer.from(JSON.stringify(payload), "utf8"), { persistent: true, contentType: "application/json" }, (err) => resolve(!err)));
+        await logSent(prismaDb(db), payload, ok, escalateTo());
+        return ok;
+      },
     );
   } finally {
     await conn.close().catch(() => {});

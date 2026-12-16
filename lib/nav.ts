@@ -33,7 +33,7 @@ export type SideItem = {
   current?: boolean;
   children?: SideItem[];
 };
-export type SubTab = { label: string; path: string; icon?: IconName; /** Only this page, not the pages under it. */ exact?: boolean; abs?: boolean; side?: SideItem[]; /** Opened by this page's grant: not a page to grant by itself (lib/access/pages.ts). */ of?: string; };
+export type SubTab = { label: string; path: string; icon?: IconName; /** Only this page, not the pages under it. */ exact?: boolean; abs?: boolean; side?: SideItem[]; /** Opened by this page's grant: not a page to grant by itself (lib/access/pages.ts). */ of?: string };
 export type Stage = { key: string; label: string; subs: SubTab[] };
 
 const CARDS_SIDE: SideItem[] = [
@@ -74,6 +74,7 @@ const ADMIN_SIDE: SideItem[] = [
   { label: "Unanswered questions", path: "/admin/assistant", icon: "help", abs: true },
   { label: "Users", path: "/admin/users", icon: "user-cog", abs: true },
   { label: "Usage log", path: "/admin/usage", icon: "history", abs: true },
+  { label: "WhatsApp log", path: "/admin/whatsapp", icon: "message", abs: true },
   { label: "Page status", path: "/admin/page-status", icon: "file-text", abs: true },
 ];
 
