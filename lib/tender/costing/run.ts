@@ -13,6 +13,7 @@ export async function inTransaction<T>(db: Db, fn: (db: Db) => Promise<T>): Prom
 // Draft costing of one docket: enquiry_item + typed rate tables -> costing_run / item_costing / rm_detail.
 // DRAFT ONLY (BUILD_BRIEF §6): reads enquiry / enquiry_item, never writes them, never touches quotation_no.
 import { costItem, type ItemInput } from "./engine.ts";
+import { planFreight, readFreightTables, type FreightLine, type FreightResult } from "./freight.ts";
 import { pvClauseSummary } from "../pv.ts";
 import type { ConsumptionSource, RateRow } from "./rules.ts";
 
@@ -125,7 +126,8 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
 
   // FIRM -> today's rates; VARIABLE -> DAILY RM RATES on the line's own base date = the base rate (Puja, 15-Dec-26); not stated -> firm (COSTING_RULES §3).
   // The line's Offer basis column decides; a blank line follows the docket's price basis.
-  const basis: string | null = (await db.query("SELECT price_basis FROM enquiry WHERE docket_no = $1", [docketNo])).rows[0]?.price_basis ?? null;
+  const enquiry = (await db.query("SELECT price_basis, concat_ws(' ', terms_conditions, terms_conditions_1) AS terms FROM enquiry WHERE docket_no = $1", [docketNo])).rows[0];
+  const basis: string | null = enquiry?.price_basis ?? null;
   const docketPolicy = /variation|variable|\bpv\b/i.test(basis ?? "") ? "PV" as const : "FIRM" as const;
   // Lines default to FIRM (Puja, 15-Dec-26), so a docket whose price basis says variation makes its lines variable too.
   const policyOf = (it: { offer_basis?: string | null }) => it.offer_basis === "VARIABLE" || docketPolicy === "PV" ? "PV" as const : "FIRM" as const;
@@ -134,6 +136,9 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
   const baseDates = [...new Set(items.filter(i => policyOf(i) === "PV").map(i => i.base_date).filter(Boolean))];
   const typedInputs = await readTypedInputs(db, items.map(i => String(i.id)));
   const exportPlan = await planDocketExport(db, items, typedInputs);
+  const freightPlan = await planDocketFreight(db, items, typedInputs, String(enquiry?.terms ?? ""), today);
+
+  const freightOf = (it: Record<string, unknown>) => freightPlan.get(String(it.id)) ?? { perKm: null, note: "freight not costed" };
 
   return inTransaction(db, async (db) => {   // the run's own connection / transaction
     const rev = Number((await db.query("SELECT coalesce(max(revision), 0) + 1 AS n FROM costing_run WHERE docket_no = $1", [docketNo])).rows[0].n);
@@ -252,12 +257,12 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
             ? `consumption = layer weights (kg/km) from ${layerSrc}, priced at ${DESIGN_RATE_TAB}`
             : `consumption taken as-is from NON CHAIN BOM ${bomId} (the sheet states no unit / per-what basis) - verify against item unit ${it.unit ?? "?"}; this is the ACTUAL costing from the BOM (DAILY MKT CP), the main costing uses price-list / typed layer weights at DAILY RM RATES`,
           "markup chain as the costing template (TM26Y-00549, Costing_22401): extra consumption, MFG and PROF on RM + drum; Intt, Insp and TTR on 1st EXW; EXW rounded to Rs 10; special VA % placed with PROF (not in the template)",
-          exp ? `freight per unit = FOB ${fobPerKm}/km (export: FOB replaces inland freight)` : `freight per unit = 0: full-truck to per-unit conversion is an open question (OPEN_QUESTIONS Q10)${it.freight != null ? `; item-list freight ${Number(it.freight)} NOT applied` : ""}`,
+          exp ? `freight per unit = FOB ${fobPerKm}/km (export: FOB replaces inland freight)` : `${freightOf(it).note}${it.freight != null ? `; item-list freight ${Number(it.freight)} (its unit is not stated) NOT applied` : ""}`,
           drum.note,
         );
         // Guideline 3.5 step 5 as changed on 27 Nov 2026 (Puja still to confirm, 9.8 F): no delivery location no longer means ex-works.
         // The only delivery field today is the item line's Destination PIN Code.
-        if (!exp && !String(it.destination_pin_code ?? "").trim())
+        if (!exp && !isExWorks(String(enquiry?.terms ?? "")) && !String(it.destination_pin_code ?? "").trim())
           warnings.push("delivery location not recorded: freight not costed - hold the offer until the location is confirmed (do not treat as ex-works unless the enquiry says so)");
 
         const input: ItemInput = {
@@ -271,7 +276,7 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
               : specLayers.find((x) => x.rm_name === l.rm_name)?.formula ?? `consumption = layer weight "${l.rm_name}" (kg/km)`,
           })),
           rmRates, rmPolicy: linePolicy, baseDate, today,
-          drumCostPerUnit: drum.perKm, freightPerUnit: fobPerKm,
+          drumCostPerUnit: drum.perKm, freightPerUnit: exp ? fobPerKm : freightOf(it).perKm ?? 0,
           pct: { mfg: pct.mfg ?? 0, profit: pct.profit ?? 0, insp: pct.insp ?? 0, ttr: pct.ttr ?? 0, gst: pct.gst ?? 0, extra: pct.extra ?? 0 },
           interest: { statedCreditDays: Math.round((intt ?? 0) * 3000 * 1e6) / 1e6, orderValueRupees: 0 },
           specialVaPct: approved ? va : null,
@@ -368,6 +373,31 @@ export async function recostUnsent(db: Db, today: string): Promise<{ checked: nu
 const jsonText = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
 
 const isExport = (country: unknown) => !!String(country ?? "").trim() && !/^\s*india\s*$/i.test(String(country));
+
+/** The enquiry's own terms say ex-works and nowhere FOR: the customer lifts, no freight in the price. */
+export const isExWorks = (terms: string) => /\bex[\s-]*works?\b/i.test(terms) && !/\bF\.?O\.?R\b/.test(terms);
+
+/** Inland freight per km of each line (./freight.ts), or why it has none. Export lines have FOB instead. */
+async function planDocketFreight(db: Db, items: Record<string, unknown>[], typed: Map<string, TypedInputs>, terms: string, today: string): Promise<Map<string, FreightResult>> {
+  const out = new Map<string, FreightResult>(), lines: FreightLine[] = [];
+  const none = (it: Record<string, unknown>, why: string) => out.set(String(it.id), { perKm: null, note: `freight per unit = 0: ${why}` });
+  for (const it of items.filter((i) => !isExport(i.country))) {
+    const pin = String(it.destination_pin_code ?? "").replace(/\s/g, "").match(/\d{6}/)?.[0];
+    if (isExWorks(terms)) { none(it, "ex-works offer as per the enquiry's terms"); continue; }
+    if (!pin) { none(it, "no delivery PIN on the line (Destination PIN Code)"); continue; }
+    const drum = await drumPerKm(db, it as never);
+    if (!/^k/i.test(String(it.unit ?? "").trim()) || !(Number(it.qty) > 0)) { none(it, `to be confirmed: quantity "${it.qty ?? ""} ${it.unit ?? ""}" is not in km`); continue; }
+    if (!drum.drumSize || !drum.lengthM) { none(it, `to be confirmed: drum not known (${drum.note})`); continue; }
+    const typedLayers = (typed.get(String(it.id))?.layers ?? []).filter((l) => Number(l.kg) > 0);
+    const layers = typedLayers.length ? typedLayers : await priceListLayers(db, String(it.propose_erp_item ?? "").split("@").pop()!.trim());
+    lines.push({ id: String(it.id), pin, qtyKm: Number(it.qty), kmPerDrum: drum.lengthM / 1000, drumSize: drum.drumSize, kgPerKm: layers.reduce((s, l) => s + Number(l.kg), 0) });
+  }
+  if (lines.length) {
+    const { rates, capacity } = await readFreightTables(db);
+    for (const [id, r] of planFreight(lines, rates, capacity, today)) out.set(id, r);
+  }
+  return out;
+}
 
 /**
  * Export lines of a docket (country other than India): drum geometry from STD DRUM MAP / STD DRUM COST, outer lagging, gross drum
