@@ -24,7 +24,7 @@ describe("page access", () => {
     expect(canRead(u, "/marketing")).toBe(true);
     expect(canWrite(u, "/marketing")).toBe(false);
     expect(canWrite(u, "/cards")).toBe(true);
-    expect(canRead(u, "/gtp")).toBe(false);
+    expect(canRead(u, "/enquiry")).toBe(false);
     expect(canRead(u, null)).toBe(false);
     expect(canWrite({ role: "developer", pages: {} }, null)).toBe(true);
     expect(canRead(null, "/marketing")).toBe(false);
@@ -37,7 +37,7 @@ describe("page access", () => {
     expect(isOpenPath("/login")).toBe(true);
     expect(isOpenPath("/enquiry/followup/abc")).toBe(true);
     expect(isOpenPath("/enquiry")).toBe(false);
-    expect(apiPageOf("/api/gtp/upload")).toBe("/gtp");
+    expect(apiPageOf("/api/gtp/generate")).toBe("/enquiry");
     expect(apiPageOf("/api/tables/x")).toBeUndefined();
     // Scheduler routes carry Bearer JOB_SECRET, not a session: the proxy must let them reach their own check.
     expect(apiPageOf("/api/gtp/docket")).toBeUndefined();

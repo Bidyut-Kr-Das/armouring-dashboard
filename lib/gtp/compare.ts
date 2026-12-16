@@ -1,4 +1,4 @@
-// Compare on the GTP page (user, 14-Dec-26): the Real GTP (a Word file on the docket's Smartsheet row) against the AUTO
+// Compare on the Enquiry desk (user, 14-Dec-26): the Real GTP (a Word file on the docket's Smartsheet row) against the AUTO
 // GTP draft, row by row, with the reason for each mismatch. Two pure steps, no AI and no network (labels worded differently
 // are paired by the AI beforehand, lib/gtp/read-any.ts pairLabels, and handed in as `aliases`):
 //   realGtpRows  - the Word file's tables (lib/gtp/preview.ts docxBlocks) as rows: product, description, unit, required, offered;

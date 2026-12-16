@@ -9,9 +9,9 @@ import { DIST_TABLES } from "../../lib/tables/defs-dist.ts";
 const u = (role: string) => ({ role });
 
 describe("distribution roles", () => {
-  it("the users.role CHECK of the migration lists exactly the roles of the code", () => {
-    const sql = fs.readFileSync(new URL("../../prisma/migrations/20261215190000_developer_role/migration.sql", import.meta.url), "utf8");
-    const list = /CHECK \("role" IN \(([^)]*)\)\)/.exec(sql)![1].split(",").map((s) => s.trim().replace(/'/g, ""));
+  it("the database Role enum (prisma/schema.prisma) lists exactly the roles of the code", () => {
+    const schema = fs.readFileSync(new URL("../../prisma/schema.prisma", import.meta.url), "utf8");
+    const list = /enum Role \{([^}]*)\}/.exec(schema)![1].split(/\s+/).filter(Boolean);
     expect(list.sort()).toEqual([...ROLE_KEYS].sort());
   });
   it("MD (admin), directors, projects, accounts and audit read; nobody else", () => {

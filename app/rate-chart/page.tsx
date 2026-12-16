@@ -1,16 +1,24 @@
+import { connection } from "next/server";
+import { auth } from "@/auth";
 import { FlowPage } from "@/components/flow/page";
-import { NotConnected } from "@/components/ui/not-connected";
+import { ServerTable } from "@/components/table/server-table";
+import { canWrite } from "@/lib/access/pages";
 import { FlowFrame } from "../flow/_frame";
+import { saveDelivery } from "./actions";
 
 export const metadata = { title: "Rate chart" };
 export const instant = false;
 
-// 0 Logistics > Rate chart (user, 16-Dec-26): the page is in the nav; what it shows comes when the user gives the logic.
-export default function RateChartPage() {
+// 0 Logistics > Rate chart (user, 16-Dec-26): the transporter delivery log in the shared table (lib/tables/defs-logistics.ts).
+// The figures over the table filter it (Pending, Delivered, Not in ERP yet). Who may change the page edits the cells the
+// transporter app let its users edit (the Logistics role; the admin and developers always).
+export default async function RateChartPage() {
+  await connection();
+  const mayEdit = canWrite((await auth())?.user, "/rate-chart");
   return (
     <FlowFrame>
-      <FlowPage title="Rate chart">
-        <NotConnected message="Not set up yet">The logistics rate chart comes here.</NotConnected>
+      <FlowPage title="Rate chart" subtitle="Deliveries by transporter, linked to their invoice, DI and FO">
+        <ServerTable name="deliveries" machineCode="LOGISTICS" plant="kgp" edit={mayEdit ? { key: "id", save: saveDelivery, refresh: ["invoiceNo", "status"] } : undefined} />
       </FlowPage>
     </FlowFrame>
   );

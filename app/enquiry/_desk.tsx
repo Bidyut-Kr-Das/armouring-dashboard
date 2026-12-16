@@ -42,9 +42,10 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   if (!page && stage === "quotation" && tenderPage("masters", slug)) redirect(`/masters/${slug}`);
   if (!page) notFound();
   // The enquiry desk is one page, Enquiries: a docket's items, documents, PV terms and mails are in its row's dropdown (user, 15-Dec-26).
-  if (stage === "enquiry" && slug !== "enquiries") redirect("/enquiry/enquiries");
+  // Standard CSD and Type test reports are masters of their own under 1 Enquiry (user, 16-Dec-26).
+  if (stage === "enquiry" && slug !== "enquiries" && page.group !== "Standard documents") redirect("/enquiry/enquiries");
   // AI costing runs by itself in the background whenever the desk is opened (at most one batch every 10 minutes), 16-Dec-26
-  if (stage === "enquiry" || stage === "quotation")
+  if ((stage === "enquiry" && slug === "enquiries") || stage === "quotation")
     after(async () => {
       try {
         const { autoCostBatch } = await import("@/lib/tender/auto-cost");
@@ -76,7 +77,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   // "Generate" in the Auto costing column needs the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts): the admin, who may also edit.
   const mayWrite = enquiries && mayWriteEnquiry(user);
   const below = enquiries ? <QuickFilters path={`/${stage}/${slug}`} sp={sp} picks={quick} /> : null;
-  // The Compare window of a line's GTP cell, as on the GTP page (app/gtp/page.tsx)
+  // The Compare window of a line's GTP cell (./_gtp-compare.tsx)
   const diff = GTP_TABLES["gtp-compare-rows"];
   const draft = GTP_TABLES["gtp-auto-values"];
   const costDiff = TENDER_TABLES["tq-costing-diff"];

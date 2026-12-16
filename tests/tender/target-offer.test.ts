@@ -14,7 +14,7 @@ import { schemaSql } from "./_schema.ts";
 vi.setConfig({ testTimeout: 60_000 });
 
 const STATUS = "has received revised quotation, wants to finalise if rate is within 65-67lacs excluding FOR & GST // no response on 15/12/26 // L1 price 58lacs FOR inclusive GST excluded";
-const reading = { is_target: true, low: 65, high: 67, unit: "lakh", basis: "order_total", terms: "excluding FOR & GST", quote: "wants to finalise if rate is within 65-67lacs" };
+const reading = { is_target: true, low: 65, high: 67, unit: "lakh", basis: "order_total", terms: "excluding FOR & GST", asks_payment_terms: false, quote: "wants to finalise if rate is within 65-67lacs" };
 const client = (a: object = reading) => ({ messages: { parse: vi.fn(async () => ({ stop_reason: "end_turn", parsed_output: a })) } }) as unknown as MessagesClient;
 
 test("the target is read in rupees; a figure or quote that is not in the note is not a target", async () => {
@@ -100,14 +100,34 @@ test("the revision opens in the costing team's format with today's rates", async
   expect((await teamFormatWorkbook(run)).buffer.length).toBeGreaterThan(1000);
 });
 
-test("not a target, a reply saved by the follow-up, out of hours: no message", async () => {
+test("not a target, out of hours: no message", async () => {
   await status(STATUS);
   expect((await runTargetOffers(deps(client({ ...reading, is_target: false })))).asked).toEqual([]);
-  await status(STATUS, "2026-12-16T06:41:00Z", "RITWICK (WhatsApp reply)");
-  expect((await runTargetOffers(deps())).read).toBe(0);
   await status(STATUS, "2026-12-16T06:42:00Z");
   expect((await runTargetOffers(deps(client(), new Date("2026-12-16T14:00:00Z")))).read).toBe(0);
   expect(out).toEqual([]);
+});
+
+// ENQ-21945, 16-Dec-26: the reply to an ordinary follow-up was skipped, and its figure has no unit
+const BARE = "HE WANTS REVISED PRICE ALONGWITH PAYMENT TERMS  BY TODAY ; TARGET PRICE 84 (FOR)";
+const bare = { is_target: true, low: 84, high: 84, unit: null, basis: null, terms: "FOR", asks_payment_terms: true, quote: "TARGET PRICE 84 (FOR)" };
+
+test("a bare figure is kept as written, also when the AI guesses a unit", async () => {
+  for (const unit of [null, "rupees", "lakh"]) expect(await readTarget(client({ ...bare, unit, basis: "order_total" }), BARE)).toMatchObject({ low: 84, high: 84, basis: "other", noUnit: true, paymentTerms: true });
+});
+
+test("a target in the reply to an ordinary follow-up: unit and payment terms are asked; the reply to that ask is not a new target", async () => {
+  await status(BARE, undefined, "RITWICK (WhatsApp reply)");
+  expect(await runTargetOffers(deps(client(bare)))).toMatchObject({ asked: ["ENQ-1: RITWICK"], failed: [] });
+  expect(out[0].text).toContain("Their target: 84 (unit not stated) (FOR)");
+  expect(out[0].text).toContain("1. Target price: what does 84 mean?");
+  expect(out[0].text).toContain("4. Payment terms");
+  expect(out[1].text).toContain("They also ask for payment terms");
+  expect(out[1].text).not.toMatch(/meets the target|above the target/);
+  const answer = "84 lakh total, 30 days credit";
+  await db.query(`UPDATE enquiry_followup SET reply_text = $1, reply_at = $2, verdict = 'update', state = 'answered'`, [answer, NOW]);
+  await status(answer, "2026-12-16T06:41:00Z", "RITWICK (WhatsApp reply)");
+  expect(await runTargetOffers(deps())).toMatchObject({ read: 0, asked: [], replies: ["ENQ-1: RITWICK"] });
 });
 
 test("RM not down by 2%: asked all the same, no revised offer", async () => {

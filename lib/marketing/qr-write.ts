@@ -1,9 +1,10 @@
 // Phase 2 writes of the Marketing module (docs/marketing/03-Developer-Guide.md §5.2, §5.3, §3.7; MD mail 14-Dec-26):
 // the QR check against what Laser has, the issued QR report, and the trial log's numbering and lock.
 import { inTransaction, type Db } from "../tender/sql.ts";
-import { AUTO_CATEGORIES, matchLine, missingDocuments, tenderFit, type Evidence, type QrLine } from "./qr.ts";
+import { AUTO_CATEGORIES, matchLine, missingDocuments, tenderFit, type Evidence, type QrLine, type TypeTest } from "./qr.ts";
 import type { Register, Values } from "./registers.ts";
 import { anyDay } from "./sheet-day.ts";
+import { testsNamedIn, TYPE_TEST_REPORTS } from "../tender/standard/index.ts";
 import { audit, canon, readRules, saveRecord, tenderOf } from "./write.ts";
 
 /**
@@ -22,8 +23,21 @@ export async function saveRegister(db: Db, reg: Register, id: string | null, val
   });
 }
 
+const certKey = (s: string | null) => (s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+/** The type test reports that have been read (lib/tender/standard), with their tests: added to the ledger's, the same report once. */
+function addReadReports(list: TypeTest[], like: string) {
+  const want = like.toLowerCase();
+  for (const t of TYPE_TEST_REPORTS) {
+    if (t.result !== "Checked" || ![t.name, t.type, t.code].some((x) => x.toLowerCase().includes(want))) continue;
+    const same = t.certNo ? list.find((x) => certKey(x.certNo) === certKey(t.certNo)) : undefined;
+    const tests = t.tests.map((x) => x.name);
+    if (same) same.tests = tests;
+    else list.push({ certNo: t.certNo, issued: t.issued, expire: t.expire, tests });
+  }
+}
+
 /** What Laser has for one QR line (R2: read where it already is): ERP sale bills, the Type Test ledger, the financial years. */
-async function evidenceFor(db: Db, itemMatch: string | null, category: string): Promise<Evidence> {
+async function evidenceFor(db: Db, itemMatch: string | null, category: string, requirement = ""): Promise<Evidence> {
   const like = (itemMatch ?? "").trim();
   const supplies =
     like && (category === "Supply experience" || category === "Single order value")
@@ -37,19 +51,20 @@ async function evidenceFor(db: Db, itemMatch: string | null, category: string): 
           )
         ).rows.map((r) => ({ ...r, date: anyDay(r.date) }))
       : [];
-  const typeTests =
+  const typeTests: TypeTest[] =
     like && category === "Type test"
       ? (
           await db.query(
-            `SELECT data->>'Test Certificate No' AS "certNo", data->>'Expire' AS expire FROM sheet_snapshot
+            `SELECT data->>'Test Certificate No' AS "certNo", data->>'Issued' AS issued, data->>'Expire' AS expire FROM sheet_snapshot
              WHERE sheet_key = 'TYPE_TEST_LEDGER' AND tab_name = 'TTR JIST'
                AND (data->>'Item Name' ILIKE '%' || $1 || '%' OR data->>'Type' ILIKE '%' || $1 || '%' OR data->>'Cable/Conductor Size' ILIKE '%' || $1 || '%')`,
             [like],
           )
-        ).rows.map((r) => ({ certNo: r.certNo, expire: anyDay(r.expire) }))
+        ).rows.map((r) => ({ certNo: r.certNo, issued: anyDay(r.issued), expire: anyDay(r.expire) }))
       : [];
+  if (like && category === "Type test") addReadReports(typeTests, like);
   const years = category === "Turnover" || category === "Net worth" ? (await db.query("SELECT fy, turnover::float8 AS turnover, net_worth::float8 AS net_worth, audited FROM mkt_financial_year")).rows : [];
-  return { supplies, typeTests, years };
+  return { supplies, typeTests, years, ...(category === "Type test" ? { testsAsked: testsNamedIn(requirement) } : {}) };
 }
 
 const NEEDS_ITEM: readonly string[] = ["Supply experience", "Single order value", "Type test"];
@@ -70,7 +85,7 @@ export async function runQrCheck(db: Db, tenderId: string, actor: string, today:
       const m =
         NEEDS_ITEM.includes(l.category) && !String(l.item_match ?? "").trim()
           ? { status: "Unchecked" as const, evidence: [] as string[], gap: "Say which item schedule / item name counts for this line" }
-          : matchLine(l, await evidenceFor(db, l.item_match as string | null, l.category), today, (t.last_submission_date as string | null) ?? null)!;
+          : matchLine(l, await evidenceFor(db, l.item_match as string | null, l.category, String(l.requirement_text ?? "")), today, (t.last_submission_date as string | null) ?? null)!;
       if (m.status !== l.match_status || (m.gap ?? null) !== (l.gap_note ?? null) || canon(m.evidence) !== canon(l.matched_evidence)) {
         await db.query("UPDATE mkt_qr_line SET match_status = $2, matched_evidence = $3::jsonb, gap_note = $4, updated_by = $5, updated_at = now() WHERE id = $1::bigint", [l.id, m.status, JSON.stringify(m.evidence), m.gap, actor]);
         await audit(db, actor, "QR_CHECK", "mkt_qr_line", l.id, { match_status: { old: l.match_status, new: m.status }, gap_note: { old: l.gap_note ?? null, new: m.gap } });

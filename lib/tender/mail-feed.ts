@@ -88,7 +88,7 @@ export async function receiveMail(db: Db, m: SentMail, put: Put): Promise<Receiv
   const id = (m.thread_id.trim() || m.message_id).slice(0, 200);
   const body = (m.body_text.trim() ? m.body_text : strip(m.body_html).replace(/&lt;/g, "<").replace(/&gt;/g, ">")).trim().slice(0, 60_000);
   const original = originalMail(body);
-  const held = (await db.query(`SELECT body, attach_names, attach_links, ocr_text, msg_count FROM enquiry_mail WHERE thread_id = $1`, [id])).rows[0];
+  const held = (await db.query(`SELECT body, attach_names, attach_links, ocr_text, msg_count, subject, to_char(mail_date, 'YYYY-MM-DD HH24:MI:SS') AS date FROM enquiry_mail WHERE thread_id = $1`, [id])).rows[0];
   const split = (v: unknown) => String(v ?? "").split(",").filter(Boolean);
   const names = split(held?.attach_names), links = split(held?.attach_links);
   const out = { stored: [] as string[], notStored: [] as Received["notStored"], noText: [] as string[] };
@@ -97,7 +97,7 @@ export async function receiveMail(db: Db, m: SentMail, put: Put): Promise<Receiv
     if (f.inline && /^image\//i.test(f.content_type)) continue;
     const b64 = (f.content_base64 ?? "").replace(/\s+/g, "");
     const bytes = Buffer.from(b64, "base64");
-    const why = !b64 ? "no content sent" : !/^[A-Za-z0-9+/]+={0,2}$/.test(b64) ? "content_base64 is not valid" : f.size != null && f.size !== bytes.length ? `size says ${f.size} bytes, ${bytes.length} came` : "";
+    const why = !b64 ? "no content sent" : !/^[A-Za-z0-9+/]+={0,2}$/.test(b64) ? "content_base64 is not valid" : "";
     if (why) { out.notStored.push({ name: f.name, why }); continue; }
     // names and paths are kept as comma-joined lists, paired by position (as the mail table has always held them)
     const name = f.name.replace(/[,\\/\s\x00-\x1f]+/g, " ").trim() || "file";
@@ -113,10 +113,10 @@ export async function receiveMail(db: Db, m: SentMail, put: Put): Promise<Receiv
   }
   const later = held && !String(held.body ?? "").includes(body);
   const thread: FeedThread = {
-    thread_id: id, kind: "forwarded", matched_on: ["entry address"], date: original?.date ?? m.date.replace("T", " "), last_updated: m.date.replace("T", " "),
+    thread_id: id, kind: "forwarded", matched_on: ["entry address"], date: held?.date ?? original?.date ?? m.date.replace("T", " "), last_updated: m.date.replace("T", " "),
     // no client mail inside: the party stays blank for a person, never the colleague who sent it
     first_from: original?.from ?? "", first_from_email: original?.email ?? "", latest_from: m.from, message_froms: original ? [original.from] : [],
-    to_details: m.to.join(", ").slice(0, 4000), cc_details: m.cc.join(", ").slice(0, 4000), subject: (original?.subject ?? m.subject.replace(/^(\s*(re|fw|fwd)\s*:\s*)+/i, "")).slice(0, 1000), company: "Laser",
+    to_details: m.to.join(", ").slice(0, 4000), cc_details: m.cc.join(", ").slice(0, 4000), subject: (held?.subject || original?.subject || m.subject.replace(/^(\s*(re|fw|fwd)\s*:\s*)+/i, "")).slice(0, 1000), company: "Laser",
     msg_count: (held?.msg_count ?? 1) + (later ? 1 : 0), attach_names: names.join(","), attach_links: links.join(","),
     body: held ? (later ? `${held.body}\n\n--- Later mail, ${m.date} ---\n${body}` : String(held.body ?? "")).slice(0, 120_000) : body, ocr_text: ocr,
   };

@@ -5,6 +5,7 @@ import { PGlite } from "@electric-sql/pglite";
 import type { Db } from "../../lib/tender/sql";
 import { readReplies, runFollowups } from "../../lib/tender/followup";
 import type { MessagesClient } from "../../lib/tender/mail-extract";
+import { logSent } from "../../lib/tender/whatsapp-log";
 import { schemaSql } from "./_schema";
 
 const rec = (id: string, jid: string, text: string, at: string, fromMe = false) => ({ event: "messages.upsert", instance: "reminder-bot",
@@ -39,6 +40,9 @@ it("readReplies: the reply after the ask is judged and saved once; older, own an
   expect(saved).toEqual(["ENQ-1 status=Quotation sent on 12 Dec, client reviewing"]); // their words, not the judge's "Quotation sent"
   const row = (await db.query(`SELECT state, reply_text, reply_message_id FROM enquiry_followup WHERE id = 'a1'`)).rows[0];
   expect(row).toEqual({ state: "answered", reply_text: "Quotation sent on 12 Dec, client reviewing", reply_message_id: "m1" });
+  // the WhatsApp log: the judged reply with the model's reading, nobody else's message
+  expect((await db.query(`SELECT person, docket, text, message_id, ok, result, verdict, ai_status, ai_note FROM whatsapp_log`)).rows).toEqual([
+    { person: "ASMITA", docket: "ENQ-1", text: "Quotation sent on 12 Dec, client reviewing", message_id: "m1", ok: true, result: "Saved as the docket's Status", verdict: "update", ai_status: "Quotation sent", ai_note: "clear" }]);
   expect((await readReplies(d, queue([rec("m5", "919830600932@s.whatsapp.net", "another", "2026-12-15T10:30:00Z")]))).answered).toEqual([]); // ask answered: nothing waits for it
 });
 
@@ -215,4 +219,17 @@ it("'contact no not available' is put to Puja as a question and never sent to th
   await runFollowups({ db, publish, save, now: new Date("2026-12-17T06:00:00Z") }); // next day
   expect(published.map((p) => p.to)).toEqual(["918820044755"]);
   expect(published[0].text).toMatch(/What should be done[^]*ENQ-1-25-26[^]*CONTACT NO NOT AVAILABLE/);
+});
+
+it("the WhatsApp log keeps each message sent, and never stops a send", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '98306 00932')`);
+  const m = (id: string, to: string, text: string) => ({ id, version: 1 as const, notification_platform: "whatsapp" as const, type: "whatsapp_text" as const, recipient: { to }, text });
+  await logSent(db, m("s1", "919830600932", "*Follow-up needed: ENQ-21945-25-26*"), true, "918820044755");
+  await logSent(db, m("s2", "918820044755", "ENQ-1-25-26 and ENQ-2-25-26"), false, "918820044755");
+  expect((await db.query(`SELECT person, docket, ok FROM whatsapp_log ORDER BY id`)).rows).toEqual([{ person: "ASMITA", docket: "ENQ-21945-25-26", ok: true }, { person: "Manager", docket: null, ok: false }]);
+  await db.query("DROP TABLE whatsapp_log");
+  await expect(logSent(db, m("s3", "1", "x"), true, "2")).resolves.toBeUndefined();
 });

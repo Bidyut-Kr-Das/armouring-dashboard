@@ -33,7 +33,7 @@ export type SideItem = {
   current?: boolean;
   children?: SideItem[];
 };
-export type SubTab = { label: string; path: string; icon?: IconName; /** Only this page, not the pages under it. */ exact?: boolean; abs?: boolean; side?: SideItem[] };
+export type SubTab = { label: string; path: string; icon?: IconName; /** Only this page, not the pages under it. */ exact?: boolean; abs?: boolean; side?: SideItem[]; /** Opened by this page's grant: not a page to grant by itself (lib/access/pages.ts). */ of?: string };
 export type Stage = { key: string; label: string; subs: SubTab[] };
 
 const CARDS_SIDE: SideItem[] = [
@@ -74,6 +74,7 @@ const ADMIN_SIDE: SideItem[] = [
   { label: "Unanswered questions", path: "/admin/assistant", icon: "help", abs: true },
   { label: "Users", path: "/admin/users", icon: "user-cog", abs: true },
   { label: "Usage log", path: "/admin/usage", icon: "history", abs: true },
+  { label: "WhatsApp log", path: "/admin/whatsapp", icon: "message", abs: true },
   { label: "Page status", path: "/admin/page-status", icon: "file-text", abs: true },
 ];
 
@@ -85,9 +86,8 @@ export const stages = (plant: PlantId): Stage[] => [
   { key: "marketing", label: "0 Marketing", subs: [{ label: "Marketing desk", path: "/marketing", abs: true, icon: "file-text", side: marketingSide() }, flow("Tender flow", "/flow/tenders")] },
   // Purchase and Logistics (user, 16-Dec-26): their own stages before an enquiry; pages to come (logic from the user).
   { key: "purchase", label: "0 Purchase", subs: [{ label: "Purchase", path: "/purchase", abs: true, icon: "inbox" }] },
-  { key: "logistics", label: "0 Logistics", subs: [{ label: "Rate chart", path: "/rate-chart", abs: true, icon: "file-text" }] },
-  { key: "enquiry", label: "1 Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" }] },
-  { key: "quotation", label: "2 Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, { label: "GTP", path: "/gtp", abs: true, icon: "file-text" }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" }] },
+  { key: "enquiry", label: "1 Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, { label: "Standard CSD", path: "/enquiry/standard-csd", abs: true, of: "/enquiry", icon: "layers" }, { label: "Type test reports", path: "/enquiry/type-test-reports", abs: true, of: "/enquiry", icon: "file-text" }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" }] },
+  { key: "quotation", label: "2 Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" }] },
   {
     key: "contract",
     label: "3 Contract",
@@ -127,6 +127,7 @@ export const stages = (plant: PlantId): Stage[] => [
   { key: "nomination", label: "7 Nomination", subs: [{ label: "Cut-section", path: "/factory/samples", icon: "layers" }] },
   { key: "report", label: "8 Inspection report", subs: [{ label: "Inspection to DI", path: "/factory/di", icon: "file-text" }] },
   { key: "dispatch", label: "9 Dispatch instruction", subs: [{ label: "Logistics", path: "/logistics", abs: true, icon: "calendar", side: tenderSide("logistics") }] },
+  { key: "logistics", label: "10 Logistics", subs: [{ label: "Rate chart", path: "/rate-chart", abs: true, icon: "file-text" }] },
 ];
 
 /** Pages outside the stages, at the right end of the stage row; their sidebar is their own pages. */
@@ -166,7 +167,7 @@ const ALL: MayOpen = () => true;
 /** The stages the reader may open: each keeps the pages they may open; a stage with none is left out. */
 export const visibleStages = (plant: PlantId, may: MayOpen = ALL) =>
   stages(plant).flatMap((s) => {
-    const subs = s.subs.filter((t) => may(t.path));
+    const subs = s.subs.filter((t) => may(t.of ?? t.path));
     return subs.length ? [{ ...s, subs }] : [];
   });
 export const visibleSideTabs = (may: MayOpen = ALL) => SIDE_TABS.filter((t) => may(t.path));
@@ -175,7 +176,7 @@ export const visibleSideTabs = (may: MayOpen = ALL) => SIDE_TABS.filter((t) => m
 export function sideFor(plant: PlantId, pathname: string, may: MayOpen = ALL): SideItem[] | null {
   if (pathname.startsWith("/admin")) return ADMIN_SIDE.filter((i) => may(i.path));
   const { stage } = locate(plant, pathname);
-  if (stage) return stage.subs.filter((t) => may(t.path)).map(({ side, ...s }) => ({ ...s, children: side }));
+  if (stage) return stage.subs.filter((t) => may(t.of ?? t.path)).map(({ side, ...s }) => ({ ...s, children: side }));
   return sideTabOf(plant, pathname)?.side ?? null;
 }
 

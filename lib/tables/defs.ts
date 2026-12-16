@@ -13,13 +13,14 @@ import { DRUM_TABLES } from "./defs-drum.ts";
 import { CARD_ACCESS_TABLES } from "./defs-card-access.ts";
 import { KHG_TABLES } from "./defs-khg.ts";
 import { TENDER_TABLES } from "./defs-tender.ts";
+import { STANDARD_TABLES } from "./defs-standard.ts";
 import { COSTING_TABLES } from "./defs-costing.ts";
 import { PRICE_MOVE_TABLES } from "./defs-price-move.ts";
 import { ENQUIRY_WRITE_TABLES } from "./defs-enquiry-write.ts";
 import { MARKETING_TABLES } from "./defs-marketing.ts";
 import { DIST_TABLES } from "./defs-dist.ts";
 import { GTP_TABLES } from "./defs-gtp.ts";
-import { CONTACT_TABLES } from "./defs-contacts.ts";
+import { LOGISTICS_TABLES } from "./defs-logistics.ts";
 
 // The whitelist. Table names, column names and SQL sources reach the database only from this file;
 // request input is only ever matched against it and bound as values.
@@ -97,7 +98,7 @@ export type ColumnDef = {
   hidden?: boolean;
   /** Another column's value shown small under this cell, also while it is edited (e.g. when a status was last updated). */
   note?: string;
-  /** Long text (party item names): shown whole, wrapping over as many lines as it needs, wider column, never scrolling inside the cell (Puja, 15-Dec-26). */
+  /** Long text (party item names): wider column, wrapped, three lines shown and the rest scrolls inside the cell; rows keep one height (user, 16-Dec-26). */
   wrap?: boolean;
   /** The column's width in px, when its custom cell needs more than the label gives (a picture and a name, a meter). */
   width?: number;
@@ -324,11 +325,13 @@ export const TABLES = {
   ...OFFERS_TABLES,
   ...FLOW_TABLES,
   ...MISC_TABLES,
+  ...LOGISTICS_TABLES,
   ...HT_TABLES,
   ...DRUM_TABLES,
   ...CARD_ACCESS_TABLES,
   ...KHG_TABLES,
   ...TENDER_TABLES,
+  ...STANDARD_TABLES,
   ...COSTING_TABLES,
   ...PRICE_MOVE_TABLES,
   ...ENQUIRY_WRITE_TABLES,

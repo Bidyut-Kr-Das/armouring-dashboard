@@ -7,9 +7,9 @@ import { Button, Spinner } from "@/components/table/ui";
 import { SettingsSheet } from "@/components/ui/sheet";
 import { tableUrl } from "@/lib/tables/client";
 import type { CostingCompareInfo } from "@/lib/tender/costing-compare";
-import type { AutoTable } from "../gtp/_preview";
+import type { AutoTable } from "./_gtp-preview";
 
-// The Compare window of a docket's costing, as the GTP's (app/gtp/_compare.tsx; user, 16-Dec-26): the auto costing against the costing
+// The Compare window of a docket's costing, as the GTP's (./_gtp-compare.tsx; user, 16-Dec-26): the auto costing against the costing
 // team's uploaded sheet. Opening it makes the comparison when there is none, or a newer revision or sheet has come, for those who may run one.
 
 const plain = "text-sm text-ink-2";

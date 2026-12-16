@@ -10,7 +10,7 @@ export const BRAND = {
   navy: "#1F2531",
   blue: "#303889",
   white: "#FFFFFF",
-  logo: "https://laserpowerinfra.com/wp-content/uploads/2025/09/lpi-logo.png",
+  logo: "/brand/lpi-mark.png", // square mark (user, 16-Dec-26); was the wide site logo
 } as const;
 
 export const flowThemeStyle = {

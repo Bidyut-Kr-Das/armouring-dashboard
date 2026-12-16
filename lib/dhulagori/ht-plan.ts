@@ -11,6 +11,7 @@ import { doneOf, lineKey, stageOf, type Clone } from "../cards/clone.ts";
 import { countOf, parseArmour, type Armour } from "../club/polypark.ts";
 import { PP_SERIES } from "./club-sync.ts";
 import type { CoreTransfer } from "./kgp-transfers.ts";
+import { otherRoutes, productOf } from "./other-routes.ts";
 import { conductorTaped, coresOf, HOLD, isOfItem, HOLD_TEXT, HT_RULES, HT_STAGES, htRoutes, kgpHod, kvOf, sqmmOf, STAGE_LABEL, unitOf, CORE_STAGES, type HtItem, type HtStage, type Route } from "./ht-rules.ts";
 
 /** Settings key of the HT plan input, stored by the Poly Park sync from a fresh SFG read (A2). */
@@ -18,7 +19,8 @@ export const PP_HT_INPUT = "pp_ht_input";
 
 /** A stage line of an order. `hod` = the SFG HOD of the line (E2 reads it for conductor and insulation). */
 export type HtLine = { stage: HtStage; item: string; net: number; done: number; unit: string; bom: string[]; hod?: string | null };
-export type HtOrderIn = { prodOrder: string; mcNo: string | null; party: string | null; /** SFG "Party Ref No." (B8); absent on inputs stored before it. */ partyRef?: string | null; cable: string | null; approved: boolean; lines: HtLine[] };
+export type HtOrderIn = { prodOrder: string; mcNo: string | null; party: string | null; /** SFG "Party Ref No." (B8); absent on inputs stored before it. */ partyRef?: string | null; cable: string | null; approved: boolean; lines: HtLine[];
+  /** SFG FG category (FG_LEVEL_4_NAME); absent on inputs stored before 16-Dec-26 (= HT power cable). */ category?: string | null };
 export type HtInput = { pulledAt: string; orders: HtOrderIn[] };
 
 const text = (v: unknown) => String(v ?? "").trim();
@@ -32,11 +34,14 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 /** SFG stages the plan runs; CONDUCTING TAPE is done with the conductor (C12) and is not taken. */
 const SFG_STAGE: Record<string, HtStage> = { CONDUCTOR: "CONDUCTOR", INSULATION: "INSULATION", TAPING: "TAPING", LAYING: "LAYING", INNER: "INNER", ARMOURING: "ARMOURING", FINISH: "FINISH" };
 
-/** The HT power cable orders of the Poly Park series from a fresh SFG read: stage lines with net, done (A3), HOD and BOM. */
+/**
+ * The orders of the Poly Park series from a fresh SFG read: stage lines with net, done (A3), HOD and BOM. HT power cable,
+ * and from 16-Dec-26 (MD) covered conductor, LT power cable and AB cable, which have their own routing (other-routes.ts).
+ */
 export function htInputFromClone(c: Clone): HtInput {
   const inputs = new Map(c.inputs.map((x) => [text(x.line_id), x]));
   const bom = Map.groupBy(c.bom, (b) => text(b.BOM_ID));
-  const rows = c.feed.filter((r) => text(r.PORD_NO).startsWith(PP_SERIES) && /^HT POWER CABLE/i.test(text(r.FG_LEVEL_4_NAME)));
+  const rows = c.feed.filter((r) => text(r.PORD_NO).startsWith(PP_SERIES) && productOf(text(r.FG_LEVEL_4_NAME), text(r.FG_ITEM_NAME)) !== null);
   const orders: HtOrderIn[] = [];
   for (const [prodOrder, rs] of Map.groupBy(rows, (r) => text(r.PORD_NO))) {
     if (rs.some((x) => L4_MC.test(text(x.MC_NO)))) continue; // A1: L4 series MCs are never taken
@@ -64,6 +69,7 @@ export function htInputFromClone(c: Clone): HtInput {
     const r = rs[0];
     orders.push({
       prodOrder, mcNo: text(r.MC_NO) || null, party: text(r.ACC_NAME) || null, partyRef: text(r.PARTYREFNO ?? r.PARTY_REF_NO) || null, cable: text(r.FG_ITEM_NAME) || null, approved: text(r.APPROVE_STATUS) === "APPROVED",
+      category: text(r.FG_LEVEL_4_NAME) || null,
       lines: [...lines.values()].map(({ codes: _c, ...l }) => ({ ...l, net: r3(l.net), done: r3(Math.min(l.done, l.net)) })), // eslint-disable-line @typescript-eslint/no-unused-vars
     });
   }
@@ -169,7 +175,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     .sort((a, b) => lots.get(a.lotNo!)!.runOrder - lots.get(b.lotNo!)!.runOrder || (a.runOrderInLot ?? 1e9) - (b.runOrderInLot ?? 1e9) || (a.prodOrder < b.prodOrder ? -1 : 1));
   const notPlanned: NotPlanned[] = metas.flatMap((m) => {
     const o = byNo.get(m.prodOrder);
-    if (!o) return [{ ...m, code: HOLD.K6, text: `Not an open HT power cable order in SFG. ${HOLD_TEXT.K6}` }];
+    if (!o) return [{ ...m, code: HOLD.K6, text: `Not an open order in SFG of a product the rules cover (HT, LT, AB, covered conductor). ${HOLD_TEXT.K6}` }];
     return o.approved ? [] : [{ ...m, code: "A1", text: "Not approved in ERP: goes into no lot." }];
   });
 
@@ -185,10 +191,12 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
       cable: inp.cable, kv: kvOf(inp.cable), sqmm: sqmmOf(inp.cable), cores,
       bom: Object.fromEntries(inp.lines.map((l) => [l.stage, l.bom])), armour, armourMaterial: material, count: countOf(p.counts, inp.cable), party: inp.party, project: projectOf(inp.partyRef),
     };
+    // C7, M, N, O (MD 16-Dec-26): covered conductor, LT and AB cable have their own routing; HT power cable as before.
+    const product = productOf(inp.category ?? "HT POWER CABLE", inp.cable) ?? "HT";
     // E2: a Kharagpur HOD up to core = conductor and insulation are not planned here; the plan starts at taping (J4).
-    const hod = [lines.get("CONDUCTOR")?.hod, lines.get("INSULATION")?.hod].find((h) => kgpHod(h)) ?? null;
+    const hod = product === "HT" ? ([lines.get("CONDUCTOR")?.hod, lines.get("INSULATION")?.hod].find((h) => kgpHod(h)) ?? null) : null;
     const stages = new Set([...lines.keys()].filter((s) => !(hod && (s === "CONDUCTOR" || s === "INSULATION"))));
-    const routes = htRoutes(item, stages);
+    const routes = product === "HT" ? htRoutes(item, stages) : otherRoutes(product, item, stages, lines.get("CONDUCTOR")?.item ?? null);
     const chain = HT_STAGES.filter((s) => routes.some((r) => r.stage === s));
     // J3: core km ↔ cable km by the order's own net quantities.
     const cableNet = (["FINISH", "ARMOURING", "INNER", "LAYING"] as HtStage[]).map((s) => lines.get(s)?.net ?? 0).find((n) => n > 0) ?? 0;
@@ -213,7 +221,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
   // out to the orders in lot order. The challan has no order number, so this goes by item.
   if (p.transfers) {
     const lineOf = (o: HtOrderIn, s: HtStage) => o.lines.find((l) => l.stage === s);
-    const kgpOrders = p.input.orders.filter((o) => [lineOf(o, "CONDUCTOR")?.hod, lineOf(o, "INSULATION")?.hod].some((h) => kgpHod(h)));
+    const kgpOrders = p.input.orders.filter((o) => (productOf(o.category ?? "HT POWER CABLE", o.cable) ?? "HT") === "HT" && [lineOf(o, "CONDUCTOR")?.hod, lineOf(o, "INSULATION")?.hod].some((h) => kgpHod(h)));
     const left = new Map<string, number>();
     for (const [item, os_] of Map.groupBy(kgpOrders, (o) => lineOf(o, "INSULATION")?.item ?? "")) {
       const ins = os_.reduce((s, o) => s + (lineOf(o, "INSULATION")?.done ?? 0), 0);

@@ -46,7 +46,7 @@ export interface DataTableColumn<Row> {
   ranges?: readonly { key: string; label: string }[];
   /** Columns of one group: closed, only the first shows, under this name; its header's dropdown opens the rest beside it. */
   group?: string;
-  /** Show the whole text, wrapped over as many lines as it needs (no 3-line cap, no scrolling inside the cell). */
+  /** Long text: wrapped, three lines shown, the rest scrolls inside the cell; every row of the table is then three lines tall. */
   wrap?: boolean;
   /** Plain text for the default cell; defaults to `String(row[id])`. */
   text?: (row: Row) => string;

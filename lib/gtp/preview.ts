@@ -1,4 +1,4 @@
-// The Real GTP side of the preview window on the GTP page (app/gtp/_preview.tsx, app/api/gtp/preview), user 14-Dec-26.
+// The Real GTP side of the preview window on the Enquiry desk (app/enquiry/_gtp-preview.tsx, app/api/gtp/preview), user 14-Dec-26.
 // The file is read from Smartsheet by our server and shown from our own origin: a PDF or an image as it is, a .docx as
 // simple HTML made here. Nothing is sent to an outside viewer. The download is passed in, so tests need no network.
 import JSZip from "jszip";

@@ -28,6 +28,7 @@ model User {
   image        String? // Google profile picture, saved at each Google sign-in
   lastProvider String?   @map("last_provider") // how they last signed in: google | credentials
   pages        PageAccess[]
+  deliveryChanges DeliveryChange[]
 
   @@map("users")
 }
@@ -48,6 +49,7 @@ enum Role {
   audit
   cards
   capgoods
+  logistics
   user
   viewer
   planner
@@ -3753,4 +3755,166 @@ model WebhookEvent {
 
   @@index([source, event, ref])
   @@map("webhook_events")
+}
+
+// Transporter delivery log (user, 16-Dec-26; docs/delivery-log-merge-plan.md). Every "no" on a delivery is a nullable FK to its
+// document table. A no our side does not hold yet gets a bare row (seenOnly = true) so the delivery is always kept and stays
+// linked; the ERP / sale bill sync fills the row in later. Item name is kept as text (no code in the log).
+
+/// Dispatch instructions, by DI no (D126Y-1165). seenOnly = known only from a delivery so far.
+model DispatchInstruction {
+  diNo         String    @id @map("di_no")
+  diDate       DateTime? @map("di_date") @db.Date
+  contractNo   String?   @map("contract_no")
+  contractSlno Int?      @map("contract_slno")
+  mcNo         String?   @map("mc_no")
+  seenOnly     Boolean   @default(true) @map("seen_only")
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  invoices   Invoice[]
+  deliveries Delivery[]
+
+  @@index([contractNo])
+  @@map("dispatch_instructions")
+}
+
+/// Invoices (sale bills), by invoice no; linked to the DI they were billed against.
+model Invoice {
+  invoiceNo   String    @id @map("invoice_no")
+  invoiceDate DateTime? @map("invoice_date") @db.Date
+  diNo        String?   @map("di_no")
+  contractNo  String?   @map("contract_no")
+  seenOnly    Boolean   @default(true) @map("seen_only")
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  di         DispatchInstruction? @relation(fields: [diNo], references: [diNo], onUpdate: Cascade, onDelete: SetNull)
+  deliveries Delivery[]
+
+  @@index([diNo])
+  @@map("invoices")
+}
+
+/// Freight orders (FO), by FO no.
+model FreightOrder {
+  foNo      String   @id @map("fo_no")
+  seenOnly  Boolean  @default(true) @map("seen_only")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  deliveries Delivery[]
+
+  @@map("freight_orders")
+}
+
+/// Transporters, one per name (trimmed, upper case).
+model Transporter {
+  id   Int    @id @default(autoincrement())
+  name String @unique
+
+  deliveries Delivery[]
+
+  @@map("transporters")
+}
+
+/// One delivery line of the transporter log (one sheet row).
+model Delivery {
+  id               BigInt    @id @default(autoincrement())
+  invoiceNo        String?   @map("invoice_no")
+  diNo             String?   @map("di_no")
+  foNo             String?   @map("fo_no")
+  transporterId    Int?      @map("transporter_id")
+  invoiceDate      DateTime? @map("invoice_date") @db.Date
+  buyerName        String?   @map("buyer_name")
+  itemName         String?   @map("item_name")
+  drums            Int?
+  truckNo          String?   @map("truck_no")
+  driverPhone      String?   @map("driver_phone")
+  lrNo             String?   @map("lr_no")
+  toPlace          String?   @map("to_place")
+  address          String?
+  status           String    @default("pending") // CHECK: pending | delivered
+  vehicleReachedOn DateTime? @map("vehicle_reached_on") @db.Date
+  deliveredOn      DateTime? @map("delivered_on") @db.Date
+  remarks          String?
+  deliveryRemarks  String?   @map("delivery_remarks")
+  storeRemarks     String?   @map("store_remarks")
+  storeOther       String?   @map("store_other")
+  // The sheet's own columns (lib/logistics/delivery-sheet.ts), as written.
+  extraCharges String? @map("extra_charges")
+  statusText String? @map("status_text")
+  detainDays String? @map("detain_days")
+  approvedBy String? @map("approved_by")
+  rate String? @map("rate")
+  totalAmount String? @map("total_amount")
+  rateRemarks String? @map("rate_remarks")
+  remark2 String? @map("remark2")
+  billNo String? @map("bill_no")
+  billDate String? @map("bill_date")
+  billAmount String? @map("bill_amount")
+  paid String? @map("paid")
+  paidNote String? @map("paid_note")
+  transporterBillNo String? @map("transporter_bill_no")
+  submittedOn String? @map("submitted_on")
+  handoverTo String? @map("handover_to")
+  handoverRemarks String? @map("handover_remarks")
+  handoverForBooking String? @map("handover_for_booking")
+  receivedRemarks String? @map("received_remarks")
+  voucherNo String? @map("voucher_no")
+  voucherDate String? @map("voucher_date")
+  fileNo String? @map("file_no")
+  syncedAt         DateTime? @map("synced_at") @db.Timestamptz
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  invoice     Invoice?             @relation(fields: [invoiceNo], references: [invoiceNo], onUpdate: Cascade, onDelete: SetNull)
+  di          DispatchInstruction? @relation(fields: [diNo], references: [diNo], onUpdate: Cascade, onDelete: SetNull)
+  fo          FreightOrder?        @relation(fields: [foNo], references: [foNo], onUpdate: Cascade, onDelete: SetNull)
+  transporter Transporter?         @relation(fields: [transporterId], references: [id], onDelete: SetNull)
+  changes     DeliveryChange[]
+
+  @@index([invoiceNo])
+  @@index([diNo])
+  @@index([foNo])
+  @@index([transporterId])
+  @@index([status])
+  @@map("deliveries")
+}
+
+/// Every field change on a delivery: who, old, new.
+model DeliveryChange {
+  id         BigInt   @id @default(autoincrement())
+  deliveryId BigInt   @map("delivery_id")
+  userId     String?  @map("user_id")
+  field      String
+  oldValue   String?  @map("old_value")
+  newValue   String?  @map("new_value")
+  at         DateTime @default(now()) @db.Timestamptz
+
+  delivery Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([deliveryId])
+  @@map("delivery_changes")
+}
+
+/// Every WhatsApp message sent, every matched reply and the small model's reading of it (lib/tender/whatsapp-log.ts; /admin/whatsapp).
+model WhatsappLog {
+  id               BigInt   @id @default(autoincrement())
+  at               DateTime @default(now()) @db.Timestamptz(6)
+  direction        String // sent | received (CHECK)
+  phone            String
+  person           String?
+  docket           String?
+  text             String
+  message_id       String?  @unique
+  ok               Boolean  @default(true)
+  result           String?
+  verdict          String?
+  ai_status        String?
+  ai_note          String?
+  reverse_auction  String?
+  lost_still_scope String?
+  no_contact       Boolean?
+
+  @@index([at])
+  @@map("whatsapp_log")
 }
