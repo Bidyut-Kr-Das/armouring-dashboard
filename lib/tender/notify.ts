@@ -10,7 +10,8 @@ import { logSent } from "./whatsapp-log.ts";
 
 const QUEUE = "notifications";
 
-export async function withNotifier<T>(fn: (publish: (payload: WhatsAppNotification) => Promise<boolean>) => Promise<T>): Promise<T> {
+/** `log: false`: the text is not kept in the WhatsApp log (freight login codes). */
+export async function withNotifier<T>(fn: (publish: (payload: WhatsAppNotification) => Promise<boolean>) => Promise<T>, { log = true }: { log?: boolean } = {}): Promise<T> {
   const url = process.env.RABBITMQ_URL;
   if (!url) throw new Error("RABBITMQ_URL is not set: WhatsApp messages cannot be sent");
   const conn = await amqp.connect(url, { timeout: 8000 });
@@ -20,7 +21,7 @@ export async function withNotifier<T>(fn: (publish: (payload: WhatsAppNotificati
     return await fn(
       async (payload) => {
         const ok = await new Promise<boolean>((resolve) => ch.sendToQueue(QUEUE, Buffer.from(JSON.stringify(payload), "utf8"), { persistent: true, contentType: "application/json" }, (err) => resolve(!err)));
-        await logSent(prismaDb(db), payload, ok, escalateTo());
+        if (log) await logSent(prismaDb(db), payload, ok, escalateTo());
         return ok;
       },
     );

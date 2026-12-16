@@ -29,6 +29,7 @@ import { compareCostingsAction, costPendingAction } from "./docket/actions";
 import { db } from "@/lib/db";
 import { readPageSummaries, summaryKey } from "@/lib/tender/page-summary";
 import { LogisticsGate, LogisticsInfo } from "../logistics/_gate";
+import { AuctionDesk } from "../logistics/_auction";
 import { deskFreshness } from "@/lib/tender/sync/freshness";
 
 /**
@@ -83,7 +84,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   const draft = GTP_TABLES["gtp-auto-values"];
   const costDiff = TENDER_TABLES["tq-costing-diff"];
   const compare = { openDocket, costing: { mayRun: mayEdit, table: { table: costDiff.name, machine: "FLOW", title: costDiff.title, columns: clientColumns(costDiff), defaultSort: costDiff.defaultSort, defaultSize: costDiff.defaultSize } }, auto: { table: draft.name, machine: "FLOW", title: draft.title, columns: clientColumns(draft), defaultSort: draft.defaultSort, defaultSize: draft.defaultSize }, mayWrite: mayWriteGtp(user), table: { table: diff.name, machine: "FLOW", title: diff.title, columns: clientColumns(diff), defaultSort: diff.defaultSort, defaultSize: diff.defaultSize } };
-  const table = mayEditRows ? <EnquiriesTable compare={compare} props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} belowStats={below} /> : enquiries ? <EnquiriesReadTable compare={compare} props={await tableProps(options)} belowStats={below} /> : <ServerTable {...options} />;
+  const table = page.table === "tq-log-auction" ? <AuctionDesk tab={sp.tab} /> : mayEditRows ? <EnquiriesTable compare={compare} props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} belowStats={below} /> : enquiries ? <EnquiriesReadTable compare={compare} props={await tableProps(options)} belowStats={below} /> : <ServerTable {...options} />;
   return (
     <FlowFrame>
       {/* the rows' highlight colour on Enquiries (user, 16-Dec-26); contents: no box of its own */}

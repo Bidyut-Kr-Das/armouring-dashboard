@@ -568,5 +568,6 @@ function AnswerCard({ result, onSpeak }: { result: Result; onSpeak: () => void }
 /** The assistant answers from Kharagpur's data only, so it is not offered on another plant's pages. */
 export function AssistantWidget() {
   const plant = usePathname().split("/")[1];
+  if (plant === "transporter") return null; // outsiders, not our readers
   return isPlant(plant) && plant !== "kgp" ? null : <Widget />;
 }

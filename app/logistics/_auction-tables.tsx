@@ -1,0 +1,212 @@
+"use client";
+
+import { Gavel, Plus } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
+import { Button, Input } from "@/components/table/ui";
+import { Checkbox, Field } from "@/components/ui/field";
+import { Empty, ErrorNote, Skeleton } from "@/components/ui/feedback";
+import { Sheet } from "@/components/ui/sheet";
+import { AUCTION } from "@/lib/freight/rules";
+import type { StartView, TransporterDetail } from "@/lib/freight/views";
+import type { Row } from "@/lib/tables/shared";
+import { issueLoginCode, saveTransporterAction, startAuction, type Result } from "./auction-actions";
+import { LoadWindow } from "./_auction-load";
+
+/** Reads one window's data and, with `every`, reads it again while the window is open. */
+export function useView<T>(path: string | null, every = 0) {
+  const [got, setGot] = useState<{ path: string; data: T | null; error: string } | null>(null);
+  const load = useCallback(async () => {
+    if (!path) return;
+    try {
+      const r = await fetch(`/api/freight-auction/${path}`, { cache: "no-store" });
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.error);
+      setGot({ path, data: body as T, error: "" });
+    } catch (e) {
+      setGot((g) => ({ path, data: g?.path === path ? g.data : null, error: e instanceof Error && e.message ? e.message : "Could not load." }));
+    }
+  }, [path]);
+  useEffect(() => {
+    const first = setTimeout(load, 0);
+    const t = every ? setInterval(() => document.visibilityState === "visible" && void load(), every) : undefined;
+    return () => { clearTimeout(first); clearInterval(t); };
+  }, [load, every]);
+  const mine = got?.path === path ? got : null;
+  return { data: mine?.data ?? null, error: mine?.error ?? "", reload: load };
+}
+
+/** Runs one action: `busy` while it runs, its refusal in `error`. */
+export function useAct(done?: () => unknown) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const run = async <T,>(action: () => Promise<Result<T>>, after?: (data: T) => void) => {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await action();
+      if (r.ok) after?.(r.data);
+      else setError(r.error);
+      await done?.(); // also after a refusal: it is often because someone else changed the load
+    } catch {
+      setError("No connection, or your sign-in has ended. Reload the page.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, run };
+}
+
+export const Alert = ({ children }: { children: ReactNode }) => (children ? <p role="alert" className="rounded-sm bg-bad-soft px-3 py-2 text-md text-bad">{children}</p> : null);
+
+/** The row whose click opened a window (the shared table sends it as a window event). */
+function useRowEvent(name: string, open: (row: Row) => void) {
+  useEffect(() => {
+    const on = (e: Event) => open((e as CustomEvent<Row>).detail);
+    addEventListener(name, on);
+    return () => removeEventListener(name, on);
+  }, [name, open]);
+}
+
+export function LoadsTable({ props, mayEdit }: { props: ServerDataTableProps; mayEdit: boolean }) {
+  const [load, setLoad] = useState<{ id: string; reqNo: string } | null>(null), [open, setOpen] = useState(false);
+  const [start, setStart] = useState<number[] | null>(null), [starting, setStarting] = useState(false), [done, setDone] = useState("");
+  const show = useCallback((r: Row) => { setLoad({ id: String(r.id), reqNo: String(r.reqNo) }); setOpen(true); }, []);
+  useRowEvent("freight-loads", show);
+  const begin = (ids: number[]) => { setOpen(false); setDone(""); setStart(ids); setStarting(true); };
+  return (
+    <>
+      <ServerDataTable
+        {...props}
+        rowActions={{ header: "", width: 90, cell: (r) => <Button size="sm" onClick={(e) => { e.stopPropagation(); show(r); }}>Open</Button> }}
+        belowStats={mayEdit ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="primary" icon={<Gavel className="size-3.5" aria-hidden />} onClick={() => begin([])}>Start auction</Button>
+            {done && <p role="status" className="text-md text-good">{done}</p>}
+          </div>
+        ) : undefined}
+      />
+      <Sheet open={open} onClose={() => setOpen(false)} title={load?.reqNo ?? "Load"} width="46rem">
+        {open && load && <LoadWindow key={load.id} id={load.id} mayEdit={mayEdit} onStart={(id) => begin([id])} />}
+      </Sheet>
+      <Sheet open={starting} onClose={() => setStarting(false)} title="Start auction" width="46rem">
+        {starting && start && <StartForm chosen={start} onDone={(m) => { setStarting(false); setDone(m); }} />}
+      </Sheet>
+    </>
+  );
+}
+
+const toggle = (list: number[], id: number, on: boolean) => (on ? [...list, id] : list.filter((x) => x !== id));
+const whole = (s: string) => (s.trim() === "" ? NaN : Number(s));
+
+function StartForm({ chosen, onDone }: { chosen: number[]; onDone: (message: string) => void }) {
+  const { data, error, reload } = useView<StartView>("start");
+  const [loads, setLoads] = useState(chosen), [out, setOut] = useState<number[]>([]);
+  const [startIn, setStartIn] = useState(String(AUCTION.startInMin)), [gap, setGap] = useState(String(AUCTION.gapMin)), [mins, setMins] = useState(String(AUCTION.durationMin));
+  const { busy, error: refused, run } = useAct();
+  if (!data) return error ? <ErrorNote message={error} onRetry={reload} /> : <Skeleton rows={5} />;
+  const invited = data.transporters.filter((t) => !out.includes(t.id)).map((t) => t.id); // all are invited until unticked
+  return (
+    <form
+      className="space-y-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run(() => startAuction({ loadIds: loads, transporterIds: invited, startInMin: whole(startIn), gapMin: whole(gap), durationMin: whole(mins) }),
+          (r) => onDone(`${r.started} auction${r.started > 1 ? "s" : ""} started, ${r.invited} transporters invited.${data.whatsapp ? "" : " Open the load to send them the link."}`));
+      }}
+    >
+      <fieldset>
+        <legend className="mb-1 text-label font-semibold text-ink">Loads ({loads.length})</legend>
+        {data.loads.length ? (
+          <div className="edge max-h-60 overflow-y-auto rounded-lg px-3 py-1">
+            {data.loads.map((l) => (
+              <Checkbox key={l.id} checked={loads.includes(l.id)} onChange={(e) => setLoads((x) => toggle(x, l.id, e.target.checked))}
+                label={<span><b className="font-semibold">{l.reqNo}</b> {l.loading} to {l.unloading || "(see address)"}, {l.truckType}, {l.trucksNeeded} truck, {l.requiredDate}</span>} />
+            ))}
+          </div>
+        ) : <Empty>No new load is waiting.</Empty>}
+      </fieldset>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="Starts after (minutes)"><Input inputMode="numeric" value={startIn} onChange={(e) => setStartIn(e.target.value)} required /></Field>
+        <Field label="Gap between loads (minutes)"><Input inputMode="numeric" value={gap} onChange={(e) => setGap(e.target.value)} required /></Field>
+        <Field label="Runs for (minutes)"><Input inputMode="numeric" value={mins} onChange={(e) => setMins(e.target.value)} required /></Field>
+      </div>
+      <fieldset>
+        <legend className="mb-1 text-label font-semibold text-ink">Transporters ({invited.length} of {data.transporters.length})</legend>
+        <div className="mb-2 flex gap-2">
+          <Button size="sm" onClick={() => setOut([])}>Choose all</Button>
+          <Button size="sm" onClick={() => setOut(data.transporters.map((t) => t.id))}>Clear all</Button>
+        </div>
+        {data.transporters.length > 0 && (
+          <div className="edge grid max-h-64 gap-x-4 overflow-y-auto rounded-lg px-3 py-1 sm:grid-cols-2">
+            {data.transporters.map((t) => <Checkbox key={t.id} checked={!out.includes(t.id)} onChange={(e) => setOut((x) => toggle(x, t.id, !e.target.checked))} label={<span title={t.routes || undefined}>{t.name}{t.trusted && <span className="ml-1.5 text-xs text-good">Trusted</span>}</span>} />)}
+          </div>
+        )}
+        {data.withoutMobile > 0 && <p className="mt-2 text-xs text-ink-2">{data.withoutMobile} transporters are not listed: they have no mobile number. Add it in the Transporters tab.</p>}
+      </fieldset>
+      {!data.whatsapp && <p className="rounded-sm bg-warn-soft px-3 py-2 text-md text-warn">WhatsApp to transporters is off: after starting, open the load and send the link yourself.</p>}
+      <Alert>{refused}</Alert>
+      <Button type="submit" variant="primary" disabled={busy || !loads.length || !invited.length}>{busy ? "Starting" : "Start auction"}</Button>
+    </form>
+  );
+}
+
+export function TransportersTable({ props, mayEdit }: { props: ServerDataTableProps; mayEdit: boolean }) {
+  const [at, setAt] = useState<{ id: string | null; name: string } | null>(null), [open, setOpen] = useState(false);
+  const show = useCallback((r: Row) => { if (mayEdit) { setAt({ id: String(r.id), name: String(r.name) }); setOpen(true); } }, [mayEdit]);
+  useRowEvent("freight-transporters", show);
+  return (
+    <>
+      <ServerDataTable
+        {...props}
+        rowActions={mayEdit ? { header: "", width: 90, cell: (r) => <Button size="sm" onClick={(e) => { e.stopPropagation(); show(r); }}>Edit</Button> } : undefined}
+        belowStats={mayEdit ? <Button icon={<Plus className="size-3.5" aria-hidden />} onClick={() => { setAt({ id: null, name: "New transporter" }); setOpen(true); }}>New transporter</Button> : undefined}
+      />
+      <Sheet open={open} onClose={() => setOpen(false)} title={at?.name ?? "Transporter"} width="36rem">
+        {open && at && (at.id ? <EditTransporter key={at.id} id={at.id} onDone={() => setOpen(false)} /> : <TransporterForm key="new" onDone={() => setOpen(false)} />)}
+      </Sheet>
+    </>
+  );
+}
+
+function EditTransporter({ id, onDone }: { id: string; onDone: () => void }) {
+  const { data, error, reload } = useView<TransporterDetail>(`transporter?id=${id}`);
+  return data ? <TransporterForm t={data} onDone={onDone} /> : error ? <ErrorNote message={error} onRetry={reload} /> : <Skeleton rows={5} />;
+}
+
+function TransporterForm({ t, onDone }: { t?: TransporterDetail; onDone: () => void }) {
+  const [f, setF] = useState({ name: t?.name ?? "", trusted: t?.trusted ?? false, active: t?.active ?? true, routes: t?.routes ?? "", truckTypes: t?.truckTypes ?? "", remarks: t?.remarks ?? "" });
+  const [contacts, setContacts] = useState<{ id?: number; name: string; mobile: string }[]>(t?.contacts.length ? t.contacts : [{ name: "", mobile: "" }]);
+  const [code, setCode] = useState("");
+  const save = useAct(), codes = useAct();
+  const set = (i: number, patch: Partial<{ name: string; mobile: string }>) => setContacts((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  return (
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save.run(() => saveTransporterAction({ ...f, id: t?.id, contacts: contacts.map(({ name, mobile }) => ({ name, mobile })) }), onDone); }}>
+      <Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></Field>
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-label font-semibold text-ink">Mobile numbers that may give rates</legend>
+        {contacts.map((c, i) => (
+          <div key={i} className="flex flex-wrap items-center gap-2">
+            <Input className="min-w-0 flex-1" aria-label={`Person ${i + 1}`} placeholder="Person" value={c.name} onChange={(e) => set(i, { name: e.target.value })} />
+            <Input className="min-w-0 flex-1" aria-label={`Mobile number ${i + 1}`} placeholder="10-digit mobile" inputMode="tel" value={c.mobile} onChange={(e) => set(i, { mobile: e.target.value })} />
+            {c.id && <Button size="sm" disabled={codes.busy} onClick={() => { setCode(""); void codes.run(() => issueLoginCode(c.id!), (r) => setCode(`Login code for ${c.mobile}: ${r.code}. Valid for ${r.minutes} minutes.`)); }}>Login code</Button>}
+            <Button size="sm" variant="ghost" onClick={() => setContacts((x) => x.filter((_, j) => j !== i))}>Remove</Button>
+          </div>
+        ))}
+        <Button size="sm" icon={<Plus className="size-3" aria-hidden />} onClick={() => setContacts((c) => [...c, { name: "", mobile: "" }])}>Add number</Button>
+        {code && <p role="status" className="rounded-sm bg-good-soft px-3 py-2 text-md font-semibold text-good">{code}</p>}
+        <Alert>{codes.error}</Alert>
+      </fieldset>
+      <Field label="Routes"><Input value={f.routes} onChange={(e) => setF({ ...f, routes: e.target.value })} /></Field>
+      <Field label="Truck types"><Input value={f.truckTypes} onChange={(e) => setF({ ...f, truckTypes: e.target.value })} /></Field>
+      <Field label="Remarks"><Input value={f.remarks} onChange={(e) => setF({ ...f, remarks: e.target.value })} /></Field>
+      <div>
+        <Checkbox label="Trusted: its lowest bid is allotted automatically" checked={f.trusted} onChange={(e) => setF({ ...f, trusted: e.target.checked })} />
+        <Checkbox label="Active" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />
+      </div>
+      <Alert>{save.error}</Alert>
+      <Button type="submit" variant="primary" disabled={save.busy}>{save.busy ? "Saving" : "Save"}</Button>
+    </form>
+  );
+}
+
+export const HistoryTable = ({ props }: { props: ServerDataTableProps }) => <ServerDataTable {...props} />;

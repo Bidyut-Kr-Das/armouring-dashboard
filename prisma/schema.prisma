@@ -3918,3 +3918,208 @@ model WhatsappLog {
   @@index([at])
   @@map("whatsapp_log")
 }
+
+// ── Freight auction (user, 16-Dec-26; replaces SuperProcure): lib/freight, /logistics/auction, /transporter ──
+// Bids are append-only: the only later change is removing one, with a reason. Every change to a load locks its fd_load row.
+
+/// A transporter invited to auctions. Not the delivery log's `transporters`, whose names are as typed in that sheet.
+model FdTransporter {
+  id         Int     @id @default(autoincrement())
+  name       String  @unique
+  trusted    Boolean @default(false) // its lowest bid is allotted by itself when it covers every truck
+  active     Boolean @default(true)
+  routes     String  @default("")
+  truckTypes String  @default("") @map("truck_types")
+  remarks    String  @default("")
+
+  contacts   FdContact[]
+  bids       FdBid[]
+  invites    FdInvite[]
+  allotments FdAllotment[]
+
+  @@map("fd_transporter")
+}
+
+/// A mobile number that may sign in on /transporter for its transporter.
+model FdContact {
+  id            Int     @id @default(autoincrement())
+  transporterId Int     @map("transporter_id")
+  name          String  @default("")
+  mobile        String  @unique // 10 digits
+  active        Boolean @default(true)
+
+  transporter FdTransporter @relation(fields: [transporterId], references: [id])
+  codes       FdLoginCode[]
+  sessions    FdSession[]
+
+  @@index([transporterId])
+  @@map("fd_contact")
+}
+
+model FdLoginCode {
+  id        Int       @id @default(autoincrement())
+  contactId Int       @map("contact_id")
+  codeHash  String    @map("code_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  attempts  Int       @default(0)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  contact FdContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([contactId, createdAt])
+  @@map("fd_login_code")
+}
+
+model FdSession {
+  tokenHash String   @id @map("token_hash")
+  contactId Int      @map("contact_id")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  contact FdContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@map("fd_session")
+}
+
+/// One truck requisition, copied from the truck requirement sheet (sheet_snapshot TRUCK_REQ).
+model FdLoad {
+  id               Int      @id @default(autoincrement())
+  reqNo            String   @unique @map("req_no")
+  company          String
+  companyCode      String   @map("company_code")
+  party            String   @default("")
+  loading          String
+  unloading        String
+  unloadingAddress String   @default("") @map("unloading_address") // has the consignee's phone: a transporter sees it only after winning
+  item             String   @default("")
+  truckType        String   @map("truck_type")
+  trucksNeeded     Int      @map("trucks_needed")
+  weightMt         String   @default("") @map("weight_mt")
+  drums            String   @default("")
+  drumType         String   @default("") @map("drum_type")
+  dalaLength       String   @default("") @map("dala_length")
+  requiredDate     String   @default("") @map("required_date")
+  diNos            String   @default("") @map("di_nos")
+  stage            String   @default("NEW") // CHECK: NEW | LIVE | ALLOTMENT | FO_TRUCK | DONE | CANCELLED
+  stageReason      String   @default("") @map("stage_reason")
+  closedInSheet    Boolean  @default(false) @map("closed_in_sheet")
+  sheetChanged     Boolean  @default(false) @map("sheet_changed")
+  sheetHash        String   @default("") @map("sheet_hash")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  auctions   FdAuction[]
+  allotments FdAllotment[]
+
+  @@index([stage])
+  @@map("fd_load")
+}
+
+model FdAuction {
+  id             Int      @id @default(autoincrement())
+  loadId         Int      @map("load_id")
+  startsAt       DateTime @map("starts_at") @db.Timestamptz(3)
+  endsAt         DateTime @map("ends_at") @db.Timestamptz(3)
+  extensionCount Int      @default(0) @map("extension_count")
+  status         String   @default("OPEN") // CHECK: OPEN | CLOSED | CANCELLED
+  endReason      String   @default("") @map("end_reason")
+
+  load    FdLoad     @relation(fields: [loadId], references: [id])
+  invites FdInvite[]
+  bids    FdBid[]
+
+  @@index([loadId])
+  @@index([status, endsAt])
+  @@map("fd_auction")
+}
+
+model FdInvite {
+  auctionId     Int @map("auction_id")
+  transporterId Int @map("transporter_id")
+
+  auction     FdAuction     @relation(fields: [auctionId], references: [id])
+  transporter FdTransporter @relation(fields: [transporterId], references: [id])
+
+  @@id([auctionId, transporterId])
+  @@map("fd_invite")
+}
+
+model FdBid {
+  id            Int       @id @default(autoincrement())
+  auctionId     Int       @map("auction_id")
+  transporterId Int       @map("transporter_id")
+  contactId     Int       @map("contact_id")
+  rate          Int // whole rupees, per truck per trip
+  trucks        Int // how many trucks this transporter can give
+  createdAt     DateTime  @map("created_at") @db.Timestamptz(3)
+  voidedAt      DateTime? @map("voided_at") @db.Timestamptz(3)
+  voidReason    String    @default("") @map("void_reason")
+
+  auction     FdAuction     @relation(fields: [auctionId], references: [id])
+  transporter FdTransporter @relation(fields: [transporterId], references: [id])
+
+  @@index([auctionId])
+  @@map("fd_bid")
+}
+
+model FdAllotment {
+  id            Int       @id @default(autoincrement())
+  loadId        Int       @map("load_id")
+  transporterId Int       @map("transporter_id")
+  trucks        Int
+  rate          Int
+  reason        String    @default("")
+  confirmedBy   String    @map("confirmed_by")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  cancelledAt   DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  foId          Int?      @map("fo_id")
+
+  load        FdLoad        @relation(fields: [loadId], references: [id])
+  transporter FdTransporter @relation(fields: [transporterId], references: [id])
+  fo          FdFo?         @relation(fields: [foId], references: [id])
+  placements  FdTruck[]
+
+  @@index([loadId])
+  @@map("fd_allotment")
+}
+
+/// One FO can cover several loads, so allotments point to it. FO numbers repeat between companies.
+model FdFo {
+  id            Int      @id @default(autoincrement())
+  companyCode   String   @map("company_code")
+  foNo          String   @map("fo_no")
+  transporterId Int      @map("transporter_id")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  allotments FdAllotment[]
+
+  @@unique([companyCode, foNo])
+  @@map("fd_fo")
+}
+
+model FdTruck {
+  id           Int      @id @default(autoincrement())
+  allotmentId  Int      @map("allotment_id")
+  truckNo      String   @map("truck_no")
+  driverMobile String   @map("driver_mobile")
+  enteredBy    String   @map("entered_by")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  allotment FdAllotment @relation(fields: [allotmentId], references: [id])
+
+  @@unique([allotmentId, truckNo])
+  @@map("fd_truck")
+}
+
+model FdAudit {
+  id        Int      @id @default(autoincrement())
+  actor     String
+  action    String
+  reqNo     String   @default("") @map("req_no")
+  detail    String   @default("")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([reqNo])
+  @@index([createdAt])
+  @@map("fd_audit")
+}

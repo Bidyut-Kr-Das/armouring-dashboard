@@ -96,6 +96,8 @@ export const TENDER_PAGES: TenderPage[] = [
     summary: "DIs made but not yet invoiced: who books the truck, the requisition and FO for each, and gaps where Laser must book but no requisition or FO exists." },
   { slug: "planning", table: "tq-log-planning", label: "Planning", group: "Logistics", stage: "logistics", icon: "calendar",
     summary: "Truck requisitions to plan today: pending, no freight order yet, needed by tomorrow or earlier. From the truck requirement sheet." },
+  { slug: "auction", table: "tq-log-auction", label: "Freight auction", group: "Logistics", stage: "logistics", icon: "timer",
+    summary: "Truck loads auctioned to transporters: start the auction, see the bids live, allot, and keep the FO and truck numbers. Loads come from the truck requirement sheet (Laser manufacturing sale)." },
   { slug: "preplan", table: "tq-log-preplan", label: "Pre-planning", group: "Logistics", stage: "logistics", icon: "layers",
     summary: "Inspected stock with no DI yet: trucks to plan ahead before the DI arrives. Tentative. From the ERP copy." },
   { slug: "deadlines", table: "tq-log-deadlines", label: "Booking deadlines", group: "Logistics", stage: "logistics", icon: "timer",

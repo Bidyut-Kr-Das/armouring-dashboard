@@ -108,8 +108,8 @@ export function firstPage(user: Reader): string | null {
   return p ? (p.abs ? p.key : `/kgp${p.key === "/cards" ? "/cards/production" : p.key}`) : null;
 }
 
-/** Pages that never need a grant: sign-in, the refusal page itself, the OAuth consent and the follow-up links sent by mail. */
-const OPEN = ["/login", "/logout", "/signup", "/not-authorized", "/oauth", "/enquiry/followup"];
+/** Pages that never need a grant: sign-in, the refusal page itself, the OAuth consent, the follow-up links sent by mail, and the transporters' page (its own sign-in: lib/freight/transporters.ts). */
+const OPEN = ["/login", "/logout", "/signup", "/not-authorized", "/oauth", "/enquiry/followup", "/transporter"];
 export const isOpenPath = (pathname: string) => OPEN.some((p) => under(pathname, p));
 
 /** API routes that serve one page's data: checked as that page (read for GET, write otherwise). */
@@ -118,6 +118,7 @@ const API_PAGES: [string, string][] = [
   ["/api/enquiry", "/enquiry"],
   ["/api/costing-run", "/quotation"],
   ["/api/marketing", "/marketing"],
+  ["/api/freight-auction", "/logistics"],
 ];
 /** Scheduler routes under a page's API: no session, they check Bearer JOB_SECRET themselves (lib/tender/sync/job-auth.ts); the mail feed checks its own key or the reader's grant (lib/tender/mail-feed.ts). */
 const JOB_APIS = ["/api/gtp/docket", "/api/marketing/tenders/sync", "/api/enquiry/mail-feed"];
