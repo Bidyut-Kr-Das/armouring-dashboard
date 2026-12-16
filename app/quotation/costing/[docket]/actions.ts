@@ -8,6 +8,8 @@ import { logUsage } from "@/lib/access/usage-log";
 import { prismaDb } from "@/lib/tender/costing/prisma-db";
 import { draftCosting, saveTypedInputs, type TypedInputs } from "@/lib/tender/costing/run";
 import { readBands, saveBands } from "@/lib/tender/costing/profit-band";
+import { readRules, sendMail } from "@/lib/tender/price-move";
+import { keepRevision, revisedOffer, sendOffer } from "@/lib/tender/target-offer";
 
 // laser-tender actions/costing.ts: the draft run, the typed costing inputs and the profit limits – the admin only there, here
 // can(user, "edit.settings") (the admin role). Actor = the signed-in user's email.
@@ -33,6 +35,34 @@ export async function runDraftCosting(docketNo: string): Promise<Result & { revi
   } catch (err) {
     console.error("[DraftCosting] Error:", err);
     return { success: false, error: message(err) };
+  }
+}
+
+/** The same offer with only the RM rates revised to today's, kept as the newest revision (Puja, 16-Dec-26). */
+export async function makeRevisedOffer(docketNo: string): Promise<{ success: boolean; text: string }> {
+  try {
+    await admin();
+    const d = prismaDb(db), o = await revisedOffer(d, docketNo.trim(), istToday());
+    if (!o) throw new Error("No costing sheet of the costing team is uploaded for this docket (Cost form)");
+    const r = await keepRevision(d, docketNo.trim(), o);
+    changed();
+    return { success: true, text: `${r.made ? "Made" : "No change from"} revision ${r.revision}${o.notes.length ? `. ${o.notes.join("; ")}` : ""}` };
+  } catch (err) {
+    console.error("[RevisedOffer] make:", err);
+    return { success: false, text: message(err) };
+  }
+}
+
+/** Admin's approval: the mail shown on the page goes to the party. */
+export async function approveRevisedOffer(docketNo: string, revision: number): Promise<{ success: boolean; text: string }> {
+  try {
+    const user = await admin();
+    const to = await sendOffer(prismaDb(db), docketNo.trim(), revision, user.email, istToday(), sendMail, (await readRules(db)).cc);
+    changed();
+    return { success: true, text: `Sent to ${to}` };
+  } catch (err) {
+    console.error("[RevisedOffer] send:", err);
+    return { success: false, text: message(err) };
   }
 }
 

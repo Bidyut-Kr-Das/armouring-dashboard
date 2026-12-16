@@ -2,9 +2,10 @@ import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
 import { followupMessages, toWhatsAppNumber } from "@/lib/tender/allocation-reminder";
 import { updateField } from "@/lib/tender/enquiry-edit";
-import { followupClient, readReplies, runFollowups } from "@/lib/tender/followup";
+import { escalateTo, followupClient, readReplies, runFollowups } from "@/lib/tender/followup";
 import { readReplyQueue, withNotifier } from "@/lib/tender/notify";
 import { prismaDb } from "@/lib/tender/sql";
+import { runTargetOffers } from "@/lib/tender/target-offer";
 import { jobAuthorized as authorized } from "@/lib/tender/sync/job-auth";
 
 // Enquiry follow-up on WhatsApp (user, 15-Dec-26; replaces laser-tender app/api/scheduler/allocation-reminder), for the office
@@ -51,9 +52,14 @@ export async function POST(req: Request) {
     });
     if ("answered" in replies && replies.answered.length) changedOutside();
     const run = await withNotifier((publish) => runFollowups({ db: sql, publish, save }, opt));
+    // Target prices the parties asked for (Puja, 16-Dec-26): its failure never fails the follow-ups. Not in a one-person or test run.
+    const targets = opt.only ? null : await withNotifier((publish) => runTargetOffers({ db: sql, publish, client: followupClient, manager: escalateTo() })).catch((e) => {
+      console.error("[TargetOffer]", e);
+      return { error: e instanceof Error ? e.message : String(e) };
+    });
     console.log(`[EnquiryFollowup] ${run.sent.length} sent, ${run.waiting.length} waiting, ${run.escalated.length} escalated, ${run.failed.length} failed, no phone: ${run.noPhone.join(", ") || "-"}`);
     // People without a phone are listed in noPhone; that alone does not fail the run (as laser-tender).
-    return Response.json({ ok: run.failed.length === 0, replies, ...run }, { status: run.failed.length ? 502 : 200 });
+    return Response.json({ ok: run.failed.length === 0, replies, targets, ...run }, { status: run.failed.length ? 502 : 200 });
   } catch (e) {
     console.error("[EnquiryFollowup]", e);
     return failed(e);
