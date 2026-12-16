@@ -6,6 +6,7 @@ import { Panel } from "@/components/ui/panel";
 import { buttonClass } from "@/components/ui/button";
 import { CostingInputsForm, ProfitLimitsForm, RunDraftButton, type CostingInputItem } from "@/components/tender/costing-forms";
 import { can } from "@/lib/access/roles";
+import { DownloadButton } from "@/components/ui/download";
 import { db } from "@/lib/db";
 import { prismaDb } from "@/lib/tender/costing/prisma-db";
 import { DESIGN_RATE_TAB, DRAFT_BANNER, priceListLayers, readTypedInputs, type Db } from "@/lib/tender/costing/run";
@@ -56,7 +57,10 @@ export default async function CostingPage({ params }: { params: Promise<{ docket
         <p role="alert" className="rounded-control border border-critical bg-critical-bg px-4 py-3 text-body font-semibold text-critical">{DRAFT_BANNER}</p>
         {runs.length === 0 && <p className="text-body text-ink-2">No costing run for this docket yet.</p>}
         <Panel title="Revisions" subtitle="Newest first. Excel: the costing template layout with live formulas, plus the warnings and RM detail."
-          aside={runs.map((r) => <a key={r.id} className={buttonClass("secondary")} href={`/api/costing-run/${r.id}/xlsx`} download>Excel rev {r.revision}</a>)}>
+          aside={runs.flatMap((r) => [
+            <a key={r.id} className={buttonClass("secondary")} href={`/api/costing-run/${r.id}/xlsx`} download>Excel rev {r.revision}</a>,
+            <DownloadButton key={`${r.id}-pdf`} href={`/api/costing-run/${r.id}/pdf`} name="AI costing.pdf">PDF rev {r.revision}</DownloadButton>,
+          ])}>
           {table("tq-costing-runs")}
         </Panel>
         <Panel title="Items" subtitle={`VA = MFG % + PROF % (+ approved special VA %): ${Math.round(bands.green * 1e4) / 100}% and up OK, ${Math.round(bands.amber * 1e4) / 100}% up to that Puja review, below MD approval (MD to confirm).`}>

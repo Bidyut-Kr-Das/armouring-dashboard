@@ -6,6 +6,7 @@ import { CompareSheet } from "@/app/gtp/_compare";
 import type { AutoTable } from "@/app/gtp/_preview";
 import { tableUrl } from "@/lib/tables/client";
 import { Button } from "@/components/ui/button";
+import { DownloadButton } from "@/components/ui/download";
 import { Input } from "@/components/ui/field";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import type { Row } from "@/lib/tables/shared";
@@ -34,7 +35,7 @@ export function EnquiriesTable({ props, assignees, clear, mayCost, belowStats, c
       {...props}
       belowStats={belowStats}
       expand={docketItems(mayCost)}
-      cells={{ ...DOCKET_CELL, ...docCells }}
+      cells={{ ...DOCKET_CELL, ...COSTING_CELL, ...docCells }}
       edit={{
         key: "docketNumber",
         options: { allocatedTo: assignees },
@@ -231,10 +232,14 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
         <Button variant="secondary" loading={busy} disabled={d[st] === "GENERATING"} onClick={() => make()}>{d[st] && d[st] !== "NOT BUILT" ? "Generate again" : "Generate"}</Button>
         {k === "CSD" && (made?.status === "GENERATED" || (d.csdDocId && d.csdStatus === "GENERATED")) && <>
           <a href={`/api/enquiry/csd?doc=${made?.id ?? d.csdDocId}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">CSD with dimensions</a>
+          <DownloadButton link href={`/api/enquiry/csd?doc=${made?.id ?? d.csdDocId}&pdf=1`} name="CSD.pdf">PDF with dimensions</DownloadButton>
           <a href={`/api/enquiry/csd?doc=${made?.id ?? d.csdDocId}&format=pictorial`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">CSD materials only</a>
+          <DownloadButton link href={`/api/enquiry/csd?doc=${made?.id ?? d.csdDocId}&format=pictorial&pdf=1`} name="CSD.pdf">PDF materials only</DownloadButton>
         </>}
-        {k === "DD" && (made?.status === "GENERATED" || (d.ddDocId && d.ddStatus === "GENERATED")) &&
-          <a href={`/api/enquiry/csd?doc=${made?.id ?? d.ddDocId}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">Open drum drawing</a>}
+        {k === "DD" && (made?.status === "GENERATED" || (d.ddDocId && d.ddStatus === "GENERATED")) && <>
+          <a href={`/api/enquiry/csd?doc=${made?.id ?? d.ddDocId}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">Open drum drawing</a>
+          <DownloadButton link href={`/api/enquiry/csd?doc=${made?.id ?? d.ddDocId}&pdf=1`} name="Drum drawing.pdf">Download PDF</DownloadButton>
+        </>}
       </div>
       <div><span className="font-medium text-ink-2">Existing </span>{existing ? <a href={existing.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{existing.name}</a>
         : pre ? <a href={pre.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{pre.name}</a> : <span className="text-ink-2">{k === "GTP" && d.preGtpNote ? d.preGtpNote : "none found"}</span>}</div>
@@ -497,6 +502,16 @@ const docCells = Object.fromEntries(DOCS.map((kind) => [
   (r: Row) => (r.__child ? <DocCell d={r.__doc as unknown as DocLine | undefined} kind={kind} onDone={() => {}} /> : <span>{str(r[kind[0] === "GTP" ? "lineGtp" : kind[0] === "CSD" ? "lineCsd" : "lineDd"])}</span>),
 ])) as Record<string, (r: Row) => ReactNode>;
 
+/** The AI costing sheet, to open or as a PDF (user, 16-Dec-26). */
+const COSTING_CELL = {
+  aiCosting: (r: Row) => str(r.aiCosting) ? (
+    <span className="flex flex-wrap gap-x-3">
+      <a href={str(r.aiCosting)} target="_blank" rel="noopener noreferrer" className={link}>Open</a>
+      <DownloadButton link href={str(r.aiCosting).replace(/\/sheet$/, "/pdf")} name="AI costing.pdf">Download PDF</DownloadButton>
+    </span>
+  ) : r.__child ? null : <>–</>,
+};
+
 /** Docket number with its parallel docket under it, in one column (Puja, 15-Dec-26). */
 const DOCKET_CELL = {
   docketNumber: (r: Row) => r.__child ? null : (
@@ -512,5 +527,5 @@ const DOCKET_ITEMS = docketItems(false);
 
 /** The enquiry list for those who may not edit it: the same collapsible item lines, no edits. */
 export function EnquiriesReadTable({ props, belowStats, compare }: { compare: GtpCompareProps; props: ServerDataTableProps; belowStats?: ReactNode }) {
-  return <GtpCompareContext value={compare}><ServerDataTable {...props} belowStats={belowStats} expand={DOCKET_ITEMS} cells={{ ...DOCKET_CELL, ...docCells }} /></GtpCompareContext>;
+  return <GtpCompareContext value={compare}><ServerDataTable {...props} belowStats={belowStats} expand={DOCKET_ITEMS} cells={{ ...DOCKET_CELL, ...COSTING_CELL, ...docCells }} /></GtpCompareContext>;
 }
