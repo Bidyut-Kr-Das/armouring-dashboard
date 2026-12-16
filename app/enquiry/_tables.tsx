@@ -220,6 +220,7 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
       </div>
       <div><span className="font-medium text-ink-2">Existing </span>{existing ? <a href={existing.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{existing.name}</a> : <span className="text-ink-2">none found</span>}</div>
       {diff && <div className="whitespace-pre-line wrap-break-word"><span className="font-medium text-ink-2">Differences </span>{diff}</div>}
+      {k === "GTP" && d.gtpStatus === "GENERATED" && d.gtpRecordId && <a href={`/api/enquiry/gtp-view?record=${encodeURIComponent(d.gtpRecordId)}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">View AI GTP</a>}
       {k === "GTP" && d.gtpStatus === "GENERATED" && <FinalGtpMail d={d} />}
       {k === "CSD" && <CsdFields itemId={d.id} busy={busy} onDraw={(inputs) => make(inputs)} />}
       {msg && <span className="text-ink-2">{msg}</span>}

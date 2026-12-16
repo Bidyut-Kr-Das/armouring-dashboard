@@ -83,7 +83,8 @@ export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer:
     const [name, code] = (it.erp_item ?? "").split("@");
     const set = (col: string, v: ExcelJS.CellValue, fmt?: string) => { const cell = row.getCell(col); cell.value = v; if (fmt) cell.numFmt = fmt; };
     const f = (formula: string) => ({ formula });
-    set("A", run.docket_no); set("B", String(run.created_at).slice(0, 10)); // base date = the day the costing was made (Puja, 16-Dec-26) set("C", (code ?? "").trim()); set("D", (name ?? "").trim());
+    set("A", run.docket_no); set("B", new Date(`${String(run.created_at).slice(0, 10)}T00:00:00Z`), "dddd, mmmm dd, yyyy"); // base date = the day the costing was made (Puja, 16-Dec-26)
+    set("C", (code ?? "").trim()); set("D", (name ?? "").trim());
     set("E", f(`ROUND((CS${r}+CU${r}+CW${r}+CY${r}),-1)`), MONEY);
     set("F", n(it.freight), MONEY);
     set("G", f(`ROUNDUP((E${r}+F${r}),0)`), MONEY);
@@ -121,7 +122,7 @@ export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer:
   run.items.forEach((it, i) => {
     const r = 2 + i, row = s1.getRow(r), p = pcts(it);
     const [name, code] = (it.erp_item ?? "").split("@");
-    row.getCell("A").value = run.docket_no; row.getCell("B").value = String(run.created_at).slice(0, 10); row.getCell("C").value = (code ?? "").trim(); row.getCell("D").value = (name ?? "").trim();
+    row.getCell("A").value = run.docket_no; row.getCell("B").value = new Date(`${String(run.created_at).slice(0, 10)}T00:00:00Z`); row.getCell("C").value = (code ?? "").trim(); row.getCell("D").value = (name ?? "").trim();
     for (const [c, kg] of placed[i]) {
       const g = cols.find((x) => x.col === c)!;
       const b = blocks.find((x) => layerKey(x.layer) === layerKey(g.group)) ?? blocks.find((x) => layerKey(g.group).includes(layerKey(x.layer)) || layerKey(x.layer).includes(layerKey(g.group)));
