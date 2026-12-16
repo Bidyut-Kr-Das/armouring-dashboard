@@ -1,7 +1,7 @@
 {
   "ruleset": "Poly Park HT cable rules",
-  "version": 9,
-  "date": "2026-12-15",
+  "version": 10,
+  "date": "2026-12-16",
   "approvedBy": "Deepak Goel (MD)",
   "plant": "Poly Park (Dhulagarh)",
   "series": "P126Y",
@@ -115,7 +115,7 @@
         ],
         [
           "C7",
-          "Covered conductor → MST-7 only."
+          "Covered conductor: 7 strands of plain aluminium only (CG / EC) or alloy only (AAAC / AL-59) → Skip 6. ACS or any other mixed type, or more than 7 strands → MST-7 only (MD approved, 16-Dec-26, Jayanta's covered conductor list of 16-Dec-26; replaces \"all covered conductor → MST-7\")."
         ],
         [
           "C8",
@@ -428,6 +428,89 @@
         [
           "L22",
           "Laser Haryana (UHBVN RDSS) and Laser NTPC projects: outer sheath always on Extruder 36 (H8; MD 15-Dec-26)."
+        ],
+        [
+          "L23",
+          "16-Dec-26 (MD approved, 16-Dec-26): Jayanta's routing lists for covered conductor, LT power cable and AB cable discussed point by point and made final – C7 changed (7-strand plain / alloy covered conductor → Skip 6), sections M (LT), N (AB), O (covered conductor) added. K6 replaced. The planner still plans HT power cable only."
+        ]
+      ]
+    },
+    "M": {
+      "title": "LT power cable – routing (MD approved, 16-Dec-26, Jayanta's list Rev 2 of 16-Dec-26; not yet planned by the app)",
+      "rules": [
+        [
+          "M1",
+          "Conductor 7 strands, any size → Skip 6, then Skip 7."
+        ],
+        [
+          "M2",
+          "Conductor 12 to 19 strands → Skip 3, then Skip 4 (names as in Jayanta's list)."
+        ],
+        [
+          "M3",
+          "Conductor above 19 strands → by strands, as for HT: 37 strands MST-2, MST-7, MST-1, MST-6; 61 strands MST-1 only (MD: by strands, not by size)."
+        ],
+        [
+          "M4",
+          "Insulation: up to 150 sq mm → Extruder 24; above 150 sq mm → Extruder 60."
+        ],
+        [
+          "M5",
+          "Armouring: the HT armouring rules (B3, B4, I1) – Jayanta's older armouring table is not used."
+        ],
+        [
+          "M6",
+          "Outer sheath: RC tape on outer → Extruder 36 only. No RC tape: up to 185 sq mm as HT (Extruder 60, then 59); 186–300 sq mm → Extruder 60 only; above 300 sq mm → Extruder 36. H8 (Laser Haryana / NTPC → Extruder 36) applies."
+        ],
+        [
+          "M7",
+          "Unarmoured cable: no armouring step."
+        ]
+      ]
+    },
+    "N": {
+      "title": "AB cable – routing (MD approved, 16-Dec-26, Jayanta's list of 16-Dec-26 taken as it is; not yet planned by the app)",
+      "rules": [
+        [
+          "N1",
+          "Conductor (small AB and HT AB): 7 strands → Skip 6, then Skip 7; 12 to 19 strands → Skip 3, then Skip 4, then Skip 12."
+        ],
+        [
+          "N2",
+          "Small AB insulation → Extruder 24, then 40, then 23, then 41."
+        ],
+        [
+          "N3",
+          "Small AB laying: up to 5 cores and up to 120 sq mm → Skip 1600 (laid and rewound / finished there). Above 5 cores up to 95 sq mm → DT-7, then Rewinding 15 (then 17). Above 5 cores above 95 sq mm → DT-3, then Rewinding 2 (final drum up to 2000 size) or Rewinding 20 (above 2000)."
+        ],
+        [
+          "N4",
+          "HT AB: insulation on 5+2 (Sioplas Line 2) → taping by the HT taping rules (F) → laying DT-3 → rewinding: Rewinding 2 (final drum up to 2000) or Rewinding 20 (above 2000) → outer sheath by the HT rules (H)."
+        ]
+      ]
+    },
+    "O": {
+      "title": "Covered conductor – stages (MD approved, 16-Dec-26, Jayanta's list of 16-Dec-26; not yet planned by the app)",
+      "rules": [
+        [
+          "O1",
+          "Stage order: conductor → insulation → curing → rewinding (finish). Same for 11 kV and 33 kV."
+        ],
+        [
+          "O2",
+          "Conductor: C7 (7-strand plain aluminium only or alloy only → Skip 6; ACS / mixed or above 7 strands → MST-7)."
+        ],
+        [
+          "O3",
+          "Insulation (covering) → Sioplas Line 2 (20 km/day, E4)."
+        ],
+        [
+          "O4",
+          "Curing → Boiler 2."
+        ],
+        [
+          "O5",
+          "Rewinding (finish) → Rewinding 24."
         ]
       ]
     }
@@ -451,7 +534,31 @@
     ],
     [
       "K6",
-      "LT / AB cable rules (insulation Extruder 24, 40, 23; PVC 3, 48, 58; AB laying SKIP 1600, DT-7) – parked by the MD."
+      "LT / AB / covered conductor: routing now given (M, N, O, MD 16-Dec-26). Still to give: rates (km/day) for every LT / AB / covered machine, incl. Skip 6 for 7-strand covered conductor; the planner does not plan these products yet."
+    ],
+    [
+      "K7",
+      "Covered conductor: 2nd machine when Skip 6 is busy (Jayanta's question)."
+    ],
+    [
+      "K8",
+      "\"Skip 3 / Skip 4\" in Jayanta's LT and AB lists: are these Skip (12+7)-3 and Skip (12+7)-4?"
+    ],
+    [
+      "K9",
+      "LT multi-core: inner sheath and laying machines not given (Jayanta's question: follow HT – inner Ext 59 / 60 / 36, laying DT-3 up to 300, DT-4 above?)."
+    ],
+    [
+      "K10",
+      "LT conductor with 8 to 11 strands: not covered (Skip 3 / Skip 4?)."
+    ],
+    [
+      "K11",
+      "Small AB, up to 5 cores but above 120 sq mm: which machine (DT-7 or DT-3)?"
+    ],
+    [
+      "K12",
+      "HT AB: is the outer sheath before or after rewinding? \"Drum 2000 size\" = drum flange 2000 mm?"
     ]
   ],
   "conductor": {
@@ -465,7 +572,7 @@
       "S19_CG_AAC": "19 strands, CG grade or AAC",
       "S19_TAPED": "19 strands, BOM shows taping over conductor",
       "S19_AAAC": "19 strands, alloy (AAAC), no taping",
-      "COVERED": "Covered conductor (19 strands included)",
+      "COVERED": "Covered conductor: ACS or other mixed type, or more than 7 strands",
       "S7_CABLE_LE50": "7 strands, cable conductor up to 50 sq mm",
       "S7_CABLE_GT50": "7 strands, cable conductor above 50 sq mm",
       "S7_AAAC": "7 strands, AAAC (other than Dog)",
@@ -476,7 +583,8 @@
       "DOG_AAAC": "AAAC Dog",
       "HT_LE300": "HT power cable conductor up to 300 sq mm",
       "HT_37_61": "HT power cable conductor of 37 to 61 strands",
-      "GE300_OTHER": "Other conductor of 300 sq mm and above"
+      "GE300_OTHER": "Other conductor of 300 sq mm and above",
+      "COVERED_S7_PLAIN": "Covered conductor, 7 strands, plain aluminium only (CG / EC) or alloy only (AAAC / AL-59)"
     },
     "choice": [
       {
@@ -671,6 +779,16 @@
           "Skip 1",
           "Skip 12"
         ]
+      },
+      {
+        "code": "C7b",
+        "classes": [
+          "COVERED_S7_PLAIN"
+        ],
+        "machines": [
+          "Skip 6"
+        ],
+        "over": []
       }
     ],
     "rates": [
