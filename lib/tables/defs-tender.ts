@@ -539,7 +539,7 @@ export const TENDER_TABLES = {
       text("ddStatus", "Drum drawing (AI)", { tones: { "NOT BUILT": "warning" } }),
       text("sunilDocket", "Sunilji's GTP: docket", { copy: true }), text("sunilFile", "Sunilji's GTP: file"),
       text("gtpDiff", "GTP: AI vs existing", { wrap: true }), text("csdFile", "Existing CSD"), text("ddFile", "Existing drum drawing"),
-      { key: "gtpRecordId", label: "gtpRecordId", kind: "text", hidden: true }, text("preGtp", "Pre-approved GTP (same utility)", { link: true, note: "preGtpNote", search: false }), { key: "preGtpNote", label: "Pre-approved GTP note", kind: "text", hidden: true }, { key: "ddDocId", label: "Drum drawing document", kind: "text", hidden: true }, { key: "sunilFileId", label: "sunilFileId", kind: "text", hidden: true },
+      { key: "gtpRecordId", label: "gtpRecordId", kind: "text", hidden: true }, text("preGtp", "Pre-approved GTP (same utility)", { link: true, note: "preGtpNote" }), { key: "preGtpNote", label: "Pre-approved GTP note", kind: "text", hidden: true }, { key: "ddDocId", label: "Drum drawing document", kind: "text", hidden: true }, { key: "sunilFileId", label: "sunilFileId", kind: "text", hidden: true },
       { key: "csdFileId", label: "csdFileId", kind: "text", hidden: true }, { key: "ddFileId", label: "ddFileId", kind: "text", hidden: true }],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
