@@ -31,16 +31,17 @@ const layUp = (n: number, d: number) => d * (n <= 1 ? 1 : n === 2 ? 2 : n === 3 
 export async function specValues(db: Db, docketNo: string, erpCode: string, itemId?: string): Promise<SpecValues> {
   const out: SpecValues = new Map();
   // values a person typed in the line's CSD fields (from the tender / GTP) come first
-  if (itemId) {
-    const typed = (await db.query(`SELECT inputs FROM item_document WHERE item_id::text = $1 AND kind = 'CSD' AND inputs IS NOT NULL ORDER BY id DESC LIMIT 1`, [itemId]).catch(() => ({ rows: [] }))).rows[0]?.inputs ?? {};
+  // (tables checked first: a failed query would abort the run's transaction)
+  const has = (await db.query(`SELECT to_regclass('item_document') IS NOT NULL AS doc, to_regclass('gtp_auto_run') IS NOT NULL AND to_regclass('gtp_docket') IS NOT NULL AS gtp`)).rows[0] ?? {};
+  if (itemId && has.doc && (await db.query(`SELECT 1 FROM information_schema.columns WHERE table_name = 'item_document' AND column_name = 'inputs'`)).rows.length) {
+    const typed = (await db.query(`SELECT inputs FROM item_document WHERE item_id::text = $1 AND kind = 'CSD' AND inputs IS NOT NULL ORDER BY id DESC LIMIT 1`, [itemId])).rows[0]?.inputs ?? {};
     const map: Record<string, string> = { insThk: "ins_thk", innerThk: "inner_sheath_thk", outerThk: "outer_sheath_thk", armour: "armour_size", condScreen: "cond_screen",
       insScreen: "ins_screen", metalScreen: "metallic_screen", conductorDia: "cond_dia", conductor: "cond_material", insulation: "ins_material", kv: "kv" };
     for (const [k, p] of Object.entries(map)) if (typeof typed[k] === "string" && typed[k].trim()) out.set(p, { value: typed[k].trim(), source: "typed in the CSD fields" });
     if (typed.cores && typed.size) out.set("cores_size", { value: `${typed.cores} x ${typed.size}`, source: "typed in the CSD fields" });
   }
   if (!erpCode) return out;
-  // the GTP tables may be absent (a database without the GTP desk): checked first, as a failed query would abort the run's transaction
-  if (!(await db.query(`SELECT to_regclass('gtp_auto_run') IS NOT NULL AND to_regclass('gtp_docket') IS NOT NULL AS ok`)).rows[0]?.ok) return out;
+  if (!has.gtp) return out;
   const drafts = (await db.query(
     `SELECT d."docketNumber" AS docket, r."result" AS result
        FROM gtp_auto_run r JOIN gtp_docket d ON d."id" = r."recordId"
