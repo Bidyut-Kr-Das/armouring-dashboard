@@ -5,7 +5,7 @@ import { compareInfo, runCompare } from "@/lib/gtp/desk";
 import { driveFileBytes } from "@/lib/gtp/real-sheet";
 import { prismaDb } from "@/lib/tender/sql";
 
-// Compare on the GTP page (app/gtp/_compare.tsx): a docket's Real GTP file against its AUTO GTP draft.
+// Compare on the Enquiry desk (app/enquiry/_gtp-compare.tsx): a docket's Real GTP file against its AUTO GTP draft.
 // GET  ?recordId=  the docket's newest stored comparison (signed-in users); its rows are the shared table "gtp-compare-rows".
 // POST { recordId, fileId }  reads the file from Drive (lib/gtp/real-sheet.ts), compares and stores it (edit.gtp right). No AI, no mail.
 export const maxDuration = 300; // a PDF or scan is read by the AI (lib/gtp/read-any.ts)

@@ -77,7 +77,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   // "Generate" in the Auto costing column needs the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts): the admin, who may also edit.
   const mayWrite = enquiries && mayWriteEnquiry(user);
   const below = enquiries ? <QuickFilters path={`/${stage}/${slug}`} sp={sp} picks={quick} /> : null;
-  // The Compare window of a line's GTP cell, as on the GTP page (app/gtp/page.tsx)
+  // The Compare window of a line's GTP cell (./_gtp-compare.tsx)
   const diff = GTP_TABLES["gtp-compare-rows"];
   const draft = GTP_TABLES["gtp-auto-values"];
   const costDiff = TENDER_TABLES["tq-costing-diff"];

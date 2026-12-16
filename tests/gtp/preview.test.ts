@@ -1,4 +1,4 @@
-// The preview window of the GTP page: the .docx -> HTML conversion, what is shown / too large / download only, who may
+// The preview window of the Enquiry desk: the .docx -> HTML conversion, what is shown / too large / download only, who may
 // read a Real GTP file, and the AUTO GTP table over a stored draft (PGlite, the migration as written). The download is a
 // fake: nothing here reaches Smartsheet. Made-up documents and rows only.
 import JSZip from "jszip";

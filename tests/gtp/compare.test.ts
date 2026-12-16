@@ -1,4 +1,4 @@
-// Compare on the GTP page: the Word file -> rows reader, the comparison with a draft, the reasons' wording, and running,
+// Compare on the Enquiry desk: the Word file -> rows reader, the comparison with a draft, the reasons' wording, and running,
 // storing and reading a comparison (PGlite, the migrations as written). The download is a fake: nothing here reaches
 // Smartsheet. Made-up documents and rows only.
 import fs from "node:fs";

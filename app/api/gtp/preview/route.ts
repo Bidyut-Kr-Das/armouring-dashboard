@@ -6,7 +6,7 @@ import { realGtpFile } from "@/lib/gtp/desk";
 import { realPreview } from "@/lib/gtp/preview";
 import { prismaDb } from "@/lib/tender/sql";
 
-// GET /api/gtp/preview?id=<Drive file id of a Real GTP>: one "Real GTP" file for the preview window of the GTP page.
+// GET /api/gtp/preview?id=<Drive file id of a Real GTP>: one "Real GTP" file for the preview window of the Enquiry desk.
 // Our server reads the file from Drive (the app's service account) and answers from our own origin: a PDF or an image as it is (inline), a
 // .docx as { html }, anything else or anything too large as { error } (the window then offers the download).
 // Signed-in users; only files the daily job listed. Read-only.

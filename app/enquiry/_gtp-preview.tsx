@@ -7,11 +7,11 @@ import { cn, FIELD, Spinner } from "@/components/table/ui";
 import { SettingsSheet } from "@/components/ui/sheet";
 import { tableUrl } from "@/lib/tables/client";
 
-// The preview window of a docket on the GTP page (user, 14-Dec-26): the Real GTP (a file on the docket's Smartsheet row,
+// The preview window of a docket on the Enquiry desk (user, 14-Dec-26): the Real GTP (a file on the docket's Smartsheet row,
 // read through /api/gtp/preview) beside the AUTO GTP (the values of the newest finished draft, on the shared table
 // "gtp-auto-values"). Read-only: it changes nothing and sends nothing. Side by side on a wide screen, one above the other on a narrow one.
 
-/** What the AUTO GTP table needs besides its first page (made on the server, app/gtp/page.tsx). */
+/** What the AUTO GTP table needs besides its first page (made on the server, ./_desk.tsx). */
 export type AutoTable = Pick<ServerDataTableProps, "table" | "machine" | "title" | "columns" | "defaultSort" | "defaultSize">;
 type FileRef = { id: string; name: string };
 type Shown = { id: string; html?: string; url?: string; image?: boolean; error?: string };

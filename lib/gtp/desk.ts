@@ -1,15 +1,12 @@
-// What a person does on the GTP page (app/gtp), behind the routes app/api/gtp/* and the actions app/gtp/actions.ts.
-// Ported from laser-gtp-generation app/api/records (PATCH), upload, auto-gtp and review route.ts, 14-Dec-26. Changed:
-// every write asks for the `edit.gtp` right (the old app let any signed-in user write); a field edit takes loiNo and
-// project only (the old PATCH also took docketNumber and generationVersion); files are in private Blob, not Drive.
-// Plain SQL on a Db, and the document builder, the AI run and the mail sender are passed in, so tests need none of them.
-import { driveFileName, driveIdOf, replaceRealGtpsFromSheet, type RealGtp } from "./real-sheet.ts";
+// What a person does with a docket's GTP on the Enquiry desk, behind the routes app/api/gtp/*. The GTP page itself, with its typed
+// fields, Excel uploads and review mails, was removed (user, 16-Dec-26).
+// Ported from laser-gtp-generation app/api/auto-gtp/route.ts, 14-Dec-26. Changed: every write asks for the `edit.gtp` right
+// (the old app let any signed-in user write). Plain SQL on a Db, and the document builder and the AI run are passed in, so tests need none of them.
+import { driveFileName, driveIdOf } from "./real-sheet.ts";
 import { can, onlyPath } from "../access/roles.ts";
 import type { Db } from "../tender/sql.ts";
 import { GTP_RUN_STALE_MINUTES } from "../tables/defs-gtp.ts";
-import { GTP_FILE_MAX_BYTES, isExcelName, isGtpFilePath, parseGtpFilePath } from "./files.ts";
 import type { GenerateResult, GtpSource } from "./generate-for-record.ts";
-import { gtpEnv } from "./env.ts";
 import { compareGtp, labelKey, realGtpRows, valueKey, type CompareSummary } from "./compare.ts";
 import type { ErpItem } from "./auto/sources.ts";
 import { docxBlocks, DOCX_MAX_BYTES, type DocxBlock } from "./preview.ts";
@@ -20,7 +17,7 @@ export type GtpUser = { email?: string | null; name?: string | null; role?: stri
 export type Fail = { ok: false; status: number; error: string };
 const fail = (error: string, status = 400): Fail => ({ ok: false, status, error });
 
-export const NO_GTP_WRITE = "You can view the GTP list, but not change it: that needs the GTP right (ask the admin).";
+export const NO_GTP_WRITE = "You can view the GTP, but not change it: that needs the GTP right (ask the admin).";
 /** Any signed-in user, except a role kept to one desk (asset). */
 export const mayViewGtp = (u: GtpUser) => !!u?.email && !onlyPath(u.role);
 export const mayWriteGtp = (u: GtpUser) => mayViewGtp(u) && can(u, "edit.gtp");
@@ -31,113 +28,6 @@ export const writeBlock = (u: GtpUser): Fail | null => viewBlock(u) ?? (mayWrite
 const UTC_NOW = `(now() AT TIME ZONE 'UTC')`; // the timestamps are without zone and hold UTC, as Prisma writes them
 const NEW_ID = `gen_random_uuid()::text`;
 const json = (v: unknown) => JSON.stringify(v ?? null).replaceAll("\\u0000", ""); // jsonb refuses a NUL, and PDF text can carry one
-
-// ---------------------------------------------------------------- fields and title block
-const FIELDS: Record<string, string> = { loiNo: "loiNo", project: "Project" };
-
-export async function saveField(db: Db, user: GtpUser, id: string, field: string, value: unknown): Promise<{ ok: true } | Fail> {
-  const no = writeBlock(user);
-  if (no) return no;
-  if (!Object.hasOwn(FIELDS, field)) return fail("This column cannot be changed here.");
-  if (typeof value !== "string" || value.length > 500) return fail("500 characters at most.");
-  const r = await db.query(`UPDATE gtp_docket SET "${FIELDS[field]}" = $2, "updatedAt" = ${UTC_NOW} WHERE "id" = $1 RETURNING "id"`, [String(id), value.trim()]);
-  return r.rows.length ? { ok: true } : fail("Docket not found.", 404);
-}
-
-export const TITLE_MODES = ["standard", "custom", "none"] as const;
-export const TITLE_ROWS_MAX = 12;
-
-/** The custom rows are kept when the mode moves away from "custom", as in the old app. */
-export async function saveTitleBlock(db: Db, user: GtpUser, id: string, mode: unknown, rows: unknown): Promise<{ ok: true } | Fail> {
-  const no = writeBlock(user);
-  if (no) return no;
-  if (!(TITLE_MODES as readonly unknown[]).includes(mode)) return fail("Unknown title block type.");
-  const clean = (Array.isArray(rows) ? rows : [])
-    .map((r) => ({ label: String(r?.label ?? "").trim().slice(0, 200), value: String(r?.value ?? "").trim().slice(0, 500) }))
-    .filter((r) => r.label || r.value);
-  if (clean.length > TITLE_ROWS_MAX) return fail(`${TITLE_ROWS_MAX} rows at most.`);
-  const r = await db.query(
-    `UPDATE gtp_docket SET "titleBlockMode" = $2::text, "titleBlockCustomRows" = CASE WHEN $2::text = 'custom' THEN $3::jsonb ELSE "titleBlockCustomRows" END, "updatedAt" = ${UTC_NOW}
-     WHERE "id" = $1 RETURNING "id"`,
-    [String(id), mode, json(clean)],
-  );
-  return r.rows.length ? { ok: true } : fail("Docket not found.", 404);
-}
-
-// ---------------------------------------------------------------- Excel files
-export const GTP_FILES_PER_UPLOAD = 20;
-const docketExists = async (db: Db, id: string) => (await db.query(`SELECT 1 FROM gtp_docket WHERE "id" = $1`, [id])).rows.length > 0;
-
-/** Before the browser is given a token to put one file in the store (app/api/gtp/upload). null = go ahead. */
-export async function uploadBlock(db: Db, user: GtpUser, pathname: string): Promise<Fail | null> {
-  const no = writeBlock(user);
-  if (no) return no;
-  const where = parseGtpFilePath(pathname);
-  if (!where) return fail("Only .xlsx and .xls files, under the docket's own folder.");
-  return (await docketExists(db, where.recordId)) ? null : fail("Docket not found.", 404);
-}
-
-/** Records files the browser has put in the store. `info` reads the store: a file that is not there is not recorded. */
-export async function addFiles(
-  db: Db,
-  user: GtpUser,
-  id: string,
-  files: unknown,
-  info: (pathname: string) => Promise<{ size: number; contentType: string } | null>,
-): Promise<{ ok: true; files: { id: string; name: string }[] } | Fail> {
-  const no = writeBlock(user);
-  if (no) return no;
-  if (!Array.isArray(files) || !files.length || files.length > GTP_FILES_PER_UPLOAD) return fail(`Add 1 to ${GTP_FILES_PER_UPLOAD} files.`);
-  if (!(await docketExists(db, String(id)))) return fail("Docket not found.", 404);
-  const rows: { i: number; name: string; url: string; type: string; size: number }[] = [];
-  for (const f of files as { pathname?: unknown; name?: unknown }[]) {
-    const pathname = String(f?.pathname ?? "");
-    const name = String(f?.name ?? "").slice(0, 200);
-    if (parseGtpFilePath(pathname)?.recordId !== id) return fail("A file was stored in the wrong place. Try again.");
-    if (!isExcelName(name)) return fail(`Only .xlsx and .xls files are supported: ${name}`);
-    const stored = await info(pathname);
-    if (!stored) return fail("A file did not reach the store. Try again.");
-    if (stored.size > GTP_FILE_MAX_BYTES) return fail(`${name} is larger than ${GTP_FILE_MAX_BYTES / 1024 / 1024} MB.`);
-    rows.push({ i: rows.length, name, url: pathname, type: stored.contentType, size: stored.size });
-  }
-  // Upload order is the order of the tables in the document (read by "createdAt", then "id"): each file is a millisecond after the one before.
-  const made = await db.query(
-    `INSERT INTO gtp_attachment ("id", "recordId", "name", "url", "type", "size", "createdAt", "updatedAt")
-     SELECT ${NEW_ID}, $1, r."name", r."url", r."type", r."size", ${UTC_NOW} + r."i" * interval '1 millisecond', ${UTC_NOW}
-     FROM json_to_recordset($2::json) AS r("i" int, "name" text, "url" text, "type" text, "size" int) ORDER BY r."i"
-     RETURNING "id", "name", "url"`,
-    [id, json(rows)],
-  );
-  const out = rows.map((f) => made.rows.find((m: { url: string }) => m.url === f.url)).map((m: { id: string; name: string }) => ({ id: m.id, name: m.name }));
-  return { ok: true, files: out };
-}
-
-/** Drops a file from a docket: its row, then its file in the store (a Drive file of the old app is left where it is). */
-export async function removeFile(db: Db, user: GtpUser, attachmentId: string, remove: (pathname: string) => Promise<unknown>): Promise<{ ok: true } | Fail> {
-  const no = writeBlock(user);
-  if (no) return no;
-  const r = await db.query(`DELETE FROM gtp_attachment WHERE "id" = $1 RETURNING "url"`, [String(attachmentId)]);
-  if (!r.rows.length) return fail("File not found.", 404);
-  const url = String(r.rows[0].url);
-  if (isGtpFilePath(url)) await remove(url).catch((e) => console.error("[GTP] file not removed from the store:", url, e));
-  return { ok: true };
-}
-
-/** Where a signed-in reader gets a docket file from: the store path, or the old app's Drive link. */
-export async function fileOf(db: Db, user: GtpUser, attachmentId: string): Promise<{ ok: true; name: string; url: string; type: string | null } | Fail> {
-  const no = viewBlock(user);
-  if (no) return no;
-  const r = await db.query(`SELECT "name", "url", "type" FROM gtp_attachment WHERE "id" = $1`, [String(attachmentId)]);
-  return r.rows.length ? { ok: true, ...r.rows[0] } : fail("File not found.", 404);
-}
-
-/** Clears the Real GTP list and its comparisons, then lists the GTP sheet's Drive files (lib/gtp/real-sheet.ts). A write: edit.gtp. */
-export async function reloadReal(db: Db, user: GtpUser, read: () => Promise<RealGtp[]>): Promise<{ ok: true } | Fail> {
-  const no = writeBlock(user);
-  if (no) return no;
-  await replaceRealGtpsFromSheet(db, await read());
-  return { ok: true };
-}
 
 /** Only the Real GTP files listed from the GTP sheet (lib/gtp/real-sheet.ts) may be opened from Drive, not any Drive file. */
 export async function realGtpBlock(db: Db, user: GtpUser, id: string): Promise<Fail | null> {
@@ -327,104 +217,3 @@ export async function runAuto(db: Db, job: AutoJob, build: Build): Promise<void>
   }
 }
 
-// ---------------------------------------------------------------- review: PDF mailed for review -> approved -> the same PDF mailed to the client
-export type GtpMailOut = { to: string; cc: string; subject: string; message: string; pdf: Uint8Array; fileName: string };
-export type ReviewDeps = { generate: Generate; send: (mail: GtpMailOut) => Promise<string | null> };
-export type ReviewRow = { stage: "review" | "approved" | "client"; version: number; sentTo: string | null };
-
-const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
-/** "a@x.com; b@y.com" -> "a@x.com, b@y.com"; null when any address is malformed. */
-function cleanAddresses(raw: unknown): string | null {
-  const list = String(raw ?? "").split(/[,;]/).map((s) => s.trim()).filter(Boolean);
-  return list.every((a) => EMAIL.test(a)) ? list.join(", ") : null;
-}
-
-/** One step of the review flow. A mail goes out only from here, on a person's click (actions "review" and "client"). */
-export async function reviewStep(db: Db, user: GtpUser, body: Record<string, unknown>, deps: ReviewDeps): Promise<{ ok: true; review: ReviewRow } | Fail> {
-  const no = writeBlock(user);
-  if (no) return no;
-  const { recordId, action } = body;
-  if (!recordId || typeof recordId !== "string" || (action !== "review" && action !== "approve" && action !== "client")) return fail("Missing recordId or unknown action");
-  try {
-    // Read first: without the gtp_mail table this fails before any mail goes out.
-    const latest: { stage: string; version: number } | undefined = (
-      await db.query(`SELECT "stage", "version" FROM gtp_mail WHERE "recordId" = $1 ORDER BY "createdAt" DESC, ("stage" = 'client') DESC, ("stage" = 'approved') DESC LIMIT 1`, [recordId]).catch(() => {
-        throw new Error("Could not read the review history. If the gtp_mail table is not created yet, apply the GTP migration.");
-      })
-    ).rows[0];
-
-    const done = async (d: { stage: ReviewRow["stage"]; version: number; sentTo?: string; cc?: string; messageId?: string | null; fileName?: string; pdf?: Uint8Array }) => {
-      try {
-        const r = await db.query(
-          `INSERT INTO gtp_mail ("id", "recordId", "byUser", "stage", "version", "sentTo", "cc", "messageId", "fileName", "pdf", "createdAt")
-           VALUES (${NEW_ID}, $1, $2, $3, $4, $5, $6, $7, $8, $9, ${UTC_NOW}) RETURNING "stage", "version", "sentTo"`,
-          [recordId, user!.email, d.stage, d.version, d.sentTo ?? null, d.cc ?? null, d.messageId ?? null, d.fileName ?? null, d.pdf ?? null],
-        );
-        return { ok: true as const, review: r.rows[0] as ReviewRow };
-      } catch (error) {
-        console.error("[Review] Could not save step:", error);
-        // Say so plainly: a retry would mail the same people twice.
-        return fail(d.sentTo ? `The mail was sent to ${d.sentTo}, but its status could not be saved. Do not send it again.` : "The status could not be saved", 500);
-      }
-    };
-
-    if (action === "approve") {
-      if (latest?.stage !== "review") return fail("Nothing is waiting for approval on this docket");
-      return done({ stage: "approved", version: latest.version });
-    }
-
-    const to = cleanAddresses(body.to);
-    const cc = cleanAddresses(body.cc);
-    const subject = String(body.subject ?? "").trim();
-    const message = String(body.message ?? "").trim();
-    if (!to || cc === null) return fail("Check the To / CC addresses");
-    if (!subject || !message) return fail("Subject and message are required");
-
-    if (action === "review") {
-      // The internal draft is never mailed.
-      const result = await deps.generate(recordId, "pdf", orientationOf(body.orientation), body.source === "auto" ? "auto" : "excel");
-      if (!result.ok) return result;
-      const pdf = new Uint8Array(result.buffer);
-      const messageId = await deps.send({ to, cc, subject, message, pdf, fileName: result.filename });
-      return done({ stage: "review", version: result.version, sentTo: to, cc, messageId, fileName: result.filename, pdf });
-    }
-
-    // action === "client": only the PDF that was reviewed and approved may go out.
-    if (latest?.stage !== "approved" && latest?.stage !== "client") return fail("This GTP is not approved yet");
-    const reviewed = (await db.query(`SELECT "pdf", "fileName" FROM gtp_mail WHERE "recordId" = $1 AND "stage" = 'review' AND "version" = $2 ORDER BY "createdAt" DESC LIMIT 1`, [recordId, latest.version])).rows[0];
-    if (!reviewed?.pdf) return fail("The approved PDF was not found. Send it for review again.", 409);
-    const messageId = await deps.send({ to, cc, subject, message, pdf: reviewed.pdf, fileName: reviewed.fileName || `GTP_v${latest.version}.pdf` });
-    return done({ stage: "client", version: latest.version, sentTo: to, cc, messageId });
-  } catch (error) {
-    console.error("[Review] Failed:", error);
-    return fail(error instanceof Error ? error.message : "Review step failed", 500);
-  }
-}
-
-function toHtml(message: string): string {
-  const escaped = message.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r?\n/g, "<br>");
-  return `<div style="font-family:Arial,sans-serif;font-size:14px">${escaped}</div>`;
-}
-
-/** The old app's n8n mail webhook, kept as it was (N8N_GTP_MAIL_WEBHOOK_URL, N8N_GTP_MAIL_KEY). Called only by reviewStep. */
-export async function sendGtpMail(mail: GtpMailOut): Promise<string | null> {
-  const url = gtpEnv("N8N_MAIL_WEBHOOK_URL") ?? process.env.N8N_GTP_MAIL_WEBHOOK_URL;
-  const key = gtpEnv("N8N_MAIL_KEY") ?? process.env.N8N_GTP_MAIL_KEY;
-  if (!url || !key) throw new Error("Mail is not set up: GTP_N8N_MAIL_WEBHOOK_URL / GTP_N8N_MAIL_KEY are not set");
-  const form = new FormData();
-  form.append("type", "gtp");
-  form.append("to", mail.to);
-  form.append("cc", mail.cc);
-  form.append("subject", mail.subject);
-  form.append("html", toHtml(mail.message));
-  form.append("attachment", new Blob([new Uint8Array(mail.pdf)], { type: "application/pdf" }), mail.fileName);
-  let res: Response;
-  try {
-    res = await fetch(url, { method: "POST", headers: { "x-api-key": key }, body: form, signal: AbortSignal.timeout(90_000) });
-  } catch {
-    throw new Error("The mail service did not answer. Check Sent mail before trying again.");
-  }
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.success) throw new Error(data?.error || `Mail service answered ${res.status}`);
-  return data.messageId ?? null;
-}
