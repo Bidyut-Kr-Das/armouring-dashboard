@@ -51,7 +51,7 @@ test('draft run: BOM item gets rm_detail with source + formula, item without BOM
   // XLPE CCV-TR has no rate: the RM detail is kept but no (understated) totals are stored
   assert.deepEqual([a.rm_cost, a.ex_works, a.price_ex_gst, a.price_incl_gst], [null, null, null, null]);
   const w = a.warnings.join('\n');
-  for (const re of [/XLPE CCV-TR: no rate/, /RM cost incomplete/, /Special VA % 0.02 NOT applied: no DVG approval/, /markup chain as the costing template/, /FLAG: blank % taken as 0: ttr, extra - enter them under Costing inputs/, /Q10.*freight 25000 NOT applied/, /drum cost per unit = 0: item FA1300213 not in STD DRUM MAP/, /delivery location not recorded: freight not costed - hold the offer/])
+  for (const re of [/XLPE CCV-TR: no rate/, /RM cost incomplete/, /Special VA % 0.02 NOT applied: no DVG approval/, /markup chain as the costing template/, /FLAG: blank % taken as 0: ttr, extra - enter them under Costing inputs/, /freight per unit = 0: no delivery PIN on the line.*freight 25000 .*NOT applied/, /drum cost per unit = 0: item FA1300213 not in STD DRUM MAP/, /delivery location not recorded: freight not costed - hold the offer/])
     assert.match(w, re);
 
   assert.deepEqual([b.it_code, b.bom_match_note, b.rm.length], ['IT002', 'consumption not assessed from the spec (see warnings), no ACTUAL NON CHAIN BOM ID and no layer weights under Costing inputs', 0]);

@@ -16,6 +16,11 @@ const DEFAULT_WIDTH = 180;
 const MIN_WIDTH = 50;
 /** Screen fit (user, 15-Dec-26): columns shrink to the screen's width, never under this; under PHONE_WIDTH rows show as cards. */
 const FIT_MIN_WIDTH = 72;
+/** A group shrinks less (also a column with Min / Max boxes in its header, and the first column of rows that open): closed, its name and dropdown must fit; open, its columns hold documents and buttons. */
+const GROUP_MIN_WIDTH = 165;
+const OPEN_GROUP_MIN_WIDTH = 240;
+/** A header row (h-10) with its border: the second one sticks under it (px). */
+const GROUP_ROW_HEIGHT = 41;
 const PHONE_WIDTH = 640;
 const MAX_FROZEN_SHARE = 0.5;
 
@@ -29,8 +34,8 @@ const pinnedShadow = "group-data-[sx=true]/dt:shadow-[6px_0_8px_-6px_rgb(0_0_0/0
 
 /* --------------------------------- Header ---------------------------------- */
 
-/** The table's least height, also when the page above it leaves less (px). */
-const MIN_HEIGHT = 320;
+/** The table's least height: its header and two rows. Low, so that the page itself does not scroll (user, 16-Dec-26). */
+const MIN_HEIGHT = 160;
 
 function HeaderCellInner<Row>({
   column,
@@ -41,6 +46,11 @@ function HeaderCellInner<Row>({
   onSort,
   onPick,
   onResize,
+  top,
+  rowSpan,
+  closedGroup,
+  onToggleGroup,
+  rangeStates,
   ...panel
 }: {
   column: DataTableColumn<Row>;
@@ -51,14 +61,21 @@ function HeaderCellInner<Row>({
   onSort: (columnId: string) => void;
   onPick: (columnId: string, direction: "asc" | "desc") => void;
   onResize: (columnId: string, width: number) => void;
+  top: number;
+  rowSpan?: number;
+  /** This column stands for its closed group. */
+  closedGroup: boolean;
+  onToggleGroup: (group: string) => void;
 } & Pick<DataTableProps<Row>, "onFilterChange" | "getFilterOptions" | "onFilterOpen" | "onFilterSearch" | "onFilterMore"> & {
     state: DataTableProps<Row>["filters"][string] | undefined;
     /** The filter state of `column.rangeOf`, a date shown in this column (e.g. the enquiry date under the docket). */
     rangeState?: DataTableProps<Row>["filters"][string] | undefined;
+    /** Every filter, for a column with `ranges`. */
+    rangeStates?: DataTableProps<Row>["filters"];
   }) {
   const sortable = column.sortable !== false;
   const hasFilter = !!column.search || !!column.filter || sortable;
-  const active = isFilterActive(panel.state) || isFilterActive(panel.rangeState);
+  const active = isFilterActive(panel.state) || isFilterActive(panel.rangeState) || !!column.ranges?.some((r) => isFilterActive(rangeStates?.[r.key]));
 
   // Pointer capture keeps the drag alive when the cursor leaves the handle.
   const onHandleDown = (e: React.PointerEvent<HTMLSpanElement>) => {
@@ -85,10 +102,12 @@ function HeaderCellInner<Row>({
     <th
       scope="col"
       aria-sort={sortDirection === "asc" ? "ascending" : sortDirection === "desc" ? "descending" : undefined}
-      style={left != null ? { left } : undefined}
-      className={cn("sticky top-0 border-b border-r border-white/25 bg-accent p-0 text-left align-middle font-medium text-on-accent", left != null ? "z-(--z-header-pinned)" : "z-(--z-header)", isLastFrozen && pinnedShadow)}
+      rowSpan={rowSpan}
+      style={{ top, left: left ?? undefined }}
+      className={cn("sticky border-b border-r border-white/25 bg-accent p-0 text-left align-middle font-medium text-on-accent", left != null ? "z-(--z-header-pinned)" : "z-(--z-header)", isLastFrozen && pinnedShadow)}
     >
       <div className={cn("flex h-10 items-center gap-0.5 pl-3 pr-1.5", column.align === "right" && "flex-row-reverse pl-1.5 pr-3")}>
+        {closedGroup && <GroupToggle group={column.group!} open={false} onToggle={onToggleGroup} />}
         <button
           type="button"
           disabled={!sortable}
@@ -110,7 +129,7 @@ function HeaderCellInner<Row>({
               className: cn("press relative inline-flex size-6 shrink-0 items-center justify-center rounded-md", active ? "bg-surface text-accent" : "text-on-accent/80 not-disabled:hover:bg-white/15"),
             }}
           >
-            <ColumnFilterPanel column={column} sortDirection={sortDirection} onSort={onPick} {...panel} />
+            <ColumnFilterPanel column={column} sortDirection={sortDirection} onSort={onPick} rangeStates={rangeStates} {...panel} />
           </Popover>
         )}
       </div>
@@ -121,6 +140,16 @@ function HeaderCellInner<Row>({
         className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none after:absolute after:inset-y-2.5 after:right-1/2 after:w-px after:bg-white/40 hover:after:inset-y-1 hover:after:w-0.5 hover:after:bg-white"
       />
     </th>
+  );
+}
+
+/** The arrow of a column group, as the one that opens a docket's lines. */
+function GroupToggle({ group, open, onToggle }: { group: string; open: boolean; onToggle: (group: string) => void }) {
+  const label = `${open ? "Close" : "Open"} the ${group} columns`;
+  return (
+    <button type="button" aria-expanded={open} aria-label={label} title={label} onClick={() => onToggle(group)} className="press -ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-on-accent hover:bg-white/15">
+      {open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
+    </button>
   );
 }
 
@@ -521,15 +550,26 @@ export function DataTable<Row>({
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [scrolledX, setScrolledX] = useState(false);
 
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const phone = viewportWidth > 0 && viewportWidth < PHONE_WIDTH;
+
+  // A phone's cards have no header to open a group from, so all its columns show there.
+  // A closed group is its first column under the group's name; open, its columns stand below the group's name in a second header row
+  // (user, 16-Dec-26: a dropdown like the docket number's).
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const toggleGroup = useCallback((group: string) => setOpenGroups((o) => ({ ...o, [group]: !o[group] })), []);
+  const listed = useMemo(
+    () => columns.flatMap((c, i) => (!c.group || phone || openGroups[c.group] ? [c] : columns[i - 1]?.group === c.group ? [] : [{ ...c, header: c.group }])),
+    [columns, openGroups, phone],
+  );
   const visible = useMemo(() => {
-    const shown = columns.filter((c) => columnVisibility[c.id] !== false);
+    const shown = listed.filter((c) => columnVisibility[c.id] !== false);
     return [...shown.filter((c) => c.frozen), ...shown.filter((c) => !c.frozen)];
-  }, [columns, columnVisibility]);
+  }, [listed, columnVisibility]);
 
   const baseWidthOf = useCallback((c: DataTableColumn<Row>) => widths[c.id] ?? c.width ?? DEFAULT_WIDTH, [widths]);
 
   // Pinned columns may take at most this share of the viewport; past it the rest scroll, so there is always room.
-  const [viewportWidth, setViewportWidth] = useState(0);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -540,10 +580,9 @@ export function DataTable<Row>({
 
   // Fit to the screen (user, 15-Dec-26): until someone drags a column edge, the columns shrink in proportion to the window's width
   // (never under FIT_MIN_WIDTH), so the table fits a laptop or tablet without a sideways scroll. Phones get cards (CardList).
-  const phone = viewportWidth > 0 && viewportWidth < PHONE_WIDTH;
   const naturalWidth = visible.reduce((sum, c) => sum + baseWidthOf(c), 0);
   const fitScale = viewportWidth > 0 && Object.keys(widths).length === 0 && naturalWidth > viewportWidth ? viewportWidth / naturalWidth : 1;
-  const widthOf = useCallback((c: DataTableColumn<Row>) => (fitScale < 1 ? Math.max(FIT_MIN_WIDTH, Math.floor(baseWidthOf(c) * fitScale)) : baseWidthOf(c)), [fitScale, baseWidthOf]);
+  const widthOf = useCallback((c: DataTableColumn<Row>) => (fitScale < 1 ? Math.max(!c.group ? (c.frozen && expand ? GROUP_MIN_WIDTH : FIT_MIN_WIDTH) : openGroups[c.group] ? OPEN_GROUP_MIN_WIDTH : GROUP_MIN_WIDTH, Math.floor(baseWidthOf(c) * fitScale)) : baseWidthOf(c)), [fitScale, baseWidthOf, openGroups, expand]);
 
   // The rows scroll inside the table and the page itself does not (user, 14-Dec-26): the table fills the rest of the page, down to
   // where the window ends less what the page shows below it, short lists included; never under MIN_HEIGHT (user, 15-Dec-26).
@@ -599,7 +638,8 @@ export function DataTable<Row>({
   const handlePick = useCallback((id: string, direction: "asc" | "desc") => onSortChange({ column: id, direction }), [onSortChange]);
   const handleResize = useCallback((id: string, width: number) => setWidths((prev) => ({ ...prev, [id]: width })), []);
 
-  const chips = columns.flatMap((c) =>
+  const withRanges = columns.flatMap((c) => [c, ...(c.ranges ?? []).map((r): DataTableColumn<Row> => ({ id: r.key, header: r.label, filter: { type: "numberRange" } }))]);
+  const chips = withRanges.flatMap((c) =>
     isFilterActive(filters[c.id])
       ? [
           {
@@ -613,6 +653,34 @@ export function DataTable<Row>({
   const filtered = chips.length > 0;
   // A short list shows only its rows (user, 10-Dec-26): column picker and paging appear once it outgrows a page.
   const compact = !filtered && page === 1 && total <= Math.min(pageSize, 10) && !error;
+
+  const isOpen = (p: Placed<Row>) => !!p.column.group && !!openGroups[p.column.group];
+  const anyOpen = placed.some(isOpen);
+  const headerCell = ({ column, left, isLastFrozen }: Placed<Row>, top: number, rowSpan?: number) => (
+    <HeaderCell
+      key={column.id}
+      column={column}
+      width={widthOf(column)}
+      left={left}
+      top={top}
+      rowSpan={rowSpan}
+      isLastFrozen={isLastFrozen}
+      sortDirection={sort?.column === column.id ? sort.direction : null}
+      onSort={handleSort}
+      onPick={handlePick}
+      onResize={handleResize}
+      closedGroup={!!column.group && !openGroups[column.group]}
+      onToggleGroup={toggleGroup}
+      state={filters[column.id]}
+      rangeState={column.rangeOf ? filters[column.rangeOf.id] : undefined}
+      rangeStates={column.ranges && filters}
+      onFilterChange={onFilterChange}
+      getFilterOptions={getFilterOptions}
+      onFilterOpen={onFilterOpen}
+      onFilterSearch={onFilterSearch}
+      onFilterMore={onFilterMore}
+    />
+  );
 
   return (
     <section className="card flex min-h-0 flex-col overflow-hidden rounded-xl bg-surface">
@@ -629,7 +697,7 @@ export function DataTable<Row>({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {actions}
-          <ColumnPicker columns={columns} columnVisibility={columnVisibility} onColumnVisibilityChange={onColumnVisibilityChange} />
+          <ColumnPicker columns={listed} columnVisibility={columnVisibility} onColumnVisibilityChange={onColumnVisibilityChange} />
         </div>
       </div>
 
@@ -666,29 +734,24 @@ export function DataTable<Row>({
               <col />
             </colgroup>
             <thead>
-              <tr>
-                {placed.map(({ column, left, isLastFrozen }) => (
-                  <HeaderCell
-                    key={column.id}
-                    column={column}
-                    width={widthOf(column)}
-                    left={left}
-                    isLastFrozen={isLastFrozen}
-                    sortDirection={sort?.column === column.id ? sort.direction : null}
-                    onSort={handleSort}
-                    onPick={handlePick}
-                    onResize={handleResize}
-                    state={filters[column.id]}
-                    rangeState={column.rangeOf ? filters[column.rangeOf.id] : undefined}
-                    onFilterChange={onFilterChange}
-                    getFilterOptions={getFilterOptions}
-                    onFilterOpen={onFilterOpen}
-                    onFilterSearch={onFilterSearch}
-                    onFilterMore={onFilterMore}
-                  />
-                ))}
-                <th aria-hidden className="sticky top-0 z-(--z-header) border-b bg-accent p-0" />
+              {/* a set height: a taller header cell over both rows then stretches the second row, and the second still sticks right under the first */}
+              <tr style={anyOpen ? { height: GROUP_ROW_HEIGHT } : undefined}>
+                {placed.map((p, i) => {
+                  const group = p.column.group;
+                  if (!isOpen(p)) return headerCell(p, 0, anyOpen ? 2 : undefined);
+                  if (placed[i - 1]?.column.group === group) return null;
+                  return (
+                    <th key={group} scope="colgroup" colSpan={placed.filter((x) => x.column.group === group).length} className="sticky top-0 z-(--z-header) border-b border-r border-white/25 bg-accent p-0 text-left font-medium text-on-accent">
+                      <div className="flex h-10 items-center gap-0.5 pl-3 text-xs font-semibold">
+                        <GroupToggle group={group!} open onToggle={toggleGroup} />
+                        {group}
+                      </div>
+                    </th>
+                  );
+                })}
+                <th aria-hidden rowSpan={anyOpen ? 2 : undefined} className="sticky top-0 z-(--z-header) border-b bg-accent p-0" />
               </tr>
+              {anyOpen && <tr>{placed.filter(isOpen).map((p) => headerCell(p, GROUP_ROW_HEIGHT))}</tr>}
             </thead>
             <Body rows={rows} getRowId={getRowId} scrollRef={scrollRef} placed={placed} loading={loading} onRowClick={onRowClick} expand={expand} />
           </table>

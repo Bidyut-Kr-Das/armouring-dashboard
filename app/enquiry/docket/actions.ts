@@ -60,11 +60,12 @@ async function editEnquiryType(actor: string, docketNumber: string, value: strin
   if (value !== null && value !== "" && !(ENQUIRY_TYPES as readonly string[]).includes(value)) return { success: false, error: `Allowed: ${ENQUIRY_TYPES.join(", ")}` };
   try {
     const sql = prismaDb(db);
-    const before = (await sql.query(`SELECT master, enquiry_category FROM enquiry WHERE docket_no = $1 AND deleted_at IS NULL`, [docketNumber])).rows[0];
+    const before = (await sql.query(`SELECT master, enquiry_category, field_source->'enquiry_category'->>'source' AS type_source FROM enquiry WHERE docket_no = $1 AND deleted_at IS NULL`, [docketNumber])).rows[0];
     if (!before) return { success: false, error: "Record not found" };
-    // A Smartsheet docket: only a blank type may be picked here (kept by the import until Smartsheet gives one).
-    if (before.master !== "dashboard" && String(before.enquiry_category ?? "").trim()) return { success: false, error: "This docket's type comes from Smartsheet: change it there." };
-    await sql.query(`UPDATE enquiry SET enquiry_category = $2, updated_at = now(), updated_by = $3 WHERE docket_no = $1`, [docketNumber, value || null, actor]);
+    // A Smartsheet docket: only a blank type, or one the app filled or a person picked here, may be changed (kept by the import until Smartsheet gives one).
+    if (before.master !== "dashboard" && !["auto", "manual"].includes(before.type_source) && String(before.enquiry_category ?? "").trim()) return { success: false, error: "This docket's type comes from Smartsheet: change it there." };
+    await sql.query(`UPDATE enquiry SET enquiry_category = $2, updated_at = now(), updated_by = $3,
+      field_source = field_source || '{"enquiry_category": {"source": "manual", "confidence": "high"}}'::jsonb WHERE docket_no = $1`, [docketNumber, value || null, actor]);
     await sql.query(`INSERT INTO audit_log (actor, action, table_name, pk, changes) VALUES ($1, 'UPDATE', 'enquiry', $2, $3::jsonb)`,
       [actor, docketNumber, JSON.stringify({ enquiry_category: { old: before.enquiry_category ?? null, new: value || null } })]);
     changed();

@@ -143,6 +143,7 @@ export function ColumnFilterPanel<Row>({
   column,
   state,
   rangeState,
+  rangeStates,
   sortDirection,
   onSort,
   onFilterChange,
@@ -151,6 +152,8 @@ export function ColumnFilterPanel<Row>({
   column: DataTableColumn<Row>;
   state: FilterState | undefined;
   rangeState?: FilterState | undefined;
+  /** Every filter, for a column with `ranges`. */
+  rangeStates?: DataTableProps<Row>["filters"];
   sortDirection: "asc" | "desc" | null;
   onSort: (columnId: string, direction: "asc" | "desc") => void;
   onFilterChange: DataTableProps<Row>["onFilterChange"];
@@ -166,13 +169,14 @@ export function ColumnFilterPanel<Row>({
   const clear = () => {
     for (const key of Object.keys(state ?? {}) as ColumnFilterType[]) onChange(key, undefined);
     if (column.rangeOf && rangeState?.range) onFilterChange(column.rangeOf.id, "range", undefined);
+    for (const r of column.ranges ?? []) if (rangeStates?.[r.key]?.range) onFilterChange(r.key, "range", undefined);
   };
 
   return (
     <div className="flex w-72 flex-col gap-3">
       <div className="flex items-center gap-2">
         <h3 className="min-w-0 flex-1 truncate font-semibold">{column.header}</h3>
-        {(isFilterActive(state) || isFilterActive(rangeState)) && (
+        {(isFilterActive(state) || isFilterActive(rangeState) || column.ranges?.some((r) => isFilterActive(rangeStates?.[r.key]))) && (
           <Button size="sm" variant="ghost" onClick={clear}>
             Clear
           </Button>
@@ -187,6 +191,12 @@ export function ColumnFilterPanel<Row>({
           ))}
         </div>
       )}
+      {column.ranges?.map((r) => (
+        <div key={r.key} className="grid gap-1.5">
+          <p className="text-label font-medium text-ink-2">{r.label}</p>
+          <RangeFilter state={rangeStates?.[r.key]} onChange={(type, value) => onFilterChange(r.key, type, value)} type="number" />
+        </div>
+      ))}
       {column.search && <DebouncedInput autoFocus label={`Search ${column.header}`} value={state?.text ?? ""} placeholder="Contains" onCommit={(text) => onChange("text", text.trim() || undefined)} />}
       {filter?.type === "select" && <SelectFilter column={column} state={state} onChange={onChange} {...p} />}
       {filter?.type === "boolean" && (

@@ -152,7 +152,7 @@ export function latestPrice(grid: unknown[][], column: string, today: string): {
 }
 
 /** One tab as shown in the sheet (formatted values, as laser's fetchTab), with the tender service account (TENDER_GOOGLE_*). */
-async function fetchTab(spreadsheetId: string, tab: string): Promise<unknown[][]> {
+export async function fetchTab(spreadsheetId: string, tab: string): Promise<unknown[][]> {
   const email = process.env.TENDER_GOOGLE_CLIENT_EMAIL, key = process.env.TENDER_GOOGLE_PRIVATE_KEY;
   if (!email || !key) throw new Error("TENDER_GOOGLE_CLIENT_EMAIL / TENDER_GOOGLE_PRIVATE_KEY are not set");
   const { google } = await import("googleapis");

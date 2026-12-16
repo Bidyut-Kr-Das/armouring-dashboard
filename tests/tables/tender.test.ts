@@ -28,7 +28,7 @@ describe("enquiry → quotation desk (laser-tender merge)", () => {
     for (const p of TENDER_PAGES) expect(TABLES).toHaveProperty(p.table);
     // tq-price-move lives in defs-price-move.ts (its own page, app/quotation/price-move); tq-enquiries-new in defs-enquiry-write.ts (app/enquiry/new)
     // tq-schedule-lines opens from the item-schedule tiles (app/enquiry/schedules/lines), not from a desk page.
-    expect(new Set(TENDER_PAGES.map((p) => p.table))).toEqual(new Set([...Object.keys(TENDER_TABLES), "tq-price-move", "tq-enquiries-new"].filter((t) => t !== "tq-page-status" && t !== "tq-status-history" && t !== "tq-schedule-lines")));
+    expect(new Set(TENDER_PAGES.map((p) => p.table))).toEqual(new Set([...Object.keys(TENDER_TABLES), "tq-price-move", "tq-enquiries-new"].filter((t) => t !== "tq-page-status" && t !== "tq-status-history" && t !== "tq-costing-diff" && t !== "tq-schedule-lines")));
   });
 
   it("keeps every table to signed-in readers (Asset: fewer), with its column keys unique", () => {
@@ -108,7 +108,10 @@ describe("contract, logistics and asset desks (laser-tender merge, part 2)", () 
     expect(links("tq-mail-documents")).toEqual(["Drive link", "Mail link"]);
     expect(links("tq-costing-sheets")).toEqual(["Claude costing sheet", "Touhid costing sheet"]);
     expect(links("tq-performance")).toEqual(["Certificate file"]);
-    expect(links("tq-enquiries")).toEqual(["AI costing sheet", "Costing team sheet (Cost)"]); // attachment nested under each docket; costing sheets compared (user, 15-Dec-26)
+    // the Min / Max boxes in a column's filter are for number columns of the same table (user, 16-Dec-26)
+    const enq = TENDER_TABLES["tq-enquiries"].columns;
+    expect(enq.flatMap((c) => c.ranges ?? []).map((r) => enq.find((c) => c.key === r.key)?.kind)).toEqual(["number", "number"]);
+    expect(links("tq-enquiries")).toEqual(["Auto costing", "Real costing"]); // attachment nested under each docket; costing sheets compared (user, 15-Dec-26)
     expect(sheetRows([{ key: "u", label: "Drive link", kind: "text", link: true }], [{ u: "https://example.com/a" }])[1]).toEqual(["https://example.com/a"]);
   });
 
@@ -122,6 +125,24 @@ describe("contract, logistics and asset desks (laser-tender merge, part 2)", () 
 });
 
 describe("enquiry list against the database (PGlite)", () => {
+  it("Real GTP: a docket with no file of its own counts its items' pre-approved GTPs, as its item lines show them", { timeout: 60_000 }, async () => {
+    const pg = new PGlite();
+    await pg.exec(schemaSql());
+    await pg.exec(`
+      INSERT INTO enquiry (docket_no, utility, gtp_requirement) VALUES ('ENQ-1', 'Power Utility Ltd. (PUL)', 'Yes'), ('ENQ-2', 'Other Utility', 'Yes'), ('ENQ-3', 'Power Utility Limited', 'Yes');
+      INSERT INTO enquiry_item (id, docket_no, propose_erp_item, gtp_required) VALUES (1, 'ENQ-1', 'Cable A@FA1', NULL), (2, 'ENQ-1', 'Cable B@FA2', NULL), (3, 'ENQ-1', 'Cable A@FA1', 'No'), (4, 'ENQ-2', 'Cable A@FA1', NULL), (5, 'ENQ-3', 'cable a@FA9', NULL);
+      INSERT INTO item_document (item_id, docket_no, kind, status) VALUES (1, 'ENQ-1', 'GTP', 'GENERATED');
+      INSERT INTO gtp_smartsheet_file ("id", "docketNumber", "name") VALUES ('F', 'ENQ-3', 'own.docx');`);
+    await pg.query(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES ('PRE_APPROVED_GTP', 'Pree approved GTP', 2, $1)`,
+      [JSON.stringify({ "ITEM CODE": "FA1", "Item Name": "Cable A", Utility: "Power Utility Limited", "GTP ATTACHMENT": "https://drive.example/g" })]);
+    const env = { client: { $queryRaw: async <T,>(q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows as T }, since: new Date() };
+    const read = async (t: "tq-enquiries" | "tq-item-docs") => (await fetchRows(TENDER_TABLES[t], defaultParams(TENDER_TABLES[t], "FLOW"), env)).rows;
+    const dockets = Object.fromEntries((await read("tq-enquiries")).map((r) => [r.docketNumber, [r.realGtp, r.gtpItems, r.gtpItemsPre, r.gtpItemsReady]]));
+    expect(dockets).toEqual({ "ENQ-1": ["Pre-approved on items", 2, 1, 1], "ENQ-2": ["Not available", null, null, null], "ENQ-3": ["Available", 1, 1, 0] });
+    const lines = (await read("tq-item-docs")).filter((r) => r.gtpRequired === "Required" && r.preGtp).map((r) => r.docket).sort();
+    expect(lines).toEqual(["ENQ-1", "ENQ-3"]);
+  });
+
   it("attachment: a plain link stays, an encrypted office-server path is never sent (page, filter values and export read the same rows); the count tiles", { timeout: 60_000 }, async () => {
     expect([shownAttachment("ENC1.aXY=.dGFn.ZGF0YQ=="), shownAttachment(" https://drive.example/f "), shownAttachment("  "), shownAttachment(null)]).toEqual([ON_OFFICE_SERVER, "https://drive.example/f", null, null]);
     const pg = new PGlite();
@@ -132,10 +153,17 @@ describe("enquiry list against the database (PGlite)", () => {
         ('ENQ-4', '2026-12-04', 'Budgetary', 'Q-4'), ('ENQ-5', '2026-12-05', NULL, NULL);
       INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "attachmentUrl") VALUES
         ('1', now(), 'ENQ-1', 'ENC1.aXY=.dGFn.ZGF0YQ=='), ('2', now(), 'ENQ-2', 'https://drive.example/f'), ('3', now(), 'ENQ-3', '');`);
+    await pg.exec(`INSERT INTO gtp_smartsheet_file ("id", "docketNumber", "name") VALUES ('DRIVE-B', 'ENQ-1', 'b.docx'), ('DRIVE-A', 'ENQ-1', 'a "1".docx');
+      INSERT INTO attachment (id, docket_no, filename, storage_path) VALUES (7, 'ENQ-2', 'CSD 3C.pdf', 'x'), (8, 'ENQ-2', 'Drum.pdf', 'x'), (9, 'ENQ-2', 'BOQ.pdf', 'x');`);
     const def = TENDER_TABLES["tq-enquiries"];
     const client = { $queryRaw: async <T,>(q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows as T };
     const page = await fetchRows(def, { ...defaultParams(def, "FLOW"), sort: "docketNumber", dir: "asc" }, { client, since: new Date() });
     expect(page.rows.map((r) => r.attachment)).toEqual([ON_OFFICE_SERVER, "https://drive.example/f", null, null, null]);
+    // the Real columns carry their files, so the docket row links them (Puja, 16-Dec-26)
+    const files = (i: number, k: string) => JSON.parse(String(page.rows[i][k] ?? "null"));
+    expect(files(0, "realGtpFiles")).toEqual([{ id: "DRIVE-A", name: 'a "1".docx' }, { id: "DRIVE-B", name: "b.docx" }]);
+    expect([files(1, "realGtpFiles"), files(1, "realCsdFiles"), files(1, "realDdFiles")]).toEqual([null, [{ id: "7", name: "CSD 3C.pdf" }], [{ id: "8", name: "Drum.pdf" }]]);
+    expect(page.rows.map((r) => r.realGtp)).toEqual(["Available", "Not available", "Not available", "Not available", "Not available"]);
     expect(JSON.stringify(page.rows)).not.toContain("ENC1.");
     expect(sheetRows(def.columns, page.rows).flat().join("|")).not.toContain("ENC1.");
     // laser-tender app/page.tsx:1073-1078: Tenders 2 (Tender, Laser Tender), Purchases 1, Unclassified 2 (Budgetary, blank), With Quotation 2 (" " is none)
@@ -168,6 +196,16 @@ describe("enquiry list against the database (PGlite)", () => {
     expect(await dockets("")).toEqual(["ENQ-3", "ENQ-5"]);
     // the page's "Unallocated" link (?allocatedTo= with nothing after it) reaches the table as the blank choice
     expect(parseTableParams(def, new URLSearchParams("machine=FLOW&f.allocatedTo=")).filters).toEqual({ allocatedTo: [""] });
+    // Real costing = the docket's newest upload with a link; draft price = each live line's newest revision, "-" when it has none
+    await pg.exec(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES
+        ('COST_UPLOAD', 'Cost', 1, '{"ENQ Docket No":"ENQ-1","Upload Costing Sheet":"old","Timestamp":"t1"}'), ('COST_UPLOAD', 'Cost', 2, '{"ENQ Docket No":" enq-1 ","Upload Costing Sheet":" new ","Timestamp":"t2"}'),
+        ('COST_UPLOAD', 'Cost', 3, '{"ENQ Docket No":"ENQ-1","Upload Costing Sheet":" "}');
+      INSERT INTO enquiry_item (id, docket_no, deleted_at) VALUES (901, 'ENQ-1', NULL), (902, 'ENQ-1', NULL), (903, 'ENQ-1', now());
+      INSERT INTO costing_run (id, docket_no, revision) VALUES (901, 'ENQ-1', 2), (902, 'ENQ-1', 1);
+      INSERT INTO item_costing (run_id, item_id, price_ex_gst) VALUES (901, 901, 20), (902, 901, 10), (901, 903, 99);`);
+    const costed = (await fetchRows(def, { ...defaultParams(def, "FLOW"), sort: "docketNumber", dir: "asc" }, env)).rows;
+    expect(costed.slice(0, 2).map((r) => [r.teamCosting, r.teamCostingNote, r.linePrice])).toEqual([["new", "t2", "20.00; -"], [null, null, null]]);
+    expect((await fetchFacet(def, "teamCosting", defaultParams(def, "FLOW"), "", 0, env)).options).toEqual([{ value: "", count: 4 }, { value: "new", count: 1 }]);
     // "Draft costing" sits on the rows of those who may edit (app/enquiry/_desk.tsx): whoever may run a costing may edit enquiries too
     for (const role of rolesWith("edit.settings")) expect(rolesWith("edit.enquiry").includes(role) || rolesWith("edit.tender").includes(role)).toBe(true);
     await pg.close();
@@ -188,7 +226,7 @@ describe("page summaries (laser-tender lib/pageSummary.ts)", () => {
     expect(new Set(cols.map((c) => c.key))).toEqual(new Set([...Object.keys(EDIT_COLUMNS), "tenderPurchase"]));
     // every fixed choice but the clearing one is a value the server check takes as it is
     for (const c of cols.filter((c) => c.key !== "tenderPurchase")) for (const v of (c.edit ?? []).filter((v) => v !== CLEAR_EDIT)) expect(checkValue(c.key as EditField, v)).toEqual({ ok: true, value: v });
-    expect(cols.filter((c) => c.editText).map((c) => c.key)).toEqual(["status", "contactNo", "emailId", "emailSubjectLine"]);
+    expect(cols.filter((c) => c.editText).map((c) => c.key)).toEqual(["contactNo", "status", "emailId", "emailSubjectLine"]);
     expect(cols.filter((c) => c.editText === "multiline").map((c) => c.key)).toEqual(["status"]);
   });
 });

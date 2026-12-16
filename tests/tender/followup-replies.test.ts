@@ -77,21 +77,26 @@ it.each(["NR", "no answer"])("a 'no response' reply is saved to Status, the next
   expect(published).toHaveLength(1);
   await run("2026-12-16T04:30:00Z"); // 10:00 am: ENQ-2 a second time
   expect(published.slice(1).map((p) => p.text.split("\n")[0])).toEqual(["*Follow-up needed: ENQ-2*"]);
-  await run("2026-12-16T04:50:00Z"); // 10:20: no reply to ENQ-2: the manager is told, and now ENQ-1 comes back
-  expect(published.slice(2).map((p) => p.text.split("\n")[0])).toEqual(["*Enquiry follow-up: please check*", "*Follow-up needed: ENQ-1*"]);
-  expect(published[3].text).toMatch(/Last update: "NR, switched off"/);
+  await run("2026-12-16T04:50:00Z"); // 10:20: no reply to ENQ-2: the manager is told, ENQ-2 goes on, marked escalated
+  expect(published.slice(2).map((p) => p.text.split("\n")[0])).toEqual(["*Enquiry follow-up: please check*", "*ESCALATED TO YOUR MANAGER*"]);
+  const fill = (docket: string) => db.query(`UPDATE "SmartsheetTender" SET status = 'Quoted' WHERE "docketNumber" = $1`, [docket]);
+  await fill("ENQ-2"); // its Status is filled on the dashboard: over, and now ENQ-1 comes back
+  await run("2026-12-16T04:51:00Z");
+  expect(published.slice(4).map((p) => p.text.split("\n")[0])).toEqual(["*Follow-up needed: ENQ-1*"]);
+  expect(published[4].text).toMatch(/Last update: "NR, switched off"/);
   expect(await asks()).toEqual([{ docket: "ENQ-1", state: "waiting", no_response_count: 1 }, { docket: "ENQ-2", state: "closed", no_response_count: 0 }]);
 
   if (second === "NR") {
     // The same answer again: the manager is told and ENQ-1 is closed for good.
     await readReplies(d("2026-12-16T05:00:00Z") as never, once(reply("r2", "2026-12-16T04:55:00Z")));
     expect((await db.query(`SELECT state, no_response_count FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "closed", no_response_count: 2 });
-    expect(published.slice(4).map((p) => p.to)).toEqual(["918820044755"]);
-    expect(published[4].text).toMatch(/no response from the client twice/);
+    expect(published.slice(5).map((p) => p.to)).toEqual(["918820044755"]);
+    expect(published[5].text).toMatch(/no response from the client twice/);
   } else {
     await run("2026-12-16T05:10:00Z"); // no answer: ENQ-1 again
     await run("2026-12-16T05:30:00Z"); // still none: the manager is told
-    expect(published.slice(4).map((p) => p.text.split("\n")[0])).toEqual(["*Follow-up needed: ENQ-1*", "*Enquiry follow-up: please check*"]);
+    expect(published.slice(5).map((p) => p.text.split("\n")[0])).toEqual(["*Follow-up needed: ENQ-1*", "*Enquiry follow-up: please check*", "*ESCALATED TO YOUR MANAGER*"]);
+    await fill("ENQ-1");
   }
   const n = published.length;
   for (const t of ["2026-12-16T05:50:00Z", "2026-12-16T06:10:00Z", "2026-12-17T04:30:00Z"]) await run(t); // never comes back again
@@ -110,7 +115,7 @@ it("a reply that comes just before a re-send of the same docket still answers it
   expect((await db.query(`SELECT state FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "answered" });
 });
 
-it("no reply: the same docket again after 20 minutes, 20 minutes later Puja is told and the next docket goes; no third message (user, 15-Dec-26)", async () => {
+it("no reply: the same docket again after 20 minutes, 20 minutes later Puja is told once and it goes on every 20 minutes, marked escalated, until answered (user, 16-Dec-26)", async () => {
   const pg = new PGlite();
   await pg.exec(schemaSql());
   const db = pg as unknown as Db;
@@ -118,17 +123,30 @@ it("no reply: the same docket again after 20 minutes, 20 minutes later Puja is t
   await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName") VALUES ('t1', now(), 'ENQ-1', 'ASMITA', 'ACME'), ('t2', now(), 'ENQ-0', 'ASMITA', 'BETA')`);
   await db.query(`UPDATE "SmartsheetTender" SET "quotationNumber" = 'Q-' || "docketNumber"`); // only quoted dockets are asked
   const published: string[] = [];
-  const publish = async (m: { recipient: { to: string }; text: string }) => (published.push(`${m.recipient.to} ${m.text.split("\n")[0]}`), true);
+  let last = "";
+  const publish = async (m: { recipient: { to: string }; text: string }) => (last = m.text, published.push(`${m.recipient.to} ${m.text.split("\n")[0]}`), true);
   const at = (min: number) => runFollowups({ db, publish, save: async () => ({ success: true }), now: new Date(Date.parse("2026-12-15T10:00:00Z") + min * 60_000) });
-  for (const min of [0, 19, 20, 39, 40, 60, 120]) await at(min);
+  // a run seconds early still sends; one only 10 minutes later does not; minute 40 first with the queue down: neither is told
+  for (const min of [0, 10, 19.9, 30]) await at(min);
+  await runFollowups({ db, publish: async () => false, save: async () => ({ success: true }), now: new Date(Date.parse("2026-12-15T10:40:00Z")) });
+  for (const min of [40, 50, 60, 80]) await at(min);
   expect(published).toEqual([
     "919830600932 *Follow-up needed: ENQ-1*", // minute 0
     "919830600932 *Follow-up needed: ENQ-1*", // minute 20
     "918820044755 *Enquiry follow-up: please check*", // minute 40: Puja
-    "919830600932 *Follow-up needed: ENQ-0*", // minute 40: the next docket at once
-    "919830600932 *Follow-up needed: ENQ-0*", // minute 60: ENQ-0 again (no reply); ENQ-1 is not asked again
-    "918820044755 *Enquiry follow-up: please check*", // minute 120: ENQ-0 told too; nothing left to ask
+    "919830600932 *ESCALATED TO YOUR MANAGER*", // minutes 40, 60, 80: the same docket
+    "919830600932 *ESCALATED TO YOUR MANAGER*",
+    "919830600932 *ESCALATED TO YOUR MANAGER*",
   ]);
+  expect(last).toMatch(/escalated to your manager because you did not respond[^]*\n\*Follow-up needed: ENQ-1\*\nHi ASMITA/);
+  // a Reply to the escalated message still finds its docket, and the next docket goes at once, unmarked
+  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "update", status: "Quoted", reverseAuction: null, lostStillScope: null, noContact: false, note: "clear" } }) } })) as unknown as () => MessagesClient;
+  const save = async (_a: string, docket: string, _f: string, value: string) => (await db.query(`UPDATE "SmartsheetTender" SET status = $2 WHERE "docketNumber" = $1`, [docket, value]), { success: true });
+  const answer = rec("m1", "919830600932@s.whatsapp.net", "Quoted", "2026-12-15T11:25:00Z");
+  Object.assign(answer.data, { contextInfo: { quotedMessage: { conversation: last } } });
+  await readReplies({ db, client, save, now: new Date("2026-12-15T11:40:00Z"), notify: async <T,>(fn: (p: typeof publish) => Promise<T>) => fn(publish) }, queue([answer]));
+  expect((await db.query(`SELECT docket, state FROM enquiry_followup ORDER BY docket`)).rows).toEqual([{ docket: "ENQ-0", state: "waiting" }, { docket: "ENQ-1", state: "answered" }]);
+  expect(published.slice(6)).toEqual(["919830600932 *Follow-up needed: ENQ-0*"]);
 });
 
 it("no reply is missed: a late answer goes to the docket it quotes, the current docket stays, and a failed save is read again (user, 16-Dec-26)", async () => {

@@ -12,8 +12,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/*/cards/pdf": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/*/cards/zip": ["./node_modules/@sparticuz/chromium/bin/**"],
-    "/api/costing-run/*/pdf": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/enquiry/csd": ["./node_modules/@sparticuz/chromium/bin/**"],
+    "/api/enquiry/item-doc": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/enquiry/gtp-view": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/gtp/generate": ["./node_modules/@sparticuz/chromium/bin/**", "./templates/gtp/**"],
     "/api/gtp/review": ["./node_modules/@sparticuz/chromium/bin/**", "./templates/gtp/**"],

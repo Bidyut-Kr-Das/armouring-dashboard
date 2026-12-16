@@ -175,6 +175,48 @@ const rmRates = Prisma.raw(
 /** App-edited fields (SmartsheetTender) win over the synced enquiry (laser-tender lib/enquiryRead.ts). */
 const edited = (tCol: string, eCol: string) => Prisma.raw(`coalesce(nullif(btrim(t."${tCol}"), ''), nullif(btrim(e.${eCol}), ''))`);
 
+/** A docket's real and compared documents as words (alias e = enquiry), for the list's columns and the filters above it. Uncorrelated INs: each is read once, not per docket. */
+const drawingIn = (re: string) => `e.docket_no IN (SELECT a.docket_no FROM attachment a WHERE a.filename ~* '${re}')`;
+const madeIn = (kind: "CSD" | "DD") => `e.docket_no IN (SELECT x.docket_no FROM item_document x WHERE x.kind = '${kind}' AND x.status = 'GENERATED')`;
+const words = (test: string, yes: string, no: string) => `(CASE WHEN ${test} THEN '${yes}' ELSE '${no}' END)`;
+const CSD_FILE = "(\\mcsd\\M|cross[ ._-]?section)", DD_FILE = "drum";
+/** The files behind "Available" in the Real columns, per docket as JSON [{id, name}], newest first: the docket row links them (Puja, 16-Dec-26). */
+const filesOf = (re: string) => `(SELECT a.docket_no, json_agg(json_build_object('id', a.id::text, 'name', a.filename) ORDER BY a.uploaded_at DESC, a.id DESC)::text AS files FROM attachment a WHERE a.filename ~* '${re}' GROUP BY 1)`;
+const GTP_FILES = `(SELECT "docketNumber" AS docket_no, json_agg(json_build_object('id', "id", 'name', "name") ORDER BY "name")::text AS files FROM gtp_smartsheet_file GROUP BY 1)`;
+/** A pre-approved GTP's utility is the enquiry's: matched loosely, see tq-item-docs. */
+const sameUtility = (pUtil: string, eUtil: string) => `(${UTIL_KEY(pUtil)} = ${UTIL_KEY(eUtil)}
+                   OR upper(btrim(${pUtil})) = upper(substring(${eUtil} FROM '\\(([^)]+)\\)'))
+                   OR upper(substring(${pUtil} FROM '\\(([^)]+)\\)')) = upper(coalesce(substring(${eUtil} FROM '\\(([^)]+)\\)'), btrim(${eUtil}))))`;
+/** Dockets whose item lines have a pre-approved GTP (the same match as tq-item-docs, read once for all dockets): lines that need a GTP, those with a pre-approved one, and of these the ones whose AI GTP is ready. */
+const ITEM_GTPS = `(
+  WITH p AS MATERIALIZED (SELECT upper(btrim(data->>'ITEM CODE')) AS code, upper(btrim(data->>'Item Name')) AS name, data->>'Utility' AS util
+         FROM sheet_snapshot WHERE sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(data->>'GTP ATTACHMENT'), '') IS NOT NULL),
+       l AS MATERIALIZED (SELECT i.id, i.docket_no, e.utility, upper(btrim(split_part(i.propose_erp_item, '@', 2))) AS code, upper(btrim(split_part(i.propose_erp_item, '@', 1))) AS name
+         FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL WHERE i.deleted_at IS NULL AND ${requiredSql("GTP")}),
+       c AS MATERIALIZED (SELECT l.id, l.utility, p.util FROM l JOIN p ON p.code = l.code UNION SELECT l.id, l.utility, p.util FROM l JOIN p ON p.name = l.name),
+       d AS MATERIALIZED (SELECT DISTINCT utility, util FROM c), -- each pair of names is matched once
+       u AS MATERIALIZED (SELECT * FROM d WHERE ${sameUtility("util", "utility")}),
+       m AS MATERIALIZED (SELECT DISTINCT c.id FROM c JOIN u ON u.utility = c.utility AND u.util = c.util),
+       g AS (SELECT DISTINCT ON (x.item_id) x.item_id, (x.status = 'GENERATED' OR (x.status = 'GENERATING' AND r."status" = 'done')) AS ready
+         FROM item_document x LEFT JOIN gtp_auto_run r ON r."id" = x.gtp_run_id WHERE x.kind = 'GTP' ORDER BY x.item_id, x.id DESC)
+  SELECT l.docket_no, count(*)::int AS need, count(m.id)::int AS pre, (count(*) FILTER (WHERE m.id IS NOT NULL AND g.ready))::int AS ready
+    FROM l LEFT JOIN m ON m.id = l.id LEFT JOIN g ON g.item_id = l.id GROUP BY 1 HAVING count(m.id) > 0)`;
+const OWN_GTP = `e.docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file) OR e.smartsheet_docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file)`;
+const realGtpWord = (onItems: string) => `(CASE WHEN ${OWN_GTP} THEN 'Available' WHEN ${onItems} THEN 'Pre-approved on items' ELSE 'Not available' END)`;
+/** The comparison's word (alias cc = costing_compare). Compared, but no line has a price on both sides: said, not left blank (user, 16-Dec-26). */
+const GAP_WORD = `CASE WHEN cc.docket_no IS NULL THEN NULL WHEN cc.status = 'error' THEN 'Not read' WHEN cc.max_diff_pct IS NULL THEN 'No price to compare' WHEN abs(cc.max_diff_pct) <= 0.005 THEN 'Within 0.5%' WHEN abs(cc.max_diff_pct) <= 0.03 THEN 'Within 3%' ELSE 'Over 3%' END`;
+export const DOC_STATES = {
+  realGtp: realGtpWord(`e.docket_no IN (SELECT x.docket_no FROM ${ITEM_GTPS} x)`),
+  compareGtp: words(`e.docket_no IN (SELECT gd."docketNumber" FROM gtp_compare gc JOIN gtp_docket gd ON gd."id" = gc."recordId")`, "Compared", "Not compared"),
+  csdDims: words(madeIn("CSD"), "Generated", "Not generated"),
+  realCsd: words(drawingIn(CSD_FILE), "Available", "Not available"),
+  compareCsd: words(`${madeIn("CSD")} AND ${drawingIn(CSD_FILE)}`, "Both available", "Not comparable yet"),
+  autoDd: words(madeIn("DD"), "Generated", "Not generated"),
+  realDd: words(drawingIn(DD_FILE), "Available", "Not available"),
+  compareDd: words(`${madeIn("DD")} AND ${drawingIn(DD_FILE)}`, "Both available", "Not comparable yet"),
+  gap: `(SELECT ${GAP_WORD} FROM costing_compare cc WHERE cc.docket_no = e.docket_no)`,
+} as const;
+
 const ITEM_COSTING_COLS = ["Item ID", "ENQ Docket", "Party", "Utility", "Quotation No", "Party item name", "ERP item", "ERP code", "Qty (km)", "Category", "Design basis (Claude)",
   "Touhid key", "RM cost/km (Claude)", "RM cost/km (Touhid)", "RM kg/km total (Claude)", "RM kg/km total (Touhid)", "Drum/km (Claude - input)", "Drum/km (Touhid)", "Extra cons %",
   "MFG % (Claude)", "MFG % (Touhid)", "PROF % (Claude)", "PROF % (Touhid)", "1st EXW/km (Claude)", "1st EXW/km (Touhid)", "Intt % (Claude)", "Intt % (Touhid)", "Insp % (Claude)",
@@ -199,12 +241,16 @@ export const TENDER_TABLES = {
              ARRAY(SELECT btrim(x) FROM unnest(string_to_array(coalesce(t."allocatedTo", ''), ',')) x WHERE btrim(x) <> '') AS "allocatedToArr", ${edited("emailId", "enquiry_from_email")} AS "emailId",
              ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNo",
              t."reverseAuctionApplicable" AS "reverseAuction", t."cvaValue" AS "cvaValue", nullif(btrim(e.enquiry_category), '') AS "tenderPurchase",
+             -- a type the app filled or a person picked here (lib/tender/enquiry-type.ts), not Smartsheet's: it can be changed on the list
+             e.field_source->'enquiry_category'->>'source' AS "typeSource",
+             CASE WHEN e.field_source->'enquiry_category'->>'source' = 'auto'
+                        AND coalesce(nullif(btrim(e.enquiry_category), ''), '') = coalesce(e.field_source->'enquiry_category'->>'value', '') THEN e.field_source->'enquiry_category'->>'note' END AS "typeNote",
              -- Item Name / Tender Qty: the app-edited fields when set, else the docket's own item lines (15-Dec-26: new dockets showed blank)
              coalesce(nullif(btrim(t."proposedErpItemName"), ''), il."items") AS "itemName",
              coalesce(nullif(btrim(t."proposedQty"::text), ''), il."qtys") AS "tenderQty", t."priceBasis" AS "priceBasis",
              -- an encrypted office file-server path is never sent to the page or the export (lib/tender/attachment.ts)
              CASE WHEN btrim(t."attachmentUrl") LIKE 'ENC1.%' THEN ${ON_OFFICE_SERVER} ELSE nullif(btrim(t."attachmentUrl"), '') END AS "attachment",
-             ${rmRates} AS "rawMaterials",
+             ${rmRates} AS "rawMaterials", t."aluminiumPrice" AS "aluminiumRate", t."copperTapePrice" AS "copperRate",
              -- parallel run (15-Dec-26): app docket (ENQ-<n>-<fy>-A) and Smartsheet docket of the same enquiry, shown on both rows
              CASE e.master WHEN 'dashboard' THEN 'App' ELSE 'Smartsheet' END AS "createdIn",
              -- no quotation no. = not quoted yet; no costing = not costed yet (Puja, 15-Dec-26)
@@ -218,38 +264,53 @@ export const TENDER_TABLES = {
                      || CASE WHEN a.actor ILIKE '%(WhatsApp follow-up)%' THEN ' (WA)' ELSE '' END, '') FROM audit_log a
                WHERE a.table_name = 'SmartsheetTender' AND a.pk = e.docket_no AND a.changes ? 'status' ORDER BY a.at DESC, a.id DESC LIMIT 1) AS "statusUpdated",
              (SELECT g.suggestion FROM status_suggestion g WHERE g.docket_no = e.docket_no ORDER BY g.id DESC LIMIT 1) AS "nextStep",
-             il."qtys" AS "lineQty", il.std_lengths AS "lineStdLength", il.prices AS "linePrice",
+             il."qtys" AS "lineQty", il.std_lengths AS "lineStdLength", lp.prices AS "linePrice",
              array_to_string(coalesce(il.party_items, ARRAY[]::text[]), '; ') AS "linePartyItem", coalesce(il.party_items, ARRAY[]::text[]) AS "linePartyItemArr",
              array_to_string(coalesce(il.erp_items, ARRAY[]::text[]), '; ') AS "lineErpItem", coalesce(il.erp_items, ARRAY[]::text[]) AS "lineErpItemArr",
              array_to_string(coalesce(il.offer_bases, ARRAY[]::text[]), '; ') AS "lineOfferBasis", coalesce(il.offer_bases, ARRAY[]::text[]) AS "lineOfferBasisArr",
              array_to_string(coalesce(il.gtp_req, ARRAY[]::text[]), '; ') AS "lineGtp", coalesce(il.gtp_req, ARRAY[]::text[]) AS "lineGtpArr",
              array_to_string(coalesce(il.csd_req, ARRAY[]::text[]), '; ') AS "lineCsd", coalesce(il.csd_req, ARRAY[]::text[]) AS "lineCsdArr",
              array_to_string(coalesce(il.dd_req, ARRAY[]::text[]), '; ') AS "lineDd", coalesce(il.dd_req, ARRAY[]::text[]) AS "lineDdArr",
+             -- beside each AI document (user, 16-Dec-26): whether the docket has the real one, and the comparison
+             ${Prisma.raw(realGtpWord("ig.docket_no IS NOT NULL"))} AS "realGtp", ig.need AS "gtpItems", ig.pre AS "gtpItemsPre", ig.ready AS "gtpItemsReady", ${Prisma.raw(DOC_STATES.compareGtp)} AS "compareGtp",
+             ${Prisma.raw(DOC_STATES.csdDims)} AS "csdDims", ${Prisma.raw(DOC_STATES.csdDims)} AS "csdPlain", ${Prisma.raw(DOC_STATES.realCsd)} AS "realCsd", ${Prisma.raw(DOC_STATES.compareCsd)} AS "compareCsd",
+             ${Prisma.raw(DOC_STATES.realDd)} AS "realDd", ${Prisma.raw(DOC_STATES.compareDd)} AS "compareDd",
+             coalesce(rg.files, rt.files) AS "realGtpFiles", rc.files AS "realCsdFiles", rd.files AS "realDdFiles", ra.files AS "attachmentFiles",
+             dg.record_id AS "autoGtpRecord", dg.status AS "autoGtpStatus", dg.message AS "autoGtpMessage",
              coalesce(nullif(btrim(e.smartsheet_docket_no), ''),
                (SELECT a.docket_no FROM enquiry a WHERE a.smartsheet_docket_no = btrim(e.docket_no) AND a.deleted_at IS NULL LIMIT 1)) AS "parallelDocket",
              -- costing comparison (Puja, 15-Dec-26): the AI sheet, the costing team's sheet ("Cost" upload) and the differences with reasons
              (SELECT '/api/costing-run/' || r.id || '/sheet' FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCosting",
              (SELECT 'Rev ' || r.revision || ', ' || to_char(r.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY') FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCostingNote",
-             -- Why a docket has no AI costing (Puja, 15-Dec-26): the last pending run's reason, else not run yet.
-             CASE WHEN EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no) THEN 'Costed'
-                  ELSE coalesce((SELECT 'Not costed: ' || l.note FROM pending_run_log l WHERE l.docket_no = e.docket_no AND l.outcome = 'NOT COSTED'),
-                                'Waiting for the automatic costing') END AS "aiCostingStatus",
-             (SELECT btrim(u.data->>'Upload Costing Sheet') FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost'
-               AND upper(btrim(u.data->>'ENQ Docket No')) = upper(btrim(e.docket_no)) AND btrim(coalesce(u.data->>'Upload Costing Sheet', '')) <> '' ORDER BY u.row_no DESC LIMIT 1) AS "teamCosting",
-             (SELECT u.data->>'Timestamp' FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost'
-               AND upper(btrim(u.data->>'ENQ Docket No')) = upper(btrim(e.docket_no)) AND btrim(coalesce(u.data->>'Upload Costing Sheet', '')) <> '' ORDER BY u.row_no DESC LIMIT 1) AS "teamCostingNote",
+             tc.link AS "teamCosting", tc.at AS "teamCostingNote",
              cc.summary AS "costingDiff",
-             CASE WHEN cc.status = 'error' THEN 'Not read' WHEN cc.max_diff_pct IS NULL THEN NULL WHEN abs(cc.max_diff_pct) <= 0.005 THEN 'Within 0.5%'
-                  WHEN abs(cc.max_diff_pct) <= 0.03 THEN 'Within 3%' ELSE 'Over 3%' END AS "costingGap"
+             ${Prisma.raw(GAP_WORD)} AS "costingGap"
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
       LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
+      -- each read once and joined: looked up per docket, their filters took 30 to 60 s (user, 16-Dec-26)
+      LEFT JOIN (SELECT DISTINCT ON (upper(btrim(u.data->>'ENQ Docket No'))) upper(btrim(u.data->>'ENQ Docket No')) AS docket, btrim(u.data->>'Upload Costing Sheet') AS link, u.data->>'Timestamp' AS at
+                   FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost' AND btrim(coalesce(u.data->>'Upload Costing Sheet', '')) <> ''
+                  ORDER BY upper(btrim(u.data->>'ENQ Docket No')), u.row_no DESC) tc ON tc.docket = upper(btrim(e.docket_no))
+      LEFT JOIN (SELECT i.docket_no, string_agg(coalesce(trim(to_char(p.price_ex_gst, 'FM99999999990.00')), '-'), '; ' ORDER BY i.id) AS prices
+                   FROM enquiry_item i LEFT JOIN (SELECT DISTINCT ON (c.item_id) c.item_id, c.price_ex_gst FROM item_costing c JOIN costing_run r ON r.id = c.run_id
+                                                   ORDER BY c.item_id, r.revision DESC, c.id DESC) p ON p.item_id = i.id
+                  WHERE i.deleted_at IS NULL GROUP BY 1) lp ON lp.docket_no = e.docket_no
+      LEFT JOIN ${Prisma.raw(GTP_FILES)} rg ON rg.docket_no = e.docket_no
+      LEFT JOIN ${Prisma.raw(GTP_FILES)} rt ON rt.docket_no = e.smartsheet_docket_no
+      LEFT JOIN ${Prisma.raw(filesOf(CSD_FILE))} rc ON rc.docket_no = e.docket_no
+      LEFT JOIN ${Prisma.raw(filesOf(DD_FILE))} rd ON rd.docket_no = e.docket_no
+      LEFT JOIN ${Prisma.raw(filesOf("."))} ra ON ra.docket_no = e.docket_no
+      LEFT JOIN ${Prisma.raw(ITEM_GTPS)} ig ON ig.docket_no = e.docket_no
+      -- the docket's newest GTP request and how its run ended (the same words as tq-item-docs)
+      LEFT JOIN (SELECT DISTINCT ON (x.docket_no) x.docket_no, x.gtp_record_id AS record_id, r."message" AS message,
+                        CASE WHEN x.status <> 'GENERATING' THEN x.status WHEN r."status" = 'done' THEN 'GENERATED' WHEN r."status" = 'failed' THEN 'FAILED' ELSE 'GENERATING' END AS status
+                   FROM item_document x LEFT JOIN gtp_auto_run r ON r."id" = x.gtp_run_id WHERE x.kind = 'GTP' ORDER BY x.docket_no, x.id DESC) dg ON dg.docket_no = e.docket_no
       LEFT JOIN LATERAL (
         SELECT string_agg(coalesce(nullif(btrim(i.propose_erp_item), ''), nullif(btrim(i.party_item_name), ''), '-'), '; ' ORDER BY i.id) AS "items",
                string_agg(coalesce(trim(to_char(i.qty, 'FM999999990.###')) || coalesce(' ' || nullif(btrim(i.unit), ''), ''), '-'), '; ' ORDER BY i.id) AS "qtys",
                -- the nested lines' fields, one array per field, so the list filters dockets by any of their lines (Puja, 15-Dec-26)
                string_agg(coalesce(nullif(btrim(i.std_length::text), ''), '-'), '; ' ORDER BY i.id) AS std_lengths,
                string_agg(coalesce(trim(to_char(i.pv_ceiling_pct * 100, 'FM9990.##')), '-'), '; ' ORDER BY i.id) FILTER (WHERE i.pv_ceiling_pct IS NOT NULL) AS ceilings,
-               string_agg(coalesce(trim(to_char((SELECT c.price_ex_gst FROM item_costing c JOIN costing_run r ON r.id = c.run_id WHERE c.item_id = i.id ORDER BY r.revision DESC, c.id DESC LIMIT 1), 'FM99999999990.00')), '-'), '; ' ORDER BY i.id) AS prices,
                array_remove(array_agg(DISTINCT nullif(btrim(i.party_item_name), '')), NULL) AS party_items,
                array_remove(array_agg(DISTINCT nullif(btrim(i.propose_erp_item), '')), NULL) AS erp_items,
                array_remove(array_agg(DISTINCT coalesce(i.offer_basis, CASE WHEN e.price_basis ~* '(variation|variable|(^|[^a-z])pv([^a-z]|$))' THEN 'VARIABLE' WHEN e.price_basis ~* 'firm' THEN 'FIRM' END)), NULL) AS offer_bases,
@@ -263,7 +324,10 @@ export const TENDER_TABLES = {
       WHERE e.deleted_at IS NULL) t`,
     columns: [
       // Docket number and enquiry date in one column (Puja, 15-Dec-26): the date small under the docket (and its parallel docket).
-      text("docketNumber", "Docket Number / Enquiry Date", { copy: true, note: "enquiryDateShort", rangeOf: "enquiryDate" }),
+      text("docketNumber", "Docket Number / Enquiry Date", { copy: true, wrap: true, width: 200, note: "enquiryDateShort", rangeOf: "enquiryDate" }),
+      // beside the docket (user, 16-Dec-26)
+      text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
+      text("contactNo", "Contact No", { editText: true }),
       { key: "enquiryDate", label: "Enquiry Date", kind: "day", hidden: true }, { key: "enquiryDateShort", label: "Enquiry date", kind: "text", hidden: true }, { key: "quotationDateShort", label: "Quotation date", kind: "text", hidden: true },
       text("partyName", "Party Name", { copy: true }),
       text("stage", "Stage", { tones: { Quoted: "good", "Costed, not quoted": "accent", "Not costed": "warning" } }),
@@ -276,34 +340,38 @@ export const TENDER_TABLES = {
       text("allocatedTo", "Allocated To", { edit: [], array: true }),
       text("status", "Status", { editText: "multiline", note: "statusUpdated" }), // last update, short, under the comment (Puja, 15-Dec-26)
       text("nextStep", "Next step (AI)"),
-      text("contactNo", "Contact No", { editText: true }),
       text("reverseAuction", "Reverse Auction", { edit: ["yes", "no", CLEAR_EDIT] }),
-      text("tenderPurchase", "Tender / Purchase / Budgetary / Laser Tender", { edit: ["Laser Tender", "Purchase", "Tender", "Budgetary", CLEAR_EDIT] }),
+      text("tenderPurchase", "Tender / Purchase / Budgetary / Laser Tender", { edit: ["Laser Tender", "Purchase", "Tender", "Budgetary", CLEAR_EDIT], note: "typeNote" }),
+      { key: "typeSource", label: "Type filled by", kind: "text", hidden: true }, { key: "typeNote", label: "Type note", kind: "text", hidden: true },
       // Each item line's own fields, as columns (Puja, 15-Dec-26): the docket row shows all its lines' values (a value common to all
       // lines once); opened, each line is its own row in these columns. A filter here finds every docket with a line that matches.
       // No PV columns here (Puja, 15-Dec-26): a variable docket shows its lines' PV terms in its opened panel; a firm one shows none.
       text("linePartyItem", "Party item", { array: true, wrap: true }),
       text("lineQty", "Qty"),
       text("lineErpItem", "ERP item (proposed)", { array: true, wrap: true }),
+      { key: "aluminiumRate", label: "Aluminium (Rs/kg)", kind: "number", hidden: true }, { key: "copperRate", label: "Copper (Rs/kg)", kind: "number", hidden: true },
+      // laser-tender app/page.tsx:1501-1545: aluminium and copper rate, min and max, in this column's filter (user, 16-Dec-26)
+      text("rawMaterials", "Raw materials / rate (Rs/kg)", { wrap: true, ranges: [{ key: "aluminiumRate", label: "Aluminium (Rs/kg)" }, { key: "copperRate", label: "Copper (Rs/kg)" }] }), text("cvaValue", "CVA value", { wrap: true }),
       text("lineStdLength", "Std length (m)"),
       text("lineOfferBasis", "Offer basis", { array: true, tones: { FIRM: "neutral", VARIABLE: "accent" } }),
       text("linePrice", "Draft price ex GST"),
-      text("lineGtp", "GTP", { array: true, wrap: true }),
-      text("lineCsd", "CSD", { array: true, wrap: true }),
-      text("lineDd", "Drum drawing", { array: true, wrap: true }),
-      text("aiCosting", "AI costing sheet", { link: true, note: "aiCostingNote" }),
-      text("aiCostingStatus", "AI costing status", { wrap: true }),
-      text("teamCosting", "Costing team sheet (Cost)", { link: true, note: "teamCostingNote" }),
-      text("costingGap", "Costing gap", { tones: { "Within 0.5%": "good", "Within 3%": "accent", "Over 3%": "warning", "Not read": "neutral" } }),
-      text("costingDiff", "Costing differences and reasons", { wrap: true }),
+      // Each document is one column; its header's dropdown opens Auto, Real and Compare (user, 16-Dec-26).
+      { key: "realGtpFiles", label: "Real GTP files", kind: "text", hidden: true }, { key: "realCsdFiles", label: "Real CSD files", kind: "text", hidden: true }, { key: "realDdFiles", label: "Real drum drawing files", kind: "text", hidden: true }, { key: "attachmentFiles", label: "Attached files", kind: "text", hidden: true },
+      { key: "gtpItems", label: "Items that need a GTP", kind: "number", hidden: true }, { key: "gtpItemsPre", label: "Items with a pre-approved GTP", kind: "number", hidden: true }, { key: "gtpItemsReady", label: "Items ready to compare", kind: "number", hidden: true },
+      { key: "autoGtpRecord", label: "AUTO GTP record", kind: "text", hidden: true }, { key: "autoGtpStatus", label: "AUTO GTP status", kind: "text", hidden: true }, { key: "autoGtpMessage", label: "AUTO GTP message", kind: "text", hidden: true },
+      text("lineGtp", "Auto GTP", { array: true, wrap: true, group: "GTP" }), text("realGtp", "Real GTP", { wrap: true, group: "GTP" }), text("compareGtp", "Compare GTP", { wrap: true, group: "GTP" }),
+      text("lineCsd", "Auto CSD", { array: true, wrap: true, group: "CSD" }), text("csdDims", "CSD with dimensions", { wrap: true, group: "CSD" }), text("csdPlain", "CSD without dimensions", { wrap: true, group: "CSD" }), text("realCsd", "Real CSD", { wrap: true, group: "CSD" }), text("compareCsd", "Compare CSD", { wrap: true, group: "CSD" }),
+      text("lineDd", "Auto drum drawing", { array: true, wrap: true, group: "Drum drawing" }), text("realDd", "Real drum drawing", { wrap: true, group: "Drum drawing" }), text("compareDd", "Compare drum drawing", { wrap: true, group: "Drum drawing" }),
+      text("aiCosting", "Auto costing", { link: true, note: "aiCostingNote", group: "Costing" }),
+      text("teamCosting", "Real costing", { link: true, note: "teamCostingNote", group: "Costing" }),
+      text("costingGap", "Compare costing", { wrap: true, note: "costingDiff", group: "Costing", tones: { "Within 0.5%": "good", "Within 3%": "accent", "Over 3%": "warning", "Not read": "neutral", "No price to compare": "neutral" } }),
+      { key: "costingDiff", label: "Costing differences and reasons", kind: "text", hidden: true },
       { key: "aiCostingNote", label: "AI costing revision", kind: "text", hidden: true }, { key: "teamCostingNote", label: "Team sheet uploaded", kind: "text", hidden: true },
-      text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
       text("emailId", "Email Id", { editText: true }),
       text("emailSubjectLine", "Email Subject Line", { editText: true }),
-      // Item lines, attachments, price basis, RM rates and costing are shown nested under each docket (Puja, 15-Dec-26), not as columns.
+      // Item lines are nested under each docket (Puja, 15-Dec-26); its attachments open from the paperclip at its number (user, 16-Dec-26).
       { key: "itemName", label: "Item Name", kind: "text", hidden: true }, { key: "tenderQty", label: "Tender Qty", kind: "text", hidden: true },
       { key: "attachment", label: "Attachment", kind: "text", hidden: true }, { key: "priceBasis", label: "Price Basis", kind: "text", hidden: true },
-      { key: "rawMaterials", label: "Raw Materials / Rate (₹/kg)", kind: "text", hidden: true }, { key: "cvaValue", label: "CVA Value", kind: "text", hidden: true },
       { key: "notCostedWhy", label: "Why not costed", kind: "text", hidden: true }, { key: "statusUpdated", label: "Status updated", kind: "text", hidden: true }, { key: "createdIn", label: "Created in", kind: "text", hidden: true },
       { key: "parallelDocket", label: "Parallel docket (App / Smartsheet)", kind: "text", hidden: true }, // shown under the docket number (Puja, 15-Dec-26)
     ],
@@ -401,6 +469,29 @@ export const TENDER_TABLES = {
     tiebreak: Prisma.sql`"id" DESC`,
   }),
   // Status history of a docket (every save is in audit_log) with the AI next steps (Puja, 15-Dec-26): shown in the nested part.
+  // The Compare window of a docket's costing (app/enquiry/_costing-compare.tsx; user, 16-Dec-26): one row per reason of each item line,
+  // from the docket's stored comparison (lib/tender/costing-compare.ts). `scope.key` is the docket.
+  "tq-costing-diff": def({
+    name: "tq-costing-diff",
+    title: "Auto costing against real costing",
+    source: ({ key }) => Prisma.sql`(
+      SELECT i.ord::int * 1000 + coalesce(w.ord, 0)::int AS "n", i.val->>'itCode' AS "line", concat_ws(' - ', nullif(i.val->>'itemCode', ''), nullif(i.val->>'erpName', '')) AS "item",
+             (i.val->>'ai')::float8 AS "auto", (i.val->>'team')::float8 AS "real", round((i.val->>'diffPct')::numeric * 100, 2)::float8 AS "gap", w.what AS "what", w.rs AS "effect"
+        FROM costing_compare c CROSS JOIN LATERAL jsonb_array_elements(coalesce(c.detail->'items', '[]'::jsonb)) WITH ORDINALITY i(val, ord)
+        CROSS JOIN LATERAL (
+          SELECT 0 AS ord, coalesce(i.val->>'note', 'No difference in rates, weights or percentages') AS what, NULL::float8 AS rs
+           WHERE i.val->>'note' IS NOT NULL OR coalesce(jsonb_array_length(i.val->'reasons'), 0) = 0
+          UNION ALL SELECT x.ord, x.r->>'what', (x.r->>'rsPerKm')::float8 FROM jsonb_array_elements(coalesce(i.val->'reasons', '[]'::jsonb)) WITH ORDINALITY x(r, ord)) w
+       WHERE btrim(c.docket_no) = ${key ?? ""}) t`,
+    columns: [
+      text("line", "Line"), text("item", "Item", { wrap: true, width: 260 }), num("auto", "Auto price (Rs/km)"), num("real", "Real price (Rs/km)"), num("gap", "Gap (%)"),
+      text("what", "Why (auto vs real)", { wrap: true, width: 360 }), num("effect", "Effect (Rs/km)"), hidden("n"),
+    ],
+    defaultOrder: Prisma.sql`"n" ASC`,
+    defaultSort: null,
+    defaultSize: 100,
+    tiebreak: Prisma.sql`"n" ASC`,
+  }),
   "tq-status-history": def({
     name: "tq-status-history",
     title: "Status history",
@@ -525,9 +616,7 @@ export const TENDER_TABLES = {
                  WHEN upper(btrim(p.data->>'Item Name')) = upper(btrim(split_part(i.propose_erp_item, '@', 1))) THEN 2
                  END AS tier) m
             WHERE p.sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(p.data->>'GTP ATTACHMENT'), '') IS NOT NULL AND m.tier IS NOT NULL
-              AND (${Prisma.raw(UTIL_KEY("p.data->>'Utility'"))} = ${Prisma.raw(UTIL_KEY("e.utility"))}
-                   OR upper(btrim(p.data->>'Utility')) = upper(substring(e.utility FROM '\\(([^)]+)\\)'))
-                   OR upper(substring(p.data->>'Utility' FROM '\\(([^)]+)\\)')) = upper(coalesce(substring(e.utility FROM '\\(([^)]+)\\)'), btrim(e.utility))))
+              AND ${Prisma.raw(sameUtility("p.data->>'Utility'", "e.utility"))}
             ORDER BY m.tier, p.row_no DESC LIMIT 1) pre ON true
        WHERE i.deleted_at IS NULL) t`,
     columns: [hidden("id"), text("docket", "Docket", { copy: true, href: DOCKET }), text("party", "Party"), text("partyItemName", "Party item name", { wrap: true }), text("appItem", "ERP item"),

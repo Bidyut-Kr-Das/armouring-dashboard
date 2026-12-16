@@ -33,7 +33,11 @@ export async function processPending(db: Db, opts: { today: string; budgetMs?: n
   const dockets = (await db.query(`SELECT e.docket_no, e.master FROM enquiry e
       WHERE ${WHERE}
         AND NOT EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no AND (NOT $2 OR (r.created_at AT TIME ZONE 'Asia/Kolkata')::date >= $5::date)
-                          AND ($6::date IS NULL OR (r.created_at AT TIME ZONE 'Asia/Kolkata')::date >= $6::date))
+                          AND ($6::date IS NULL OR (r.created_at AT TIME ZONE 'Asia/Kolkata')::date >= $6::date)
+                          -- costed before freight was worked out (16-Dec-26) though a line has its delivery PIN: costed once more
+                          AND NOT (r.revision = (SELECT max(x.revision) FROM costing_run x WHERE x.docket_no = e.docket_no)
+                            AND EXISTS (SELECT 1 FROM enquiry_item i WHERE i.docket_no = e.docket_no AND i.deleted_at IS NULL AND replace(i.destination_pin_code, ' ', '') ~ '[0-9]{6}')
+                            AND EXISTS (SELECT 1 FROM item_costing c WHERE c.run_id = r.id AND c.breakdown->>'warnings' LIKE '%OPEN_QUESTIONS Q10%')))
         -- a docket waits a day only for missing data (no lines, no ERP item); a failure of the app itself is retried at once
         AND NOT EXISTS (SELECT 1 FROM pending_run_log l WHERE l.docket_no = e.docket_no AND l.outcome = 'NOT COSTED' AND l.note ~ '^no (item lines|ERP item)' AND l.run_at > now() - interval '1 day')
         AND ($3::text[] IS NULL OR lower(btrim(e.enquiry_category)) = ANY ($3::text[]))

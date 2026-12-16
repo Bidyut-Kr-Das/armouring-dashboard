@@ -11,7 +11,7 @@ export function fileNameOf(cd: string | null, fallback: string) {
 }
 
 /** Downloads a generated file (card PDF / ZIP): disabled while the server makes it, so it cannot be pressed again; saved under the server's file name. */
-export function DownloadButton({ href, name, children, variant = "secondary", link }: { href: string; name: string; children: React.ReactNode; variant?: ButtonVariant; link?: boolean }) {
+export function DownloadButton({ href, name, children, variant = "secondary", link, className }: { /** The link's look in place of plain underlined text. */ className?: string; href: string; name: string; children: React.ReactNode; variant?: ButtonVariant; link?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const go = async () => {
@@ -34,7 +34,7 @@ export function DownloadButton({ href, name, children, variant = "secondary", li
   return (
     <span className="inline-flex items-center gap-2">
       {link ? (
-        <button type="button" className="text-label text-accent underline disabled:opacity-50" disabled={busy} aria-busy={busy} onClick={go}>
+        <button type="button" className={className ? `${className} disabled:opacity-50` : "text-label text-accent underline disabled:opacity-50"} disabled={busy} aria-busy={busy} onClick={go}>
           {busy ? "Making…" : children}
         </button>
       ) : (

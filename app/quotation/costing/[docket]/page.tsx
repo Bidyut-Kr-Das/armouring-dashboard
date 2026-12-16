@@ -5,12 +5,15 @@ import { ServerTable } from "@/components/table/server-table";
 import { Panel } from "@/components/ui/panel";
 import { buttonClass } from "@/components/ui/button";
 import { CostingInputsForm, ProfitLimitsForm, RunDraftButton, type CostingInputItem } from "@/components/tender/costing-forms";
+import { RevisedOffer } from "@/components/tender/revised-offer";
 import { can } from "@/lib/access/roles";
-import { DownloadButton } from "@/components/ui/download";
 import { db } from "@/lib/db";
 import { prismaDb } from "@/lib/tender/costing/prisma-db";
 import { DESIGN_RATE_TAB, DRAFT_BANNER, priceListLayers, readTypedInputs, type Db } from "@/lib/tender/costing/run";
 import { readBands } from "@/lib/tender/costing/profit-band";
+import { todayIst } from "@/lib/tender/logistics-data";
+import { readRules } from "@/lib/tender/price-move";
+import { offerView } from "@/lib/tender/target-offer";
 import { requireFlowUser } from "../../../flow/_auth";
 import { FlowFrame } from "../../../flow/_frame";
 
@@ -41,10 +44,11 @@ export default async function CostingPage({ params }: { params: Promise<{ docket
   if (!can(user, "view.costing")) notFound();
   const isAdmin = can(user, "edit.settings");
   const d = prismaDb(db);
-  const [runs, bands, inputs] = await Promise.all([
+  const [runs, bands, inputs, offer] = await Promise.all([
     d.query("SELECT id::text, revision FROM costing_run WHERE docket_no = $1 ORDER BY revision DESC", [docket]).then((r) => r.rows as { id: string; revision: number }[]),
     readBands(d),
     isAdmin ? costingInputs(d, docket) : null,
+    isAdmin ? readRules(db).then((r) => offerView(d, docket, todayIst(), r.cc)) : null,
   ]);
   const table = (name: "tq-costing-runs" | "tq-costing-items" | "tq-costing-notes" | "tq-costing-rm") =>
     <ServerTable name={name} machineCode="FLOW" plant="kgp" scopeKey={docket} />;
@@ -56,10 +60,14 @@ export default async function CostingPage({ params }: { params: Promise<{ docket
         actions={isAdmin ? <RunDraftButton docket={docket} /> : undefined}>
         <p role="alert" className="rounded-control border border-critical bg-critical-bg px-4 py-3 text-body font-semibold text-critical">{DRAFT_BANNER}</p>
         {runs.length === 0 && <p className="text-body text-ink-2">No costing run for this docket yet.</p>}
-        <Panel title="Revisions" subtitle="Newest first. Excel: the costing template layout with live formulas, plus the warnings and RM detail."
+        {isAdmin && (
+          <Panel title="Revised offer" subtitle="The costing team's sheet with only the RM rates revised to today's: same weights, drum and percentages. The mail goes to the party only when you approve it.">
+            <RevisedOffer docket={docket} offer={offer} />
+          </Panel>
+        )}
+        <Panel title="Revisions" subtitle="Newest first. Each revision opens as a Google Sheet in the costing team format."
           aside={runs.flatMap((r) => [
-            <a key={r.id} className={buttonClass("secondary")} href={`/api/costing-run/${r.id}/xlsx`} download>Excel rev {r.revision}</a>,
-            <DownloadButton key={`${r.id}-pdf`} href={`/api/costing-run/${r.id}/pdf`} name="AI costing.pdf">PDF rev {r.revision}</DownloadButton>,
+            <a key={r.id} className={buttonClass("secondary")} href={`/api/costing-run/${r.id}/sheet`} target="_blank" rel="noopener noreferrer">Sheet rev {r.revision}</a>,
           ])}>
           {table("tq-costing-runs")}
         </Panel>

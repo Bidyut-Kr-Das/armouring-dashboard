@@ -30,7 +30,7 @@
 # One table per page (hard rule, user 15-Dec-26)
 
 - A page shows at most ONE data table. Never stack tables on top of each other.
-- The table fills the rest of the page (down to the window's bottom), never under 320 px (`MIN_HEIGHT` in
+- The table fills the rest of the page (down to the window's bottom), and the page itself does not scroll (user, 16-Dec-26); never under 160 px (`MIN_HEIGHT` in
   components/table/data-table.tsx); its rows scroll inside it, not the page.
 - More tables needed → split them into inner tabs on the page (the page's tab row, below the sidebar level), one table per tab;
   text, drawings and source notes go in an Overview tab. Example: `app/[plant]/khg-unit/[section]/page.tsx` (`InnerTabs`, `?tab=`).

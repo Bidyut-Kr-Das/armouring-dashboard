@@ -1,9 +1,11 @@
 // AI costing vs the costing team's sheet, per docket (Puja, 15-Dec-26): the AI sheet = the latest costing_run, the team's = the
-// newest "Upload Costing Sheet" link of the "Cost" form (sheet_snapshot COST_UPLOAD). Last month only. Result in costing_compare.
+// newest "Upload Costing Sheet" link of the "Cost" form (sheet_snapshot COST_UPLOAD). The jobs take the last month; a click on one
+// docket (app/api/enquiry/costing-compare) takes that docket, of any age (user, 16-Dec-26). Result in costing_compare.
 import { google } from "googleapis";
 import type { Db } from "./sql.ts";
 import { parseTeamSheet } from "./costing/team-sheet.ts";
 import { compareCosting, type AiItem } from "./costing/compare.ts";
+import { DOC_STATES } from "../tables/defs-tender.ts";
 
 export type Download = (fileId: string) => Promise<Buffer>;
 
@@ -52,7 +54,19 @@ export async function aiItems(db: Db, runId: number | string): Promise<AiItem[]>
 
 export interface CompareRun { compared: number; errors: { docket: string; error: string }[]; skipped: number }
 
-export async function compareCostings(db: Db, opts: { today: string; days?: number; limit?: number; download?: Download; force?: boolean }): Promise<CompareRun> {
+/** A docket's stored comparison, as the Compare window shows it; its differences are the shared table "tq-costing-diff". `stale`: a newer AI revision or team sheet. */
+export type CostingCompareInfo = { status: "ok" | "error"; gap: string; summary: string; at: string; stale: boolean; tab: string | null; baseDate: string | null };
+export async function costingCompareInfo(db: Db, docket: string): Promise<CostingCompareInfo | null> {
+  return ((await db.query(
+    `SELECT c.status, ${DOC_STATES.gap} AS gap, coalesce(c.summary, '') AS summary, to_char(c.compared_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at, c.detail->>'tab' AS tab, c.detail->>'teamBaseDate' AS "baseDate",
+            (c.ai_run_id IS DISTINCT FROM (SELECT r.id FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1)
+             OR c.team_link IS DISTINCT FROM (SELECT btrim(u.data->>'Upload Costing Sheet') FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost'
+                  AND upper(btrim(u.data->>'ENQ Docket No')) = upper(btrim(e.docket_no)) AND btrim(coalesce(u.data->>'Upload Costing Sheet', '')) <> '' ORDER BY u.row_no DESC LIMIT 1)) AS stale
+       FROM enquiry e JOIN costing_compare c ON c.docket_no = e.docket_no WHERE btrim(e.docket_no) = $1 AND e.deleted_at IS NULL`, [docket])).rows[0] as CostingCompareInfo | undefined) ?? null;
+}
+
+/** `docket`: only this one, whatever its age and even when compared already. */
+export async function compareCostings(db: Db, opts: { today: string; docket?: string; days?: number; limit?: number; download?: Download; force?: boolean }): Promise<CompareRun> {
   const download = opts.download ?? driveDownload;
   const todo = (await db.query(
     `WITH team AS (
@@ -64,9 +78,9 @@ export async function compareCostings(db: Db, opts: { today: string; days?: numb
      SELECT e.docket_no, ai.id::text AS run_id, team.link
        FROM enquiry e JOIN ai ON ai.docket_no = e.docket_no JOIN team ON team.docket = upper(btrim(e.docket_no))
        LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
-      WHERE e.deleted_at IS NULL AND e.enquiry_date >= $1::date - $2::int
+      WHERE e.deleted_at IS NULL AND ($5::text IS NULL OR btrim(e.docket_no) = $5) AND ($5::text IS NOT NULL OR e.enquiry_date >= $1::date - $2::int)
         AND ($3 OR cc.docket_no IS NULL OR cc.status = 'error' OR cc.compared_at < now() - interval '30 minutes' OR cc.ai_run_id IS DISTINCT FROM ai.id OR cc.team_link IS DISTINCT FROM team.link)
-      ORDER BY e.enquiry_date DESC LIMIT $4`, [opts.today, opts.days ?? 30, !!opts.force, opts.limit ?? 200])).rows;
+      ORDER BY e.enquiry_date DESC LIMIT $4`, [opts.today, opts.days ?? 30, !!opts.force || !!opts.docket, opts.limit ?? 200, opts.docket ?? null])).rows;
   const out: CompareRun = { compared: 0, errors: [], skipped: 0 };
   for (const t of todo) {
     const save = (status: "ok" | "error", summary: string, maxDiff: number | null, detail: object) => db.query(

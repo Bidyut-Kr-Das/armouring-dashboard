@@ -2,15 +2,17 @@ import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
 import { followupMessages, toWhatsAppNumber } from "@/lib/tender/allocation-reminder";
 import { updateField } from "@/lib/tender/enquiry-edit";
-import { followupClient, readReplies, runFollowups } from "@/lib/tender/followup";
+import { escalateTo, followupClient, readReplies, runFollowups } from "@/lib/tender/followup";
 import { readReplyQueue, withNotifier } from "@/lib/tender/notify";
 import { prismaDb } from "@/lib/tender/sql";
+import { runTargetOffers } from "@/lib/tender/target-offer";
 import { jobAuthorized as authorized } from "@/lib/tender/sync/job-auth";
 
 // Enquiry follow-up on WhatsApp (user, 15-Dec-26; replaces laser-tender app/api/scheduler/allocation-reminder), for the office
 // scheduler with Authorization: Bearer JOB_SECRET, every 20 minutes 10 am to 7 pm. Each allocated person is asked about ONE enquiry
 // whose Status is empty, Purchase first, and replies on WhatsApp: each run first reads the replies from Evolution's RabbitMQ queue (readReplies). The same docket goes again 20 minutes
-// after the first send if no answer came; 20 minutes after that second send with no answer the manager is told once (lib/tender/followup.ts).
+// after the first send if no answer came; 20 minutes after that second send with no answer the manager is told once,
+// and the same message goes on every 20 minutes marked "escalated to your manager" until answered (lib/tender/followup.ts).
 //   GET  /api/jobs/enquiry-followup   the asks as they stand – nothing is sent or written.
 //   POST /api/jobs/enquiry-followup   sends what is due through RabbitMQ (RABBITMQ_URL) to the notification-service.
 //        ?only=NAME      just that person;   ?only=NAME&to=9198...   that person's message to another number (a test).
@@ -51,9 +53,14 @@ export async function POST(req: Request) {
     });
     if ("answered" in replies && replies.answered.length) changedOutside();
     const run = await withNotifier((publish) => runFollowups({ db: sql, publish, save }, opt));
+    // Target prices the parties asked for (Puja, 16-Dec-26): its failure never fails the follow-ups. Not in a one-person or test run.
+    const targets = opt.only ? null : await withNotifier((publish) => runTargetOffers({ db: sql, publish, client: followupClient, manager: escalateTo() })).catch((e) => {
+      console.error("[TargetOffer]", e);
+      return { error: e instanceof Error ? e.message : String(e) };
+    });
     console.log(`[EnquiryFollowup] ${run.sent.length} sent, ${run.waiting.length} waiting, ${run.escalated.length} escalated, ${run.failed.length} failed, no phone: ${run.noPhone.join(", ") || "-"}`);
     // People without a phone are listed in noPhone; that alone does not fail the run (as laser-tender).
-    return Response.json({ ok: run.failed.length === 0, replies, ...run }, { status: run.failed.length ? 502 : 200 });
+    return Response.json({ ok: run.failed.length === 0, replies, targets, ...run }, { status: run.failed.length ? 502 : 200 });
   } catch (e) {
     console.error("[EnquiryFollowup]", e);
     return failed(e);
