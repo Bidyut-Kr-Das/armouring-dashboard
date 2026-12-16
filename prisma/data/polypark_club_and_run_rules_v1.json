@@ -1,7 +1,7 @@
 {
   "ruleset": "Poly Park Club & Run",
-  "version": "1.1",
-  "date": "2026-12-15",
+  "version": "1.2",
+  "date": "2026-12-16",
   "approved_by": "Deepak Goel (MD)",
   "sheet": {
     "name": "Poly Park Production Lots – Club & Run Together (Draft, KGP rules)"
@@ -46,7 +46,7 @@
     "to_confirm": "a value written 'to confirm by MD' is not yet decided - do not invent a number",
     "condition": "null in this set: the rule is checked from rule_text and values"
   },
-  "rule_count": 45,
+  "rule_count": 50,
   "rules": [
     {
       "rule_id": "PCR-A-01",
@@ -414,7 +414,8 @@
       "message_on_fail": "LT is clubbed only on the same armour wire or strip size.",
       "override_by": null,
       "source_date": "2026-12-08",
-      "active": true
+      "active": false,
+      "replaced_by": "PCR-L-01 (MD 15-Dec-26 / 16-Dec-26)"
     },
     {
       "rule_id": "PCR-F-02",
@@ -428,7 +429,8 @@
       "message_on_fail": null,
       "override_by": null,
       "source_date": "2026-12-08",
-      "active": true
+      "active": false,
+      "replaced_by": "PCR-L-01 (MD 15-Dec-26 / 16-Dec-26)"
     },
     {
       "rule_id": "PCR-F-03",
@@ -446,7 +448,8 @@
       },
       "override_by": null,
       "source_date": "2026-12-08",
-      "active": true
+      "active": false,
+      "replaced_by": "PCR-L-01 (MD 15-Dec-26 / 16-Dec-26)"
     },
     {
       "rule_id": "PCR-G-01",
@@ -721,7 +724,87 @@
       "override_by": null,
       "source_date": "2026-12-08",
       "active": true
+    },
+    {
+      "rule_id": "PCR-L-01",
+      "section": "LT, covered conductor and AB lots",
+      "title": "HT and LT never in one lot",
+      "rule_text": "HT and LT orders are never in one lot. HT lots follow the HT rules, LT lots the LT rules. Replaces PCR-F-01 to PCR-F-03 (LT clubbed with HT). (MD approved, 16-Dec-26)",
+      "rule_type": "lot_check",
+      "applies_to": "order",
+      "condition": null,
+      "on_fail": "block",
+      "message_on_fail": "HT and LT cannot be in one lot.",
+      "override_by": null,
+      "source_date": "2026-12-16",
+      "active": true
+    },
+    {
+      "rule_id": "PCR-L-02",
+      "section": "LT, covered conductor and AB lots",
+      "title": "LT aluminium armour lot: 200 km",
+      "rule_text": "LT cable with aluminium armour: lots on armour (strip / wire) and armouring machine as for HT; lot limit 200 km. An order over the limit (beyond the 10–20% allowance) is split into equal parts. (MD approved, 16-Dec-26)",
+      "rule_type": "limit",
+      "applies_to": "lot",
+      "condition": null,
+      "on_fail": "block",
+      "message_on_fail": "An LT aluminium armour lot cannot be more than 200 km.",
+      "override_by": null,
+      "source_date": "2026-12-16",
+      "active": true,
+      "values": {
+        "max_lot_km": 200
+      }
+    },
+    {
+      "rule_id": "PCR-L-03",
+      "section": "LT, covered conductor and AB lots",
+      "title": "Covered conductor lot: conductor + kV, 400 km",
+      "rule_text": "Covered conductor lots: same conductor and kV; General and IS apart; lot limit 400 km; lot km = insulation balance. (MD approved, 16-Dec-26)",
+      "rule_type": "limit",
+      "applies_to": "lot",
+      "condition": null,
+      "on_fail": "block",
+      "message_on_fail": "A covered conductor lot holds one conductor and one kV, up to 400 km.",
+      "override_by": null,
+      "source_date": "2026-12-16",
+      "active": true,
+      "values": {
+        "max_lot_km": 400
+      }
+    },
+    {
+      "rule_id": "PCR-L-04",
+      "section": "LT, covered conductor and AB lots",
+      "title": "AB cable lot: item + kV, 200 km",
+      "rule_text": "AB cable lots: same item and kV; small and big ABC apart; General and IS apart; lot limit 200 km. (MD approved, 16-Dec-26)",
+      "rule_type": "limit",
+      "applies_to": "lot",
+      "condition": null,
+      "on_fail": "block",
+      "message_on_fail": "An AB cable lot holds one item and one kV, up to 200 km.",
+      "override_by": null,
+      "source_date": "2026-12-16",
+      "active": true,
+      "values": {
+        "max_lot_km": 200
+      }
+    },
+    {
+      "rule_id": "PCR-L-05",
+      "section": "LT, covered conductor and AB lots",
+      "title": "Conductor not started: no lot (LT, covered, AB)",
+      "rule_text": "For LT, covered conductor and AB cable, an order whose conductor has not started goes into no lot (PCR-D-06 applied as it is). An order with only its last stage left (outer sheath / rewinding) is not put in a lot. (MD approved, 16-Dec-26)",
+      "rule_type": "lot_check",
+      "applies_to": "order",
+      "condition": null,
+      "on_fail": "block",
+      "message_on_fail": "Conductor not started: the order waits outside the lots.",
+      "override_by": null,
+      "source_date": "2026-12-16",
+      "active": true
     }
   ],
-  "changes_1_1": "MD approved, 15-Dec-26: PCR-D-03 = General / IS from the SFG conductor name; PCR-E-01 rates updated; PCR-D-05, PCR-H-03, PCR-J-03 removed (replaced by B1 of 09-Dec-26 and A5 of 14-Dec-26). Database: scripts/polypark-rules-15dec26.ts."
+  "changes_1_1": "MD approved, 15-Dec-26: PCR-D-03 = General / IS from the SFG conductor name; PCR-E-01 rates updated; PCR-D-05, PCR-H-03, PCR-J-03 removed (replaced by B1 of 09-Dec-26 and A5 of 14-Dec-26). Database: scripts/polypark-rules-15dec26.ts.",
+  "changes_1_2": "MD approved, 16-Dec-26: PCR-L-01 to PCR-L-05 added (LT aluminium armour 200 km, covered conductor 400 km, AB 200 km, conductor-not-started rule for these); PCR-F-01 to PCR-F-03 made inactive (HT and LT never in one lot)."
 }
