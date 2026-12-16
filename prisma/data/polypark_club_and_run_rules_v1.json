@@ -794,7 +794,7 @@
       "rule_id": "PCR-L-05",
       "section": "LT, covered conductor and AB lots",
       "title": "Conductor not started: no lot (LT, covered, AB)",
-      "rule_text": "For LT, covered conductor and AB cable, an order whose conductor has not started goes into no lot (PCR-D-06 applied as it is). An order with only its last stage left (outer sheath / rewinding) is not put in a lot. (MD approved, 16-Dec-26)",
+      "rule_text": "For LT, covered conductor and AB cable, an order whose conductor has not started goes into no lot (PCR-D-06 applied as it is) (MD approved, 16-Dec-26). To confirm by the MD (not in the code yet): an order with only its last stage left (outer sheath / rewinding) is not put in a lot.",
       "rule_type": "lot_check",
       "applies_to": "order",
       "condition": null,
