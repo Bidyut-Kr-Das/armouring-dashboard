@@ -262,7 +262,7 @@ export const TENDER_TABLES = {
                      || CASE WHEN a.actor ILIKE '%(WhatsApp follow-up)%' THEN ' (WA)' ELSE '' END, '') FROM audit_log a
                WHERE a.table_name = 'SmartsheetTender' AND a.pk = e.docket_no AND a.changes ? 'status' ORDER BY a.at DESC, a.id DESC LIMIT 1) AS "statusUpdated",
              (SELECT g.suggestion FROM status_suggestion g WHERE g.docket_no = e.docket_no ORDER BY g.id DESC LIMIT 1) AS "nextStep",
-             il."qtys" AS "lineQty", il.std_lengths AS "lineStdLength", il.prices AS "linePrice",
+             il."qtys" AS "lineQty", il.std_lengths AS "lineStdLength", lp.prices AS "linePrice",
              array_to_string(coalesce(il.party_items, ARRAY[]::text[]), '; ') AS "linePartyItem", coalesce(il.party_items, ARRAY[]::text[]) AS "linePartyItemArr",
              array_to_string(coalesce(il.erp_items, ARRAY[]::text[]), '; ') AS "lineErpItem", coalesce(il.erp_items, ARRAY[]::text[]) AS "lineErpItemArr",
              array_to_string(coalesce(il.offer_bases, ARRAY[]::text[]), '; ') AS "lineOfferBasis", coalesce(il.offer_bases, ARRAY[]::text[]) AS "lineOfferBasisArr",
@@ -280,15 +280,20 @@ export const TENDER_TABLES = {
              -- costing comparison (Puja, 15-Dec-26): the AI sheet, the costing team's sheet ("Cost" upload) and the differences with reasons
              (SELECT '/api/costing-run/' || r.id || '/sheet' FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCosting",
              (SELECT 'Rev ' || r.revision || ', ' || to_char(r.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY') FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCostingNote",
-             (SELECT btrim(u.data->>'Upload Costing Sheet') FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost'
-               AND upper(btrim(u.data->>'ENQ Docket No')) = upper(btrim(e.docket_no)) AND btrim(coalesce(u.data->>'Upload Costing Sheet', '')) <> '' ORDER BY u.row_no DESC LIMIT 1) AS "teamCosting",
-             (SELECT u.data->>'Timestamp' FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost'
-               AND upper(btrim(u.data->>'ENQ Docket No')) = upper(btrim(e.docket_no)) AND btrim(coalesce(u.data->>'Upload Costing Sheet', '')) <> '' ORDER BY u.row_no DESC LIMIT 1) AS "teamCostingNote",
+             tc.link AS "teamCosting", tc.at AS "teamCostingNote",
              cc.summary AS "costingDiff",
              CASE WHEN cc.status = 'error' THEN 'Not read' WHEN cc.max_diff_pct IS NULL THEN NULL WHEN abs(cc.max_diff_pct) <= 0.005 THEN 'Within 0.5%'
                   WHEN abs(cc.max_diff_pct) <= 0.03 THEN 'Within 3%' ELSE 'Over 3%' END AS "costingGap"
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
       LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
+      -- each read once and joined: looked up per docket, their filters took 30 to 60 s (user, 16-Dec-26)
+      LEFT JOIN (SELECT DISTINCT ON (upper(btrim(u.data->>'ENQ Docket No'))) upper(btrim(u.data->>'ENQ Docket No')) AS docket, btrim(u.data->>'Upload Costing Sheet') AS link, u.data->>'Timestamp' AS at
+                   FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost' AND btrim(coalesce(u.data->>'Upload Costing Sheet', '')) <> ''
+                  ORDER BY upper(btrim(u.data->>'ENQ Docket No')), u.row_no DESC) tc ON tc.docket = upper(btrim(e.docket_no))
+      LEFT JOIN (SELECT i.docket_no, string_agg(coalesce(trim(to_char(p.price_ex_gst, 'FM99999999990.00')), '-'), '; ' ORDER BY i.id) AS prices
+                   FROM enquiry_item i LEFT JOIN (SELECT DISTINCT ON (c.item_id) c.item_id, c.price_ex_gst FROM item_costing c JOIN costing_run r ON r.id = c.run_id
+                                                   ORDER BY c.item_id, r.revision DESC, c.id DESC) p ON p.item_id = i.id
+                  WHERE i.deleted_at IS NULL GROUP BY 1) lp ON lp.docket_no = e.docket_no
       LEFT JOIN ${Prisma.raw(GTP_FILES)} rg ON rg.docket_no = e.docket_no
       LEFT JOIN ${Prisma.raw(GTP_FILES)} rt ON rt.docket_no = e.smartsheet_docket_no
       LEFT JOIN ${Prisma.raw(filesOf(CSD_FILE))} rc ON rc.docket_no = e.docket_no
@@ -305,7 +310,6 @@ export const TENDER_TABLES = {
                -- the nested lines' fields, one array per field, so the list filters dockets by any of their lines (Puja, 15-Dec-26)
                string_agg(coalesce(nullif(btrim(i.std_length::text), ''), '-'), '; ' ORDER BY i.id) AS std_lengths,
                string_agg(coalesce(trim(to_char(i.pv_ceiling_pct * 100, 'FM9990.##')), '-'), '; ' ORDER BY i.id) FILTER (WHERE i.pv_ceiling_pct IS NOT NULL) AS ceilings,
-               string_agg(coalesce(trim(to_char((SELECT c.price_ex_gst FROM item_costing c JOIN costing_run r ON r.id = c.run_id WHERE c.item_id = i.id ORDER BY r.revision DESC, c.id DESC LIMIT 1), 'FM99999999990.00')), '-'), '; ' ORDER BY i.id) AS prices,
                array_remove(array_agg(DISTINCT nullif(btrim(i.party_item_name), '')), NULL) AS party_items,
                array_remove(array_agg(DISTINCT nullif(btrim(i.propose_erp_item), '')), NULL) AS erp_items,
                array_remove(array_agg(DISTINCT coalesce(i.offer_basis, CASE WHEN e.price_basis ~* '(variation|variable|(^|[^a-z])pv([^a-z]|$))' THEN 'VARIABLE' WHEN e.price_basis ~* 'firm' THEN 'FIRM' END)), NULL) AS offer_bases,

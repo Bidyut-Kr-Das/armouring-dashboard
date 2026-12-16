@@ -196,6 +196,16 @@ describe("enquiry list against the database (PGlite)", () => {
     expect(await dockets("")).toEqual(["ENQ-3", "ENQ-5"]);
     // the page's "Unallocated" link (?allocatedTo= with nothing after it) reaches the table as the blank choice
     expect(parseTableParams(def, new URLSearchParams("machine=FLOW&f.allocatedTo=")).filters).toEqual({ allocatedTo: [""] });
+    // Real costing = the docket's newest upload with a link; draft price = each live line's newest revision, "-" when it has none
+    await pg.exec(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES
+        ('COST_UPLOAD', 'Cost', 1, '{"ENQ Docket No":"ENQ-1","Upload Costing Sheet":"old","Timestamp":"t1"}'), ('COST_UPLOAD', 'Cost', 2, '{"ENQ Docket No":" enq-1 ","Upload Costing Sheet":" new ","Timestamp":"t2"}'),
+        ('COST_UPLOAD', 'Cost', 3, '{"ENQ Docket No":"ENQ-1","Upload Costing Sheet":" "}');
+      INSERT INTO enquiry_item (id, docket_no, deleted_at) VALUES (901, 'ENQ-1', NULL), (902, 'ENQ-1', NULL), (903, 'ENQ-1', now());
+      INSERT INTO costing_run (id, docket_no, revision) VALUES (901, 'ENQ-1', 2), (902, 'ENQ-1', 1);
+      INSERT INTO item_costing (run_id, item_id, price_ex_gst) VALUES (901, 901, 20), (902, 901, 10), (901, 903, 99);`);
+    const costed = (await fetchRows(def, { ...defaultParams(def, "FLOW"), sort: "docketNumber", dir: "asc" }, env)).rows;
+    expect(costed.slice(0, 2).map((r) => [r.teamCosting, r.teamCostingNote, r.linePrice])).toEqual([["new", "t2", "20.00; -"], [null, null, null]]);
+    expect((await fetchFacet(def, "teamCosting", defaultParams(def, "FLOW"), "", 0, env)).options).toEqual([{ value: "", count: 4 }, { value: "new", count: 1 }]);
     // "Draft costing" sits on the rows of those who may edit (app/enquiry/_desk.tsx): whoever may run a costing may edit enquiries too
     for (const role of rolesWith("edit.settings")) expect(rolesWith("edit.enquiry").includes(role) || rolesWith("edit.tender").includes(role)).toBe(true);
     await pg.close();
