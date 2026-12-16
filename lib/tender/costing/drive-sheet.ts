@@ -23,7 +23,7 @@ export type SheetResult = { url: string } | { error: string; xlsx?: Buffer; name
 const TEMPLATE = () => process.env.COSTING_TEMPLATE_SPREADSHEET_ID?.trim() || "1d-lYhN_MkvlNAlK1aiv4lAav9g6LhXzfdFpZ8W9UoPY";
 const MASTER = () => process.env.COSTING_SHEETS_SPREADSHEET_ID?.trim() || "171GssM60bMr_Z1Gd5bJliB4tRCSR91rHkROqIE4Xwnk";
 /** Raised when the format changes: tabs made by an older format are written again on their next open. */
-const FORMAT = "v4";
+const FORMAT = "v5";
 const tabUrl = (held: string) => { const [id, rest] = held.split("#gid="); const gid = rest?.split("#")[0]; return gid ? `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${gid}` : sheetUrl(id); };
 
 function sheetsClient() {

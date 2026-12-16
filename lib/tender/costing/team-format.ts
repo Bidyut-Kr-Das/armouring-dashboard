@@ -47,6 +47,8 @@ export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer:
 
   // Each item's RMs placed in the template's columns: the first column whose RM name matches; same name twice in the template
   // (e.g. PVC Type ST-2 under Inner and Outer Sheath) takes the next free one for the item's next layer of that RM.
+  const baseDateOf = (it: Item) => (it.rm_rate_policy === "PV" || run.rm_rate_policy === "PV") && (it.rm_base_date || run.rm_base_date)
+    ? String(it.rm_base_date || run.rm_base_date).slice(0, 10) : String(run.created_at).slice(0, 10);
   const rate = new Map<number, number>();
   const other = run.items.map(() => 0);
   const placed = run.items.map((it) => {
@@ -83,7 +85,8 @@ export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer:
     const [name, code] = (it.erp_item ?? "").split("@");
     const set = (col: string, v: ExcelJS.CellValue, fmt?: string) => { const cell = row.getCell(col); cell.value = v; if (fmt) cell.numFmt = fmt; };
     const f = (formula: string) => ({ formula });
-    set("A", run.docket_no); set("B", new Date(`${String(run.created_at).slice(0, 10)}T00:00:00Z`), "dddd, mmmm dd, yyyy"); // base date = the day the costing was made (Puja, 16-Dec-26)
+    // Base date (Puja, 16-Dec-26): a FIRM line = the day the costing was made; a variable (PV) line = its own base date
+    set("A", run.docket_no); set("B", new Date(`${baseDateOf(it)}T00:00:00Z`), "dddd, mmmm dd, yyyy");
     set("C", (code ?? "").trim()); set("D", (name ?? "").trim());
     set("E", f(`ROUND((CS${r}+CU${r}+CW${r}+CY${r}),-1)`), MONEY);
     set("F", n(it.freight), MONEY);
@@ -122,7 +125,7 @@ export async function teamFormatWorkbook(run: CostingRunView): Promise<{ buffer:
   run.items.forEach((it, i) => {
     const r = 2 + i, row = s1.getRow(r), p = pcts(it);
     const [name, code] = (it.erp_item ?? "").split("@");
-    row.getCell("A").value = run.docket_no; row.getCell("B").value = new Date(`${String(run.created_at).slice(0, 10)}T00:00:00Z`); row.getCell("C").value = (code ?? "").trim(); row.getCell("D").value = (name ?? "").trim();
+    row.getCell("A").value = run.docket_no; row.getCell("B").value = new Date(`${baseDateOf(it)}T00:00:00Z`); row.getCell("C").value = (code ?? "").trim(); row.getCell("D").value = (name ?? "").trim();
     for (const [c, kg] of placed[i]) {
       const g = cols.find((x) => x.col === c)!;
       const b = blocks.find((x) => layerKey(x.layer) === layerKey(g.group)) ?? blocks.find((x) => layerKey(g.group).includes(layerKey(x.layer)) || layerKey(x.layer).includes(layerKey(g.group)));
