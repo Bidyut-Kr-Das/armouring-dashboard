@@ -20,6 +20,7 @@ import { ENQUIRY_WRITE_TABLES } from "./defs-enquiry-write.ts";
 import { MARKETING_TABLES } from "./defs-marketing.ts";
 import { DIST_TABLES } from "./defs-dist.ts";
 import { GTP_TABLES } from "./defs-gtp.ts";
+import { CONTACT_TABLES } from "./defs-contacts.ts";
 import { LOGISTICS_TABLES } from "./defs-logistics.ts";
 
 // The whitelist. Table names, column names and SQL sources reach the database only from this file;

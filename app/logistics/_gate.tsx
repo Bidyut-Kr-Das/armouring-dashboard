@@ -16,7 +16,18 @@ const NOTE =
 const AUTO_MS = 30 * 60_000; // the truck sheet is copied again by itself when a logistics page is opened and the copy is older than this
 const ist = (d: Date | null) => (d ? d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "never");
 
-/** A logistics page: the sync bar (top centre), the rules note, then its table; until the ERP copy has run once, a note instead. */
+/** The rules and both copy times, for the info button beside the page title (user, 16-Dec-26: only the button stays on the page). */
+export async function LogisticsInfo() {
+  const [synced, truck] = [await lastLogisticsSync(db), await lastTruckSync(prismaDb(db))];
+  return (
+    <>
+      <span className="mt-2 block">{NOTE}</span>
+      <span className="mt-2 block">Truck sheet copied {ist(truck)} · ERP copy {ist(synced)} · the truck sheet refreshes by itself when older than 30 min</span>
+    </>
+  );
+}
+
+/** A logistics page: the sync button (top centre), then its table; until the ERP copy has run once, a note instead. */
 export async function LogisticsGate({ children }: { children: ReactNode }) {
   const [synced, truck] = [await lastLogisticsSync(db), await lastTruckSync(prismaDb(db))];
   if (!truck || Date.now() - truck.getTime() > AUTO_MS)
@@ -25,11 +36,9 @@ export async function LogisticsGate({ children }: { children: ReactNode }) {
     });
   return (
     <>
-      <div className="flex flex-col items-center gap-1">
+      <div className="flex justify-center">
         <JobButton label="Refresh and sync" busy="Syncing…" run={refreshLogisticsAction} reload />
-        <p className="text-label text-ink-2">Truck sheet copied {ist(truck)} · ERP copy {ist(synced)} · the truck sheet refreshes by itself when older than 30 min</p>
       </div>
-      <p className="max-w-4xl text-label text-ink-2">{NOTE}</p>
       {synced ? children : <Empty>No logistics data yet: run the logistics sync (the daily job also does it), then reload this page.</Empty>}
     </>
   );
