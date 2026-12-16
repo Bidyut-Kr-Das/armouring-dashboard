@@ -201,6 +201,7 @@ function ChildRows<Row>({ row, placed, load }: { row: Row; placed: Placed<Row>[]
 function RowInner<Row>({ row, placed, index, measure, onRowClick, expand }: { row: Row; placed: Placed<Row>[]; index: number; measure: (el: Element | null) => void; onRowClick?: (row: Row) => void; expand?: Expand<Row> }) {
   return (
     <Fragment>
+      {/* --row-tint: a page's own highlight colour (Enquiries), also kept on a row while it is open */}
       <tr
         ref={measure}
         data-index={index}
@@ -213,7 +214,8 @@ function RowInner<Row>({ row, placed, index, measure, onRowClick, expand }: { ro
             key={column.id}
             style={left != null ? { left } : undefined}
             className={cn(
-              "h-px border-b border-r bg-surface px-3 py-2 align-top group-hover/row:bg-(--row-hover-bg)",
+              "h-px border-b border-r px-3 py-2 align-top group-hover/row:bg-(--row-hover-bg)",
+              expand?.open ? "bg-(--row-tint,var(--surface))" : "bg-surface",
               column.align === "right" && "text-right tabular-nums",
               left != null && "sticky z-(--z-pinned)",
               isLastFrozen && pinnedShadow,
@@ -237,7 +239,7 @@ function RowInner<Row>({ row, placed, index, measure, onRowClick, expand }: { ro
             )}
           </td>
         ))}
-        <td aria-hidden className="border-b bg-surface group-hover/row:bg-(--row-hover-bg)" />
+        <td aria-hidden className={cn("border-b group-hover/row:bg-(--row-hover-bg)", expand?.open ? "bg-(--row-tint,var(--surface))" : "bg-surface")} />
       </tr>
       {expand?.open && expand.children && <ChildRows row={row} placed={placed} load={expand.children} />}
       {expand?.open && expand.render && (
@@ -717,7 +719,7 @@ export function DataTable<Row>({
           ) : (
           <table
             aria-busy={loading}
-            style={{ width: `max(100%, ${tableWidth}px)`, ["--row-hover-bg" as string]: "color-mix(in srgb, var(--surface), var(--ink) 4%)" }}
+            style={{ width: `max(100%, ${tableWidth}px)`, ["--row-hover-bg" as string]: "var(--row-tint, color-mix(in srgb, var(--surface), var(--ink) 4%))" }}
             className="table-fixed border-separate border-spacing-0 text-md"
           >
             {caption && <caption className="sr-only">{caption}</caption>}

@@ -1,5 +1,5 @@
 // Editing a delivery on the Rate chart page (user, 16-Dec-26): the fields the transporter app let its users edit (all but
-// DI no). Pure: a table column and the typed value -> the field to write, or why it is refused. Used by app/rate-chart/actions.ts.
+// DI no). Pure: a table column and the typed value -> the field to write, or why it is refused. Used by app/logistics/rate-chart/actions.ts.
 import { day, drums, nos, transporterName } from "./delivery-import.ts";
 
 /** Table column (lib/tables/defs-logistics.ts) -> what it writes. */
