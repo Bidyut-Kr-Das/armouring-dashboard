@@ -502,13 +502,10 @@ const docCells = Object.fromEntries(DOCS.map((kind) => [
   (r: Row) => (r.__child ? <DocCell d={r.__doc as unknown as DocLine | undefined} kind={kind} onDone={() => {}} /> : <span>{str(r[kind[0] === "GTP" ? "lineGtp" : kind[0] === "CSD" ? "lineCsd" : "lineDd"])}</span>),
 ])) as Record<string, (r: Row) => ReactNode>;
 
-/** The AI costing sheet, to open or as a PDF (user, 16-Dec-26). */
+/** The AI costing sheet, opened in Google Sheets only: no PDF, no download (Puja, 16-Dec-26). */
 const COSTING_CELL = {
   aiCosting: (r: Row) => str(r.aiCosting) ? (
-    <span className="flex flex-wrap gap-x-3">
-      <a href={str(r.aiCosting)} target="_blank" rel="noopener noreferrer" className={link}>Open</a>
-      <DownloadButton link href={str(r.aiCosting).replace(/\/sheet$/, "/pdf")} name="AI costing.pdf">Download PDF</DownloadButton>
-    </span>
+    <a href={str(r.aiCosting)} target="_blank" rel="noopener noreferrer" className={link}>Open</a>
   ) : r.__child ? null : <>–</>,
 };
 

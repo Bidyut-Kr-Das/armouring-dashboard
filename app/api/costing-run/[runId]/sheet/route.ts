@@ -15,9 +15,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ run
   if (!/^\d+$/.test(runId)) return Response.json({ error: "Invalid run id" }, { status: 400 });
   const r = await costingDriveSheet(prismaDb(db), runId);
   if ("url" in r) return Response.redirect(r.url, 302);
-  if (!r.xlsx) return Response.json({ error: r.error }, { status: 404 });
-  return new Response(new Uint8Array(r.xlsx), { headers: {
-    "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "Content-Disposition": `attachment; filename="${r.name}.xlsx"`, "X-Costing-Sheet-Note": r.error.slice(0, 200),
-  } });
+  // never a download (Puja, 16-Dec-26): when the Google Sheet cannot be written, the reason is shown
+  const msg = ("error" in r ? r.error : "Sheet not available").replace(/: the sheet is downloaded instead/, "").replace(/[<>&]/g, "");
+  return new Response(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>AI costing sheet</title></head><body style="font:14px Arial;padding:24px"><h3>The AI costing Google Sheet could not be opened</h3><p>${msg}</p><p>The sheet is not downloaded; tell the app team.</p></body></html>`,
+    { status: 502, headers: { "Content-Type": "text/html; charset=utf-8" } });
 }
