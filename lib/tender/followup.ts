@@ -1,7 +1,8 @@
 // Enquiry follow-up asks and WhatsApp replies (user, 15-Dec-26). Each person is asked about ONE docket (readFollowups) and the next
 // is asked only after a reply that a small model judges a real answer. Every ask is a row of enquiry_followup (the record). Each
 // job run re-sends a waiting ask once 20 minutes have passed with no reply; when that second message also has no reply for 20
-// minutes the manager is told once, and it is not sent a third time (user, 15-Dec-26).
+// minutes the manager is told once, and the same message keeps going to the person every 20 minutes, headed "escalated to your
+// manager", until they reply or the Status is filled (user, 16-Dec-26; before: dropped for the next docket).
 // Replies are read by each job run from Evolution's RabbitMQ queue of the reminder-bot WhatsApp the asks go out on (readReplies),
 // or posted to /api/whatsapp/inbound; the status they give is saved to the docket with updateField.
 import Anthropic from "@anthropic-ai/sdk";
@@ -19,7 +20,7 @@ export type Save = (actor: string, docket: string, field: "status" | "reverseAuc
 export interface Deps { db: Db; publish: Publish; save: Save; now?: Date }
 export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; first_sent_at: Date; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null; state: string; reply_text: string | null };
 
-const RESEND_MS = 20 * 60_000;
+const RESEND_MS = 18 * 60_000; // every 20-minute run: a run seconds early must not skip to the next one (8 of 21 re-sends went after 40 minutes)
 const FIRST_HOUR = 10; // India time: nothing is sent to anyone before 10 am (user, 16-Dec-26)
 /** 9 am India time the next day: ready before that day's first send at 10 am (no runs on Sunday, so Monday's). */
 export function nextDayMorning(now: Date): Date {
@@ -41,7 +42,7 @@ async function escalate(d: Deps, now: Date, ask: Ask, why: string, party: string
 }
 
 /**
- * One job run: per person, re-send the waiting ask (20 minutes after the first send; 20 minutes after the second the manager is told, no third send),
+ * One job run: per person, re-send the waiting ask (20 minutes after the first send; 20 minutes after the second the manager is told, and it goes on every 20 minutes, marked escalated),
  * or ask about the next docket. `to` (with `only`) = a test to another number: its asks are kept apart (test = true).
  */
 export async function runFollowups(d: Deps, opt: { only?: string; to?: string | null } = {}) {
@@ -55,17 +56,16 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   if (!test && new Date(now.getTime() + 330 * 60_000).getUTCHours() < FIRST_HOUR)
     return { people: 0, sent: [], waiting: [], escalated: [], failed: [], noPhone: [], noQuotation: [] };
   const asks = new Map(((await d.db.query(`SELECT * FROM enquiry_followup WHERE state = 'waiting' AND test = $1`, [test])).rows as Ask[]).map((a) => [a.person, a]));
-  // Sent twice and 20 minutes more with no reply: the manager is told, that docket is dropped for the person and their next one
-  // goes now (user, 15-Dec-26). Not told (queue down): tried again next run.
+  // Sent twice and 20 minutes more with no reply: the manager is told once; the person is asked the same docket again below,
+  // marked escalated (user, 16-Dec-26). Not told (queue down): tried again next run.
   const escalated: string[] = [];
   for (const [person, a] of asks) {
-    if ((opt.only && person !== opt.only) || a.sends < 2 || now.getTime() - new Date(a.last_sent_at).getTime() < RESEND_MS) continue;
+    if ((opt.only && person !== opt.only) || a.escalated_at || a.sends < 2 || now.getTime() - new Date(a.last_sent_at).getTime() < RESEND_MS) continue;
     if (a.resend_after && now < new Date(a.resend_after)) continue;
     const party = ((await d.db.query(`SELECT "partyName" AS party FROM "SmartsheetTender" WHERE "docketNumber" = $1`, [a.docket])).rows[0]?.party as string | null) ?? null;
-    if (!a.escalated_at && !(await escalate(d, now, a, NO_REPLY, party))) continue;
-    await d.db.query(`UPDATE enquiry_followup SET state = 'closed', escalation_note = $2 WHERE id = $1`, [a.id, NO_REPLY]);
+    if (!(await escalate(d, now, a, STILL_ASKED, party))) continue;
+    a.escalated_at = now;
     escalated.push(`${person}: ${a.docket}`);
-    asks.delete(person);
   }
   // A docket parked by a "no response" reply comes back from the next morning as the person's next one: never in place of a docket
   // they have not answered yet (user, 16-Dec-26). Not when its Status was changed from that reply, nor after a second "no response"
@@ -76,8 +76,8 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
                                     ORDER BY f.person, f.resend_after, f.first_sent_at`, [test, now, NO_REPLY])).rows as Ask[];
   for (const b of back) {
     if (asks.has(b.person) || (opt.only && b.person !== opt.only)) continue;
-    await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0 WHERE id = $1`, [b.id]);
-    asks.set(b.person, { ...b, state: "waiting", sends: 0 });
+    await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0, escalated_at = NULL WHERE id = $1`, [b.id]); // a new round: escalated afresh if unanswered
+    asks.set(b.person, { ...b, state: "waiting", sends: 0, escalated_at: null });
   }
   const skip = new Map<string, Set<string>>();
   for (const r of (await d.db.query(`SELECT person, docket FROM enquiry_followup WHERE state = 'closed' AND test = $1 AND escalation_note = $2`, [test, NO_REPLY])).rows as { person: string; docket: string }[])
@@ -95,8 +95,9 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
     if (!to) { run.noPhone.push(m.name); continue; }
     if (ask && ask.resend_after && now < new Date(ask.resend_after)) { run.waiting.push(label); continue; } // "no response": tomorrow
     if (ask && now.getTime() - new Date(ask.last_sent_at).getTime() < RESEND_MS) { run.waiting.push(label); continue; }
-    if (ask && ask.sends >= 2) { run.waiting.push(label); continue; } // never a third message (the manager could not be told yet)
-    if (!(await d.publish(whatsapp(to, m.text)))) { run.failed.push(label); continue; }
+    const third = !!ask && ask.sends >= 2;
+    if (third && !ask?.escalated_at) { run.waiting.push(label); continue; } // the manager could not be told yet: do not say so
+    if (!(await d.publish(whatsapp(to, third ? ESCALATED + m.text : m.text)))) { run.failed.push(label); continue; }
     if (ask) await d.db.query(`UPDATE enquiry_followup SET sends = sends + 1, last_sent_at = $2, phone = $3 WHERE id = $1`, [ask.id, now, to]);
     else await d.db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, sends, first_sent_at, last_sent_at, test) VALUES ($1, $2, $3, $4, 1, $5, $5, $6)`, [randomUUID(), m.name, to, m.docket, now, test]);
     run.sent.push(label);
@@ -106,7 +107,11 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
 }
 
 const NO_QUOTE = "no quotation number for 2 days";
+/** Dockets dropped under the rule before 16-Dec-26: still not asked again. */
 const NO_REPLY = "no reply after 2 messages";
+const STILL_ASKED = "no reply after 2 messages; they are still being asked every 20 minutes";
+/** Above the same message once the manager is told (user, 16-Dec-26). */
+const ESCALATED = "*ESCALATED TO YOUR MANAGER*\n*This enquiry has been escalated to your manager because you did not respond. You will get this message every 20 minutes until you reply.*\n\n";
 /** Asked of the manager; the docket is not sent to the person again (user, 16-Dec-26). */
 const NO_CONTACT = "contact number not available. What should be done about this enquiry?";
 
@@ -144,7 +149,7 @@ export function parseInbound(body: unknown): Inbound | null {
     const text = b.data?.message?.conversation ?? b.data?.message?.extendedTextMessage?.text;
     const ts = Number(b.data?.messageTimestamp);
     const quoted = (b.data?.contextInfo ?? b.data?.message?.extendedTextMessage?.contextInfo)?.quotedMessage;
-    const docket = String(quoted?.conversation ?? quoted?.extendedTextMessage?.text ?? "").match(/^\*Follow-up needed: (ENQ-[\w-]+)/)?.[1];
+    const docket = String(quoted?.conversation ?? quoted?.extendedTextMessage?.text ?? "").match(/^\*Follow-up needed: (ENQ-[\w-]+)/m)?.[1];
     return typeof text === "string" && text.trim()
       ? { from: jid.split("@")[0].split(":")[0], text: text.trim(), messageId: typeof key.id === "string" ? key.id : null, ...(ts > 0 ? { at: new Date(ts * 1000) } : {}), ...(docket ? { docket } : {}) }
       : null;

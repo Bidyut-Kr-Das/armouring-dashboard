@@ -11,7 +11,8 @@ import { jobAuthorized as authorized } from "@/lib/tender/sync/job-auth";
 // Enquiry follow-up on WhatsApp (user, 15-Dec-26; replaces laser-tender app/api/scheduler/allocation-reminder), for the office
 // scheduler with Authorization: Bearer JOB_SECRET, every 20 minutes 10 am to 7 pm. Each allocated person is asked about ONE enquiry
 // whose Status is empty, Purchase first, and replies on WhatsApp: each run first reads the replies from Evolution's RabbitMQ queue (readReplies). The same docket goes again 20 minutes
-// after the first send if no answer came; 20 minutes after that second send with no answer the manager is told once (lib/tender/followup.ts).
+// after the first send if no answer came; 20 minutes after that second send with no answer the manager is told once,
+// and the same message goes on every 20 minutes marked "escalated to your manager" until answered (lib/tender/followup.ts).
 //   GET  /api/jobs/enquiry-followup   the asks as they stand – nothing is sent or written.
 //   POST /api/jobs/enquiry-followup   sends what is due through RabbitMQ (RABBITMQ_URL) to the notification-service.
 //        ?only=NAME      just that person;   ?only=NAME&to=9198...   that person's message to another number (a test).
