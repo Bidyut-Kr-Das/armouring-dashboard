@@ -216,6 +216,10 @@ export const TENDER_TABLES = {
              ARRAY(SELECT btrim(x) FROM unnest(string_to_array(coalesce(t."allocatedTo", ''), ',')) x WHERE btrim(x) <> '') AS "allocatedToArr", ${edited("emailId", "enquiry_from_email")} AS "emailId",
              ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNo",
              t."reverseAuctionApplicable" AS "reverseAuction", t."cvaValue" AS "cvaValue", nullif(btrim(e.enquiry_category), '') AS "tenderPurchase",
+             -- a type the app filled or a person picked here (lib/tender/enquiry-type.ts), not Smartsheet's: it can be changed on the list
+             e.field_source->'enquiry_category'->>'source' AS "typeSource",
+             CASE WHEN e.field_source->'enquiry_category'->>'source' = 'auto'
+                        AND coalesce(nullif(btrim(e.enquiry_category), ''), '') = coalesce(e.field_source->'enquiry_category'->>'value', '') THEN e.field_source->'enquiry_category'->>'note' END AS "typeNote",
              -- Item Name / Tender Qty: the app-edited fields when set, else the docket's own item lines (15-Dec-26: new dockets showed blank)
              coalesce(nullif(btrim(t."proposedErpItemName"), ''), il."items") AS "itemName",
              coalesce(nullif(btrim(t."proposedQty"::text), ''), il."qtys") AS "tenderQty", t."priceBasis" AS "priceBasis",
@@ -297,7 +301,8 @@ export const TENDER_TABLES = {
       text("status", "Status", { editText: "multiline", note: "statusUpdated" }), // last update, short, under the comment (Puja, 15-Dec-26)
       text("nextStep", "Next step (AI)"),
       text("reverseAuction", "Reverse Auction", { edit: ["yes", "no", CLEAR_EDIT] }),
-      text("tenderPurchase", "Tender / Purchase / Budgetary / Laser Tender", { edit: ["Laser Tender", "Purchase", "Tender", "Budgetary", CLEAR_EDIT] }),
+      text("tenderPurchase", "Tender / Purchase / Budgetary / Laser Tender", { edit: ["Laser Tender", "Purchase", "Tender", "Budgetary", CLEAR_EDIT], note: "typeNote" }),
+      { key: "typeSource", label: "Type filled by", kind: "text", hidden: true }, { key: "typeNote", label: "Type note", kind: "text", hidden: true },
       // Each item line's own fields, as columns (Puja, 15-Dec-26): the docket row shows all its lines' values (a value common to all
       // lines once); opened, each line is its own row in these columns. A filter here finds every docket with a line that matches.
       // No PV columns here (Puja, 15-Dec-26): a variable docket shows its lines' PV terms in its opened panel; a firm one shows none.

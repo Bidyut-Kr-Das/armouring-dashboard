@@ -15,7 +15,7 @@ export interface FieldSource {
   confidence: string;
   note?: string;
 }
-const SOURCE_LABEL: Record<string, string> = { mail: "from the mail", history: "from past enquiries", ai: "read by AI" };
+const SOURCE_LABEL: Record<string, string> = { mail: "from the mail", history: "from past enquiries", ai: "read by AI", auto: "filled by the app", manual: "picked on the list" };
 
 /** laser-tender components/EnquiryForm.tsx:26. Small tag under a field of a mail-created enquiry; low confidence and "nothing found" are marked for checking. */
 function SourceTag({ s, blank }: { s?: FieldSource; blank: boolean }) {
