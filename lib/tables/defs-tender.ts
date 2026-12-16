@@ -253,7 +253,7 @@ export const TENDER_TABLES = {
              ${Prisma.raw(DOC_STATES.realGtp)} AS "realGtp", ${Prisma.raw(DOC_STATES.compareGtp)} AS "compareGtp",
              ${Prisma.raw(DOC_STATES.csdDims)} AS "csdDims", ${Prisma.raw(DOC_STATES.csdDims)} AS "csdPlain", ${Prisma.raw(DOC_STATES.realCsd)} AS "realCsd", ${Prisma.raw(DOC_STATES.compareCsd)} AS "compareCsd",
              ${Prisma.raw(DOC_STATES.realDd)} AS "realDd", ${Prisma.raw(DOC_STATES.compareDd)} AS "compareDd",
-             coalesce(rg.files, rt.files) AS "realGtpFiles", rc.files AS "realCsdFiles", rd.files AS "realDdFiles",
+             coalesce(rg.files, rt.files) AS "realGtpFiles", rc.files AS "realCsdFiles", rd.files AS "realDdFiles", ra.files AS "attachmentFiles",
              coalesce(nullif(btrim(e.smartsheet_docket_no), ''),
                (SELECT a.docket_no FROM enquiry a WHERE a.smartsheet_docket_no = btrim(e.docket_no) AND a.deleted_at IS NULL LIMIT 1)) AS "parallelDocket",
              -- costing comparison (Puja, 15-Dec-26): the AI sheet, the costing team's sheet ("Cost" upload) and the differences with reasons
@@ -272,6 +272,7 @@ export const TENDER_TABLES = {
       LEFT JOIN ${Prisma.raw(GTP_FILES)} rt ON rt.docket_no = e.smartsheet_docket_no
       LEFT JOIN ${Prisma.raw(filesOf(CSD_FILE))} rc ON rc.docket_no = e.docket_no
       LEFT JOIN ${Prisma.raw(filesOf(DD_FILE))} rd ON rd.docket_no = e.docket_no
+      LEFT JOIN ${Prisma.raw(filesOf("."))} ra ON ra.docket_no = e.docket_no
       LEFT JOIN LATERAL (
         SELECT string_agg(coalesce(nullif(btrim(i.propose_erp_item), ''), nullif(btrim(i.party_item_name), ''), '-'), '; ' ORDER BY i.id) AS "items",
                string_agg(coalesce(trim(to_char(i.qty, 'FM999999990.###')) || coalesce(' ' || nullif(btrim(i.unit), ''), ''), '-'), '; ' ORDER BY i.id) AS "qtys",
@@ -292,7 +293,7 @@ export const TENDER_TABLES = {
       WHERE e.deleted_at IS NULL) t`,
     columns: [
       // Docket number and enquiry date in one column (Puja, 15-Dec-26): the date small under the docket (and its parallel docket).
-      text("docketNumber", "Docket Number / Enquiry Date", { copy: true, note: "enquiryDateShort", rangeOf: "enquiryDate" }),
+      text("docketNumber", "Docket Number / Enquiry Date", { copy: true, wrap: true, width: 200, note: "enquiryDateShort", rangeOf: "enquiryDate" }),
       // beside the docket (user, 16-Dec-26)
       text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
       text("contactNo", "Contact No", { editText: true }),
@@ -324,7 +325,7 @@ export const TENDER_TABLES = {
       text("lineOfferBasis", "Offer basis", { array: true, tones: { FIRM: "neutral", VARIABLE: "accent" } }),
       text("linePrice", "Draft price ex GST"),
       // Each document is one column; its header's dropdown opens Auto, Real and Compare (user, 16-Dec-26).
-      { key: "realGtpFiles", label: "Real GTP files", kind: "text", hidden: true }, { key: "realCsdFiles", label: "Real CSD files", kind: "text", hidden: true }, { key: "realDdFiles", label: "Real drum drawing files", kind: "text", hidden: true },
+      { key: "realGtpFiles", label: "Real GTP files", kind: "text", hidden: true }, { key: "realCsdFiles", label: "Real CSD files", kind: "text", hidden: true }, { key: "realDdFiles", label: "Real drum drawing files", kind: "text", hidden: true }, { key: "attachmentFiles", label: "Attached files", kind: "text", hidden: true },
       text("lineGtp", "Auto GTP", { array: true, wrap: true, group: "GTP" }), text("realGtp", "Real GTP", { wrap: true, group: "GTP" }), text("compareGtp", "Compare GTP", { wrap: true, group: "GTP" }),
       text("lineCsd", "Auto CSD", { array: true, wrap: true, group: "CSD" }), text("csdDims", "CSD with dimensions", { wrap: true, group: "CSD" }), text("csdPlain", "CSD without dimensions", { wrap: true, group: "CSD" }), text("realCsd", "Real CSD", { wrap: true, group: "CSD" }), text("compareCsd", "Compare CSD", { wrap: true, group: "CSD" }),
       text("lineDd", "Auto drum drawing", { array: true, wrap: true, group: "Drum drawing" }), text("realDd", "Real drum drawing", { wrap: true, group: "Drum drawing" }), text("compareDd", "Compare drum drawing", { wrap: true, group: "Drum drawing" }),
@@ -335,7 +336,7 @@ export const TENDER_TABLES = {
       { key: "aiCostingNote", label: "AI costing revision", kind: "text", hidden: true }, { key: "teamCostingNote", label: "Team sheet uploaded", kind: "text", hidden: true },
       text("emailId", "Email Id", { editText: true }),
       text("emailSubjectLine", "Email Subject Line", { editText: true }),
-      // Item lines, attachments and costing are shown nested under each docket (Puja, 15-Dec-26), not as columns.
+      // Item lines are nested under each docket (Puja, 15-Dec-26); its attachments open from the paperclip at its number (user, 16-Dec-26).
       { key: "itemName", label: "Item Name", kind: "text", hidden: true }, { key: "tenderQty", label: "Tender Qty", kind: "text", hidden: true },
       { key: "attachment", label: "Attachment", kind: "text", hidden: true }, { key: "priceBasis", label: "Price Basis", kind: "text", hidden: true },
       { key: "notCostedWhy", label: "Why not costed", kind: "text", hidden: true }, { key: "statusUpdated", label: "Status updated", kind: "text", hidden: true }, { key: "createdIn", label: "Created in", kind: "text", hidden: true },

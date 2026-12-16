@@ -34,7 +34,7 @@ export async function POST(request: Request) {
         const { buildDraft } = await import("@/lib/gtp/auto/run");
         await runAuto(prismaDb(db), job, buildDraft as never);
       });
-    return Response.json({ kind: r.kind, status: r.status, note: r.note, documentId: r.documentId });
+    return Response.json({ kind: r.kind, status: r.status, note: r.note, documentId: r.documentId, recordId: job?.recordId });
   } catch (error) {
     console.error("[ItemDoc]", error);
     return Response.json({ error: "The document could not be started." }, { status: 500 });

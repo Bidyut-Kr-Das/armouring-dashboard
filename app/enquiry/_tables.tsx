@@ -1,22 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
+import { Download, ExternalLink, Eye, Mail, Ruler, Sparkles } from "lucide-react";
 import { CompareSheet } from "@/app/gtp/_compare";
-import type { AutoTable } from "@/app/gtp/_preview";
+import { PreviewSheet, type AutoTable } from "@/app/gtp/_preview";
 import { tableUrl } from "@/lib/tables/client";
 import { Button } from "@/components/ui/button";
 import { DownloadButton } from "@/components/ui/download";
 import { Input } from "@/components/ui/field";
-import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
+import { SettingsSheet } from "@/components/ui/sheet";
+import { ServerDataTable, ToneBadge, type ServerDataTableProps } from "@/components/table/server-data-table";
+import { Button as SmallButton, cn, FIELD } from "@/components/table/ui";
 import type { Row } from "@/lib/tables/shared";
 import { deskLinks } from "@/lib/flow/types";
 import { checkMailNowAction, createFromMailAction, ignoreMailAction, linkMailAction, type MailActionResponse } from "./actions";
+import { Attachments, type AttachedFile } from "./_attachments";
 import { editEnquiry } from "./docket/actions";
 import { runDraftCosting } from "../quotation/costing/[docket]/actions";
 
-/** What the Compare window of a GTP cell needs from the server: its table, and whether the reader may run a comparison. */
-type GtpCompareProps = { table: AutoTable; mayWrite: boolean };
+/** What the Preview and Compare windows of a GTP cell need from the server: their tables, and whether the reader may run a comparison. */
+type GtpCompareProps = { auto: AutoTable; table: AutoTable; mayWrite: boolean };
 const GtpCompareContext = createContext<GtpCompareProps | null>(null);
 
 const link = "font-medium text-accent-ink hover:underline";
@@ -193,22 +197,47 @@ export function MailTable({ props, mayWrite }: { props: ServerDataTableProps; ma
 type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null; priceExGst: number | null };
 type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; csdDocId?: string | null; preGtp?: string | null; preGtpNote?: string | null; preGtpFileId?: string | null; ddStatus: string | null; ddDocId?: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null;
   saved?: { CSD?: SavedDrawing; DD?: SavedDrawing }; gtpDiff: string | null; csdFile: string | null; csdFileId: string | null; ddFile: string | null; ddFileId: string | null };
-const DOC_TONE: Record<string, string> = { GENERATED: "bg-good-soft text-good", GENERATING: "bg-accent-soft text-accent-ink", FAILED: "bg-critical-soft text-critical", "NOT BUILT": "bg-warning-soft text-warning" };
+// The cells look and work as the GTP page's (app/gtp/_table.tsx; user, 16-Dec-26): its badges, small buttons with icons, progress and windows.
+const DOC_STATUS: Record<string, readonly ["good" | "warning" | "critical" | "neutral", string]> = { GENERATED: ["good", "Draft ready"], GENERATING: ["warning", "Running"], FAILED: ["critical", "Failed"], "NOT BUILT": ["neutral", "Not built"] };
+const muted = "text-xs text-ink-2";
+const cellBox = "flex flex-col items-start gap-1";
+const smallLink = "press inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs font-medium text-ink-2 hover:bg-hover";
+const fileLink = "line-clamp-2 wrap-break-word text-xs font-medium text-accent-ink hover:underline";
 const DOCS = [["GTP", "gtpRequired", "gtpStatus", "GTP"], ["CSD", "csdRequired", "csdStatus", "CSD"], ["DD", "ddRequired", "ddStatus", "Drum drawing"]] as const;
 
 type DocPart = "auto" | "dims" | "plain" | "real" | "compare";
 /** A saved drawing that fits the line (lib/tender/drawing-library.ts): `exact` = its dimensions match too. */
 type SavedDrawing = { id: string; exact: boolean; docket: string; withUrl: string | null; withoutUrl: string | null };
-const docLink = "text-accent-ink hover:underline";
-const Open = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noopener noreferrer" className={docLink}>{children}</a>;
+const Open = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noopener noreferrer" className={smallLink}><ExternalLink className="size-3.5" aria-hidden />{children}</a>;
 
 // The document just made, shown at once in every column of its group without waiting for the list to reload (Puja, 16-Dec-26: "no link found").
-type Made = { id: string; status: string };
+type Made = { id: string; status: string; recordId?: string; message?: string };
+type GtpRun = { status: "running" | "done" | "failed"; step: string | null; message: string | null; counts: { items?: number; filled?: number; flagged?: number; missing?: number } | null };
 const madeDocs = new Map<string, Made>();
 const madeListeners = new Set<() => void>();
 const onMade = (f: () => void) => (madeListeners.add(f), () => void madeListeners.delete(f));
 const setMade = (key: string, m: Made) => { madeDocs.set(key, m); madeListeners.forEach((f) => f()); };
 /** One line's GTP, CSD or drum drawing, in three columns (user, 16-Dec-26): the AI document, the real one, the comparison. A button only where the document is required; the click makes it (Puja, 15-Dec-26). */
+function useGtpProgress(recordId: string | null | undefined, running: boolean, done: (run: GtpRun) => void) {
+  const [run, setRun] = useState<GtpRun | null>(null);
+  const finish = useEffectEvent(done);
+  // While a run is in progress, ask for its progress every few seconds, as the GTP page does.
+  useEffect(() => {
+    if (!recordId || !running) return;
+    let live = true;
+    const ask = async () => {
+      const res = await fetch(`/api/gtp/auto?recordId=${encodeURIComponent(recordId)}`).catch(() => null);
+      const next: GtpRun | null = res?.ok ? ((await res.json().catch(() => null))?.run ?? null) : null;
+      if (!live || !next) return;
+      setRun(next);
+      if (next.status !== "running") finish(next);
+    };
+    void ask();
+    const timer = setInterval(ask, 4000);
+    return () => { live = false; clearInterval(timer); };
+  }, [recordId, running]);
+  return run;
+}
 function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS)[number]; part: DocPart }) {
   const [busy, start] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
@@ -216,15 +245,19 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
   const made = useSyncExternalStore(onMade, () => madeDocs.get(madeKey), () => undefined);
   const compare = useContext(GtpCompareContext);
   const [k, req, st, label] = kind;
+  const status = made?.status ?? d?.[st];
+  const recordId = made?.recordId ?? d?.gtpRecordId;
+  const run = useGtpProgress(recordId, k === "GTP" && part === "auto" && status === "GENERATING", (x) => setMade(madeKey, { id: made?.id ?? "", recordId: recordId!, status: x.status === "done" ? "GENERATED" : "FAILED", message: x.message ?? undefined }));
   if (!d) return null;
   // a real document is linked whether or not one is required on the line (Puja, 16-Dec-26)
   const hasReal = k === "GTP" ? d.sunilFileId : k === "CSD" ? d.csdFileId : d.ddFileId;
-  if (d[req] !== "Required" && !(part === "real" && hasReal)) return part === "auto" ? <span className="text-ink-2">Not required</span> : null;
+  if (d[req] !== "Required" && !(part === "real" && hasReal)) return part === "auto" ? <span className={muted}>Not required</span> : null;
   const make = (inputs?: Record<string, string>) => start(async () => {
     const r = await fetch("/api/enquiry/item-doc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: d.id, kind: k, inputs }) });
-    const j = (await r.json().catch(() => ({}))) as { note?: string; error?: string; documentId?: string; status?: string };
-    setMsg(j.error ?? j.note ?? null);
-    if (j.documentId && j.status) setMade(madeKey, { id: j.documentId, status: j.status });
+    const j = (await r.json().catch(() => ({}))) as { note?: string; error?: string; documentId?: string; status?: string; recordId?: string };
+    const failed = j.status === "FAILED";
+    setMsg(failed ? null : j.error ?? j.note ?? null);
+    if (j.documentId && j.status) setMade(madeKey, { id: j.documentId, status: j.status, recordId: j.recordId, message: failed ? j.note : undefined });
   });
   // AI document (made only on a click), the existing document, and the differences (Puja, 15-Dec-26)
   const existing = k === "GTP" ? (d.sunilFileId ? { href: `/api/gtp/real?id=${encodeURIComponent(d.sunilFileId)}`, name: d.sunilFile ?? "Sunilji's GTP" } : null)
@@ -233,13 +266,12 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
   // no existing GTP: the same utility's pre-approved GTP stands in for the comparison (Puja, 16-Dec-26)
   const pre = k === "GTP" && !existing && d.preGtp ? { href: d.preGtp, name: d.preGtpNote ?? "Pre-approved GTP" } : null;
   const diff = k === "GTP"
-    ? d.gtpDiff ?? (d[st] !== "GENERATED" ? "Generate the AI GTP to compare" : pre ? "Not compared yet with the pre-approved GTP of this utility" : !existing ? (d.preGtpNote ?? "No existing or pre-approved GTP of this utility to compare with") : "Not compared yet")
-    : k === "CSD" ? (!existing ? "No real CSD to compare with" : d[st] === "GENERATED" ? "Both available: open them side by side" : "Generate the AI CSD to compare")
-    : !existing ? `No real ${label.toLowerCase()} to compare with` : d[st] === "GENERATED" ? "Both available: open them side by side" : `Generate the AI ${label.toLowerCase()} to compare`;
+    ? d.gtpDiff ?? (status !== "GENERATED" ? "Generate the AI GTP to compare" : pre ? "Not compared yet with the pre-approved GTP of this utility" : !existing ? (d.preGtpNote ?? "No existing or pre-approved GTP of this utility to compare with") : "Not compared yet")
+    : k === "CSD" ? (!existing ? "No real CSD to compare with" : status === "GENERATED" ? "Both available: open them side by side" : "Generate the AI CSD to compare")
+    : !existing ? `No real ${label.toLowerCase()} to compare with` : status === "GENERATED" ? "Both available: open them side by side" : `Generate the AI ${label.toLowerCase()} to compare`;
   const realFile = existing ? { id: d.sunilFileId!, name: existing.name } : pre && d.preGtpFileId ? { id: d.preGtpFileId, name: pre.name } : null;
-  const view = `/api/enquiry/gtp-view?record=${encodeURIComponent(d.gtpRecordId ?? "")}`;
+  const view = `/api/enquiry/gtp-view?record=${encodeURIComponent(recordId ?? "")}`;
   // The CSD or drum drawing to show: the line's own, else the saved one that fits it (user, 16-Dec-26).
-  const status = made?.status ?? d[st];
   const ownId = status === "GENERATED" ? made?.id ?? (k === "CSD" ? d.csdDocId : d.ddDocId) : null;
   const saved = k === "GTP" ? undefined : d.saved?.[k];
   const drawing = (format: "" | "&format=pictorial") => {
@@ -248,46 +280,65 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
     const drive = saved && (saved.exact || (plain && !ownId)) ? (plain ? saved.withoutUrl : saved.withUrl) : null;
     const href = `/api/enquiry/csd?${src}${format}`;
     return (
-      <div className="grid justify-items-start gap-1.5 text-label">
-        {!ownId && <span className="text-ink-2">Saved from {saved!.docket}</span>}
-        <Open href={href}>Open</Open>
-        <DownloadButton link href={`${href}&pdf=1`} name={k === "CSD" ? "CSD.pdf" : "Drum drawing.pdf"}>Download PDF</DownloadButton>
-        {drive && <Open href={drive}>Open in Drive</Open>}
+      <div className={cellBox}>
+        {!ownId && <ToneBadge tone="accent">Saved from {saved!.docket}</ToneBadge>}
+        <span className="flex flex-wrap items-center gap-1">
+          <a href={href} target="_blank" rel="noopener noreferrer" className={smallLink}><Eye className="size-3.5" aria-hidden />Open</a>
+          <DownloadButton link className={smallLink} href={`${href}&pdf=1`} name={k === "CSD" ? "CSD.pdf" : "Drum drawing.pdf"}><Download className="size-3.5" aria-hidden />PDF</DownloadButton>
+          {drive && <Open href={drive}>Drive</Open>}
+        </span>
       </div>
     );
   };
-  if (part === "dims") return drawing("") ?? <span className="text-ink-2">{saved ? "The saved CSD has other dimensions" : "No saved CSD of this item or specification"}</span>;
-  if (part === "plain") return drawing("&format=pictorial") ?? <span className="text-ink-2">No saved CSD of this item or specification</span>;
+  if (part === "dims") return drawing("") ?? <span className={muted}>{saved ? "The saved CSD has other dimensions" : "No saved CSD of this item or specification"}</span>;
+  if (part === "plain") return drawing("&format=pictorial") ?? <span className={muted}>No saved CSD of this item or specification</span>;
   if (part === "real") {
     const real = existing ?? pre;
-    return real ? <a href={real.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{real.name}</a>
-      : <span className="text-ink-2">{k === "GTP" && d.preGtpNote ? d.preGtpNote : "None found"}</span>;
+    return (
+      <div className={cellBox}>
+        {real ? <a href={real.href} target="_blank" rel="noopener noreferrer" title={real.name} className={fileLink}>{real.name}</a>
+          : <span className={muted}>{k === "GTP" && d.preGtpNote ? d.preGtpNote : "None found"}</span>}
+        {/* the Real GTP beside the AUTO GTP; the window reads only the GTP sheet's own files */}
+        {k === "GTP" && compare && (existing || (status === "GENERATED" && recordId)) && (
+          <PreviewSheet recordId={recordId ?? ""} docket={d.docket ?? ""} files={existing ? [{ id: d.sunilFileId!, name: existing.name }] : []} hasDraft={status === "GENERATED" && !!recordId} auto={compare.auto} />
+        )}
+      </div>
+    );
   }
   if (part === "compare")
     return (
-      <div className="grid justify-items-start gap-1.5 text-label">
-        {k === "GTP" && d.gtpStatus === "GENERATED" && d.gtpRecordId && compare && realFile &&
-          <CompareSheet recordId={d.gtpRecordId} docket={d.docket ?? ""} files={[realFile]} mayWrite={compare.mayWrite} table={compare.table} />}
-        <span className="whitespace-pre-line wrap-break-word">{diff}</span>
+      <div className={cellBox}>
+        {k === "GTP" && status === "GENERATED" && recordId && compare && realFile &&
+          <CompareSheet recordId={recordId} docket={d.docket ?? ""} files={[realFile]} mayWrite={compare.mayWrite} table={compare.table} />}
+        <span className={`${muted} whitespace-pre-line wrap-break-word`}>{diff}</span>
       </div>
     );
+  const [tone, word] = (status && DOC_STATUS[status]) || (["neutral", "Not run"] as const);
+  const running = status === "GENERATING", c = run?.counts;
+  const failure = status === "FAILED" ? made?.message ?? (k === "GTP" ? d.gtpNote : null) : null;
   return (
-    <div className="grid justify-items-start gap-1.5 text-label">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {(made?.status ?? d[st]) && <span className={`rounded-full px-2 py-0.5 ${DOC_TONE[(made?.status ?? d[st])!] ?? "bg-(--row-hover-bg) text-ink-2"}`}>{made?.status ?? d[st]}</span>}
-        <Button variant="secondary" loading={busy} disabled={status === "GENERATING"} onClick={() => make()}>{status && status !== "NOT BUILT" ? "Generate again" : "Generate"}</Button>
-      </div>
-      {k === "CSD" && !ownId && saved && <span>{saved.exact ? "A saved CSD is selected: same item or specification, same dimensions." : "A saved CSD without dimensions is selected: the dimensions do not match."}</span>}
+    <div className={cellBox}>
+      <ToneBadge tone={tone}>{word}</ToneBadge>
+      <span className="flex flex-wrap items-center gap-1">
+        <SmallButton size="sm" disabled={busy || running} aria-busy={busy} icon={<Sparkles className="size-3.5" aria-hidden />} onClick={() => make()}>
+          {running ? "Running..." : busy ? "Working..." : status && status !== "NOT BUILT" ? "Generate again" : "Generate"}
+        </SmallButton>
+        {k === "GTP" && status === "GENERATED" && recordId && (
+          <>
+            <a href={view} target="_blank" rel="noopener noreferrer" className={smallLink}><Eye className="size-3.5" aria-hidden />View</a>
+            <DownloadButton link className={smallLink} href={`${view}&format=pdf`} name="GTP.pdf"><Download className="size-3.5" aria-hidden />PDF</DownloadButton>
+            <SettingsSheet size="sm" icon={<Mail className="size-3.5" aria-hidden />} label="Mail" title={`Final GTP mail – ${d.docket ?? ""}`}><FinalGtpMail docket={d.docket ?? ""} recordId={recordId} /></SettingsSheet>
+          </>
+        )}
+        {k === "CSD" && <SettingsSheet size="sm" icon={<Ruler className="size-3.5" aria-hidden />} label="Fields" title={`CSD fields – ${d.docket ?? ""}`}><CsdFields itemId={d.id} busy={busy} onDraw={(inputs) => make(inputs)} note={msg} /></SettingsSheet>}
+      </span>
+      {running && <span className={muted}>{run?.step ?? "Working"}</span>}
+      {failure && <span className="line-clamp-3 text-xs text-bad" title={failure}>{failure}</span>}
+      {status === "GENERATED" && c && <span className={muted}>{c.items} {c.items === 1 ? "item" : "items"} · {c.filled} filled · {c.flagged} flagged · {c.missing} blank</span>}
+      {k === "CSD" && !ownId && saved && <span className={muted}>{saved.exact ? "A saved CSD is selected: same item or specification, same dimensions." : "A saved CSD without dimensions is selected: the dimensions do not match."}</span>}
       {k === "DD" && drawing("")}
-      {k === "GTP" && d.gtpStatus === "GENERATED" && d.gtpRecordId && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <a href={view} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">View AI GTP</a>
-          <a href={`${view}&format=pdf`} className="text-accent-ink hover:underline">Download PDF</a>
-        </div>
-      )}
-      {k === "GTP" && d.gtpStatus === "GENERATED" && <FinalGtpMail d={d} />}
-      {k === "CSD" && <CsdFields itemId={d.id} busy={busy} onDraw={(inputs) => make(inputs)} />}
-      {msg && <span className="text-ink-2">{msg}</span>}
+      {msg && !running && status !== "GENERATED" && !failure && <span className={muted}>{msg}</span>}
+      {msg && k !== "GTP" && status === "GENERATED" && <span className={muted}>{msg}</span>}
     </div>
   );
 }
@@ -308,27 +359,32 @@ const CSD_LABELS: [string, string][] = [["cores", "No. of cores"], ["size", "Con
  * The CSD's fields (Puja, 15-Dec-26): filled from the ERP name, the IS table (HT XLPE) or a calculation, each with its source; a person
  * types what the tender / GTP gives, and Draw makes the drawing from them. Blank thicknesses are not guessed.
  */
-function CsdFields({ itemId, busy, onDraw }: { itemId: string; busy: boolean; onDraw: (inputs: Record<string, string>) => void }) {
-  const [open, setOpen] = useState(false);
+function CsdFields({ itemId, busy, onDraw, note }: { itemId: string; busy: boolean; onDraw: (inputs: Record<string, string>) => void; note: string | null }) {
   const [spec, setSpec] = useState<Record<string, CsdField> | null>(null);
   const [typed, setTyped] = useState<Record<string, string>>({});
-  const load = () => { setOpen((o) => !o); if (!spec) fetch(`/api/enquiry/csd?item=${itemId}`).then((r) => r.json()).then((j) => setSpec(j)).catch(() => setSpec({})); };
+  useEffect(() => {
+    const stop = new AbortController();
+    fetch(`/api/enquiry/csd?item=${itemId}`, { signal: stop.signal }).then((r) => r.json()).then(setSpec).catch(() => stop.signal.aborted || setSpec({}));
+    return () => stop.abort();
+  }, [itemId]);
+  if (!spec) return <p className="text-sm text-ink-2">Loading the fields</p>;
   return (
-    <div className="grid gap-1">
-      <button type="button" className="text-left text-accent-ink hover:underline" onClick={load}>{open ? "Hide CSD fields" : "CSD fields"}</button>
-      {open && spec && (
-        <div className="grid gap-1">
-          {CSD_LABELS.map(([k, label]) => (
-            <label key={k} className="grid grid-cols-[9rem_1fr] items-center gap-1">
-              <span className="text-ink-2">{label}</span>
-              <input defaultValue={spec[k]?.source === "ENTERED" ? spec[k].value : ""} placeholder={spec[k]?.value ? `${spec[k].value} (${spec[k].source})` : "to be filled"}
-                onChange={(e) => setTyped((t) => ({ ...t, [k]: e.target.value }))} className="h-7 rounded-sm border bg-surface px-1.5 text-label" />
-            </label>
-          ))}
-          <Button variant="secondary" loading={busy} onClick={() => onDraw({ ...Object.fromEntries(Object.entries(spec).filter(([, f]) => f.source === "ENTERED").map(([k, f]) => [k, f.value])), ...typed })}>Draw CSD</Button>
-        </div>
-      )}
-    </div>
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onDraw({ ...Object.fromEntries(Object.entries(spec).filter(([, f]) => f.source === "ENTERED").map(([k, f]) => [k, f.value])), ...typed }); }}>
+      <p className="text-sm text-ink-2">Type what the tender or GTP gives. A field left empty keeps the value shown in it.</p>
+      <div className="grid gap-2">
+        {CSD_LABELS.map(([k, label]) => (
+          <label key={k} className="grid grid-cols-[11rem_1fr] items-center gap-2 text-sm text-ink-2">
+            {label}
+            <input className={cn(FIELD, "h-8")} defaultValue={spec[k]?.source === "ENTERED" ? spec[k].value : ""} placeholder={spec[k]?.value ? `${spec[k].value} (${spec[k].source})` : "to be filled"}
+              onChange={(e) => setTyped((t) => ({ ...t, [k]: e.target.value }))} />
+          </label>
+        ))}
+      </div>
+      <div className="flex items-center gap-3">
+        <SmallButton type="submit" variant="primary" disabled={busy}>{busy ? "Drawing..." : "Draw CSD"}</SmallButton>
+        {note && <span role="status" className={muted}>{note}</span>}
+      </div>
+    </form>
   );
 }
 
@@ -338,54 +394,49 @@ type GtpMailDraft = { docket: string; to: string[]; cc: string[]; subject: strin
  * a short body, the standard CC list, and the reviewer's instructions to modify. Drafted and editable here; Send stays off until the
  * sending mailbox is connected.
  */
-function FinalGtpMail({ d }: { d: DocLine }) {
-  const [open, setOpen] = useState(false);
+function FinalGtpMail({ docket, recordId }: { docket: string; recordId: string }) {
   const [notes, setNotes] = useState("");
   const [mail, setMail] = useState<GtpMailDraft | null>(null);
-  const [busy, start] = useTransition();
   const [err, setErr] = useState<string | null>(null);
-  const docket = d.docket ?? "";
-  const load = () => start(async () => {
+  const load = useCallback(async (instructions: string) => {
     setErr(null);
-    const r = await fetch(`/api/enquiry/gtp-mail?docket=${encodeURIComponent(docket)}&instructions=${encodeURIComponent(notes)}`);
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) setErr(j.error ?? "Could not draft the mail"); else setMail(j);
-  });
+    const r = await fetch(`/api/enquiry/gtp-mail?docket=${encodeURIComponent(docket)}&instructions=${encodeURIComponent(instructions)}`).catch(() => null);
+    const j = await r?.json().catch(() => null);
+    if (!r?.ok || !j) setErr(j?.error ?? "Could not draft the mail"); else setMail(j);
+  }, [docket]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft is read as the window opens
+  useEffect(() => { void load(""); }, [load]);
+  const [busy, start] = useTransition();
   const pdf = () => start(async () => {
     setErr(null);
-    const r = await fetch("/api/gtp/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recordId: d.gtpRecordId, format: "pdf", source: "auto" }) });
+    const r = await fetch("/api/gtp/generate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recordId, format: "pdf", source: "auto" }) });
     if (!r.ok) { setErr((await r.json().catch(() => ({}))).error ?? "Could not make the PDF"); return; }
     const url = URL.createObjectURL(await r.blob());
     const a = document.createElement("a");
     a.href = url; a.download = mail?.attachmentName ?? "GTP.pdf"; a.click();
     URL.revokeObjectURL(url);
   });
-  if (!open) return <Button variant="quiet" onClick={() => { setOpen(true); load(); }}>Final GTP mail</Button>;
-  const field = "w-full rounded-sm border bg-surface px-2 py-1";
+  const label = "flex flex-col gap-1 text-sm font-medium text-ink-2", field = cn(FIELD, "h-8");
   return (
-    <div className="grid w-full max-w-xl gap-1.5 rounded-sm border p-2">
-      <label className="grid gap-0.5"><span className="font-medium text-ink-2">Instructions to modify (go in the mail)</span>
-        <textarea className={field} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={load} /></label>
+    <div className="space-y-4">
+      <label className={label}>Instructions to modify (go in the mail)
+        <textarea className={cn(FIELD, "resize-y py-2")} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => load(notes)} /></label>
+      {!mail && !err && <p className="text-sm text-ink-2">Drafting the mail</p>}
       {mail && (
         <>
-          <label className="grid gap-0.5"><span className="font-medium text-ink-2">To</span>
-            <input className={field} value={mail.to.join(", ")} onChange={(e) => setMail({ ...mail, to: e.target.value.split(/\s*,\s*/) })} /></label>
-          <label className="grid gap-0.5"><span className="font-medium text-ink-2">CC</span>
-            <input className={field} value={mail.cc.join(", ")} onChange={(e) => setMail({ ...mail, cc: e.target.value.split(/\s*,\s*/) })} /></label>
-          <label className="grid gap-0.5"><span className="font-medium text-ink-2">Subject</span>
-            <input className={field} value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} /></label>
-          <label className="grid gap-0.5"><span className="font-medium text-ink-2">Mail</span>
-            <textarea className={field} rows={6} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} /></label>
-          <span className="text-ink-2">Attachment: {mail.attachmentName}. {mail.note}</span>
+          <label className={label}>To<input className={field} value={mail.to.join(", ")} onChange={(e) => setMail({ ...mail, to: e.target.value.split(/\s*,\s*/) })} /></label>
+          <label className={label}>CC<input className={field} value={mail.cc.join(", ")} onChange={(e) => setMail({ ...mail, cc: e.target.value.split(/\s*,\s*/) })} /></label>
+          <label className={label}>Subject<input className={field} value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} /></label>
+          <label className={label}>Message<textarea className={cn(FIELD, "resize-y py-2")} rows={9} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} /></label>
+          <p className={muted}>Attachment: {mail.attachmentName}. {mail.note}</p>
         </>
       )}
-      <div className="flex flex-wrap gap-1.5">
-        <Button variant="secondary" loading={busy} disabled={!d.gtpRecordId} onClick={pdf}>Download PDF</Button>
-        <Button variant="secondary" disabled={!mail} onClick={() => mail && navigator.clipboard.writeText(`To: ${mail.to.join(", ")}\nCC: ${mail.cc.join(", ")}\nSubject: ${mail.subject}\n\n${mail.body}`)}>Copy mail</Button>
-        <Button disabled title="Sending waits for the sending mailbox to be connected">Send</Button>
-        <Button variant="quiet" onClick={() => setOpen(false)}>Close</Button>
+      <div className="flex flex-wrap gap-2">
+        <SmallButton disabled={busy} onClick={pdf}>{busy ? "Making..." : "Download PDF"}</SmallButton>
+        <SmallButton disabled={!mail} onClick={() => mail && navigator.clipboard.writeText(`To: ${mail.to.join(", ")}\nCC: ${mail.cc.join(", ")}\nSubject: ${mail.subject}\n\n${mail.body}`)}>Copy mail</SmallButton>
+        <SmallButton disabled title="Sending waits for the sending mailbox to be connected">Send</SmallButton>
       </div>
-      {err && <span className="text-critical">{err}</span>}
+      {err && <p role="alert" className="text-sm text-bad">{err}</p>}
     </div>
   );
 }
@@ -416,7 +467,6 @@ function DocketMails({ mails }: { mails: DocketMail[] }) {
   );
 }
 
-type DocketFile = { id: string; file: string; kind: string | null; attachedTo: string; item: string | null; source: string; href: string };
 type StatusEntry = { id: string; kind: string; text: string | null; why: string | null; by: string | null; at: string };
 
 /** Status history, newest first, with the AI next step after each status pair (Puja, 15-Dec-26). */
@@ -431,27 +481,6 @@ function StatusHistory({ entries }: { entries: StatusEntry[] }) {
           {h.kind === "Status" ? (h.text ?? "(cleared)") : <>Next step (AI): {h.text}{h.why && <span className="text-ink-2"> ({h.why})</span>}</>}
         </span>
       ))}
-    </div>
-  );
-}
-
-/** The docket's own part, nested under it (Puja, 15-Dec-26): why it is not costed, every attachment (Smartsheet ones annexed). Not what a column already shows: offer basis, RM rates, CVA (user, 16-Dec-26). */
-function DocketPart({ r, files, history }: { r: Row; files: DocketFile[]; history: StatusEntry[] }) {
-  const att = str(r.attachment);
-  return (
-    <div className="grid gap-1 rounded-sm bg-surface px-2 py-1.5 text-label">
-      {str(r.notCostedWhy) && <span className="text-warning">Not costed yet: {str(r.notCostedWhy)}</span>}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="text-ink-2">Docket attachments ({files.length + (att ? 1 : 0)}):</span>
-        {att && (/^https?:\/\//i.test(att) ? <a className={link} href={att} target="_blank" rel="noreferrer">Enquiry attachment</a> : <span>{att}</span>)}
-        {files.map((f) => (
-          <a key={f.id} className={link} href={f.href} target="_blank" rel="noreferrer" title={`${f.source}${f.kind ? `, ${f.kind}` : ""}`}>
-            {f.source === "Sunilji GTP" ? `Sunilji's GTP: ${f.file}` : f.file}
-          </a>
-        ))}
-        {!att && !files.length && <span className="text-ink-2">none</span>}
-      </div>
-      <StatusHistory entries={history} />
     </div>
   );
 }
@@ -478,24 +507,21 @@ function DocketPv({ rows }: { rows: PvRow[] }) {
   );
 }
 
-/** Under an opened docket, after its lines: the docket's own details, attachments, status history and enquiry mails. */
-function DocketPanel({ r }: { r: Row }) {
-  const docket = str(r.docketNumber);
-  const [files, setFiles] = useState<DocketFile[]>([]);
+/** A docket's status history, price variation terms and enquiry mails, on its own page (user, 16-Dec-26: nothing under its lines in the list). */
+export function DocketHistory({ docket }: { docket: string }) {
   const [history, setHistory] = useState<StatusEntry[]>([]);
   const [mails, setMails] = useState<DocketMail[]>([]);
   const [pv, setPv] = useState<PvRow[]>([]);
   useEffect(() => {
     const ac = new AbortController();
     docketRows<PvRow>("tq-pv-terms", "docket", docket, ac.signal).then(setPv);
-    docketRows<DocketFile>("tq-docket-attachments", "docket", docket, ac.signal).then(setFiles);
     docketRows<StatusEntry>("tq-status-history", "docket", docket, ac.signal).then(setHistory);
     docketRows<DocketMail>("tq-enquiry-mails", "enquiry", docket, ac.signal).then(setMails);
     return () => ac.abort();
   }, [docket]);
   return (
     <div className="grid gap-2 text-label">
-      <DocketPart r={r} files={files} history={history} />
+      <StatusHistory entries={history} />
       <DocketPv rows={pv} />
       <DocketMails mails={mails} />
     </div>
@@ -506,12 +532,11 @@ function DocketPanel({ r }: { r: Row }) {
 async function loadLines(r: Row): Promise<Row[]> {
   const docket = str(r.docketNumber);
   const ac = new AbortController();
-  const [saved, lines, pv, docs, files] = await Promise.all([
+  const [saved, lines, pv, docs] = await Promise.all([
     fetch(`/api/enquiry/item-doc?docket=${encodeURIComponent(docket)}`).then((x) => (x.ok ? x.json() : {})).catch(() => ({})) as Promise<Record<string, DocLine["saved"]>>,
     docketRows<ItemLine>("tq-item-compare", "docket", docket, ac.signal),
     docketRows<PvLine>("tq-pv-terms", "docket", docket, ac.signal),
     docketRows<DocLine>("tq-item-docs", "docket", docket, ac.signal),
-    docketRows<DocketFile>("tq-docket-attachments", "docket", docket, ac.signal),
   ]);
   const pvBy = new Map(pv.map((x) => [String(x.id), x]));
   const docBy = new Map(docs.map((x) => [String(x.id), { ...x, saved: saved[String(x.id)] }]));
@@ -519,9 +544,8 @@ async function loadLines(r: Row): Promise<Row[]> {
   return lines.map((l): Row => {
     const p = pvBy.get(String(l.id));
     const d = docBy.get(String(l.id));
-    const lineFiles = files.filter((f) => f.attachedTo === "Item line" && f.item != null && f.item === l.partyItemName);
     return {
-      __child: true, __doc: d as unknown as Row[string], __files: JSON.stringify(lineFiles.map((f) => [f.file, f.href])),
+      __child: true, __doc: d as unknown as Row[string],
       docketNumber: docket,
       linePartyItem: l.partyItemName, lineQty: l.qty == null ? null : `${l.qty} ${l.unit ?? ""}`.trim(),
       lineErpItem: l.appItem ? `${l.appItem}${l.howProposed?.startsWith("auto:") ? " (auto)" : ""}` : null, lineStdLength: l.stdLength,
@@ -540,14 +564,17 @@ const REAL_FILES: Record<string, [string, (id: string) => string]> = {
   realCsd: ["realCsdFiles", (id) => `/api/enquiry/attachment?id=${encodeURIComponent(id)}`],
   realDd: ["realDdFiles", (id) => `/api/enquiry/attachment?id=${encodeURIComponent(id)}`],
 };
+const WORD_TONE: Record<string, "good" | "accent"> = { Required: "accent", Generated: "good", Compared: "good", "Both available": "accent", Available: "good" };
+/** The docket row's word for a document: a badge when there is something, quiet text when not. */
+const DocWord = ({ word }: { word: string }) => (WORD_TONE[word] ? <ToneBadge tone={WORD_TONE[word]}>{word}</ToneBadge> : <span className={muted}>{word || "–"}</span>);
 function RealFiles({ r, column }: { r: Row; column: string }) {
   const [key, href] = REAL_FILES[column];
   const files = r[key] ? (JSON.parse(str(r[key])) as { id: string; name: string }[]) : [];
-  if (!files.length) return <span>{str(r[column]) || "–"}</span>;
+  if (!files.length) return <DocWord word={str(r[column])} />;
   return (
     <div className="grid max-h-24 justify-items-start gap-1 overflow-y-auto">
       {files.map((f) => (
-        <a key={f.id} href={href(f.id)} target="_blank" rel="noopener noreferrer" title={f.name} onClick={(e) => e.stopPropagation()} className={`${link} wrap-break-word`}>{f.name}</a>
+        <a key={f.id} href={href(f.id)} target="_blank" rel="noopener noreferrer" title={f.name} onClick={(e) => e.stopPropagation()} className={fileLink}>{f.name}</a>
       ))}
     </div>
   );
@@ -556,7 +583,7 @@ function RealFiles({ r, column }: { r: Row; column: string }) {
 /** The GTP / CSD / drum drawing cells of a line row, by part; the docket row shows its own words, and links to its real files. */
 const docCells: Record<string, (r: Row) => ReactNode> = Object.fromEntries(DOCS.flatMap((kind) => (Object.entries(DOC_KEYS[kind[0]]) as [DocPart, string][]).map(([part, key]) => [
   key,
-  (r: Row) => (r.__child ? <DocCell d={r.__doc as unknown as DocLine | undefined} kind={kind} part={part} /> : part === "real" ? <RealFiles r={r} column={key} /> : <span>{str(r[key]) || "–"}</span>),
+  (r: Row) => (r.__child ? <DocCell d={r.__doc as unknown as DocLine | undefined} kind={kind} part={part} /> : part === "real" ? <RealFiles r={r} column={key} /> : <DocWord word={str(r[key])} />),
 ])));
 
 /** The AI costing sheet, opened in Google Sheets only: no PDF, no download (Puja, 16-Dec-26). */
@@ -573,27 +600,42 @@ function AutoCosting({ r, mayCost }: { r: Row; mayCost: boolean }) {
     else setError(res.error ?? "The costing was not made.");
   });
   return (
-    <div className="grid justify-items-start gap-1.5 text-label">
-      {href ? <a href={href} target="_blank" rel="noopener noreferrer" className={link}>Open</a> : !mayCost && <>–</>}
-      {made && <span className="text-ink-2">{made.status}</span>}
-      {mayCost && <Button variant="secondary" loading={busy} onClick={run}>{href ? "Generate again" : "Generate"}<span className="sr-only"> the costing of {docket}</span></Button>}
-      {error && <span role="alert" className="text-warning">{error}</span>}
+    <div className={cellBox}>
+      {!href && !mayCost && !str(r.notCostedWhy) && <span className={muted}>Not costed</span>}
+      {made && <ToneBadge tone="good">{made.status}</ToneBadge>}
+      <span className="flex flex-wrap items-center gap-1">
+        {mayCost && <SmallButton size="sm" disabled={busy} aria-busy={busy} icon={<Sparkles className="size-3.5" aria-hidden />} onClick={run}>{busy ? "Working..." : href ? "Generate again" : "Generate"}<span className="sr-only"> the costing of {docket}</span></SmallButton>}
+        {href && <Open href={href}>Open</Open>}
+      </span>
+      {!href && str(r.notCostedWhy) && <span className={muted}>{str(r.notCostedWhy)}</span>}
+      {error && <span role="alert" className="text-xs text-bad">{error}</span>}
     </div>
   );
 }
 const costingCell = (mayCost: boolean) => ({ aiCosting: (r: Row) => (r.__child ? null : <AutoCosting r={r} mayCost={mayCost} />) });
 
-/** Docket number with its parallel docket under it, in one column (Puja, 15-Dec-26). */
+/** The docket's attachment, its annexed files and its factory GTP. */
+function attachedFiles(r: Row): AttachedFile[] {
+  const att = str(r.attachment);
+  const list = (v: Row[string] | undefined) => (v ? (JSON.parse(str(v)) as { id: string; name: string }[]) : []);
+  return [
+    ...(att ? [{ name: "Enquiry attachment", href: /^https?:\/\//i.test(att) ? att : null }] : []),
+    ...list(r.attachmentFiles).map((f) => ({ name: f.name, href: `/api/enquiry/attachment?id=${encodeURIComponent(f.id)}` })),
+    ...list(r.realGtpFiles).map((f) => ({ name: f.name, href: `/api/gtp/real?id=${encodeURIComponent(f.id)}`, note: "Sunilji's GTP" })),
+  ];
+}
+
+/** Docket number and its attachments, with its parallel docket under it, in one column (Puja, 15-Dec-26). */
 const DOCKET_CELL = {
   docketNumber: (r: Row) => r.__child ? null : (
     <div className="grid gap-0.5">
-      <span>{str(r.docketNumber)}</span>
+      <span className="flex flex-wrap items-center gap-x-1.5">{str(r.docketNumber)}<Attachments docket={str(r.docketNumber)} files={attachedFiles(r)} /></span>
       {str(r.parallelDocket) && <span className="text-label text-ink-2">{r.createdIn === "App" ? "Smartsheet" : "App"}: {str(r.parallelDocket)}</span>}
     </div>
   ),
 };
 
-const DOCKET_ITEMS = { label: "item lines and docket details", children: loadLines, render: (r: Row) => <DocketPanel r={r} /> };
+const DOCKET_ITEMS = { label: "item lines", children: loadLines };
 
 /** The enquiry list for those who may not edit it: the same collapsible item lines, no edits. */
 export function EnquiriesReadTable({ props, belowStats, compare }: { compare: GtpCompareProps; props: ServerDataTableProps; belowStats?: ReactNode }) {

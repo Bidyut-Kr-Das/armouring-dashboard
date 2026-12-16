@@ -10,6 +10,7 @@ import { deskLinks } from "@/lib/flow/types";
 import { allocatedToOptions, readEnquiryDetail, readTenderRow } from "@/lib/tender/enquiry-detail";
 import { requireFlowUser } from "../../../flow/_auth";
 import { FlowFrame } from "../../../flow/_frame";
+import { DocketHistory } from "../../_tables";
 import { EnquiryDetails, formatDate } from "../_details";
 import { EditableFields } from "../_edit";
 import { editHref } from "../../_access";
@@ -95,6 +96,9 @@ export default async function EnquiryDocketPage({ params }: { params: Promise<{ 
             )
           }
         />
+        <Panel id="history" title="Status history, price variation and mails">
+          <DocketHistory docket={t.docketNumber} />
+        </Panel>
       </FlowPage>
     </FlowFrame>
   );
