@@ -130,3 +130,29 @@ it("no reply: the same docket again after 20 minutes, 20 minutes later Puja is t
     "918820044755 *Enquiry follow-up: please check*", // minute 120: ENQ-0 told too; nothing left to ask
   ]);
 });
+
+it("no reply is missed: a late answer goes to the docket it quotes, the current docket stays, and a failed save is read again (user, 16-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  const ask = (id: string, docket: string, state: string, at: string) => db.query(
+    `INSERT INTO enquiry_followup (id, person, phone, docket, state, first_sent_at, last_sent_at) VALUES ($1, 'ASMITA', '919830600932', $2, $3, $4, $4)`, [id, docket, state, new Date(at)]);
+  await ask("a1", "ENQ-1-25-26", "closed", "2026-12-16T05:00:00Z");
+  await ask("a2", "ENQ-2-25-26", "waiting", "2026-12-16T05:40:00Z");
+  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "update", status: "x", reverseAuction: null, lostStillScope: null, note: "clear" } }) } })) as unknown as () => MessagesClient;
+  const saved: string[] = [];
+  let down = true;
+  const d = {
+    db, client, now: new Date("2026-12-16T05:50:00Z"), notify: async <T,>() => ({}) as T,
+    save: async (_a: string, docket: string, _f: string, value: string) => { if (down) throw new Error("database down"); saved.push(`${docket}: ${value}`); return { success: true }; },
+  };
+  const late = rec("m1", "919830600932@s.whatsapp.net", "Order lost on price", "2026-12-16T05:45:00Z");
+  Object.assign(late.data, { contextInfo: { quotedMessage: { conversation: "*Follow-up needed: ENQ-1-25-26 (Purchase)*\nHi ASMITA" } } });
+  await expect(readReplies(d, queue([late]))).rejects.toThrow("database down");
+  down = false;
+  await readReplies(d, queue([late, late])); // sent again: saved now, once
+  expect(saved).toEqual(["ENQ-1-25-26: Order lost on price"]);
+  expect((await db.query(`SELECT id, state FROM enquiry_followup ORDER BY id`)).rows).toEqual([{ id: "a1", state: "answered" }, { id: "a2", state: "waiting" }]);
+  await readReplies(d, queue([rec("m2", "919830600932@s.whatsapp.net", "Quoted", "2026-12-16T05:46:00Z")])); // no quote: the waiting one
+  expect(saved[1]).toBe("ENQ-2-25-26: Quoted");
+});

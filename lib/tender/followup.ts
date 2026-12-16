@@ -17,7 +17,7 @@ import type { Db } from "./sql.ts";
 export type Publish = (payload: WhatsAppNotification) => Promise<boolean>;
 export type Save = (actor: string, docket: string, field: "status" | "reverseAuction" | "lostStillScope", value: string) => Promise<{ success: boolean; error?: string }>;
 export interface Deps { db: Db; publish: Publish; save: Save; now?: Date }
-export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; first_sent_at: Date; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null };
+export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; first_sent_at: Date; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null; state: string };
 
 const RESEND_MS = 20 * 60_000;
 const FIRST_HOUR = 10; // India time: nothing is sent to anyone before 10 am (user, 16-Dec-26)
@@ -77,7 +77,7 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   for (const b of back) {
     if (asks.has(b.person) || (opt.only && b.person !== opt.only)) continue;
     await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0 WHERE id = $1`, [b.id]);
-    asks.set(b.person, { ...b, state: "waiting", sends: 0 } as Ask);
+    asks.set(b.person, { ...b, state: "waiting", sends: 0 });
   }
   const skip = new Map<string, Set<string>>();
   for (const r of (await d.db.query(`SELECT person, docket FROM enquiry_followup WHERE state = 'closed' AND test = $1 AND escalation_note = $2`, [test, NO_REPLY])).rows as { person: string; docket: string }[])
@@ -127,8 +127,9 @@ async function tellNoQuotation(d: Deps, now: Date): Promise<string[]> {
 
 // ── Replies ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** at: when it was sent on WhatsApp (Evolution's messageTimestamp), so a message read again by a later run is not judged twice. */
-export interface Inbound { from: string; text: string; messageId: string | null; at?: Date }
+/** at: when it was sent on WhatsApp (Evolution's messageTimestamp), so a message read again by a later run is not judged twice.
+ *  docket: the one in the follow-up message they replied to (WhatsApp's quoted message), when they used Reply. */
+export interface Inbound { from: string; text: string; messageId: string | null; at?: Date; docket?: string }
 
 /** `{ from, text, messageId? }`, or an Evolution API "messages.upsert" webhook. null = nothing to read (own message, group, no text). */
 export function parseInbound(body: unknown): Inbound | null {
@@ -140,19 +141,25 @@ export function parseInbound(body: unknown): Inbound | null {
     const jid: string = [key.remoteJidAlt, key.remoteJid].find((j) => String(j ?? "").endsWith("@s.whatsapp.net")) ?? key.remoteJidAlt ?? key.remoteJid ?? "";
     const text = b.data?.message?.conversation ?? b.data?.message?.extendedTextMessage?.text;
     const ts = Number(b.data?.messageTimestamp);
+    const quoted = (b.data?.contextInfo ?? b.data?.message?.extendedTextMessage?.contextInfo)?.quotedMessage;
+    const docket = String(quoted?.conversation ?? quoted?.extendedTextMessage?.text ?? "").match(/^\*Follow-up needed: (ENQ-[\w-]+)/)?.[1];
     return typeof text === "string" && text.trim()
-      ? { from: jid.split("@")[0].split(":")[0], text: text.trim(), messageId: typeof key.id === "string" ? key.id : null, ...(ts > 0 ? { at: new Date(ts * 1000) } : {}) }
+      ? { from: jid.split("@")[0].split(":")[0], text: text.trim(), messageId: typeof key.id === "string" ? key.id : null, ...(ts > 0 ? { at: new Date(ts * 1000) } : {}), ...(docket ? { docket } : {}) }
       : null;
   }
   if (typeof b?.from !== "string" || typeof b?.text !== "string" || !b.text.trim()) return null;
   return { from: b.from, text: b.text.trim(), messageId: typeof b.messageId === "string" ? b.messageId : null };
 }
 
-/** The newest waiting ask sent to this phone (last 10 digits compared, so 98..., 9198... and +91 98... all match). */
-export async function waitingAsk(db: Db, from: string): Promise<Ask | null> {
+/**
+ * The ask a message from this phone answers (last 10 digits compared, so 98..., 9198... and +91 98... all match): the docket they
+ * replied to, also when it is no longer waiting (a late answer is kept, user, 16-Dec-26); without one, the waiting ask.
+ */
+export async function askAnswered(db: Db, from: string, docket?: string): Promise<Ask | null> {
   const tail = from.replace(/\D/g, "").slice(-10);
   if (tail.length < 10) return null;
-  const { rows } = await db.query(`SELECT * FROM enquiry_followup WHERE state = 'waiting' AND right(phone, 10) = $1 ORDER BY last_sent_at DESC LIMIT 1`, [tail]);
+  const { rows } = await db.query(`SELECT * FROM enquiry_followup WHERE right(phone, 10) = $1 AND CASE WHEN $2::text IS NULL THEN state = 'waiting' ELSE docket = $2 END
+                                     ORDER BY (state = 'waiting') DESC, last_sent_at DESC LIMIT 1`, [tail, docket ?? null]);
   return (rows[0] as Ask) ?? null;
 }
 
@@ -212,7 +219,7 @@ export async function handleReply(
 ) {
   // A re-delivered message is not read again: after an answer the next ask waits on the same phone.
   if (msg.messageId && (await d.db.query(`SELECT 1 FROM enquiry_followup WHERE reply_message_id = $1`, [msg.messageId])).rows.length) return { matched: true, duplicate: true };
-  const ask = await waitingAsk(d.db, msg.from);
+  const ask = await askAnswered(d.db, msg.from, msg.docket);
   if (!ask) return { matched: false };
   // Sent before this ask first went out, or before the reply already judged: not an answer to it (or read already). The first
   // send, not the last: a reply that comes just before a re-send of the same docket still answers it (user, 15-Dec-26).
@@ -221,15 +228,22 @@ export async function handleReply(
   const party = ((await d.db.query(`SELECT "partyName" AS party FROM "SmartsheetTender" WHERE "docketNumber" = $1`, [ask.docket])).rows[0]?.party as string | null) ?? null;
   const reply = msg.text.slice(0, MAX_TEXT);
   const v = await judgeReply(d.client, reply, { docket: ask.docket, party });
-  await d.db.query(`UPDATE enquiry_followup SET reply_text = $2, reply_at = $3, reply_message_id = $4, verdict = $5, verdict_note = $6 WHERE id = $1`,
+  if (v.verdict === "no_reply") {
+    // "ok": read, but the answer already held (reply_text, verdict) stays: a parked docket comes back by it.
+    await d.db.query(`UPDATE enquiry_followup SET reply_at = $2, reply_message_id = $3 WHERE id = $1`, [ask.id, msg.at ?? now, msg.messageId]);
+    return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note };
+  }
+  // Marked as read only once its Status is saved: when the save fails, the message is sent here again and must not look read.
+  const read = () => d.db.query(`UPDATE enquiry_followup SET reply_text = $2, reply_at = $3, reply_message_id = $4, verdict = $5, verdict_note = $6 WHERE id = $1`,
     [ask.id, reply, msg.at ?? now, msg.messageId, v.verdict, v.note]);
-  if (v.verdict === "no_reply") return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note };
 
   const actor = `${ask.person} (WhatsApp reply)`;
   if (v.verdict === "no_response") {
     // Saved as the latest update; asked again tomorrow; the second time the manager is told and the person moves on (user, 15-Dec-26).
     const r = await d.save(actor, ask.docket, "status", reply);
     if (!r.success) return { matched: true, docket: ask.docket, verdict: v.verdict, error: `status not saved: ${r.error}` };
+    await read();
+    if (ask.state !== "waiting" && Number(ask.no_response_count) > 0) return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note }; // said again while parked
     const count = Number(ask.no_response_count ?? 0) + 1;
     if (count < 2) {
       // Parked till the morning (runFollowups brings it back); the person gets their next docket now (user, 15-Dec-26).
@@ -252,6 +266,7 @@ export async function handleReply(
     const r = await d.save(actor, ask.docket, field, value);
     if (!r.success) return { matched: true, docket: ask.docket, verdict: v.verdict, error: `${field} not saved: ${r.error}` }; // stays waiting
   }
+  await read();
   await d.db.query(`UPDATE enquiry_followup SET state = 'answered' WHERE id = $1`, [ask.id]);
   const next = await d.notify(async (publish) => {
     const dp = { ...d, publish, now };
@@ -268,7 +283,7 @@ export type ReplyQueue = (each: (body: unknown) => Promise<void>) => Promise<num
 
 /**
  * Every message reminder-bot received since the last run, from Evolution's queue (only that number publishes to it). Kept: a
- * one-to-one text from a phone with a waiting ask, sent after that ask (handleReply); groups, our own messages and every other
+ * one-to-one text from a phone we asked, sent after that ask (handleReply); groups, our own messages and every other
  * sender are dropped unsaved.
  */
 export async function readReplies(d: Parameters<typeof handleReply>[0], queue: ReplyQueue) {
