@@ -2,7 +2,7 @@
 
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, ListFilter, SearchX, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Columns3, ListFilter, SearchX, X } from "lucide-react";
 import { ColumnFilterPanel, summarizeFilter } from "./column-filter";
 import { Button, CheckMark, Clamp, cn, Dash, EmptyState, FIELD, IconButton, Input, Popover, Spinner } from "./ui";
 import { isFilterActive, type DataTableColumn, type DataTableProps } from "./types";
@@ -16,6 +16,9 @@ const DEFAULT_WIDTH = 180;
 const MIN_WIDTH = 50;
 /** Screen fit (user, 15-Dec-26): columns shrink to the screen's width, never under this; under PHONE_WIDTH rows show as cards. */
 const FIT_MIN_WIDTH = 72;
+/** A group shrinks less: closed, its name and dropdown must fit; open, its columns hold documents and buttons. */
+const GROUP_MIN_WIDTH = 165;
+const OPEN_GROUP_MIN_WIDTH = 240;
 const PHONE_WIDTH = 640;
 const MAX_FROZEN_SHARE = 0.5;
 
@@ -41,6 +44,8 @@ function HeaderCellInner<Row>({
   onSort,
   onPick,
   onResize,
+  groupOpen,
+  onToggleGroup,
   ...panel
 }: {
   column: DataTableColumn<Row>;
@@ -51,6 +56,9 @@ function HeaderCellInner<Row>({
   onSort: (columnId: string) => void;
   onPick: (columnId: string, direction: "asc" | "desc") => void;
   onResize: (columnId: string, width: number) => void;
+  /** Set on the first column of a group: whether the group is open. */
+  groupOpen?: boolean;
+  onToggleGroup: (group: string) => void;
 } & Pick<DataTableProps<Row>, "onFilterChange" | "getFilterOptions" | "onFilterOpen" | "onFilterSearch" | "onFilterMore"> & {
     state: DataTableProps<Row>["filters"][string] | undefined;
     /** The filter state of `column.rangeOf`, a date shown in this column (e.g. the enquiry date under the docket). */
@@ -101,6 +109,18 @@ function HeaderCellInner<Row>({
           {sortDirection === "asc" && <ArrowUp className="size-3 shrink-0" aria-hidden />}
           {sortDirection === "desc" && <ArrowDown className="size-3 shrink-0" aria-hidden />}
         </button>
+        {groupOpen !== undefined && (
+          <button
+            type="button"
+            aria-expanded={groupOpen}
+            aria-label={`${groupOpen ? "Close" : "Open"} the ${column.group} columns`}
+            title={`${groupOpen ? "Close" : "Open"} the ${column.group} columns`}
+            onClick={() => onToggleGroup(column.group!)}
+            className="press inline-flex size-6 shrink-0 items-center justify-center rounded-md text-on-accent hover:bg-white/15"
+          >
+            {groupOpen ? <ChevronUp className="size-4" aria-hidden /> : <ChevronDown className="size-4" aria-hidden />}
+          </button>
+        )}
         {hasFilter && (
           <Popover
             label={`Filter ${column.header}`}
@@ -521,10 +541,17 @@ export function DataTable<Row>({
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [scrolledX, setScrolledX] = useState(false);
 
+  // A closed group is its first column under the group's name; open, all its columns with their own names.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const toggleGroup = useCallback((group: string) => setOpenGroups((o) => ({ ...o, [group]: !o[group] })), []);
+  const listed = useMemo(
+    () => columns.flatMap((c, i) => (!c.group || openGroups[c.group] ? [c] : columns[i - 1]?.group === c.group ? [] : [{ ...c, header: c.group }])),
+    [columns, openGroups],
+  );
   const visible = useMemo(() => {
-    const shown = columns.filter((c) => columnVisibility[c.id] !== false);
+    const shown = listed.filter((c) => columnVisibility[c.id] !== false);
     return [...shown.filter((c) => c.frozen), ...shown.filter((c) => !c.frozen)];
-  }, [columns, columnVisibility]);
+  }, [listed, columnVisibility]);
 
   const baseWidthOf = useCallback((c: DataTableColumn<Row>) => widths[c.id] ?? c.width ?? DEFAULT_WIDTH, [widths]);
 
@@ -543,7 +570,7 @@ export function DataTable<Row>({
   const phone = viewportWidth > 0 && viewportWidth < PHONE_WIDTH;
   const naturalWidth = visible.reduce((sum, c) => sum + baseWidthOf(c), 0);
   const fitScale = viewportWidth > 0 && Object.keys(widths).length === 0 && naturalWidth > viewportWidth ? viewportWidth / naturalWidth : 1;
-  const widthOf = useCallback((c: DataTableColumn<Row>) => (fitScale < 1 ? Math.max(FIT_MIN_WIDTH, Math.floor(baseWidthOf(c) * fitScale)) : baseWidthOf(c)), [fitScale, baseWidthOf]);
+  const widthOf = useCallback((c: DataTableColumn<Row>) => (fitScale < 1 ? Math.max(!c.group ? FIT_MIN_WIDTH : openGroups[c.group] ? OPEN_GROUP_MIN_WIDTH : GROUP_MIN_WIDTH, Math.floor(baseWidthOf(c) * fitScale)) : baseWidthOf(c)), [fitScale, baseWidthOf, openGroups]);
 
   // The rows scroll inside the table and the page itself does not (user, 14-Dec-26): the table fills the rest of the page, down to
   // where the window ends less what the page shows below it, short lists included; never under MIN_HEIGHT (user, 15-Dec-26).
@@ -629,7 +656,7 @@ export function DataTable<Row>({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {actions}
-          <ColumnPicker columns={columns} columnVisibility={columnVisibility} onColumnVisibilityChange={onColumnVisibilityChange} />
+          <ColumnPicker columns={listed} columnVisibility={columnVisibility} onColumnVisibilityChange={onColumnVisibilityChange} />
         </div>
       </div>
 
@@ -667,7 +694,7 @@ export function DataTable<Row>({
             </colgroup>
             <thead>
               <tr>
-                {placed.map(({ column, left, isLastFrozen }) => (
+                {placed.map(({ column, left, isLastFrozen }, i) => (
                   <HeaderCell
                     key={column.id}
                     column={column}
@@ -678,6 +705,8 @@ export function DataTable<Row>({
                     onSort={handleSort}
                     onPick={handlePick}
                     onResize={handleResize}
+                    groupOpen={column.group && placed[i - 1]?.column.group !== column.group ? !!openGroups[column.group] : undefined}
+                    onToggleGroup={toggleGroup}
                     state={filters[column.id]}
                     rangeState={column.rangeOf ? filters[column.rangeOf.id] : undefined}
                     onFilterChange={onFilterChange}

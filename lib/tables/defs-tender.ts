@@ -175,6 +175,12 @@ const rmRates = Prisma.raw(
 /** App-edited fields (SmartsheetTender) win over the synced enquiry (laser-tender lib/enquiryRead.ts). */
 const edited = (tCol: string, eCol: string) => Prisma.raw(`coalesce(nullif(btrim(t."${tCol}"), ''), nullif(btrim(e.${eCol}), ''))`);
 
+/** A docket's real CSD / drum drawing: its attachments with such a name, as tq-item-docs finds them; and whether both drawings are there. */
+const CSD_FILE = "(\\mcsd\\M|cross[ ._-]?section)", DD_FILE = "drum";
+const realDrawing = (re: string) => Prisma.raw(`(SELECT string_agg(a.filename, '; ' ORDER BY a.id) FROM attachment a WHERE a.docket_no = e.docket_no AND a.filename ~* '${re}')`);
+const drawingCompare = (kind: "CSD" | "DD", re: string) => Prisma.raw(`(CASE WHEN NOT EXISTS (SELECT 1 FROM attachment a WHERE a.docket_no = e.docket_no AND a.filename ~* '${re}') THEN NULL
+  WHEN EXISTS (SELECT 1 FROM item_document x WHERE x.docket_no = e.docket_no AND x.kind = '${kind}' AND x.status = 'GENERATED') THEN 'Both available' ELSE 'AI drawing not generated' END)`);
+
 const ITEM_COSTING_COLS = ["Item ID", "ENQ Docket", "Party", "Utility", "Quotation No", "Party item name", "ERP item", "ERP code", "Qty (km)", "Category", "Design basis (Claude)",
   "Touhid key", "RM cost/km (Claude)", "RM cost/km (Touhid)", "RM kg/km total (Claude)", "RM kg/km total (Touhid)", "Drum/km (Claude - input)", "Drum/km (Touhid)", "Extra cons %",
   "MFG % (Claude)", "MFG % (Touhid)", "PROF % (Claude)", "PROF % (Touhid)", "1st EXW/km (Claude)", "1st EXW/km (Touhid)", "Intt % (Claude)", "Intt % (Touhid)", "Insp % (Claude)",
@@ -225,6 +231,12 @@ export const TENDER_TABLES = {
              array_to_string(coalesce(il.gtp_req, ARRAY[]::text[]), '; ') AS "lineGtp", coalesce(il.gtp_req, ARRAY[]::text[]) AS "lineGtpArr",
              array_to_string(coalesce(il.csd_req, ARRAY[]::text[]), '; ') AS "lineCsd", coalesce(il.csd_req, ARRAY[]::text[]) AS "lineCsdArr",
              array_to_string(coalesce(il.dd_req, ARRAY[]::text[]), '; ') AS "lineDd", coalesce(il.dd_req, ARRAY[]::text[]) AS "lineDdArr",
+             -- Real and Compare beside each AI document (user, 16-Dec-26): the docket's real files, and the newest comparison
+             (SELECT string_agg(f."name", '; ' ORDER BY f."name") FROM gtp_smartsheet_file f WHERE f."docketNumber" IN (e.docket_no, e.smartsheet_docket_no)) AS "realGtp",
+             (SELECT 'Match ' || coalesce(gc."summary"->'counts'->>'Match', '0') || ' of ' || coalesce(gc."summary"->>'rows', '0') || ' rows'
+                FROM gtp_compare gc JOIN gtp_docket gd ON gd."id" = gc."recordId" WHERE gd."docketNumber" = e.docket_no ORDER BY gc."createdAt" DESC LIMIT 1) AS "compareGtp",
+             ${realDrawing(CSD_FILE)} AS "realCsd", ${drawingCompare("CSD", CSD_FILE)} AS "compareCsd",
+             ${realDrawing(DD_FILE)} AS "realDd", ${drawingCompare("DD", DD_FILE)} AS "compareDd",
              coalesce(nullif(btrim(e.smartsheet_docket_no), ''),
                (SELECT a.docket_no FROM enquiry a WHERE a.smartsheet_docket_no = btrim(e.docket_no) AND a.deleted_at IS NULL LIMIT 1)) AS "parallelDocket",
              -- costing comparison (Puja, 15-Dec-26): the AI sheet, the costing team's sheet ("Cost" upload) and the differences with reasons
@@ -284,13 +296,14 @@ export const TENDER_TABLES = {
       text("lineStdLength", "Std length (m)"),
       text("lineOfferBasis", "Offer basis", { array: true, tones: { FIRM: "neutral", VARIABLE: "accent" } }),
       text("linePrice", "Draft price ex GST"),
-      text("lineGtp", "GTP", { array: true, wrap: true }),
-      text("lineCsd", "CSD", { array: true, wrap: true }),
-      text("lineDd", "Drum drawing", { array: true, wrap: true }),
-      text("aiCosting", "AI costing sheet", { link: true, note: "aiCostingNote" }),
-      text("teamCosting", "Costing team sheet (Cost)", { link: true, note: "teamCostingNote" }),
-      text("costingGap", "Costing gap", { tones: { "Within 0.5%": "good", "Within 3%": "accent", "Over 3%": "warning", "Not read": "neutral" } }),
-      text("costingDiff", "Costing differences and reasons", { wrap: true }),
+      // Each document is one column; its header's dropdown opens Auto, Real and Compare (user, 16-Dec-26).
+      text("lineGtp", "Auto GTP", { array: true, wrap: true, group: "GTP" }), text("realGtp", "Real GTP", { wrap: true, group: "GTP" }), text("compareGtp", "Compare GTP", { wrap: true, group: "GTP" }),
+      text("lineCsd", "Auto CSD", { array: true, wrap: true, group: "CSD" }), text("realCsd", "Real CSD", { wrap: true, group: "CSD" }), text("compareCsd", "Compare CSD", { wrap: true, group: "CSD" }),
+      text("lineDd", "Auto drum drawing", { array: true, wrap: true, group: "Drum drawing" }), text("realDd", "Real drum drawing", { wrap: true, group: "Drum drawing" }), text("compareDd", "Compare drum drawing", { wrap: true, group: "Drum drawing" }),
+      text("aiCosting", "Auto costing", { link: true, note: "aiCostingNote", group: "Costing" }),
+      text("teamCosting", "Real costing", { link: true, note: "teamCostingNote", group: "Costing" }),
+      text("costingGap", "Compare costing", { wrap: true, note: "costingDiff", group: "Costing", tones: { "Within 0.5%": "good", "Within 3%": "accent", "Over 3%": "warning", "Not read": "neutral" } }),
+      { key: "costingDiff", label: "Costing differences and reasons", kind: "text", hidden: true },
       { key: "aiCostingNote", label: "AI costing revision", kind: "text", hidden: true }, { key: "teamCostingNote", label: "Team sheet uploaded", kind: "text", hidden: true },
       text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
       text("emailId", "Email Id", { editText: true }),
