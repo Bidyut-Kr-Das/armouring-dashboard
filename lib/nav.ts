@@ -84,9 +84,8 @@ const flow = (label: string, path: string): SubTab => ({ label, path, abs: true,
 export const stages = (plant: PlantId): Stage[] => [
   // Before an enquiry: tender to bid (MD mail 14-Dec-26, Marketing module; Developer Guide §2: placed before Enquiry).
   { key: "marketing", label: "0 Marketing", subs: [{ label: "Marketing desk", path: "/marketing", abs: true, icon: "file-text", side: marketingSide() }, flow("Tender flow", "/flow/tenders")] },
-  // Purchase and Logistics (user, 16-Dec-26): their own stages before an enquiry; pages to come (logic from the user).
+  // Purchase (user, 16-Dec-26): its own stage before an enquiry; pages to come (logic from the user).
   { key: "purchase", label: "0 Purchase", subs: [{ label: "Purchase", path: "/purchase", abs: true, icon: "inbox" }] },
-  { key: "logistics", label: "0 Logistics", subs: [{ label: "Rate chart", path: "/rate-chart", abs: true, icon: "file-text" }] },
   { key: "enquiry", label: "1 Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, { label: "Standard CSD", path: "/enquiry/standard-csd", abs: true, of: "/enquiry", icon: "layers" }, { label: "Type test reports", path: "/enquiry/type-test-reports", abs: true, of: "/enquiry", icon: "file-text" }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" }] },
   { key: "quotation", label: "2 Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" }] },
   {
@@ -127,7 +126,7 @@ export const stages = (plant: PlantId): Stage[] => [
   { key: "inspection", label: "6 Inspection call", subs: [{ label: "Offers to raise", path: "/factory/offers", icon: "user-check" }] },
   { key: "nomination", label: "7 Nomination", subs: [{ label: "Cut-section", path: "/factory/samples", icon: "layers" }] },
   { key: "report", label: "8 Inspection report", subs: [{ label: "Inspection to DI", path: "/factory/di", icon: "file-text" }] },
-  { key: "dispatch", label: "9 Dispatch instruction", subs: [{ label: "Logistics", path: "/logistics", abs: true, icon: "calendar", side: tenderSide("logistics") }] },
+  { key: "dispatch", label: "9 Dispatch instruction", subs: [{ label: "Logistics", path: "/logistics", abs: true, icon: "calendar", side: [...tenderSide("logistics"), { label: "Rate chart", path: "/logistics/rate-chart", icon: "file-text", abs: true }] }] }, // Rate chart: the transporter delivery log (user, 16-Dec-26)
 ];
 
 /** Pages outside the stages, at the right end of the stage row; their sidebar is their own pages. */

@@ -1,7 +1,7 @@
 import { Prisma } from "../generated/prisma/client.ts";
 import type { SqlTableDef } from "./defs.ts";
 
-// 0 Logistics (user, 16-Dec-26): the transporter delivery log (docs/delivery-log-merge-plan.md). One row per delivery;
+// 9 Dispatch instruction > Logistics > Rate chart (user, 16-Dec-26): the transporter delivery log (docs/delivery-log-merge-plan.md). One row per delivery;
 // DI, invoice and FO come through their FK tables, so "ERP" says whether our side knows the invoice yet.
 const sqlDef = (d: SqlTableDef) => d;
 

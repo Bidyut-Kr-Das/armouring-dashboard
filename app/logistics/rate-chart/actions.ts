@@ -10,12 +10,12 @@ const show = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOStri
 
 /**
  * One cell of the deliveries table (user, 16-Dec-26): the fields the transporter app let its users edit. Whoever may change the
- * Rate chart page (the Logistics role; the admin and developers always). An invoice / FO no we do not hold gets its bare row so
+ * Logistics desk (the Logistics role, the admin, developers). An invoice / FO no we do not hold gets its bare row so
  * the FK holds; a transporter name gets its transporter. Each change is kept in delivery_changes. Returns an error or null.
  */
 export async function saveDelivery(id: string, column: string, value: string): Promise<string | null> {
   const user = (await auth())?.user;
-  if (!canWrite(user, "/rate-chart")) return "You may not change deliveries.";
+  if (!canWrite(user, "/logistics")) return "You may not change deliveries.";
   if (!/^\d+$/.test(id)) return "Unknown delivery.";
   const edit = parseEdit(column, value);
   if ("error" in edit) return edit.error;
