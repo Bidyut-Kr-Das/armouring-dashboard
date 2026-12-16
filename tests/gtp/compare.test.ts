@@ -368,7 +368,7 @@ describe("the manufacturer (user, 15-Dec-26)", () => {
     const real: RealRow[] = [{ product: "P", description: "Name & Address of the manufacturer", unit: "", required: "", offered: MANUFACTURER.replace("WEST BENGAL- 721301", "West Bengal -721301") }];
     const { rows } = compareGtp(real, { items: [{ title: "P", values: [{ particulars: "Name & Address of the manufacturer", value: MANUFACTURER, status: "OK" }] }] });
     expect(rows.map((r) => r.result)).toEqual(["Match"]);
-    expect(MANUFACTURER).toMatch(/^LASER POWER & INFRA PVT LTD WORKS 1: .* WORKS 2: .*721301$/);
+    expect(MANUFACTURER).toMatch(/^LASER POWER & INFRA LIMITED WORKS 1: .* WORKS 2: .*721301$/);
   });
 
   it("text that differs only in case and spacing matches; digits and dots still count", () => {

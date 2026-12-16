@@ -54,9 +54,10 @@ test('draft run: BOM item gets rm_detail with source + formula, item without BOM
   for (const re of [/XLPE CCV-TR: no rate/, /RM cost incomplete/, /Special VA % 0.02 NOT applied: no DVG approval/, /markup chain as the costing template/, /FLAG: blank % taken as 0: ttr, extra - enter them under Costing inputs/, /Q10.*freight 25000 NOT applied/, /drum cost per unit = 0: item FA1300213 not in STD DRUM MAP/, /delivery location not recorded: freight not costed - hold the offer/])
     assert.match(w, re);
 
-  assert.deepEqual([b.it_code, b.bom_match_note, b.rm.length], ['IT002', 'no weights in the price list, no ACTUAL NON CHAIN BOM ID and no layer weights under Costing inputs', 0]);
+  assert.deepEqual([b.it_code, b.bom_match_note, b.rm.length], ['IT002', 'consumption not assessed from the spec (see warnings), no ACTUAL NON CHAIN BOM ID and no layer weights under Costing inputs', 0]);
   assert.deepEqual([b.rm_cost, b.ex_works, b.price_ex_gst, b.price_incl_gst], [null, null, null, null]);
-  assert.deepEqual(b.warnings, [NO_CONSUMPTION]);
+  assert.equal(b.warnings.at(-1), NO_CONSUMPTION);
+  assert.match(b.warnings.join('\n'), /specification not read yet for this item: run AUTO GTP/);
   assert.ok(res.warnings.includes(`IT002: ${NO_CONSUMPTION}`));
 
   const stored = (await db.query('SELECT inputs, breakdown FROM item_costing ORDER BY id LIMIT 1')).rows[0];
@@ -120,23 +121,19 @@ test("typed layer weights + % reproduce Touhid's Costing_22401 (EXW 159,720 / in
   assert.doesNotMatch(w, /FLAG: blank/);
 });
 
-test("no typed weights: layers come from the Circulars price list (duplicate columns summed); typed weights override it", async () => {
+test("no typed weights: the price list's weights are NOT used (Puja, 16-Dec-26: assessed from the spec); typed weights are", async () => {
   const db = await freshDb();
   await db.query(`INSERT INTO enquiry (docket_no) VALUES ('ENQ-9')`);
   const id = (await db.query(`INSERT INTO enquiry_item (docket_no, propose_erp_item, qty, unit, gst_pct, mfg_pct, intt_pct, insp_pct, prof_pct, ttr_charges_pct, firm_pct)
     VALUES ('ENQ-9', 'COVERED CONDUCTOR@FA2900035', 10, 'KMS', 0.18, 0.15, 0, 0, 0, 0, 0) RETURNING id::text`)).rows[0].id;
-  // row 7 is a drum-only repeat of the item (no weights); row 6 has them, "PVC Type ST-2" appears twice
   await db.query(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES
-    ('CIRCULARS', 'price list', 6, '{"Item Code":"FA2900035","Item Name":"COVERED CONDUCTOR 148","Alumimium Alloy":"407.00","LT-XLPE":"72.00","PVC Type ST-2":"10","PVC Type ST-2_2":"5","FILLER":"0.00","MOQ (KM)":"5","PRICE LIST FOR TODAY":"1,234.00","STD LENGTH (M)":"1,000"}'),
-    ('CIRCULARS', 'price list', 7, '{"Item Code":"FA2900035","STD LENGTH (M)":"1,000","DRUM COST PER DRUM (Rs)":"2,513"}')`);
+    ('CIRCULARS', 'price list', 6, '{"Item Code":"FA2900035","Item Name":"COVERED CONDUCTOR 148","Alumimium Alloy":"407.00","LT-XLPE":"72.00","PVC Type ST-2":"10","PVC Type ST-2_2":"5","FILLER":"0.00","MOQ (KM)":"5","PRICE LIST FOR TODAY":"1,234.00","STD LENGTH (M)":"1,000"}')`);
   await db.query(`INSERT INTO rm_rate (rate_date, rm_name, rate, source_tab) VALUES ('2026-12-09', 'Alumimium Alloy', 300, 'DAILY RM RATES'), ('2026-12-09', 'LT-XLPE', 150, 'DAILY RM RATES'), ('2026-12-09', 'PVC Type ST-2', 90, 'DAILY RM RATES')`);
 
   await draftCosting(db, 'ENQ-9', 'a@x', '2026-12-09');
   let [it] = (await readCostingRuns(db, 'docket_no', 'ENQ-9'))[0].items;
-  assert.deepEqual(it.rm.map(r => [r.rm_name, Number(r.consumption), r.consumption_source]).sort(),
-    [['Alumimium Alloy', 407, 'PRICE_LIST'], ['LT-XLPE', 72, 'PRICE_LIST'], ['PVC Type ST-2', 15, 'PRICE_LIST']]);
-  assert.equal(Number(it.rm_cost), 407 * 300 + 72 * 150 + 15 * 90);
-  assert.match(it.warnings.join('\n'), /layer weights \(kg\/km\) from Circulars "price list", item FA2900035, priced at DAILY RM RATES/);
+  assert.deepEqual(it.rm, []);
+  assert.match(it.warnings.join('\n'), /specification not read yet for this item: run AUTO GTP/);
 
   await saveTypedInputs(db, id, { layers: [{ rm_name: 'Alumimium Alloy', kg: 400 }], pct: {}, drum_per_km: null }, 'admin@x');
   await draftCosting(db, 'ENQ-9', 'a@x', '2026-12-09');
@@ -149,7 +146,9 @@ test('daily recost: unsent FIRM offers get a new revision only when a price move
   await db.query(`INSERT INTO enquiry (docket_no, quotation_no) VALUES ('ENQ-S', 'LQ26Y-1'), ('ENQ-P', NULL)`);
   await db.query(`INSERT INTO enquiry_item (docket_no, propose_erp_item, qty, unit, gst_pct, mfg_pct, prof_pct, intt_pct, insp_pct, ttr_charges_pct, firm_pct) VALUES
     ('ENQ-S', 'X@FA2900035', 1, 'KMS', 0.18, 0.1, 0, 0, 0, 0, 0)`);
-  await db.query(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES ('CIRCULARS', 'price list', 2, '{"Item Code":"FA2900035","LT-XLPE":"100"}')`);
+  // consumption typed (the price list's weights are no longer used, 16-Dec-26)
+  for (const r of (await db.query(`SELECT id::text FROM enquiry_item WHERE propose_erp_item LIKE '%FA2900035'`)).rows)
+    await saveTypedInputs(db, r.id, { layers: [{ rm_name: 'LT-XLPE', kg: 100 }], pct: {}, drum_per_km: null }, 'admin@x');
   await db.query(`INSERT INTO rm_rate (rate_date, rm_name, rate, source_tab) VALUES ('2026-12-01', 'LT-XLPE', 100, 'DAILY RM RATES')`);
   await draftCosting(db, 'ENQ-1', 'a@x', '2026-12-01');                       // unsent (quotation_no NULL), FIRM
   await draftCosting(db, 'ENQ-S', 'a@x', '2026-12-01');                       // sent

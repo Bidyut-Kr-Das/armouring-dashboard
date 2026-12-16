@@ -106,6 +106,12 @@ export async function priceListLayers(db: Db, itemCode: string): Promise<{ rm_na
 }
 
 import { exportDrumCost, lagging, parseDrumSize, planExport, type ExportLine } from "./export.ts";
+import { assessLayers, rateName, specValues } from "./spec-consumption.ts";
+
+/** The material names held in DAILY RM RATES. */
+async function rateNames(db: Db): Promise<string[]> {
+  return (await db.query("SELECT DISTINCT btrim(rm_name) AS n FROM rm_rate WHERE source_tab = $1", [DESIGN_RATE_TAB])).rows.map((r) => String(r.n));
+}
 
 export interface DraftResult { runId: number; docketNo: string; revision: number; warnings: string[] }
 
@@ -141,18 +147,50 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
       const typed = typedInputs.get(String(it.id));
       const typedLayers = (typed?.layers ?? []).filter(l => String(l.rm_name ?? "").trim() && Number(l.kg) > 0);
       const code = String(it.propose_erp_item ?? "").split("@").pop()!.trim();
-      const listed = typedLayers.length ? [] : await priceListLayers(db, code);
-      const layers = typedLayers.length ? typedLayers : listed;
-      const design = layers.length > 0;        // layer weights (typed, else the price list) replace the non-chain BOM
+      const erpName = String(it.propose_erp_item ?? "").split("@")[0].trim();
+      // Consumption (Puja, 16-Dec-26): typed layer weights, else assessed from the specification (AUTO GTP values: tender spec >
+      // same utility's docket > IS table > calculation) by the construction geometry. The price list's weights are NOT used for the
+      // costing any more: only the names of the item's materials, and its weights as a cross-check.
+      const listedForCheck = await priceListLayers(db, code);
+      const pre: string[] = [];
+      let specLayers: { rm_name: string; kg: number; formula: string; source: string }[] = [];
+      if (!typedLayers.length) {
+        const sv = await specValues(db, docketNo, code, String(it.id));
+        const a = assessLayers(erpName, sv);
+        if (!sv.size) pre.push("specification not read yet for this item: run AUTO GTP (GTP column, Generate) so the consumption can be assessed from the spec");
+        if (a.missing.length) pre.push(`consumption not assessed: spec values missing - ${a.missing.join(", ")} (fill them via AUTO GTP / CSD fields, or type layer weights under Costing inputs)`);
+        else {
+          const names = await rateNames(db);
+          const unmapped: string[] = [];
+          for (const l of a.layers) {
+            const rm = rateName(l, names, listedForCheck.map((x) => x.rm_name));
+            if (!rm) { unmapped.push(`${l.role} (${l.material})`); continue; }
+            const had = specLayers.find((x) => x.rm_name === rm);
+            if (had) { had.kg = Math.round((had.kg + l.kg) * 100) / 100; had.formula += ` + ${l.formula}`; }
+            else specLayers.push({ rm_name: rm, kg: l.kg, formula: `${l.role}: ${l.formula}`, source: l.source || "CALC" });
+          }
+          if (unmapped.length) { pre.push(`consumption not assessed: no ${DESIGN_RATE_TAB} rate name for ${unmapped.join(", ")}`); specLayers = []; }
+          pre.push(...a.notes.map((n) => `spec assessment: ${n}`));
+          if (a.od) pre.push(`spec assessment: overall diameter ${a.od} mm (calculated)`);
+          // cross-check against the price list's weights (not used): differences above 5 % are flagged
+          for (const l of specLayers) {
+            const pl = listedForCheck.find((x) => x.rm_name === l.rm_name);
+            if (pl && Math.abs(pl.kg - l.kg) / Math.max(l.kg, 1e-9) > 0.05) pre.push(`check: ${l.rm_name} ${l.kg} kg/km from the spec vs ${pl.kg} in the price list (${Math.round(((pl.kg - l.kg) / l.kg) * 100)} %)`);
+          }
+        }
+      }
+      const layers = typedLayers.length ? typedLayers : specLayers;
+      const design = layers.length > 0;        // layer weights (typed, else assessed from the spec) replace the non-chain BOM
+      const listed = specLayers;               // kept for the source labels below
       const layerSrc = typedLayers.length
         ? `Costing inputs (typed${typed?.updated_by ? ` by ${typed.updated_by}` : ""})`
-        : listed.length ? `Circulars "price list", item ${code}` : "";
+        : specLayers.length ? "assessed from the specification (AUTO GTP values, construction geometry)" : "";
       const bomId = design ? "" : String(it.actual_non_chain_bom_id ?? "").trim();
       const bom: { rm_name: string; consumption: string | number; unit: string | null }[] = design
         ? layers.map(l => ({ rm_name: l.rm_name.trim(), consumption: Number(l.kg), unit: "kg/km" }))
         : bomId ? (await db.query("SELECT rm_name, consumption, unit FROM non_chain_bom WHERE bom_id = $1 ORDER BY rm_name", [bomId])).rows : [];
       const rateTab = design ? DESIGN_RATE_TAB : RATE_TAB;
-      const warnings: string[] = [];
+      const warnings: string[] = [...pre];
       const linePolicy = policyOf(it);
       if (linePolicy === "PV") {
         const pvRate = typeof it.pv_ceiling_pct === "string" || typeof it.pv_ceiling_pct === "number" ? Number(it.pv_ceiling_pct) : undefined;
@@ -227,9 +265,10 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
           rmLines: bom.map(l => ({
             rm_name: l.rm_name, consumption: Number(l.consumption), unit: l.unit ?? undefined,
             // The engine's source list has no entry for these; label them truthfully (rm_detail.consumption_source is text).
-            source: (typedLayers.length ? "TYPED_LAYERS" : listed.length ? "PRICE_LIST" : "NON_CHAIN_BOM") as ConsumptionSource,
-            source_ref: design ? layerSrc : `MASTER_BOM_ACTUAL / NON CHAIN BOM, BOM Code ${bomId}`,
-            formula: design ? `consumption = layer weight "${l.rm_name}" (kg/km)` : `consumption = NON CHAIN BOM ${bomId}, column "${l.rm_name}"`,
+            source: (typedLayers.length ? "TYPED_LAYERS" : listed.length ? "SPEC_ASSESSED" : "NON_CHAIN_BOM") as ConsumptionSource,
+            source_ref: design ? (specLayers.find((x) => x.rm_name === l.rm_name)?.source || layerSrc) : `MASTER_BOM_ACTUAL / NON CHAIN BOM, BOM Code ${bomId}`,
+            formula: !design ? `consumption = NON CHAIN BOM ${bomId}, column "${l.rm_name}"`
+              : specLayers.find((x) => x.rm_name === l.rm_name)?.formula ?? `consumption = layer weight "${l.rm_name}" (kg/km)`,
           })),
           rmRates, rmPolicy: linePolicy, baseDate, today,
           drumCostPerUnit: drum.perKm, freightPerUnit: fobPerKm,
@@ -247,7 +286,7 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
                                    rm_cost, drum_cost, freight, ex_works, price_ex_gst, gst, price_incl_gst, inputs, breakdown, rm_rate_policy, rm_base_date)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18,$19) RETURNING id`,
         [runId, it.id, itCode, it.propose_erp_item, it.qty, it.unit, bomId || null,
-          design ? `layer weights from ${typedLayers.length ? "Costing inputs" : "the price list"}` : out ? null : bomId ? `BOM ${bomId} not found in NON CHAIN BOM` : "no weights in the price list, no ACTUAL NON CHAIN BOM ID and no layer weights under Costing inputs",
+          design ? `layer weights ${typedLayers.length ? "from Costing inputs" : "assessed from the specification"}` : out ? null : bomId ? `BOM ${bomId} not found in NON CHAIN BOM` : "consumption not assessed from the spec (see warnings), no ACTUAL NON CHAIN BOM ID and no layer weights under Costing inputs",
           // an RM without a rate would understate every price: keep the RM detail, store no totals
           ...(out && out.rm_detail.every(d => d.amount != null)
             ? [out.rm_cost, out.drum_cost, out.freight, out.ex_works, out.price_ex_gst, out.gst, out.price_incl_gst]

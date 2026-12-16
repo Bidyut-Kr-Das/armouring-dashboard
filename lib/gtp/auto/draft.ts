@@ -51,7 +51,7 @@ type ParamDef = [key: string, particulars: string, unit: string];
 
 /** Laser's name and works, as its own GTPs give them (user, 15-Dec-26). */
 export const MANUFACTURER =
-  "LASER POWER & INFRA PVT LTD WORKS 1: -NH-6, POLY PARK, DHULOGORI, HOWRAH-711302, WEST BENGAL (INDIA) WORKS 2: VIDYASAGAR INDUSTRIAL PARK, KHARAGPUR, PASCHIM MEDINIPUR, WEST BENGAL- 721301";
+  "LASER POWER & INFRA LIMITED WORKS 1: -NH-6, POLY PARK, DHULOGORI, HOWRAH-711302, WEST BENGAL (INDIA) WORKS 2: VIDYASAGAR INDUSTRIAL PARK, KHARAGPUR, PASCHIM MEDINIPUR, WEST BENGAL- 721301";
 
 const CABLE_PARAMS: ParamDef[] = [
   ["manufacturer", "Name & Address of the manufacturer", ""],
