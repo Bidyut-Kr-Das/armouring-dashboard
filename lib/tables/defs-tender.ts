@@ -492,7 +492,7 @@ export const TENDER_TABLES = {
              CASE WHEN g.id IS NULL THEN NULL WHEN g.status <> 'GENERATING' THEN g.status
                   WHEN r."status" = 'done' THEN 'GENERATED' WHEN r."status" = 'failed' THEN 'FAILED' ELSE 'GENERATING' END AS "gtpStatus",
              g.gtp_record_id AS "gtpRecordId", coalesce(r."message", g.note) AS "gtpNote",
-             c.status AS "csdStatus", c.id::text AS "csdDocId", d.status AS "ddStatus", d.id::text AS "ddDocId", pre.link AS "preGtp", pre.note AS "preGtpNote",
+             c.status AS "csdStatus", c.id::text AS "csdDocId", d.status AS "ddStatus", d.id::text AS "ddDocId", pre.link AS "preGtp", coalesce(pre.note, CASE WHEN nullif(btrim(e.utility), '') IS NOT NULL THEN 'Never approved for ' || btrim(e.utility) END) AS "preGtpNote",
              coalesce(own.docket_no, tw.docket_no) AS "sunilDocket", coalesce(own."name", tw."name") AS "sunilFile", coalesce(own."id", tw."id") AS "sunilFileId",
              -- AI document, existing document and the differences (Puja, 15-Dec-26). GTP: the newest Compare of the line's AUTO GTP with the Real GTP.
              (SELECT 'Match ' || coalesce(gc."summary"->'counts'->>'Match', '0') || ' of ' || coalesce(gc."summary"->>'rows', '0') || ' rows'
@@ -513,20 +513,16 @@ export const TENDER_TABLES = {
         LEFT JOIN LATERAL (SELECT id, status FROM item_document x WHERE x.item_id = i.id AND x.kind = 'DD' ORDER BY x.id DESC LIMIT 1) d ON true
         LEFT JOIN sun own ON own.docket_no = i.docket_no
         LEFT JOIN sun tw ON tw.docket_no = e.smartsheet_docket_no
-        -- No existing GTP: the pre-approved GTP of the same utility (Puja, 16-Dec-26): the same ERP item first, then the same item name,
-        -- then the nearest item of that utility (same conductor code name or same size), marked "similar item". The utility is matched
-        -- loosely (16-Dec-26: "TP Western Odisha Distribution Ltd" vs "...Ltd. (TPWODL)"): case, punctuation, Ltd / Limited / Pvt and the
-        -- bracketed short name are ignored, and the short name alone also matches.
-        LEFT JOIN LATERAL (SELECT p.data->>'GTP ATTACHMENT' AS link,
-                                  concat_ws(', ', CASE WHEN m.tier = 3 THEN 'Similar item, pre-approved GTP' ELSE 'Pre-approved GTP' END, p.data->>'Utility',
-                                            nullif(p.data->>'Contract Number', ''), nullif(p.data->>'APPROVAL STATUS', ''),
-                                            CASE WHEN m.tier = 3 THEN concat_ws(' ', p.data->>'ITEM CODE', p.data->>'Item Name') ELSE nullif(p.data->>'ITEM CODE', '') END) AS note
+        -- No existing GTP: the pre-approved GTP of the same utility (Puja, 16-Dec-26), the same ERP item first, then the same item name;
+        -- none: "Never approved for <utility>" (16-Dec-26: no similar-item stand-in). The utility is matched loosely ("TP Western Odisha
+        -- Distribution Ltd" vs "...Ltd. (TPWODL)"): case, punctuation, Ltd / Limited / Pvt and the bracketed short name are ignored, and the
+        -- short name alone also matches.
+        LEFT JOIN LATERAL (SELECT p.data->>'GTP ATTACHMENT' AS link, concat_ws(', ', 'Pre-approved GTP', p.data->>'Utility', nullif(p.data->>'Contract Number', ''),
+                                  nullif(p.data->>'APPROVAL STATUS', ''), nullif(p.data->>'ITEM CODE', '')) AS note
              FROM sheet_snapshot p
              CROSS JOIN LATERAL (SELECT CASE
                  WHEN upper(btrim(p.data->>'ITEM CODE')) = upper(btrim(split_part(i.propose_erp_item, '@', 2))) THEN 1
                  WHEN upper(btrim(p.data->>'Item Name')) = upper(btrim(split_part(i.propose_erp_item, '@', 1))) THEN 2
-                 WHEN substring(upper(i.propose_erp_item) FROM ':\\s*([A-Z]+)\\s+CONDUCTOR') IS NOT NULL
-                      AND upper(p.data->>'Item Name') LIKE '%' || substring(upper(i.propose_erp_item) FROM ':\\s*([A-Z]+)\\s+CONDUCTOR') || '%' THEN 3
                  END AS tier) m
             WHERE p.sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(p.data->>'GTP ATTACHMENT'), '') IS NOT NULL AND m.tier IS NOT NULL
               AND (${Prisma.raw(UTIL_KEY("p.data->>'Utility'"))} = ${Prisma.raw(UTIL_KEY("e.utility"))}

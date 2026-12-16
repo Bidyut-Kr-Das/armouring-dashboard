@@ -209,7 +209,7 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
   // no existing GTP: the same utility's pre-approved GTP stands in for the comparison (Puja, 16-Dec-26)
   const pre = k === "GTP" && !existing && d.preGtp ? { href: d.preGtp, name: d.preGtpNote ?? "Pre-approved GTP" } : null;
   const diff = k === "GTP"
-    ? d.gtpDiff ?? (d[st] !== "GENERATED" ? "Generate the AI GTP to compare" : pre ? "Compare the AI GTP (View AI GTP) with the pre-approved GTP of this utility" : !existing ? "No existing or pre-approved GTP of this utility to compare with" : "Not compared yet: Compare on the GTP page")
+    ? d.gtpDiff ?? (d[st] !== "GENERATED" ? "Generate the AI GTP to compare" : pre ? "Compare the AI GTP (View AI GTP) with the pre-approved GTP of this utility" : !existing ? (d.preGtpNote ?? "No existing or pre-approved GTP of this utility to compare with") : "Not compared yet: Compare on the GTP page")
     : k === "CSD" ? (d[st] === "GENERATED" ? (existing ? "Compare the drawing with the existing CSD" : "No existing CSD to compare with") : null)
     : (made?.status ?? d[st]) === "GENERATED" ? (existing ? `Compare the AI ${label.toLowerCase()} with the existing one` : `No existing ${label.toLowerCase()} to compare with`) : null;
   return (
@@ -226,7 +226,7 @@ function DocCell({ d, kind, onDone }: { d: DocLine | undefined; kind: (typeof DO
           <a href={`/api/enquiry/csd?doc=${made?.id ?? d.ddDocId}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">Open drum drawing</a>}
       </div>
       <div><span className="font-medium text-ink-2">Existing </span>{existing ? <a href={existing.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{existing.name}</a>
-        : pre ? <a href={pre.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{pre.name}</a> : <span className="text-ink-2">none found</span>}</div>
+        : pre ? <a href={pre.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{pre.name}</a> : <span className="text-ink-2">{k === "GTP" && d.preGtpNote ? d.preGtpNote : "none found"}</span>}</div>
       {diff && <div className="whitespace-pre-line wrap-break-word"><span className="font-medium text-ink-2">Differences </span>{diff}</div>}
       {k === "GTP" && d.gtpStatus === "GENERATED" && d.gtpRecordId && <a href={`/api/enquiry/gtp-view?record=${encodeURIComponent(d.gtpRecordId)}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">View AI GTP</a>}
       {k === "GTP" && d.gtpStatus === "GENERATED" && <FinalGtpMail d={d} />}
