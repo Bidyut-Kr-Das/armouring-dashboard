@@ -86,13 +86,15 @@ export async function costingDriveSheet(db: Db, runId: string): Promise<SheetRes
     await g.sheets.spreadsheets.batchUpdate({ spreadsheetId: id, requestBody: { requests: [
       ...(old != null ? [{ deleteSheet: { sheetId: old } }] : []),
       { updateSheetProperties: { properties: { sheetId: gid, title: base, index: 1 }, fields: "title,index" } },
+      // the template ends at column CZ (104): DA (other RM cost) and DB (notes) are added, else the write fails and the link downloads
+      ...((copied.data.gridProperties?.columnCount ?? 0) < 106 ? [{ appendDimension: { sheetId: gid, dimension: "COLUMNS", length: 106 - (copied.data.gridProperties?.columnCount ?? 0) } }] : []),
       // one item row in the template (row 4): repeated with its borders and formats for every further line
       ...(n > 1 ? [{ insertDimension: { range: { sheetId: gid, dimension: "ROWS", startIndex: 4, endIndex: 3 + n }, inheritFromBefore: true } }] : []),
     ] } });
     const q = (t: string) => `'${t.replace(/'/g, "''")}'`;
     const rows = grid(wb.getWorksheet("AUTO CALCULATION SHEET (2)")!, []);
     const last = 3 + n; // last item row (1-based)
-    await g.sheets.spreadsheets.values.batchClear({ spreadsheetId: id, requestBody: { ranges: [`${q(base)}!A3:DZ${last + 1}`] } });
+    await g.sheets.spreadsheets.values.batchClear({ spreadsheetId: id, requestBody: { ranges: [`${q(base)}!A3:DB${last + 1}`] } });
     const note = (i: number) => itemNotes[i].join("\n");
     await g.sheets.spreadsheets.values.batchUpdate({ spreadsheetId: id, requestBody: { valueInputOption: "USER_ENTERED", data: [
       { range: `${q(base)}!A3`, values: rows.slice(2, last + 1) },
