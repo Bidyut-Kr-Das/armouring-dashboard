@@ -3730,3 +3730,16 @@ model MktCostingCheck {
 
   @@map("mkt_costing_check")
 }
+
+/// Webhooks (user, 16-Dec-26): every event an outside system posts to /api/webhook/<source> (lib/webhook/erp.ts), kept as sent.
+model WebhookEvent {
+  id         BigInt   @id @default(autoincrement())
+  source     String // erp
+  event      String // inspection_call | inspection_report_submission
+  ref        String? // the ERP document no (inspectionOfferNo)
+  payload    Json
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz
+
+  @@index([source, event, ref])
+  @@map("webhook_events")
+}
