@@ -42,7 +42,7 @@ it("readReplies: the reply after the ask is judged and saved once; older, own an
   expect((await readReplies(d, queue([rec("m5", "919830600932@s.whatsapp.net", "another", "2026-12-15T10:30:00Z")]))).answered).toEqual([]); // ask answered: nothing waits for it
 });
 
-it("a 'no response' reply is saved to Status, the next docket goes at once, the parked one comes back next morning; the second goes to the manager", async () => {
+it.each(["NR", "no answer"])("a 'no response' reply is saved to Status, the next docket goes at once, the parked one comes back next day after it; then %s goes to the manager", async (second) => {
   const pg = new PGlite();
   await pg.exec(schemaSql());
   const db = pg as unknown as Db;
@@ -71,23 +71,31 @@ it("a 'no response' reply is saved to Status, the next docket goes at once, the 
   expect(published.map((p) => p.text.split("\n")[0])).toEqual(["*Follow-up needed: ENQ-2*"]); // the next docket, at once
   expect(await asks()).toEqual([{ docket: "ENQ-1", state: "closed", no_response_count: 1 }, { docket: "ENQ-2", state: "waiting", no_response_count: 0 }]);
 
-  // Not before 9 am; then ENQ-1 comes back ahead of ENQ-2 (which is asked again later).
-  await runFollowups({ db, publish, save, now: new Date("2026-12-16T03:00:00Z") });
-  expect(published).toHaveLength(2); // ENQ-2 re-sent (20 minutes gone), ENQ-1 still parked
-  expect(published[1].text).toMatch(/ENQ-2/);
-  await runFollowups({ db, publish, save, now: new Date("2026-12-16T03:31:00Z") });
-  expect(published[2].text).toMatch(/^\*Follow-up needed: ENQ-1\*/);
-  expect(published[2].text).toMatch(/Last update: "NR, switched off"/);
+  // Nothing before 10 am. Then ENQ-2, still unanswered, is finished first: ENQ-1 does not take its place (user, 16-Dec-26).
+  const run = (now: string) => runFollowups({ db, publish, save, now: new Date(now) });
+  await run("2026-12-16T04:29:00Z"); // 9:59 am
+  expect(published).toHaveLength(1);
+  await run("2026-12-16T04:30:00Z"); // 10:00 am: ENQ-2 a second time
+  expect(published.slice(1).map((p) => p.text.split("\n")[0])).toEqual(["*Follow-up needed: ENQ-2*"]);
+  await run("2026-12-16T04:50:00Z"); // 10:20: no reply to ENQ-2: the manager is told, and now ENQ-1 comes back
+  expect(published.slice(2).map((p) => p.text.split("\n")[0])).toEqual(["*Enquiry follow-up: please check*", "*Follow-up needed: ENQ-1*"]);
+  expect(published[3].text).toMatch(/Last update: "NR, switched off"/);
   expect(await asks()).toEqual([{ docket: "ENQ-1", state: "waiting", no_response_count: 1 }, { docket: "ENQ-2", state: "closed", no_response_count: 0 }]);
 
-  // The same answer again: the manager is told, ENQ-1 is closed for good, and the person moves on to ENQ-2.
-  await readReplies(d("2026-12-16T03:40:00Z") as never, once(reply("r2", "2026-12-16T03:35:00Z")));
-  expect((await db.query(`SELECT state, no_response_count FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "closed", no_response_count: 2 });
-  expect(published.slice(3).map((p) => p.to)).toEqual(["918820044755", "919830600932"]);
-  expect(published[3].text).toMatch(/no response from the client twice/);
-  expect(published[4].text).toMatch(/ENQ-2/);
-  await runFollowups({ db, publish, save, now: new Date("2026-12-17T03:31:00Z") }); // never parked again
-  expect(published.slice(5).every((p) => !/ENQ-1/.test(p.text))).toBe(true);
+  if (second === "NR") {
+    // The same answer again: the manager is told and ENQ-1 is closed for good.
+    await readReplies(d("2026-12-16T05:00:00Z") as never, once(reply("r2", "2026-12-16T04:55:00Z")));
+    expect((await db.query(`SELECT state, no_response_count FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "closed", no_response_count: 2 });
+    expect(published.slice(4).map((p) => p.to)).toEqual(["918820044755"]);
+    expect(published[4].text).toMatch(/no response from the client twice/);
+  } else {
+    await run("2026-12-16T05:10:00Z"); // no answer: ENQ-1 again
+    await run("2026-12-16T05:30:00Z"); // still none: the manager is told
+    expect(published.slice(4).map((p) => p.text.split("\n")[0])).toEqual(["*Follow-up needed: ENQ-1*", "*Enquiry follow-up: please check*"]);
+  }
+  const n = published.length;
+  for (const t of ["2026-12-16T05:50:00Z", "2026-12-16T06:10:00Z", "2026-12-17T04:30:00Z"]) await run(t); // never comes back again
+  expect(published).toHaveLength(n);
 });
 
 it("a reply that comes just before a re-send of the same docket still answers it", async () => {

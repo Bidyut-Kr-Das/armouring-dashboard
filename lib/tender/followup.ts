@@ -20,7 +20,8 @@ export interface Deps { db: Db; publish: Publish; save: Save; now?: Date }
 export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; first_sent_at: Date; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null };
 
 const RESEND_MS = 20 * 60_000;
-/** 9 am India time the next day: the follow-up job's first run then (no runs on Sunday, so Monday's). */
+const FIRST_HOUR = 10; // India time: nothing is sent to anyone before 10 am (user, 16-Dec-26)
+/** 9 am India time the next day: ready before that day's first send at 10 am (no runs on Sunday, so Monday's). */
 export function nextDayMorning(now: Date): Date {
   const ist = new Date(now.getTime() + 330 * 60_000);
   return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1, 9, 0) - 330 * 60_000);
@@ -51,15 +52,8 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   await d.db.query(`UPDATE enquiry_followup f SET state = 'closed' FROM "SmartsheetTender" t
                      WHERE f.state = 'waiting' AND t."docketNumber" = f.docket AND NULLIF(btrim(t.status), '') IS NOT NULL
                        AND (f.resend_after IS NULL OR btrim(t.status) IS DISTINCT FROM btrim(f.reply_text))`);
-  // A docket parked by a "no response" reply comes back the next morning ahead of the one the person is on (that one is asked
-  // again later); not when its Status has been changed from that reply meanwhile, nor after a second "no response" (user, 15-Dec-26).
-  const back = (await d.db.query(`SELECT f.id, f.person FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
-                                    WHERE f.state = 'closed' AND f.test = $1 AND f.verdict = 'no_response' AND f.no_response_count = 1
-                                      AND f.resend_after <= $2 AND btrim(t.status) = btrim(f.reply_text)`, [test, now])).rows as { id: string; person: string }[];
-  for (const b of back) {
-    await d.db.query(`UPDATE enquiry_followup SET state = 'closed' WHERE state = 'waiting' AND test = $1 AND person = $2`, [test, b.person]);
-    await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0 WHERE id = $1`, [b.id]);
-  }
+  if (!test && new Date(now.getTime() + 330 * 60_000).getUTCHours() < FIRST_HOUR)
+    return { people: 0, sent: [], waiting: [], escalated: [], failed: [], noPhone: [], noQuotation: [] };
   const asks = new Map(((await d.db.query(`SELECT * FROM enquiry_followup WHERE state = 'waiting' AND test = $1`, [test])).rows as Ask[]).map((a) => [a.person, a]));
   // Sent twice and 20 minutes more with no reply: the manager is told, that docket is dropped for the person and their next one
   // goes now (user, 15-Dec-26). Not told (queue down): tried again next run.
@@ -72,6 +66,18 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
     await d.db.query(`UPDATE enquiry_followup SET state = 'closed', escalation_note = $2 WHERE id = $1`, [a.id, NO_REPLY]);
     escalated.push(`${person}: ${a.docket}`);
     asks.delete(person);
+  }
+  // A docket parked by a "no response" reply comes back from the next morning as the person's next one: never in place of a docket
+  // they have not answered yet (user, 16-Dec-26). Not when its Status was changed from that reply, nor after a second "no response"
+  // or two unanswered messages.
+  const back = (await d.db.query(`SELECT DISTINCT ON (f.person) f.* FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
+                                    WHERE f.state = 'closed' AND f.test = $1 AND f.verdict = 'no_response' AND f.no_response_count = 1
+                                      AND f.resend_after <= $2 AND btrim(t.status) = btrim(f.reply_text) AND f.escalation_note IS DISTINCT FROM $3
+                                    ORDER BY f.person, f.resend_after, f.first_sent_at`, [test, now, NO_REPLY])).rows as Ask[];
+  for (const b of back) {
+    if (asks.has(b.person) || (opt.only && b.person !== opt.only)) continue;
+    await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0 WHERE id = $1`, [b.id]);
+    asks.set(b.person, { ...b, state: "waiting", sends: 0 } as Ask);
   }
   const skip = new Map<string, Set<string>>();
   for (const r of (await d.db.query(`SELECT person, docket FROM enquiry_followup WHERE state = 'closed' AND test = $1 AND escalation_note = $2`, [test, NO_REPLY])).rows as { person: string; docket: string }[])
