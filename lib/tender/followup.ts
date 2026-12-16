@@ -209,7 +209,7 @@ export async function judgeReply(client: () => MessagesClient, reply: string, ct
 }
 
 /**
- * A reply to a waiting ask: recorded and judged. no_reply ("ok", "will check") is an answer too: saved, next docket (user, 16-Dec-26).
+ * A reply to a waiting ask: recorded and judged. no_reply ("ok", "will check") is an answer too: saved, the manager gets it as written, next docket (user, 16-Dec-26).
  * update / issue = the status (and Reverse Auction, Lost / Still Scope when given) saved to the docket, the ask answered,
  * an issue told to the manager, and that person's next docket asked at once. `notify` opens the WhatsApp queue only when needed.
  */
@@ -270,6 +270,7 @@ export async function handleReply(
   await d.db.query(`UPDATE enquiry_followup SET state = 'answered' WHERE id = $1`, [ask.id]);
   const next = await d.notify(async (publish) => {
     const dp = { ...d, publish, now };
+    if (v.verdict === "no_reply") await escalate(dp, now, ask, "unsure reply, no clear status", party, reply, v.note);
     if (v.verdict === "issue") await escalate(dp, now, ask, v.note === COULD_NOT_JUDGE ? "reply could not be judged automatically" : "negative or pending reply", party, reply, v.note);
     return runFollowups(dp, { only: ask.person, to: ask.test ? ask.phone : null });
   });

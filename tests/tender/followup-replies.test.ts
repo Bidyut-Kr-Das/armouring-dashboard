@@ -157,21 +157,27 @@ it("no reply is missed: a late answer goes to the docket it quotes, the current 
   expect(saved[1]).toBe("ENQ-2-25-26: Quoted");
 });
 
-it("'ok' / 'will check' is a reply: saved to Status and the docket is answered; after a real answer it does not replace it (user, 16-Dec-26)", async () => {
+it("'ok' / 'will check' is a reply: saved to Status, told to Puja with the reply, the docket is answered; after a real answer it does not replace it (user, 16-Dec-26)", async () => {
   const pg = new PGlite();
   await pg.exec(schemaSql());
   const db = pg as unknown as Db;
   await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at) VALUES ('a1', 'ASMITA', '919830600932', 'ENQ-1-25-26', $1, $1)`, [new Date("2026-12-16T05:00:00Z")]);
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName", "quotationNumber", status) VALUES ('t1', now(), 'ENQ-1-25-26', 'ASMITA', 'ACME', 'Q-1', 'will check'), ('t2', now(), 'ENQ-2-25-26', 'ASMITA', 'BETA', 'Q-2', NULL)`);
   const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "no_reply", status: null, reverseAuction: null, lostStillScope: null, note: "acknowledged" } }) } })) as unknown as () => MessagesClient;
   const saved: string[] = [];
-  let next = 0;
-  const d = { db, client, now: new Date("2026-12-16T05:50:00Z"), notify: async <T,>() => (next++, {} as T), save: async (_a: string, docket: string, f: string, value: string) => (saved.push(`${docket} ${f}=${value}`), { success: true }) };
+  const published: Array<{ to: string; text: string }> = [];
+  const publish = async (m: { recipient: { to: string }; text: string }) => (published.push({ to: m.recipient.to, text: m.text }), true);
+  const d = { db, client, now: new Date("2026-12-16T05:50:00Z"), notify: async <T,>(fn: (p: typeof publish) => Promise<T>) => fn(publish), save: async (_a: string, docket: string, f: string, value: string) => (saved.push(`${docket} ${f}=${value}`), { success: true }) };
   await readReplies(d, queue([rec("m1", "919830600932@s.whatsapp.net", "will check", "2026-12-16T05:10:00Z")]));
   expect(saved).toEqual(["ENQ-1-25-26 status=will check"]);
-  expect(next).toBe(1); // the next docket goes at once
-  expect((await db.query(`SELECT state FROM enquiry_followup`)).rows).toEqual([{ state: "answered" }]);
+  expect(published.map((p) => p.to)).toEqual(["918820044755", "919830600932"]); // Puja, then the next docket at once
+  expect(published[0].text).toMatch(/will check/);
+  expect(published[1].text).toMatch(/ENQ-2-25-26/);
+  expect((await db.query(`SELECT state FROM enquiry_followup WHERE id = 'a1'`)).rows).toEqual([{ state: "answered" }]);
   const thanks = rec("m2", "919830600932@s.whatsapp.net", "thanks", "2026-12-16T05:12:00Z");
   Object.assign(thanks.data, { contextInfo: { quotedMessage: { conversation: "*Follow-up needed: ENQ-1-25-26 (Purchase)*" } } });
   await readReplies(d, queue([thanks]));
   expect(saved).toHaveLength(1);
+  expect(published).toHaveLength(2); // nor is Puja told of it
 });
