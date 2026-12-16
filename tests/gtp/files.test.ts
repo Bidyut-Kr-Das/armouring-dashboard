@@ -12,16 +12,18 @@ describe("gtp files", () => {
 });
 
 describe("enquiry mail files", () => {
-  it("one file per attachment link with a Drive id, served by the Match Emails app", () => {
+  it("one file per attachment link with a Drive id, served by the Match Emails app, or in our own store", () => {
     const files = mailFiles([
       { thread_id: "t1", subject: "Enquiry one", attach_names: "Spec.pdf, BOQ.xlsx", attach_links: "https://drive.google.com/file/d/AAAAAAAAAAAA/view, https://drive.google.com/open?id=BBBBBBBBBBBB" },
       { thread_id: "t2", subject: null, attach_names: null, attach_links: "https://example.com/not-drive, https://drive.google.com/file/d/CCCCCCCCCCCC/view" },
       { thread_id: "t3", subject: "No files", attach_names: null, attach_links: null },
+      { thread_id: "t4", subject: "Pushed", attach_names: "GTP format.pdf", attach_links: "enquiry-mail/0a1b/2c3d-GTP_format.pdf" },
     ]);
     expect(files).toEqual([
       { name: "Spec.pdf", path: "/api/drive-file/AAAAAAAAAAAA", app: "EMAILS", thread_id: "t1", subject: "Enquiry one" },
       { name: "BOQ.xlsx", path: "/api/drive-file/BBBBBBBBBBBB", app: "EMAILS", thread_id: "t1", subject: "Enquiry one" },
       { name: "attachment-2", path: "/api/drive-file/CCCCCCCCCCCC", app: "EMAILS", thread_id: "t2", subject: null },
+      { name: "GTP format.pdf", path: "enquiry-mail/0a1b/2c3d-GTP_format.pdf", app: "STORE", thread_id: "t4", subject: "Pushed" },
     ]);
   });
 });

@@ -1,7 +1,8 @@
 // Ported from laser-tender lib/mailExtract.test.ts (node:test -> vitest), 12-Dec-26.
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { costOf, matchUtility, needsSecondRead, proven, readMail, verify, type MailReading, type MessagesClient } from '../../lib/tender/mail-extract.ts';
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { MailReading, costOf, matchUtility, needsSecondRead, proven, readMail, verify, type MessagesClient } from '../../lib/tender/mail-extract.ts';
 import type { FeedThread } from '../../lib/tender/mail-match.ts';
 
 const SOURCE = 'RFQ No.: ALP/RFQ/2026/118 dated 26.11.2026\nOffers to reach us by 05-Dec-2026.\n1) 11kV 3C x 300 sqmm XLPE cable - 12.5 KM\nEnd client: OPTCL\nContact: 98300 12345';
@@ -72,4 +73,18 @@ test('needsSecondRead: low confidence on what the mail is, or a failed proof on 
   assert.equal(needsSecondRead(reading({ type_confidence: 'low' }), []), true);
   assert.equal(needsSecondRead(reading(), ['due_date']), true);
   assert.equal(needsSecondRead(null, []), true);
+});
+
+test('the API takes the schema: at most 16 nullable and 24 optional fields, or every mail reading is refused', () => {
+  let nullable = 0, optional = 0;
+  const walk = (n: unknown): void => {
+    if (!n || typeof n !== 'object') return;
+    const o = n as { anyOf?: unknown; type?: unknown; properties?: object; required?: string[] };
+    if (Array.isArray(o.anyOf) || Array.isArray(o.type)) nullable++;
+    if (o.properties && !Array.isArray(o.properties)) optional += Object.keys(o.properties).length - (o.required?.length ?? 0);
+    Object.values(n).forEach(walk);
+  };
+  walk(zodOutputFormat(MailReading).schema);
+  assert.ok(nullable > 0 && nullable <= 16, `${nullable} nullable`);
+  assert.ok(optional <= 24, `${optional} optional`);
 });

@@ -11,7 +11,9 @@ import type { FeedThread } from './mail-match.ts';
 const conf = z.enum(['high', 'medium', 'low']);
 /** A value with the exact words of the mail it was read from. */
 const quoted = <T extends z.ZodTypeAny>(value: T) => z.object({ value, quote: z.string() }).nullable();
+const stated = <T extends z.ZodTypeAny>(value: T) => z.object({ value, quote: z.string() }).optional();
 
+// The API refuses a schema with more than 16 nullable fields (every reading failed from 15-Dec-26): so what is in price, and an item's qty / unit, are optional instead.
 export const MailReading = z.object({
   mail_type: z.enum(['new_enquiry', 'follow_up', 'order_or_execution', 'not_an_enquiry']),
   product: z.enum(['cables_or_conductors', 'other_product', 'unclear']),
@@ -32,24 +34,24 @@ export const MailReading = z.object({
   type_test_required: z.boolean().nullable(),
   sample_required: z.boolean().nullable(),
   terms: z.string().nullable(),
-  // Price basis and PV clause (Puja, 15-Dec-26): each with the mail's own words; null when the mail does not say it.
+  // Price basis and PV clause (Puja, 15-Dec-26): each with the mail's own words; left out when the mail does not say it.
   price: z.object({
-    offer_basis: quoted(z.enum(['FIRM', 'VARIABLE'])),
-    pv_formula: quoted(z.enum(['IEEMA', 'CACMAI', 'OTHER'])),
-    base_date: quoted(z.string()),              // YYYY-MM-DD
-    pv_terms: quoted(z.string()),
-    pv_index_rule: quoted(z.string()),
-    ceiling_pct: quoted(z.number()),            // fraction: 20 % = 0.2
+    offer_basis: stated(z.enum(['FIRM', 'VARIABLE'])),
+    pv_formula: stated(z.enum(['IEEMA', 'CACMAI', 'OTHER'])),
+    base_date: stated(z.string()),              // YYYY-MM-DD
+    pv_terms: stated(z.string()),
+    pv_index_rule: stated(z.string()),
+    ceiling_pct: stated(z.number()),            // fraction: 20 % = 0.2
   }).nullable(),
-  items: z.array(z.object({ name: z.string(), qty: z.number().nullable(), unit: z.string().nullable(), quote: z.string() })),
+  items: z.array(z.object({ name: z.string(), qty: z.number().optional(), unit: z.string().optional(), quote: z.string() })),
 });
 export type MailReading = z.infer<typeof MailReading>;
 
 const SYSTEM = `You read one business email thread received by Laser Power & Infra Ltd, an Indian manufacturer of power cables, control cables, aerial bunched cables, covered conductors and overhead conductors (ACSR, AAAC, AAC, earthwire). The sales team uses your reading to open an enquiry record, so a wrong value does harm and a blank does not.
 
 Rules:
-- Use only what the email and its attachment text say. If something is not stated, return null. Never infer or guess a value.
-- For every field that has a "quote", copy the exact words from the email or attachment text that state the value, character for character, short (under 200 characters). If you cannot quote it, return null for that field.
+- Use only what the email and its attachment text say. If something is not stated, return null, or leave the field out where null is not allowed. Never infer or guess a value.
+- For every field that has a "quote", copy the exact words from the email or attachment text that state the value, character for character, short (under 200 characters). If you cannot quote it, treat that field as not stated.
 - Dates as YYYY-MM-DD. The due date is the last date for submitting the offer or bid. It is not the date of the email, a delivery date or a validity date.
 
 mail_type:
@@ -155,12 +157,12 @@ export function verify(r: MailReading, source: string): { reading: MailReading; 
       utility: keep('utility', r.utility, false),
       contact_no: keep('contact_no', r.contact_no, true),
       price: r.price ? {
-        offer_basis: keep('offer_basis', r.price.offer_basis, false),
-        pv_formula: keep('pv_formula', r.price.pv_formula, false),
-        base_date: keep('base_date', r.price.base_date && /^\d{4}-\d{2}-\d{2}$/.test(r.price.base_date.value) && !Number.isNaN(Date.parse(r.price.base_date.value)) ? r.price.base_date : (r.price.base_date && dropped.push('base_date'), null), false),
-        pv_terms: keep('pv_terms', r.price.pv_terms, false),
-        pv_index_rule: keep('pv_index_rule', r.price.pv_index_rule, false),
-        ceiling_pct: r.price.ceiling_pct && proven(r.price.ceiling_pct.quote, source) ? r.price.ceiling_pct : (r.price.ceiling_pct && dropped.push('ceiling_pct'), null),
+        offer_basis: keep('offer_basis', r.price.offer_basis, false) ?? undefined,
+        pv_formula: keep('pv_formula', r.price.pv_formula, false) ?? undefined,
+        base_date: keep('base_date', r.price.base_date && /^\d{4}-\d{2}-\d{2}$/.test(r.price.base_date.value) && !Number.isNaN(Date.parse(r.price.base_date.value)) ? r.price.base_date : (r.price.base_date && dropped.push('base_date'), null), false) ?? undefined,
+        pv_terms: keep('pv_terms', r.price.pv_terms, false) ?? undefined,
+        pv_index_rule: keep('pv_index_rule', r.price.pv_index_rule, false) ?? undefined,
+        ceiling_pct: r.price.ceiling_pct && proven(r.price.ceiling_pct.quote, source) ? r.price.ceiling_pct : (r.price.ceiling_pct && dropped.push('ceiling_pct'), undefined),
       } : null,
     },
   };

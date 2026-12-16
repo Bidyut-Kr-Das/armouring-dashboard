@@ -329,6 +329,7 @@ export function runMailIngest(client: PrismaClient): Promise<MailRunResult> {
   g.mailRun ??= (async () => {
     const db = prismaDb(client), today = istToday(), read = await aiReader(db, today);
     const res = await ingestMail(db, { feed: httpFeed(), today, read, maxAi: Number(process.env.MAIL_AI_MAX_PER_RUN) || 25 });
+    await annexMailFiles(db);
     return { ...res, ...(await reconcileMailEnquiries(db, today)), ai: !!read };
   })().finally(() => { g.mailRun = null; });
   return g.mailRun;
@@ -337,7 +338,9 @@ export function runMailIngest(client: PrismaClient): Promise<MailRunResult> {
 /** laser-tender lib/mailRun.ts:27. A person asked for one mail to be read (again) and, with `force`, created whatever the AI advises. */
 export async function runProcessOne(client: PrismaClient, threadId: string, force: boolean) {
   const db = prismaDb(client), today = istToday();
-  return processOne(db, threadId, { today, read: await aiReader(db, today) }, force);
+  const r = await processOne(db, threadId, { today, read: await aiReader(db, today) }, force);
+  await annexMailFiles(db);
+  return r;
 }
 
 /**

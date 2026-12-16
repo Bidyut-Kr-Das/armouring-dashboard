@@ -106,3 +106,18 @@ test("a mail becomes an enquiry once, with its files under the docket; sent agai
   expect(JSON.stringify(row)).not.toMatch(/puja/i);
   await pg.close();
 });
+
+test("a mail read before its files came, then linked by hand: the files reach the docket", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  const r = await receiveMail(db, mail({ files: [file("GTP format.txt", Buffer.from("IS 7098"))] }), async () => {});
+  await ingestMail(db, { today: "2026-12-16", feed: { page: async () => ({ threads: [r.thread], next_since: null, more: false }) } });
+  await annexMailFiles(db);
+  expect((await pg.query(`SELECT 1 FROM attachment`)).rows).toHaveLength(0); // no docket yet
+  await pg.exec(`INSERT INTO enquiry (docket_no) VALUES ('ENQ-1-26-27'); UPDATE enquiry_mail SET status = 'linked', docket_no = 'ENQ-1-26-27'`);
+  await annexMailFiles(db);
+  await annexMailFiles(db);
+  expect((await pg.query(`SELECT docket_no, filename FROM attachment`)).rows).toEqual([{ docket_no: "ENQ-1-26-27", filename: "GTP format.txt" }]);
+  await pg.close();
+});

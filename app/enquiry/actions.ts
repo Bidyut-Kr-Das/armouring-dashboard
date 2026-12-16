@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { mayWriteEnquiry, NO_ENQUIRY_WRITE } from "./_access";
 import { prismaDb, type Db } from "@/lib/tender/sql";
 import { addItem, createEnquiry, formFields, picklistOptions, updateEnquiry, updateItem, type Values } from "@/lib/tender/enquiry-write";
+import { annexMailFiles } from "@/lib/tender/mail-feed";
 import { runMailIngest, runProcessOne } from "@/lib/tender/mail-ingest";
 
 // Enquiry create / edit and enquiry-mail actions, ported from laser-tender actions/enquiryWrite.ts and actions/enquiryMail.ts.
@@ -117,6 +118,7 @@ export async function linkMailAction(threadId: string, docketNo: string) {
       String(threadId), found.docket_no, `linked by ${actor}`, actor,
     );
     if (!r[0]) throw new Error("This mail is already linked or has an enquiry");
+    await annexMailFiles(prismaDb(db));
     return `Linked to ${found.docket_no}`;
   });
 }

@@ -18,7 +18,7 @@ export async function GET(request: Request) {
 
   try {
     const rows = await enquiryMailRows(db, docket);
-    const files = mailFiles(rows);
+    const files = mailFiles(rows).filter((f) => f.app === "EMAILS"); // the old app cannot read our private store
     return Response.json({ docket, mails: rows.length, files });
   } catch (err) {
     console.error("[GtpDocket] DB lookup failed:", err);

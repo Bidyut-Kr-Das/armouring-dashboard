@@ -3,6 +3,7 @@ import { google } from "googleapis";
 import { splitNameCode } from "./parse-item.ts";
 import { enquiryMailFiles as mailFiles } from "../enquiry-mails.ts";
 import { gtpEnv } from "../env.ts";
+import { gtpFileBytes } from "../files.ts";
 
 // Every source here is read-only (spec v1.1 §9).
 // Changed for this app: the Google Sheets login is the tender sync's (TENDER_GOOGLE_CLIENT_EMAIL / TENDER_GOOGLE_PRIVATE_KEY,
@@ -372,8 +373,8 @@ export async function fetchOfficeFiles(docket: string): Promise<{ files: SourceF
     ["TENDERS", "Tenders app", `/api/external/gtp?docket=${q}`],
     ["EMAILS", "Match Emails", `/api/gtp/docket-emails?docket_no=${q}`],
   ];
-  // The enquiry mails are in this app's database; their attachments are served by the Match Emails app (`app: "EMAILS"`).
-  type Listing = { files?: { name: string; url?: string; path?: string; app?: OfficeApp }[] } | null;
+  // The enquiry mails are in this app's database; their attachments are served by the Match Emails app (`app: "EMAILS"`) or are in our private store (`app: "STORE"`).
+  type Listing = { files?: { name: string; url?: string; path?: string; app?: OfficeApp | "STORE" }[] } | null;
   const lookups: [OfficeApp, string, () => Promise<Listing>][] = [
     ...routes.map(([app, label, path]): [OfficeApp, string, () => Promise<Listing>] => [app, label, async () => (await office(app, path))?.json() ?? null]),
     ["EMAILS", "Enquiry dashboard", async () => ({ files: await enquiryMailFiles(docket) })],
@@ -388,6 +389,7 @@ export async function fetchOfficeFiles(docket: string): Promise<{ files: SourceF
           source: label,
           download: async () => {
             if (f.url && /^https?:\/\//i.test(f.url)) return downloadUrl(f.url);
+            if (f.app === "STORE") return gtpFileBytes(f.path ?? "");
             // The path is appended to our own base URL (which carries the key), so it must be a plain path.
             if (!f.path?.startsWith("/")) throw new Error("no link");
             // Mail attachments live in Drive and are served by the Match Emails app.

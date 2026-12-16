@@ -1,21 +1,22 @@
 // The attachments of the enquiry mails linked to one docket (laser-tender app/api/gtp/docket/route.ts). Read-only.
 // Only Laser mails (and mails with no group-company address on them): other group companies' mail is never returned.
-// The files themselves are in Google Drive and are served by the Match Emails portal, so each file names that portal's
-// route (`app: "EMAILS"`). Used in-process by AUTO GTP (lib/gtp/auto/sources.ts) and by GET /api/gtp/docket.
+// A file is in Google Drive, served by the Match Emails portal (`app: "EMAILS"`, that portal's route), or, for a mail the mail app
+// pushed (lib/tender/mail-feed.ts), in our private store (`app: "STORE"`, the store path). Used in-process by AUTO GTP (lib/gtp/auto/sources.ts) and by GET /api/gtp/docket.
 import type { PrismaClient } from "../generated/prisma/client.ts";
 
 type MailRow = { thread_id: string; subject: string | null; attach_names: string | null; attach_links: string | null };
-export type MailFile = { name: string; path: string; app: "EMAILS"; thread_id: string; subject: string | null };
+export type MailFile = { name: string; path: string; app: "EMAILS" | "STORE"; thread_id: string; subject: string | null };
 
 const split = (s: string | null) => (s ?? "").split(",").map((v) => v.trim()).filter(Boolean);
 
-/** One file per attachment link that carries a Drive id; a link without one is left out. Pure. */
+/** One file per attachment link that carries a Drive id or is a store path; any other link is left out. Pure. */
 export function mailFiles(rows: MailRow[]): MailFile[] {
   return rows.flatMap((row) => {
     const names = split(row.attach_names);
-    return split(row.attach_links).flatMap((link, i) => {
+    return split(row.attach_links).flatMap((link, i): MailFile[] => {
+      if (link.startsWith("enquiry-mail/")) return [{ name: names[i] ?? `attachment-${i + 1}`, path: link, app: "STORE", thread_id: row.thread_id, subject: row.subject }];
       const id = (link.match(/\/d\/([A-Za-z0-9_-]{10,})/) ?? link.match(/[?&]id=([A-Za-z0-9_-]{10,})/))?.[1];
-      return id ? [{ name: names[i] ?? `attachment-${i + 1}`, path: `/api/drive-file/${id}`, app: "EMAILS" as const, thread_id: row.thread_id, subject: row.subject }] : [];
+      return id ? [{ name: names[i] ?? `attachment-${i + 1}`, path: `/api/drive-file/${id}`, app: "EMAILS", thread_id: row.thread_id, subject: row.subject }] : [];
     });
   });
 }
