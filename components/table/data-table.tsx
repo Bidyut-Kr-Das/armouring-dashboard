@@ -14,11 +14,6 @@ import { isFilterActive, type DataTableColumn, type DataTableProps } from "./typ
 
 const DEFAULT_WIDTH = 180;
 const MIN_WIDTH = 50;
-/** Screen fit (user, 15-Dec-26): columns shrink to the screen's width, never under this; under PHONE_WIDTH rows show as cards. */
-const FIT_MIN_WIDTH = 72;
-/** A group shrinks less (also a column with Min / Max boxes in its header, and the first column of rows that open): closed, its name and dropdown must fit; open, its columns hold documents and buttons. */
-const GROUP_MIN_WIDTH = 165;
-const OPEN_GROUP_MIN_WIDTH = 240;
 /** A header row (h-10) with its border: the second one sticks under it (px). */
 const GROUP_ROW_HEIGHT = 41;
 const PHONE_WIDTH = 640;
@@ -578,11 +573,8 @@ export function DataTable<Row>({
     return () => observer.disconnect();
   }, []);
 
-  // Fit to the screen (user, 15-Dec-26): until someone drags a column edge, the columns shrink in proportion to the window's width
-  // (never under FIT_MIN_WIDTH), so the table fits a laptop or tablet without a sideways scroll. Phones get cards (CardList).
-  const naturalWidth = visible.reduce((sum, c) => sum + baseWidthOf(c), 0);
-  const fitScale = viewportWidth > 0 && Object.keys(widths).length === 0 && naturalWidth > viewportWidth ? viewportWidth / naturalWidth : 1;
-  const widthOf = useCallback((c: DataTableColumn<Row>) => (fitScale < 1 ? Math.max(!c.group ? (c.frozen && expand ? GROUP_MIN_WIDTH : FIT_MIN_WIDTH) : openGroups[c.group] ? OPEN_GROUP_MIN_WIDTH : GROUP_MIN_WIDTH, Math.floor(baseWidthOf(c) * fitScale)) : baseWidthOf(c)), [fitScale, baseWidthOf, openGroups, expand]);
+  // Fit to the screen is vertical only (user, 16-Dec-26): columns keep their width and the table scrolls sideways; phones get cards (CardList).
+  const widthOf = baseWidthOf;
 
   // The rows scroll inside the table and the page itself does not (user, 14-Dec-26): the table fills the rest of the page, down to
   // where the window ends less what the page shows below it, short lists included; never under MIN_HEIGHT (user, 15-Dec-26).
@@ -625,7 +617,7 @@ export function DataTable<Row>({
     if (lastFrozen >= 0) out[lastFrozen].isLastFrozen = true;
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, pinnedWidths, viewportWidth, fitScale]);
+  }, [visible, pinnedWidths, viewportWidth]);
 
   const tableWidth = visible.reduce((sum, c) => sum + widthOf(c), 0);
 

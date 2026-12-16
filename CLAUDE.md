@@ -9,6 +9,10 @@
   `components/table/` so every page gets it.
 - No search bar over a table (hard rule, user 15-Dec-26): a whole-table search costs ~10× a column filter. Searching
   happens only in a column's filter (its "contains" box). The shared table has no top search box; do not add one back.
+- A column header holds no input field (hard rule, user 16-Dec-26): every search box, Min / Max or date range goes inside
+  that column's filter button (`ColumnFilterPanel`, components/table/column-filter.tsx), never in the header row itself.
+- Fit to the screen is vertical only (user, 16-Dec-26): the table fills the page's height; columns keep their width and
+  the table scrolls sideways. Never shrink columns to the window's width.
 - Only exceptions: printed production-card documents (`app/[plant]/cards/*` card layouts that print as the issued card) and charts.
 - Design follows the tender executive dashboard v3 design system (`app/v3.css`).
 
