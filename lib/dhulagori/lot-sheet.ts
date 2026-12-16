@@ -149,6 +149,7 @@ export async function mirrorSheetLots(db: ClubDb, sheet: Pick<SheetLots, "lots" 
     }
     if (log.length) await tx.clubChange.createMany({ data: log });
     await storePpLotTotals(tx, allOrders);
-  });
+    // 49 lots and 100+ orders (16-Dec-26) take longer than the default 5 s: one write per changed row.
+  }, { timeout: 120_000, maxWait: 20_000 });
   return { lots: sheet.lots.length, placed: sheet.orders.length - missing.length, changes: log.length, notInApp: missing };
 }
