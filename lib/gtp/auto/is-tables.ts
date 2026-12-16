@@ -93,3 +93,27 @@ export function lt7098OuterSheath(dia: number, armoured: boolean): IsValue {
   const [up, nom, min] = rows.find(([u]) => dia <= u)!;
   return { value: String(nom), ref: `IS 7098-1 Table 8, dia under sheath ${dia} mm (up to ${up === Infinity ? "above 75" : up}): nominal ${nom}, minimum ${min}${armoured ? " (armoured: col 5 minimum " + min + "; nominal used as production practice)" : ""}` };
 }
+
+/**
+ * The voltage grade for the IS 7098-2 tables (Puja, 16-Dec-26: "refer IS when the spec is silent"). A grade written as Uo/U is used as
+ * written; a bare U ("11 KV") is read as the earthed-system grade of IS 7098-2 Table 4 (6.35/11, 12.7/22, 19/33), and says so.
+ */
+export function htGrade(kvText: string, erpName = ""): { grade: string; assumed: boolean } | null {
+  const src = `${kvText} ${erpName}`.toUpperCase();
+  const pair = src.match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*(?:KV|\b)/);
+  if (pair && Number(pair[2]) > 1.1) return { grade: `${pair[1]}/${pair[2]}`, assumed: false };
+  const u = Number(src.match(/(\d+(?:\.\d+)?)\s*KV/)?.[1] ?? kvText.match(/^\s*(\d+(?:\.\d+)?)\s*$/)?.[1]);
+  const earthed: Record<string, string> = { "11": "6.35/11", "22": "12.7/22", "33": "19/33" };
+  return earthed[String(u)] ? { grade: earthed[String(u)], assumed: true } : null;
+}
+
+/**
+ * IS 7098-2 cl. 11 and 13 require the conductor screen, insulation screen and metallic screen on cables above 1.9/3.3 kV but give
+ * no thickness. Where the spec is silent, Laser's approved practice is used (GTP 11828, SBPDCL 3C x 300 11 kV, approved 2024):
+ * conductor screen 0.40 mm, insulation screen 0.40 mm, copper tape 0.03 mm; each such value is marked for the tech team's check.
+ */
+export const HT_SCREEN_PRACTICE = {
+  condScreen: { value: "0.4", ref: "IS 7098-2 cl. 11 gives no thickness: Laser approved practice 0.40 mm (GTP 11828, SBPDCL)" },
+  insScreen: { value: "0.4", ref: "IS 7098-2 cl. 13.3 gives no thickness: Laser approved practice 0.40 mm (GTP 11828, SBPDCL)" },
+  metalScreen: { value: "copper tape 0.03 mm", ref: "IS 7098-2 cl. 13.4 gives no thickness: Laser approved practice copper tape 0.03 mm (GTP 11828, SBPDCL)" },
+} as const;

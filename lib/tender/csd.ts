@@ -3,7 +3,7 @@
 // from, by the GTP value-source rule (claude/GTP_VALUE_SOURCE_RULE.md): what a person typed (tender / GTP), the IS table (IS 7098-2
 // for HT XLPE only, the one verified here), a calculation (CALC), or blank. Blank thicknesses are never guessed: the layer is drawn
 // thin and marked "to be filled", and the drawing says it is incomplete.
-import { armour, innerSheath, insulationThickness, lt7098Armour, lt7098InnerSheath, lt7098Insulation, lt7098OuterSheath, outerSheath, usesIs7098Part2 } from "../gtp/auto/is-tables.ts";
+import { armour, htGrade, HT_SCREEN_PRACTICE, innerSheath, insulationThickness, lt7098Armour, lt7098InnerSheath, lt7098Insulation, lt7098OuterSheath, outerSheath, usesIs7098Part2 } from "../gtp/auto/is-tables.ts";
 import { parseItem } from "../gtp/auto/parse-item.ts";
 import { AREA, drawingSheet, fitInto } from "./drawing-sheet.ts";
 import type { Strands } from "./conductor.ts";
@@ -44,11 +44,15 @@ export function csdSpec(erpName: string, typed: CsdInputs, standard = ""): CsdSp
   // LT XLPE (up to 1.1 kV): IS 7098-1 tables, read from the Laser copy (16-Dec-26)
   const lt = !ht && /xlpe/i.test(s.insulation.value) && (parseFloat(s.kv.value) || 1.1) <= 1.1;
   const armouredName = p.armour !== "Unarmoured";
-  const ins = ht ? insulationThickness(s.kv.value) : lt && area ? lt7098Insulation(area, num(s.cores.value) === 1 && armouredName) : null;
-  s.condScreen = f("condScreen", null);
-  s.insThk = f("insThk", ins ? { value: String(num(ins.value)), source: "IS", ref: ins.ref } : null);
-  s.insScreen = f("insScreen", null);
-  s.metalScreen = f("metalScreen", null);
+  const grade = ht ? htGrade(s.kv.value, erpName) : null;
+  const ins = ht ? (grade ? insulationThickness(grade.grade) : null) : lt && area ? lt7098Insulation(area, num(s.cores.value) === 1 && armouredName) : null;
+  const hv = ht || (parseFloat(s.kv.value) || 0) > 3.3;
+  // IS 7098-2 requires the screens above 1.9/3.3 kV but gives no thickness: Laser approved practice (is-tables HT_SCREEN_PRACTICE)
+  const practice = (p: { value: string; ref: string }): CsdField => ({ value: p.value, source: "IS", ref: p.ref });
+  s.condScreen = f("condScreen", hv ? practice(HT_SCREEN_PRACTICE.condScreen) : null);
+  s.insThk = f("insThk", ins ? { value: String(num(ins.value)), source: "IS", ref: `${ins.ref}${grade?.assumed ? `; grade ${grade.grade} kV assumed (earthed, name gives U only)` : ""}` } : null);
+  s.insScreen = f("insScreen", hv ? practice(HT_SCREEN_PRACTICE.insScreen) : null);
+  s.metalScreen = f("metalScreen", hv ? practice(HT_SCREEN_PRACTICE.metalScreen) : null);
   // diameters for the IS thickness rows (IS 10462-1 fictitious method is not applied: calculated from the fields, marked CALC)
   const n = Math.ceil(num(s.cores.value) ?? 1);
   const core = (num(s.conductorDia.value) ?? 0) + 2 * ((num(s.condScreen.value) ?? 0) + (num(s.insThk.value) ?? 0) + (num(s.insScreen.value) ?? 0));

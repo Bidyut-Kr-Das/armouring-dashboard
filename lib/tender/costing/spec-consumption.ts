@@ -6,7 +6,7 @@
 // pi x (Dout^2 - Din^2) / 4 x density for each extruded layer, and the strip / wire count for the armour. A missing thickness is
 // never guessed: the item is then not costed and the missing values are named.
 import type { Db } from "../sql.ts";
-import { armour as htArmour, innerSheath as htInner, insulationThickness as htIns, lt7098Armour, lt7098InnerSheath, lt7098Insulation, lt7098OuterSheath, lt7098ReducedNeutral, outerSheath as htOuter } from "../../gtp/auto/is-tables.ts";
+import { armour as htArmour, innerSheath as htInner, insulationThickness as htIns, lt7098Armour, lt7098InnerSheath, lt7098Insulation, lt7098OuterSheath, lt7098ReducedNeutral, outerSheath as htOuter, htGrade, HT_SCREEN_PRACTICE } from "../../gtp/auto/is-tables.ts";
 
 export interface SpecValue { value: string; source: string }
 export type SpecValues = Map<string, SpecValue>;
@@ -103,16 +103,23 @@ export function assessLayers(erpName: string, sv: SpecValues): SpecAssessment {
     if (required) missing.push(label);
     return 0;
   };
-  const condScr = kv > 1.1 ? thk("cond_screen", "conductor screen thickness", true) : 0;
-  const ins = thk("ins_thk", "insulation thickness", true, () => lt ? lt7098Insulation(size, cores === 1 && armoured) : ht ? htIns(`${get("kv")?.value ?? ""}`) : null);
-  const insScr = kv > 1.1 ? thk("ins_screen", "insulation screen thickness", true) : 0;
+  // HT: the grade from the spec or the ERP name, a bare "11 KV" read as IS 7098-2's earthed grade 6.35/11 (16-Dec-26)
+  const grade = ht ? htGrade(get("kv")?.value ?? "", name) : null;
+  if (grade?.assumed) notes.push(`voltage grade taken as ${grade.grade} kV (earthed system, IS 7098-2 Table 4): the spec names U only`);
+  const condScr = kv > 1.1 ? thk("cond_screen", "conductor screen thickness", true, () => HT_SCREEN_PRACTICE.condScreen) : 0;
+  const ins = thk("ins_thk", "insulation thickness", true, () => lt ? lt7098Insulation(size, cores === 1 && armoured) : grade ? htIns(grade.grade) : null);
+  const insScr = kv > 1.1 ? thk("ins_screen", "insulation screen thickness", true, () => HT_SCREEN_PRACTICE.insScreen) : 0;
   const d1 = dc + 2 * condScr, d2 = d1 + 2 * ins, d3 = d2 + 2 * insScr;
   if (condScr) layers.push({ role: "conductor screen", material: "semicon", kg: r2(annulus(d1, dc, DENSITY.semicon) * cores), formula: `pi/4 x (${r2(d1)}^2 - ${dc}^2) x ${DENSITY.semicon} x ${cores} cores`, source: src("cond_screen", "") });
   if (ins) layers.push({ role: "insulation", material: xlpe ? (kv > 1.1 ? "HT-XLPE" : "LT-XLPE") : "PVC insulation", kg: r2(annulus(d2, d1, xlpe ? DENSITY.xlpe : DENSITY.pvc) * cores), formula: `pi/4 x (${r2(d2)}^2 - ${r2(d1)}^2) x ${xlpe ? DENSITY.xlpe : DENSITY.pvc} x ${cores} cores`, source: src("ins_thk", "") });
   if (insScr) layers.push({ role: "insulation screen", material: "semicon", kg: r2(annulus(d3, d2, DENSITY.semicon) * cores), formula: `pi/4 x (${r2(d3)}^2 - ${r2(d2)}^2) x ${DENSITY.semicon} x ${cores} cores`, source: src("ins_screen", "") });
   let core = d3;
+  if (kv > 1.1 && !get("metallic_screen")) {
+    sv.set("metallic_screen", { value: HT_SCREEN_PRACTICE.metalScreen.value, source: HT_SCREEN_PRACTICE.metalScreen.ref });
+    isUsed.push(`metallic screen: ${HT_SCREEN_PRACTICE.metalScreen.value} (${HT_SCREEN_PRACTICE.metalScreen.ref})`);
+  }
   const ms = get("metallic_screen")?.value ?? "";
-  const tape = num(ms.match(/(\d*\.\d+)\s*mm/i)?.[1]);
+  const tape = num(ms.match(/(\d*\.\d+)\s*mm/i)?.[1] ?? ms.match(/(\d*\.\d+)/)?.[1]);
   if (kv > 1.1) {
     if (tape) {
       const kg = Math.PI * core * tape * DENSITY.copper / (1 - TAPE_OVERLAP) * cores;
@@ -156,7 +163,7 @@ export function assessLayers(erpName: string, sv: SpecValues): SpecAssessment {
   const outerT = thk("outer_sheath_thk", "outer sheath thickness", true, () => lt ? lt7098OuterSheath(r2(dArm), armoured) : ht ? htOuter(r2(dArm)) : null);
   const od = dArm + 2 * outerT;
   if (outerT) layers.push({ role: "outer sheath", material: "PVC outer sheath", kg: r2(annulus(od, dArm, DENSITY.pvc)), formula: `pi/4 x (${r2(od)}^2 - ${r2(dArm)}^2) x ${DENSITY.pvc}`, source: src("outer_sheath_thk", "") });
-  if (isUsed.length) notes.push(`not in the spec, taken from the IS table - ${isUsed.join("; ")}`);
+  if (isUsed.length) notes.push(`not in the spec, taken from the IS table (or Laser practice where IS gives no figure) - ${isUsed.join("; ")}`);
   // anything else the spec asks for (tapes, fillers, water blocking...) that is not weighed here is named, so it is not silently left out
   const extra = [...sv.entries()].filter(([k]) => !["manufacturer", "standard", "type", "marking", "type_test", "drum", "drum_length", "current_rating", "sc_rating", "bend_radius", "test_voltage", "od", "weight", "cond_res", "core_id"].includes(k))
     .map(([, v]) => v.value).join(" ");
