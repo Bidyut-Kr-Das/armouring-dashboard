@@ -134,6 +134,24 @@
     },
     {
       "seq": 7,
+      "machine": "Skip 6",
+      "group": "Skip strander",
+      "section": "Conductor",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Conductor"
+    },
+    {
+      "seq": 8,
+      "machine": "Skip 7",
+      "group": "Skip strander",
+      "section": "Conductor",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Conductor"
+    },
+    {
+      "seq": 9,
       "machine": "Extruder 60",
       "group": "Extruder",
       "section": "Insulation & Sheath",
@@ -142,7 +160,7 @@
       "inspection": "Sheath"
     },
     {
-      "seq": 8,
+      "seq": 10,
       "machine": "Extruder 59",
       "group": "Extruder",
       "section": "Insulation & Sheath",
@@ -151,7 +169,7 @@
       "inspection": "Sheath"
     },
     {
-      "seq": 9,
+      "seq": 11,
       "machine": "Extruder 36",
       "group": "Extruder",
       "section": "Insulation & Sheath",
@@ -160,7 +178,7 @@
       "inspection": "Sheath"
     },
     {
-      "seq": 10,
+      "seq": 12,
       "machine": "CCV Line",
       "group": "Sioplas",
       "section": "Sioplas",
@@ -169,7 +187,7 @@
       "inspection": "Sioplas (HT insulation)"
     },
     {
-      "seq": 11,
+      "seq": 13,
       "machine": "Sioplass-01",
       "group": "Sioplas",
       "section": "Sioplas",
@@ -178,7 +196,7 @@
       "inspection": "Sioplas (HT insulation)"
     },
     {
-      "seq": 12,
+      "seq": 14,
       "machine": "Sioplass Line 2",
       "group": "Sioplas",
       "section": "Sioplas",
@@ -294,6 +312,76 @@
       "machine": "Skip (12+7)-4",
       "seq": 2,
       "condition": "19 strands, CG grade or AAC",
+      "value": "65",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Skip 6",
+      "seq": 1,
+      "condition": "7 strands, compact EC / CG grade",
+      "value": "65",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Skip 6",
+      "seq": 2,
+      "condition": "7 strands, compact alloy",
+      "value": "50",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Skip 6",
+      "seq": 3,
+      "condition": "7 strands, cable conductor up to 50 sq mm",
+      "value": "70",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Skip 6",
+      "seq": 4,
+      "condition": "7 strands, cable conductor above 50 sq mm",
+      "value": "40",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Skip 6",
+      "seq": 5,
+      "condition": "7 strands, ACSR",
+      "value": "40",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Skip 6",
+      "seq": 6,
+      "condition": "7 strands, AAAC",
+      "value": "40",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Skip 7",
+      "seq": 1,
+      "condition": "7 strands, compact EC / CG grade",
+      "value": "70",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Skip 7",
+      "seq": 2,
+      "condition": "7 strands, cable conductor up to 50 sq mm",
+      "value": "65",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Skip 7",
+      "seq": 3,
+      "condition": "7 strands, ACSR",
+      "value": "65",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Skip 7",
+      "seq": 4,
+      "condition": "7 strands, AAAC",
       "value": "65",
       "unit": "core km/day"
     },
