@@ -2,7 +2,7 @@
 
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ChevronUp, Columns3, ListFilter, SearchX, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, ListFilter, SearchX, X } from "lucide-react";
 import { ColumnFilterPanel, summarizeFilter } from "./column-filter";
 import { Button, CheckMark, Clamp, cn, Dash, EmptyState, FIELD, IconButton, Input, Popover, Spinner } from "./ui";
 import { isFilterActive, type DataTableColumn, type DataTableProps } from "./types";
@@ -19,6 +19,8 @@ const FIT_MIN_WIDTH = 72;
 /** A group shrinks less: closed, its name and dropdown must fit; open, its columns hold documents and buttons. */
 const GROUP_MIN_WIDTH = 165;
 const OPEN_GROUP_MIN_WIDTH = 240;
+/** A header row (h-10) with its border: the second one sticks under it (px). */
+const GROUP_ROW_HEIGHT = 41;
 const PHONE_WIDTH = 640;
 const MAX_FROZEN_SHARE = 0.5;
 
@@ -44,7 +46,9 @@ function HeaderCellInner<Row>({
   onSort,
   onPick,
   onResize,
-  groupOpen,
+  top,
+  rowSpan,
+  closedGroup,
   onToggleGroup,
   ...panel
 }: {
@@ -56,8 +60,10 @@ function HeaderCellInner<Row>({
   onSort: (columnId: string) => void;
   onPick: (columnId: string, direction: "asc" | "desc") => void;
   onResize: (columnId: string, width: number) => void;
-  /** Set on the first column of a group: whether the group is open. */
-  groupOpen?: boolean;
+  top: number;
+  rowSpan?: number;
+  /** This column stands for its closed group. */
+  closedGroup: boolean;
   onToggleGroup: (group: string) => void;
 } & Pick<DataTableProps<Row>, "onFilterChange" | "getFilterOptions" | "onFilterOpen" | "onFilterSearch" | "onFilterMore"> & {
     state: DataTableProps<Row>["filters"][string] | undefined;
@@ -93,10 +99,12 @@ function HeaderCellInner<Row>({
     <th
       scope="col"
       aria-sort={sortDirection === "asc" ? "ascending" : sortDirection === "desc" ? "descending" : undefined}
-      style={left != null ? { left } : undefined}
-      className={cn("sticky top-0 border-b border-r border-white/25 bg-accent p-0 text-left align-middle font-medium text-on-accent", left != null ? "z-(--z-header-pinned)" : "z-(--z-header)", isLastFrozen && pinnedShadow)}
+      rowSpan={rowSpan}
+      style={{ top, left: left ?? undefined }}
+      className={cn("sticky border-b border-r border-white/25 bg-accent p-0 text-left align-middle font-medium text-on-accent", left != null ? "z-(--z-header-pinned)" : "z-(--z-header)", isLastFrozen && pinnedShadow)}
     >
       <div className={cn("flex h-10 items-center gap-0.5 pl-3 pr-1.5", column.align === "right" && "flex-row-reverse pl-1.5 pr-3")}>
+        {closedGroup && <GroupToggle group={column.group!} open={false} onToggle={onToggleGroup} />}
         <button
           type="button"
           disabled={!sortable}
@@ -109,18 +117,6 @@ function HeaderCellInner<Row>({
           {sortDirection === "asc" && <ArrowUp className="size-3 shrink-0" aria-hidden />}
           {sortDirection === "desc" && <ArrowDown className="size-3 shrink-0" aria-hidden />}
         </button>
-        {groupOpen !== undefined && (
-          <button
-            type="button"
-            aria-expanded={groupOpen}
-            aria-label={`${groupOpen ? "Close" : "Open"} the ${column.group} columns`}
-            title={`${groupOpen ? "Close" : "Open"} the ${column.group} columns`}
-            onClick={() => onToggleGroup(column.group!)}
-            className="press inline-flex size-6 shrink-0 items-center justify-center rounded-md text-on-accent hover:bg-white/15"
-          >
-            {groupOpen ? <ChevronUp className="size-4" aria-hidden /> : <ChevronDown className="size-4" aria-hidden />}
-          </button>
-        )}
         {hasFilter && (
           <Popover
             label={`Filter ${column.header}`}
@@ -141,6 +137,16 @@ function HeaderCellInner<Row>({
         className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none after:absolute after:inset-y-2.5 after:right-1/2 after:w-px after:bg-white/40 hover:after:inset-y-1 hover:after:w-0.5 hover:after:bg-white"
       />
     </th>
+  );
+}
+
+/** The arrow of a column group, as the one that opens a docket's lines. */
+function GroupToggle({ group, open, onToggle }: { group: string; open: boolean; onToggle: (group: string) => void }) {
+  const label = `${open ? "Close" : "Open"} the ${group} columns`;
+  return (
+    <button type="button" aria-expanded={open} aria-label={label} title={label} onClick={() => onToggle(group)} className="press -ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-on-accent hover:bg-white/15">
+      {open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
+    </button>
   );
 }
 
@@ -545,11 +551,12 @@ export function DataTable<Row>({
   const phone = viewportWidth > 0 && viewportWidth < PHONE_WIDTH;
 
   // A phone's cards have no header to open a group from, so all its columns show there.
-  // A closed group is its first column under the group's name; open, all its columns with their own names.
+  // A closed group is its first column under the group's name; open, its columns stand below the group's name in a second header row
+  // (user, 16-Dec-26: a dropdown like the docket number's).
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const toggleGroup = useCallback((group: string) => setOpenGroups((o) => ({ ...o, [group]: o[group] === false })), []);
+  const toggleGroup = useCallback((group: string) => setOpenGroups((o) => ({ ...o, [group]: !o[group] })), []);
   const listed = useMemo(
-    () => columns.flatMap((c, i) => (!c.group || phone || openGroups[c.group] !== false ? [c] : columns[i - 1]?.group === c.group ? [] : [{ ...c, header: c.group }])),
+    () => columns.flatMap((c, i) => (!c.group || phone || openGroups[c.group] ? [c] : columns[i - 1]?.group === c.group ? [] : [{ ...c, header: c.group }])),
     [columns, openGroups, phone],
   );
   const visible = useMemo(() => {
@@ -572,7 +579,7 @@ export function DataTable<Row>({
   // (never under FIT_MIN_WIDTH), so the table fits a laptop or tablet without a sideways scroll. Phones get cards (CardList).
   const naturalWidth = visible.reduce((sum, c) => sum + baseWidthOf(c), 0);
   const fitScale = viewportWidth > 0 && Object.keys(widths).length === 0 && naturalWidth > viewportWidth ? viewportWidth / naturalWidth : 1;
-  const widthOf = useCallback((c: DataTableColumn<Row>) => (fitScale < 1 ? Math.max(!c.group ? FIT_MIN_WIDTH : openGroups[c.group] !== false ? OPEN_GROUP_MIN_WIDTH : GROUP_MIN_WIDTH, Math.floor(baseWidthOf(c) * fitScale)) : baseWidthOf(c)), [fitScale, baseWidthOf, openGroups]);
+  const widthOf = useCallback((c: DataTableColumn<Row>) => (fitScale < 1 ? Math.max(!c.group ? FIT_MIN_WIDTH : openGroups[c.group] ? OPEN_GROUP_MIN_WIDTH : GROUP_MIN_WIDTH, Math.floor(baseWidthOf(c) * fitScale)) : baseWidthOf(c)), [fitScale, baseWidthOf, openGroups]);
 
   // The rows scroll inside the table and the page itself does not (user, 14-Dec-26): the table fills the rest of the page, down to
   // where the window ends less what the page shows below it, short lists included; never under MIN_HEIGHT (user, 15-Dec-26).
@@ -643,6 +650,33 @@ export function DataTable<Row>({
   // A short list shows only its rows (user, 10-Dec-26): column picker and paging appear once it outgrows a page.
   const compact = !filtered && page === 1 && total <= Math.min(pageSize, 10) && !error;
 
+  const isOpen = (p: Placed<Row>) => !!p.column.group && !!openGroups[p.column.group];
+  const anyOpen = placed.some(isOpen);
+  const headerCell = ({ column, left, isLastFrozen }: Placed<Row>, top: number, rowSpan?: number) => (
+    <HeaderCell
+      key={column.id}
+      column={column}
+      width={widthOf(column)}
+      left={left}
+      top={top}
+      rowSpan={rowSpan}
+      isLastFrozen={isLastFrozen}
+      sortDirection={sort?.column === column.id ? sort.direction : null}
+      onSort={handleSort}
+      onPick={handlePick}
+      onResize={handleResize}
+      closedGroup={!!column.group && !openGroups[column.group]}
+      onToggleGroup={toggleGroup}
+      state={filters[column.id]}
+      rangeState={column.rangeOf ? filters[column.rangeOf.id] : undefined}
+      onFilterChange={onFilterChange}
+      getFilterOptions={getFilterOptions}
+      onFilterOpen={onFilterOpen}
+      onFilterSearch={onFilterSearch}
+      onFilterMore={onFilterMore}
+    />
+  );
+
   return (
     <section className="card flex min-h-0 flex-col overflow-hidden rounded-xl bg-surface">
       <div className={cn("flex shrink-0 flex-wrap items-start gap-3 border-b px-3 py-2", compact && !actions && "hidden")}>
@@ -696,30 +730,22 @@ export function DataTable<Row>({
             </colgroup>
             <thead>
               <tr>
-                {placed.map(({ column, left, isLastFrozen }, i) => (
-                  <HeaderCell
-                    key={column.id}
-                    column={column}
-                    width={widthOf(column)}
-                    left={left}
-                    isLastFrozen={isLastFrozen}
-                    sortDirection={sort?.column === column.id ? sort.direction : null}
-                    onSort={handleSort}
-                    onPick={handlePick}
-                    onResize={handleResize}
-                    groupOpen={column.group && placed[i - 1]?.column.group !== column.group ? openGroups[column.group] !== false : undefined}
-                    onToggleGroup={toggleGroup}
-                    state={filters[column.id]}
-                    rangeState={column.rangeOf ? filters[column.rangeOf.id] : undefined}
-                    onFilterChange={onFilterChange}
-                    getFilterOptions={getFilterOptions}
-                    onFilterOpen={onFilterOpen}
-                    onFilterSearch={onFilterSearch}
-                    onFilterMore={onFilterMore}
-                  />
-                ))}
-                <th aria-hidden className="sticky top-0 z-(--z-header) border-b bg-accent p-0" />
+                {placed.map((p, i) => {
+                  const group = p.column.group;
+                  if (!isOpen(p)) return headerCell(p, 0, anyOpen ? 2 : undefined);
+                  if (placed[i - 1]?.column.group === group) return null;
+                  return (
+                    <th key={group} scope="colgroup" colSpan={placed.filter((x) => x.column.group === group).length} className="sticky top-0 z-(--z-header) border-b border-r border-white/25 bg-accent p-0 text-left font-medium text-on-accent">
+                      <div className="flex h-10 items-center gap-0.5 pl-3 text-xs font-semibold">
+                        <GroupToggle group={group!} open onToggle={toggleGroup} />
+                        {group}
+                      </div>
+                    </th>
+                  );
+                })}
+                <th aria-hidden rowSpan={anyOpen ? 2 : undefined} className="sticky top-0 z-(--z-header) border-b bg-accent p-0" />
               </tr>
+              {anyOpen && <tr>{placed.filter(isOpen).map((p) => headerCell(p, GROUP_ROW_HEIGHT))}</tr>}
             </thead>
             <Body rows={rows} getRowId={getRowId} scrollRef={scrollRef} placed={placed} loading={loading} onRowClick={onRowClick} expand={expand} />
           </table>
