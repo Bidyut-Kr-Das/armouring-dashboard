@@ -73,7 +73,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
     initialRange: enquiries || page.table === "tq-quotations" ? dateRanges(sp) : undefined,
   };
   // Those who may edit edit in the rows, as in laser-tender's list; everyone else reads the same table.
-  // "Draft costing" on the rows needs the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts): the admin, who may also edit.
+  // "Generate" in the Auto costing column needs the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts): the admin, who may also edit.
   const mayWrite = enquiries && mayWriteEnquiry(user);
   const below = enquiries ? <QuickFilters path={`/${stage}/${slug}`} sp={sp} picks={quick} /> : null;
   // The Compare window of a line's GTP cell, as on the GTP page (app/gtp/page.tsx)

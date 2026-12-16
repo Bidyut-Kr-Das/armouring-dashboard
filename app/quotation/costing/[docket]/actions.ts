@@ -26,12 +26,12 @@ async function admin() {
 }
 
 // laser-tender actions/costing.ts:10
-export async function runDraftCosting(docketNo: string): Promise<Result & { revision?: number }> {
+export async function runDraftCosting(docketNo: string): Promise<Result & { revision?: number; runId?: string }> {
   try {
     const user = await admin();
     const res = await draftCosting(prismaDb(db), docketNo.trim(), user.email, istToday());
     changed();
-    return { success: true, revision: res.revision };
+    return { success: true, revision: res.revision, runId: String(res.runId) };
   } catch (err) {
     console.error("[DraftCosting] Error:", err);
     return { success: false, error: message(err) };

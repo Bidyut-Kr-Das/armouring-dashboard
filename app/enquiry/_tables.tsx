@@ -13,6 +13,7 @@ import type { Row } from "@/lib/tables/shared";
 import { deskLinks } from "@/lib/flow/types";
 import { checkMailNowAction, createFromMailAction, ignoreMailAction, linkMailAction, type MailActionResponse } from "./actions";
 import { editEnquiry } from "./docket/actions";
+import { runDraftCosting } from "../quotation/costing/[docket]/actions";
 
 /** What the Compare window of a GTP cell needs from the server: its table, and whether the reader may run a comparison. */
 type GtpCompareProps = { table: AutoTable; mayWrite: boolean };
@@ -26,7 +27,7 @@ const DocketLink = ({ docket }: { docket: string }) => (docket ? <Link href={des
  * The enquiry list with laser-tender's edits in its rows (app/page.tsx:1652-1960): Allocated To from the assignee names – permanent
  * once set, and the same party's other unallocated dockets follow – Status, Email, Subject and Contact as text, Reverse Auction and
  * Lost / Still Scope as choices ("Awarded" comes from the contract, so it is not a choice). `clear` = the choice that empties a cell.
- * `mayCost`: "Draft costing" on each row (app/page.tsx:2034-2046, the admin only there) – opens the docket's costing page, which has the run button.
+ * `mayCost`: a new costing is made from the Auto costing column (user, 16-Dec-26; laser-tender app/page.tsx:2034-2046, the admin only there).
  */
 export function EnquiriesTable({ props, assignees, clear, mayCost, belowStats, compare }: { compare: GtpCompareProps; props: ServerDataTableProps; assignees: string[]; clear: string; mayCost: boolean; belowStats?: ReactNode }) {
   return (
@@ -34,8 +35,8 @@ export function EnquiriesTable({ props, assignees, clear, mayCost, belowStats, c
     <ServerDataTable
       {...props}
       belowStats={belowStats}
-      expand={docketItems(mayCost)}
-      cells={{ ...DOCKET_CELL, ...COSTING_CELL, ...docCells }}
+      expand={DOCKET_ITEMS}
+      cells={{ ...DOCKET_CELL, ...costingCell(mayCost), ...docCells }}
       edit={{
         key: "docketNumber",
         options: { allocatedTo: assignees },
@@ -434,16 +435,12 @@ function StatusHistory({ entries }: { entries: StatusEntry[] }) {
   );
 }
 
-/** The docket's own part, nested under it (Puja, 15-Dec-26): every attachment (Smartsheet ones annexed), costing. Not what a column already shows: offer basis, RM rates, CVA (user, 16-Dec-26). */
-function DocketPart({ r, files, history, mayCost }: { r: Row; files: DocketFile[]; history: StatusEntry[]; mayCost: boolean }) {
-  const docket = str(r.docketNumber);
+/** The docket's own part, nested under it (Puja, 15-Dec-26): why it is not costed, every attachment (Smartsheet ones annexed). Not what a column already shows: offer basis, RM rates, CVA (user, 16-Dec-26). */
+function DocketPart({ r, files, history }: { r: Row; files: DocketFile[]; history: StatusEntry[] }) {
   const att = str(r.attachment);
   return (
     <div className="grid gap-1 rounded-sm bg-surface px-2 py-1.5 text-label">
-      <div className="flex flex-wrap gap-x-6 gap-y-1">
-        {str(r.notCostedWhy) && <span className="text-warning">Not costed yet: {str(r.notCostedWhy)}</span>}
-        {mayCost && docket && <Link href={deskLinks.costing(docket)} className={link}>Draft costing<span className="sr-only"> of {docket}</span></Link>}
-      </div>
+      {str(r.notCostedWhy) && <span className="text-warning">Not costed yet: {str(r.notCostedWhy)}</span>}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <span className="text-ink-2">Docket attachments ({files.length + (att ? 1 : 0)}):</span>
         {att && (/^https?:\/\//i.test(att) ? <a className={link} href={att} target="_blank" rel="noreferrer">Enquiry attachment</a> : <span>{att}</span>)}
@@ -482,7 +479,7 @@ function DocketPv({ rows }: { rows: PvRow[] }) {
 }
 
 /** Under an opened docket, after its lines: the docket's own details, attachments, status history and enquiry mails. */
-function DocketPanel({ r, mayCost }: { r: Row; mayCost: boolean }) {
+function DocketPanel({ r }: { r: Row }) {
   const docket = str(r.docketNumber);
   const [files, setFiles] = useState<DocketFile[]>([]);
   const [history, setHistory] = useState<StatusEntry[]>([]);
@@ -498,7 +495,7 @@ function DocketPanel({ r, mayCost }: { r: Row; mayCost: boolean }) {
   }, [docket]);
   return (
     <div className="grid gap-2 text-label">
-      <DocketPart r={r} files={files} history={history} mayCost={mayCost} />
+      <DocketPart r={r} files={files} history={history} />
       <DocketPv rows={pv} />
       <DocketMails mails={mails} />
     </div>
@@ -563,11 +560,28 @@ const docCells: Record<string, (r: Row) => ReactNode> = Object.fromEntries(DOCS.
 ])));
 
 /** The AI costing sheet, opened in Google Sheets only: no PDF, no download (Puja, 16-Dec-26). */
-const COSTING_CELL = {
-  aiCosting: (r: Row) => str(r.aiCosting) ? (
-    <a href={str(r.aiCosting)} target="_blank" rel="noopener noreferrer" className={link}>Open</a>
-  ) : r.__child ? null : <>–</>,
-};
+function AutoCosting({ r, mayCost }: { r: Row; mayCost: boolean }) {
+  const docket = str(r.docketNumber), key = `${docket}:costing`;
+  const made = useSyncExternalStore(onMade, () => madeDocs.get(key), () => undefined);
+  const [busy, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const href = made ? `/api/costing-run/${made.id}/sheet` : str(r.aiCosting);
+  const run = () => start(async () => {
+    setError(null);
+    const res = await runDraftCosting(docket).catch(() => ({ success: false as const, error: "Could not reach the server. Try again.", runId: undefined, revision: undefined }));
+    if (res.success && res.runId) setMade(key, { id: res.runId, status: `Rev ${res.revision} made now` });
+    else setError(res.error ?? "The costing was not made.");
+  });
+  return (
+    <div className="grid justify-items-start gap-1.5 text-label">
+      {href ? <a href={href} target="_blank" rel="noopener noreferrer" className={link}>Open</a> : !mayCost && <>–</>}
+      {made && <span className="text-ink-2">{made.status}</span>}
+      {mayCost && <Button variant="secondary" loading={busy} onClick={run}>{href ? "Generate again" : "Generate"}<span className="sr-only"> the costing of {docket}</span></Button>}
+      {error && <span role="alert" className="text-warning">{error}</span>}
+    </div>
+  );
+}
+const costingCell = (mayCost: boolean) => ({ aiCosting: (r: Row) => (r.__child ? null : <AutoCosting r={r} mayCost={mayCost} />) });
 
 /** Docket number with its parallel docket under it, in one column (Puja, 15-Dec-26). */
 const DOCKET_CELL = {
@@ -579,10 +593,9 @@ const DOCKET_CELL = {
   ),
 };
 
-const docketItems = (mayCost: boolean) => ({ label: "item lines and docket details", children: loadLines, render: (r: Row) => <DocketPanel r={r} mayCost={mayCost} /> });
-const DOCKET_ITEMS = docketItems(false);
+const DOCKET_ITEMS = { label: "item lines and docket details", children: loadLines, render: (r: Row) => <DocketPanel r={r} /> };
 
 /** The enquiry list for those who may not edit it: the same collapsible item lines, no edits. */
 export function EnquiriesReadTable({ props, belowStats, compare }: { compare: GtpCompareProps; props: ServerDataTableProps; belowStats?: ReactNode }) {
-  return <GtpCompareContext value={compare}><ServerDataTable {...props} belowStats={belowStats} expand={DOCKET_ITEMS} cells={{ ...DOCKET_CELL, ...COSTING_CELL, ...docCells }} /></GtpCompareContext>;
+  return <GtpCompareContext value={compare}><ServerDataTable {...props} belowStats={belowStats} expand={DOCKET_ITEMS} cells={{ ...DOCKET_CELL, ...costingCell(false), ...docCells }} /></GtpCompareContext>;
 }
