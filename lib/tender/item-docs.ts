@@ -4,9 +4,10 @@
 // CSD: drawn in the app from the line's fields (lib/tender/csd.ts). Drum drawings have no generator yet: a click is recorded as NOT BUILT.
 import type { Db } from './sql.ts';
 import type { ErpItem } from '../gtp/auto/sources.ts';
-import { splitNameCode } from '../gtp/auto/parse-item.ts';
+import { splitNameCode, parseItem } from '../gtp/auto/parse-item.ts';
 import { startAutoRun, type AutoJob, type GtpUser } from '../gtp/desk.ts';
-import { csdSpec, csdSvg, CSD_FIELDS, type CsdInputs } from './csd.ts';
+import { conductorCsd, csdSpec, csdSvg, CSD_FIELDS, type CsdInputs } from './csd.ts';
+import { conductorStrands } from './conductor.ts';
 import { assessLayers, specValues } from './costing/spec-consumption.ts';
 import { chooseDrum, drumGa, drumKey, drumMasters, drumSvg } from './drum-drawing.ts';
 
@@ -39,11 +40,13 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
     // typed fields: only the known ones, short text; kept so the next click starts from them
     const typed: CsdInputs = {};
     for (const [k] of CSD_FIELDS) { const v = (inputs as Record<string, unknown> | undefined)?.[k]; if (typeof v === 'string' && v.trim()) typed[k] = v.trim().slice(0, 80); }
-    const { name } = splitNameCode(String(line.propose_erp_item ?? line.party_item_name ?? ''));
+    const { name, code } = splitNameCode(String(line.propose_erp_item ?? line.party_item_name ?? ''));
+    const head = { docket: line.docket_no, item: name, code, party: line.party_name ?? undefined, date: new Date().toISOString().slice(0, 10) };
+    // a bare conductor (ACSR / AAAC / AAC) is drawn wire by wire: stranding from the spec / GTP, the ERP name or IS 398 (16-Dec-26)
+    const strands = conductorStrands(name, (await specValues(db, line.docket_no, code, line.id)).get('stranding')?.value);
     const spec = csdSpec(name, typed);
-    const head = { docket: line.docket_no, item: name, party: line.party_name ?? undefined, date: new Date().toISOString().slice(0, 10) };
-    const draw = csdSvg(spec, head, "dimensioned");
-    const picture = csdSvg(spec, head, "pictorial");
+    const draw = strands ? conductorCsd(strands, head, "dimensioned") : csdSvg(spec, head, "dimensioned");
+    const picture = strands ? conductorCsd(strands, head, "pictorial") : csdSvg(spec, head, "pictorial");
     const note = draw.complete ? 'CSD drawn: check the values and their sources' : `CSD drawn, incomplete: fill ${draw.missing.join(', ')}`;
     const id = (await db.query(
       `INSERT INTO item_document (item_id, docket_no, kind, status, note, requested_by, inputs, content, file_name) VALUES ($1::bigint,$2,'CSD','GENERATED',$3,$4,$5::jsonb,$6,$7) RETURNING id::text`,
@@ -55,12 +58,16 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
     // fixed by the tender or the standard / smallest drum that holds it (DRUM_CAPACITY_STANDARD).
     const { name, code } = splitNameCode(String(line.propose_erp_item ?? line.party_item_name ?? ''));
     const sv = await specValues(db, line.docket_no, code, line.id);
-    const a = assessLayers(name, sv);
+    // a bare conductor's OD from its stranding (IS 398 where the name has none); a cable's from its layers (16-Dec-26)
+    const strands = conductorStrands(name, sv.get('stranding')?.value);
+    const a = strands ? { od: strands.od, missing: [] as string[] } : assessLayers(name, sv);
     const std = (await db.query(`SELECT data->>'DRUM CODE' AS drum, data->>'STD LENGTH' AS len FROM sheet_snapshot WHERE sheet_key = 'CIRCULARS' AND tab_name = 'STD DRUM MAP' AND upper(btrim(data->>'ITEM CODE')) = upper($1) LIMIT 1`, [code])).rows[0];
-    const lengthM = Number(String(line.std_length ?? '').replace(/[^\d.]/g, '')) || Number(String(std?.len ?? '').replace(/[^\d.]/g, '')) || 0;
+    // length per drum: the line, the item's STD DRUM MAP row, else the spec / GTP drum length (km taken as such when under 10)
+    const specLen = Number(String(sv.get('drum_length')?.value ?? '').match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
+    const lengthM = Number(String(line.std_length ?? '').replace(/[^\d.]/g, '')) || Number(String(std?.len ?? '').replace(/[^\d.]/g, '')) || (specLen && specLen < 10 ? specLen * 1000 : specLen) || 0;
     const fixed = sv.get('drum')?.source.includes('TENDER') ? sv.get('drum')!.value : undefined;
     let status = 'GENERATED', note: string, content: string | null = null;
-    if (!a.od) { status = 'FAILED'; note = `drum drawing not made: cable OD unknown - ${a.missing.join(', ')}`; }
+    if (!a.od) { status = 'FAILED'; note = `drum drawing not made: ${strands === null && parseItem(name).type === 'conductor' ? 'conductor stranding not in the spec, the ERP name or the IS 398 table' : `cable OD unknown - ${a.missing.join(', ')}`}`; }
     else if (!lengthM) { status = 'FAILED'; note = 'drum drawing not made: no length per drum (line standard length or STD DRUM MAP)'; }
     else {
       const pick = chooseDrum(await drumMasters(db), a.od, lengthM, { fixed, standard: std?.drum ? String(std.drum).trim() : undefined });
@@ -75,7 +82,7 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
           await db.query(`INSERT INTO drum_ga_template (drum_key, drum_code, content, first_docket) VALUES ($1,$2,$3,$4) ON CONFLICT (drum_key) DO NOTHING`, [key, pick.fit.code, tpl, line.docket_no]);
         }
         note = `drum drawing: ${pick.note}`;
-        content = drumSvg(pick.fit, { docket: line.docket_no, item: name, od: a.od, lengthM, note: pick.note, date: new Date().toISOString().slice(0, 10), steel }, tpl);
+        content = drumSvg(pick.fit, { docket: line.docket_no, item: name, code, od: a.od, lengthM, note: pick.note, date: new Date().toISOString().slice(0, 10), steel }, tpl);
       }
     }
     const id = (await db.query(

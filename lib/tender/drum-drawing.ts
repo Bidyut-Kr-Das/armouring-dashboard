@@ -3,6 +3,7 @@
 // capacity = sum(i = 0..n-1) pi x (B + d (2i + 1)) x m / 1000 x 0.95 m. A drum fixed by the GTP / tender is kept and only the length
 // per drum is reconsidered; otherwise the item's standard drum (STD DRUM MAP) is checked first, then the smallest drum of the drum
 // cost master that holds the length. d = the cable's overall diameter (CSD / spec assessment).
+import { drawingSheet, fitInto } from "./drawing-sheet.ts";
 import type { Db } from "./sql.ts";
 import { parseDrumSize, type DrumSize } from "./costing/export.ts";
 
@@ -55,7 +56,7 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
  * drums"): front view (flange with arbor hole, drive holes, bolts and cable-end slot) and side elevation (flanges, barrel, tie rods,
  * cable space within the freeboard), every component numbered and listed; dimensions in inch and mm; no material grade or wood type.
  */
-export function drumSvg(f: DrumFit, info: { docket: string; item: string; od: number; lengthM: number; note: string; date: string; steel?: boolean }, template?: string): string {
+export function drumSvg(f: DrumFit, info: { docket: string; item: string; code?: string; od: number; lengthM: number; note: string; date: string; steel?: boolean }, template?: string): string {
   // A drum size drawn once is reused for every later docket (Puja, 16-Dec-26): only the capacity working and title change.
   const ga = template ?? drumGa(f, !!info.steel);
   const work: [string, string][] = [
@@ -63,10 +64,13 @@ export function drumSvg(f: DrumFit, info: { docket: string; item: string; od: nu
     ["Freeboard / winding efficiency", `${FREEBOARD_MM} mm / ${WINDING_EFF * 100} %`], ["Layers n = floor((F - B - 2 x 50) / 2d)", String(f.layers)],
     ["Turns per layer m = floor(T / d)", String(f.turns)], ["Capacity = sum pi (B + d(2i+1)) m / 1000 x 0.95", `${f.capacityM} m`], ["Result", info.note],
   ];
-  return `<div class="dd">${ga}<table class="layers"><tr><th>Capacity working</th><th>Value</th></tr>${work.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table></div>
-  <table class="title"><tr><td colspan="2"><b>GENERAL ARRANGEMENT (GA) DRAWING OF ${info.steel ? "STEEL " : ""}DRUM</b> - DRAFT for technical review (rule: DRUM_CAPACITY_STANDARD, 14-Dec-26)</td></tr>
-  <tr><td>Item</td><td>${esc(info.item)}</td></tr><tr><td>Docket</td><td>${esc(info.docket)}</td></tr><tr><td>Date</td><td>${esc(info.date)}</td></tr>
-  <tr><td colspan="2">Laser Power &amp; Infra Limited. Not to scale; dimensions in inch (mm).</td></tr></table></div>`;
+  const name = `GENERAL ARRANGEMENT (GA) DRAWING OF ${info.steel ? "STEEL " : ""}DRUM ${f.code} (${f.size})`;
+  // the stored GA is the picture plus its component list: the picture goes on the sheet, the list below it
+  const pic = ga.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "";
+  const parts = ga.match(/<table class="layers">[\s\S]*<\/table>/)?.[0] ?? "";
+  const sheet = drawingSheet(fitInto(pic), { title: name, product: `${name} FOR ${info.item}`, drgNo: info.code ? `${info.code}-DD` : f.code, date: info.date, dims: true });
+  return `<div class="dd"><div class="sheet">${sheet}</div>${parts}<table class="layers"><tr><th>Capacity working</th><th>Value</th></tr>${work.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table>
+  <p class="draftnote">Docket ${esc(info.docket)}. DRAFT for technical review (rule: DRUM_CAPACITY_STANDARD, 14-Dec-26). Dimensions in inch (mm).</p></div>`;
 }
 
 /** The drum's own GA (views and component list), the same for every docket using this drum size. */

@@ -5,6 +5,9 @@
 // thin and marked "to be filled", and the drawing says it is incomplete.
 import { armour, innerSheath, insulationThickness, lt7098Armour, lt7098InnerSheath, lt7098Insulation, lt7098OuterSheath, outerSheath, usesIs7098Part2 } from "../gtp/auto/is-tables.ts";
 import { parseItem } from "../gtp/auto/parse-item.ts";
+import { AREA, drawingSheet, fitInto } from "./drawing-sheet.ts";
+import type { Strands } from "./conductor.ts";
+import { strandRings } from "./conductor.ts";
 
 export interface CsdField { value: string; source: "ENTERED" | "ERP NAME" | "IS" | "CALC" | "BLANK"; ref?: string }
 export const CSD_FIELDS = [
@@ -73,8 +76,9 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
  * voltage, cores x size), no dimensions.
  */
 export type CsdFormat = "dimensioned" | "pictorial";
+export interface CsdTitle { docket: string; item: string; code?: string; party?: string; date: string }
 
-export function csdSvg(spec: CsdSpec, title: { docket: string; item: string; party?: string; date: string }, format: CsdFormat = "dimensioned"): { svg: string; complete: boolean; missing: string[] } {
+export function csdSvg(spec: CsdSpec, title: CsdTitle, format: CsdFormat = "dimensioned"): { svg: string; complete: boolean; missing: string[] } {
   const v = (k: CsdKey) => num(spec[k].value) ?? 0;
   const missing: string[] = (["conductorDia", "insThk", "outerThk"] as CsdKey[]).filter((k) => !spec[k].value).map((k) => CSD_FIELDS.find(([x]) => x === k)![1]);
   if (!/none/i.test(spec.armour.value) && !spec.armour.value) missing.push("Armour");
@@ -127,16 +131,62 @@ export function csdSvg(spec: CsdSpec, title: { docket: string; item: string; par
     const shown = dims ? f.value : f.value.replace(/(^|\s)[\d.]+\s*mm\b/gi, "").trim() || (/Thk|Dia/.test(k) ? "" : f.value);
     return `<tr><td>${esc(label)}</td><td>${shown ? esc(shown) : "<b>to be filled</b>"}</td>${dims ? `<td>${esc(f.source)}${f.ref ? ` - ${esc(f.ref)}` : ""}</td>` : ""}</tr>`;
   }).join("");
-  const html = `<div class="csd"><div class="draw">${svg}</div><table class="layers"><tr><th>Parameter</th><th>${dims ? "Value" : "Material / parameter"}</th>${dims ? "<th>Source</th>" : ""}</tr>${rows}</table>
-  <table class="title"><tr><td colspan="2"><b>CROSS SECTIONAL DRAWING (CSD)</b> - ${dims ? "with dimensions" : "materials and parameters (no dimensions)"} - ${missing.length && dims ? "DRAFT, INCOMPLETE" : "DRAFT"} for technical review</td></tr>
-  <tr><td>Item</td><td>${esc(title.item)}</td></tr><tr><td>Docket</td><td>${esc(title.docket)}${title.party ? ` - ${esc(title.party)}` : ""}</td></tr>
-  <tr><td>Date</td><td>${esc(title.date)}</td></tr><tr><td colspan="2">Laser Power &amp; Infra Limited. Not to scale${dims ? "; dimensions in mm" : ""}.</td></tr></table></div>`;
+  // the drawing on the Laser drawing sheet (border, logo, title block, DRG NO. = ERP code), as the tech team's old CSDs (16-Dec-26)
+  const sheet = drawingSheet(fitInto(svg, { ...AREA, w: AREA.w - 40 }), { title: `CSD FOR- ${title.item}`, product: title.item, drgNo: title.code ?? "", date: title.date, dims });
+  const html = `<div class="csd"><div class="sheet">${sheet}</div><table class="layers"><tr><th>Parameter</th><th>${dims ? "Value" : "Material / parameter"}</th>${dims ? "<th>Source</th>" : ""}</tr>${rows}</table>
+  <p class="draftnote">Docket ${esc(title.docket)}${title.party ? ` - ${esc(title.party)}` : ""}. ${missing.length && dims ? "DRAFT, INCOMPLETE" : "DRAFT"} for technical review.</p></div>`;
   return { svg: html, complete: missing.length === 0, missing };
 }
 
 /** A printable page around the drawing (Print / Save as PDF from the browser). */
 export const csdPage = (body: string, name: string) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(name)}</title><style>
   @page{size:A4 landscape;margin:12mm} body{font-family:Arial,sans-serif;font-size:11px;color:#111}
-  .csd{display:grid;grid-template-columns:860px 1fr;gap:16px;align-items:start} .layers,.title{border-collapse:collapse;width:100%;margin-bottom:10px}
-  .dd{display:grid;grid-template-columns:760px 1fr;gap:16px;align-items:start} .layers td,.layers th,.title td{border:1px solid #888;padding:3px 6px;text-align:left;vertical-align:top} .title{grid-column:1 / -1}
+  .csd,.dd{display:block} .sheet svg{width:100%;max-width:1123px;height:auto;display:block;margin-bottom:14px} .draftnote{color:#555;font-size:12px} @media print{@page{size:A4 landscape;margin:6mm} .layers,.draftnote{break-before:page}} .layers,.title{border-collapse:collapse;width:100%;margin-bottom:10px}
+  .layers td,.layers th,.title td{border:1px solid #888;padding:3px 6px;text-align:left;vertical-align:top} .title{grid-column:1 / -1}
 </style></head><body>${body}</body></html>`;
+
+/**
+ * Bare overhead conductor CSD (ACSR / AAAC / AAC), as the tech team's CSD_ACSR_WOLF_CONDUCTOR: the wires drawn ring by ring, the
+ * steel core hatched blue, the aluminium wires outlined red with a cross hatch; "dimensioned" names each wire size, "pictorial" names the
+ * materials only. Stranding comes from the spec / GTP, the ERP name or IS 398 (conductorStrands).
+ */
+export function conductorCsd(st: Strands, title: CsdTitle, format: CsdFormat = "dimensioned"): { svg: string; complete: boolean; missing: string[] } {
+  const dims = format === "dimensioned";
+  const rings = strandRings(st);
+  const R = st.od / 2, scale = 230 / R, cx = 260, cy = 270, S = (mm: number) => mm * scale;
+  const wires = rings.flatMap((g) => Array.from({ length: g.n }, (_, k) => {
+    const a = (2 * Math.PI * k) / g.n - Math.PI / 2;
+    const x = cx + S(g.r) * Math.cos(a), y = cy + S(g.r) * Math.sin(a);
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(S(g.d / 2) - 0.6).toFixed(1)}" fill="url(#${g.steel ? "st" : "al"})" stroke="${g.steel ? "#1f3fbf" : "#d00"}" stroke-width="1.2"/>`;
+  })).join("");
+  const steelR = rings.filter((g) => g.steel).reduce((m, g) => Math.max(m, g.r), 0);
+  const alRing = rings.filter((g) => !g.steel).slice(-1)[0];
+  const lab = (px: number, py: number, ly: number, text: string) =>
+    `<polyline points="${px.toFixed(1)},${py.toFixed(1)} 560,${ly} 580,${ly}" fill="none" stroke="#000" stroke-width="0.9"/><circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="2.5"/><text x="586" y="${ly + 6}" font-family="Arial" font-size="20">${esc(text)}</text>`;
+  const labels = [
+    ...(st.stN ? [lab(cx + S(steelR) * 0.7, cy - S(steelR) * 0.7, 120, dims ? `GALVANISED STEEL WIRE ${st.stN} / ${st.stD.toFixed(2)} MM` : "GALVANISED STEEL WIRE")] : []),
+    lab(cx + S(alRing.r) * 0.92, cy - S(alRing.r) * 0.2, 200, dims ? `${st.kind === "AAAC" ? "AL. ALLOY" : "AL."} CONDUCTOR ${st.alN} / ${st.alD.toFixed(2)} MM` : st.kind === "AAAC" ? "ALUMINIUM ALLOY WIRE" : "AL. CONDUCTOR"),
+    ...(dims ? [`<line x1="${cx - S(R)}" y1="${cy + S(R) + 26}" x2="${cx + S(R)}" y2="${cy + S(R) + 26}" stroke="#c00" marker-start="url(#ar)" marker-end="url(#ar)"/><text x="${cx}" y="${cy + S(R) + 46}" font-family="Arial" font-size="16" fill="#c00" text-anchor="middle">OVERALL DIA ${st.od.toFixed(2)} MM (CALC.)</text>`] : []),
+  ].join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 580"><defs>
+    <pattern id="al" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M0,0 L7,7 M7,0 L0,7" stroke="#888" stroke-width="0.6"/></pattern>
+    <pattern id="st" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="#1f3fbf" stroke-width="1.4"/></pattern>
+    <marker id="ar" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c00"/></marker></defs>
+    ${wires}${labels}</svg>`;
+  const strand = st.stN ? `${st.alN}/${st.stN}/${st.alD === st.stD ? `Ø${st.alD.toFixed(2)}` : `${st.alD.toFixed(2)}+${st.stD.toFixed(2)}`}` : `${st.alN}/Ø${st.alD.toFixed(2)}`;
+  const name = `${title.item.replace(/\s*\(.*\)\s*$/, "")} (${strand})`;
+  const rowsData: [string, string, string][] = [
+    ["Stranding - aluminium", `${st.alN} / ${st.alD.toFixed(2)} mm`, st.ref],
+    ...(st.stN ? [["Stranding - steel", `${st.stN} / ${st.stD.toFixed(2)} mm`, st.ref] as [string, string, string]] : []),
+    ["Overall diameter", `${st.od.toFixed(2)} mm`, "CALC: concentric lay of the wires"],
+    ["Mass - aluminium (approx.)", `${st.kgAl} kg/km`, "CALC: density 2.703, lay 1.02"],
+    ...(st.stN ? [["Mass - steel (approx.)", `${st.kgSt} kg/km`, "CALC: density 7.80, lay 1.02"] as [string, string, string]] : []),
+    ["Standard", st.standard, "IS"],
+  ];
+  const rows = rowsData.filter((r) => dims || !/mm|kg/.test(r[1])).map(([a, b, c]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td>${dims ? `<td>${esc(c)}</td>` : ""}</tr>`).join("")
+    + (dims ? "" : `<tr><td>Conductor</td><td>${esc(st.kind)} - ${st.stN ? "galvanised steel core, aluminium wires" : st.kind === "AAAC" ? "aluminium alloy wires" : "aluminium wires"}</td></tr>`);
+  const sheet = drawingSheet(fitInto(svg), { title: name, product: name, drgNo: title.code ?? "", date: title.date, dims });
+  const html = `<div class="csd"><div class="sheet">${sheet}</div><table class="layers"><tr><th>Parameter</th><th>${dims ? "Value" : "Material / parameter"}</th>${dims ? "<th>Source</th>" : ""}</tr>${rows}</table>
+  <p class="draftnote">Docket ${esc(title.docket)}${title.party ? ` - ${esc(title.party)}` : ""}. DRAFT for technical review.</p></div>`;
+  return { svg: html, complete: true, missing: [] };
+}
