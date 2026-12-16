@@ -171,7 +171,8 @@ export function ppChecks(o: Profile, lot: Profile[], running = false): Check[] {
     x.kind === "COVERED" || x.kind === "AB"
       ? [
           same("PCR-L-03/04", x.kind === "COVERED" ? "Covered conductor: same conductor, one per lot (PCR-L-03)" : "AB cable: same item, one per lot (PCR-L-04)", (p) => p.pp?.lotItem ?? null),
-          same("kV", "Same kV in one lot (PCR-L-03, L-04)", (p) => (p.pp?.kv === null || p.pp?.kv === undefined ? null : `${p.pp.kv} kV`)),
+          // An item name without a kV (most AB cable names) is compared as "kV not in the item name".
+          same("kV", "Same kV in one lot (PCR-L-03, L-04)", (p) => (p.pp ? (p.pp.kv === null ? "kV not in the item name" : `${p.pp.kv} kV`) : null)),
           ...(x.kind === "AB" ? [same("PCR-D-04", "Small and big ABC never in one lot", (p) => (p.category === "BIG" || p.category === "SMALL" ? p.category : null))] : []),
         ]
       : [{ code: "PCR-L", label: "Lot rule for this product", ok: false, order: "LT unarmoured: no lot rule given yet – MD to give", lot: first ? "–" : "new lot", blocking: true }];
