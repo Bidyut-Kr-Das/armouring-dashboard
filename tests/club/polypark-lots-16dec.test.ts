@@ -38,6 +38,10 @@ describe("Lot sheet PL-17 to PL-26 (16-Dec-26) against the app's rules", () => {
   it("PL-17 / PL-18: 1029 (246.27 km) starts a lot alone and is marked to split in 2 (200 km limit)", () => {
     expect(fails(o1029, [])).toEqual([]);
     expect(lotChecks(o1029, [], false).find((c) => c.code === "B2")!.order).toBe("246.27 km: split into 2 lots of about 123.14 km");
+    // 1028: armouring done, only outer sheath left – joins 1029's lot on the cable left to finish.
+    const o1028 = order("P126Y-01028", "L126Y-00381", LT, "1 CORE X 120 SQ. MM. AL/ARD - STRIP (XLPE)", 13, [["CONDUCTOR", "120 SQ. MM. COMPACT CONDUCTOR - GENERAL", 180, 180], ["INSULATION", "CORE", 180, 180], ["ARMOURING", "ARM", 180, 180, "AL-S"], ["FINISH", "FG", 180, 155.756]]);
+    expect(o1028.pp!.lotKm).toBe(24.24);
+    expect(fails(o1028, [o1029])).toEqual(["B2"]); // with the whole of 1029 (246.27 km) it is over 240; with one part (121 km) it fits
   });
   it("PL-19: 805 alone – aluminium wire on Armouring No-1 cannot join the aluminium strip lot of 1029", () => {
     expect(fails(o805, [])).toEqual([]);
@@ -58,8 +62,8 @@ describe("Lot sheet PL-17 to PL-26 (16-Dec-26) against the app's rules", () => {
     expect(fails(o1178, [])).toEqual([]);
     expect(fails(o1178, [o1306])).toEqual(expect.arrayContaining(["PCR-L-03/04", "PCR-D-04", "PCR-D-03"]));
   });
-  it("Not in a lot: conductor not started (1030 LT, 1196 covered)", () => {
-    expect(fails(o1030, [])).toEqual(["PCR-D-06"]);
-    expect(fails(o1196, [])).toEqual(["PCR-D-06"]);
+  it("MD 16-Dec-26 (PCR-L-06): conductor not started still gets a lot (1030 LT, 1196 covered)", () => {
+    expect(fails(o1030, [])).toEqual([]);
+    expect(fails(o1196, [])).toEqual([]);
   });
 });

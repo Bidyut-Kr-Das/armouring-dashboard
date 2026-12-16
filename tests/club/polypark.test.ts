@@ -45,10 +45,11 @@ describe("Poly Park lot checks (MD rules 12-Dec-26, section B)", () => {
     expect(fails(pp("B", 5, { grade: "TIN" }), [a])).toEqual(["PCR-D-03"]);
     expect(lotChecks(pp("B", 5, { grade: "TIN" }), [a], false).find((c) => c.code === "PCR-D-03")!.order).toBe("General / IS not in conductor name – to confirm");
   });
-  it("PCR-D-06: conductor not started → no lot, unless a running lot makes the same conductor size", () => {
-    expect(fails(pp("B", 5, { cond: 0, size: 185 }), [a])).toEqual(["PCR-D-06"]);
-    expect(fails(pp("B", 5, { cond: 0, size: 185 }), [a], true)).toEqual(["PCR-D-06"]);
-    expect(fails(pp("B", 5, { cond: 0, inner: 0 }), [a], true)).toEqual(["PCR-J-01"]);
+  it("PCR-L-06 (MD 16-Dec-26, replaces PCR-D-06): same material together, conductor made or not; a lot made earlier with its conductor all made takes no new order", () => {
+    expect(fails(pp("B", 5, { cond: 0, size: 185 }), [a])).toEqual([]);
+    expect(fails(pp("B", 5, { cond: 0, size: 185 }), [a], true)).toEqual(["PCR-L-06"]);
+    expect(fails(pp("B", 5, { cond: 0, size: 185 }), [pp("C", 5, { cond: 3 * 3 })], true)).toEqual([]);
+    expect(fails(pp("B", 5, { cond: 0, inner: 0 }), [pp("C", 5, { cond: 3 * 3 })], true)).toEqual(["PCR-J-01"]);
   });
   it("PCR-J-01: a running lot takes no order whose feed is missing; one whose conductor is made is shown, not stopped", () => {
     const c = lotChecks(pp("B", 5, { inner: 0 }), [a], true).find((x) => x.code === "PCR-J-01")!;
@@ -163,8 +164,8 @@ describe("MD rules 16-Dec-26: LT, covered conductor and AB lots (PCR-L-01..05)",
   it("PCR-L-01: HT, LT, covered conductor and AB never in one lot", () => {
     expect(fails(cov("B", 10), [pp("A", 10)])).toContain("HT / LT");
   });
-  it("PCR-L-05 / PCR-D-06: conductor not started – no lot, for covered conductor too", () => {
-    expect(fails(cov("B", 10, undefined, undefined, { condDone: 0 }), [cov("A", 84)])).toEqual(["PCR-D-06"]);
+  it("PCR-L-06: covered conductor whose conductor is not started joins a new lot of the same conductor", () => {
+    expect(fails(cov("B", 10, undefined, undefined, { condDone: 0 }), [cov("A", 84)])).toEqual([]);
   });
   it("PCR-L-02: LT aluminium armour – strip or wire and machine, 200 km; the IS size is no lot condition", () => {
     const lt = (o: string, km: number, bom = "AL") => pp(o, km, { fg: "1 CORE BIG POWER CABLE - ARD", bom, count: 13 });

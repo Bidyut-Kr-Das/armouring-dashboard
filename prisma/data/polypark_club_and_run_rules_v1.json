@@ -1,6 +1,6 @@
 {
   "ruleset": "Poly Park Club & Run",
-  "version": "1.2",
+  "version": "1.3",
   "date": "2026-12-16",
   "approved_by": "Deepak Goel (MD)",
   "sheet": {
@@ -46,7 +46,7 @@
     "to_confirm": "a value written 'to confirm by MD' is not yet decided - do not invent a number",
     "condition": "null in this set: the rule is checked from rule_text and values"
   },
-  "rule_count": 50,
+  "rule_count": 51,
   "rules": [
     {
       "rule_id": "PCR-A-01",
@@ -284,7 +284,8 @@
       "message_on_fail": "Conductor not started and no running lot makes this conductor size.",
       "override_by": null,
       "source_date": "2026-12-08",
-      "active": true
+      "active": false,
+      "replaced_by": "PCR-L-06 (MD 16-Dec-26)"
     },
     {
       "rule_id": "PCR-D-07",
@@ -802,9 +803,25 @@
       "message_on_fail": "Conductor not started: the order waits outside the lots.",
       "override_by": null,
       "source_date": "2026-12-16",
+      "active": false,
+      "replaced_by": "PCR-L-06 (MD 16-Dec-26)"
+    },
+    {
+      "rule_id": "PCR-L-06",
+      "section": "LT, covered conductor and AB lots",
+      "title": "Same material in one lot, conductor made or not",
+      "rule_text": "Every approved order with balance goes into a lot. Orders of the same material (same lot rules) are clubbed in one lot whether their conductor is made or not; the card plans each order from the stage it has reached, conductor included. A lot is made on the stages still left. Only a lot made earlier whose conductor is all made takes no new production order. (MD approved, 16-Dec-26; replaces PCR-D-06 and PCR-L-05)",
+      "rule_type": "lot_check",
+      "applies_to": "order",
+      "condition": null,
+      "on_fail": "block",
+      "message_on_fail": "A lot made earlier whose conductor is all made takes no new order.",
+      "override_by": null,
+      "source_date": "2026-12-16",
       "active": true
     }
   ],
   "changes_1_1": "MD approved, 15-Dec-26: PCR-D-03 = General / IS from the SFG conductor name; PCR-E-01 rates updated; PCR-D-05, PCR-H-03, PCR-J-03 removed (replaced by B1 of 09-Dec-26 and A5 of 14-Dec-26). Database: scripts/polypark-rules-15dec26.ts.",
-  "changes_1_2": "MD approved, 16-Dec-26: PCR-L-01 to PCR-L-05 added (LT aluminium armour 200 km, covered conductor 400 km, AB 200 km, conductor-not-started rule for these); PCR-F-01 to PCR-F-03 made inactive (HT and LT never in one lot)."
+  "changes_1_2": "MD approved, 16-Dec-26: PCR-L-01 to PCR-L-05 added (LT aluminium armour 200 km, covered conductor 400 km, AB 200 km, conductor-not-started rule for these); PCR-F-01 to PCR-F-03 made inactive (HT and LT never in one lot).",
+  "changes_1_3": "MD approved, 16-Dec-26: PCR-L-06 added (same material in one lot, conductor made or not; old lot with conductor all made takes no new order); PCR-D-06 and PCR-L-05 made inactive."
 }

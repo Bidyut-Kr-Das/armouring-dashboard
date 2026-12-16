@@ -99,8 +99,9 @@ export function ppExtra(mcNo: string | null, p: Profile, count: number | null = 
   const armour = parseArmour(p.armour);
   // Inputs stored before 16-Dec-26 carry no FG category: an order with an HT category on its profile is HT, else LT.
   const kind = item.fg !== undefined ? kindOf(item.fg) : p.category === "HT" ? "HT" : "LT";
-  const ins = p.stages.INSULATION;
-  const lotKm = kind === "COVERED" ? (ins ? r2(Math.max(0, ins.net - ins.done)) : 0) : kind === "AB" ? p.leftKm : armLeftKm;
+  // MD 16-Dec-26: a lot is made on the stages still left. Covered conductor and AB: cable left to finish; armoured
+  // cable: armouring left, or, once armouring is done, the cable left to finish (outer sheath).
+  const lotKm = kind === "COVERED" || kind === "AB" ? p.leftKm : armLeftKm > EPS ? armLeftKm : p.leftKm;
   return {
     kind,
     kv: kvOf(item.cable),
@@ -126,7 +127,8 @@ export const PP_LOT_TOLERANCE = 0.2;
  * - HT and LT are never in one lot (SFG FG category "HT POWER CABLE …"); from 16-Dec-26 HT, LT, covered conductor and AB
  *   are four products never mixed (PCR-L-01), each with its own lot rule and limit (PCR-L-02..04).
  * - General and IS conductor are never in one lot (PCR-D-03), read from the conductor name in SFG, not from the MC series.
- * - Conductor not started → no lot, unless a running lot makes the same conductor size (PCR-D-06).
+ * - Same material in one lot, conductor made or not; a lot made earlier whose conductor is all made takes no new order
+ *   (PCR-L-06, MD 16-Dec-26; replaces PCR-D-06).
  * - Feed missing → not into a running lot; an order whose conductor is made can become ready while the lot runs: shown (PCR-J-01).
  * Aluminium armour has its machines (B4); its size and count come from the IS standard (B6), whose tables are not in the app yet.
  */
@@ -191,12 +193,15 @@ export function ppChecks(o: Profile, lot: Profile[], running = false): Check[] {
     x.grade
       ? same("PCR-D-03", "General / IS conductor: one per lot (conductor name in SFG; MD 15-Dec-26)", (p) => p.pp?.grade ?? null)
       : { code: "PCR-D-03", label: "General / IS conductor: one per lot (conductor name in SFG; MD 15-Dec-26)", ok: false, order: "General / IS not in conductor name – to confirm", lot: first ? show(first.pp?.grade) : "new lot", blocking: true },
+    // MD 16-Dec-26 (PCR-L-06, replaces PCR-D-06 "conductor not started: no lot"): orders of the same material go into one
+    // lot whether their conductor is made or not – the card plans each from the stage it has reached. Only a lot made
+    // earlier whose conductor is all made takes no new production order.
     {
-      code: "PCR-D-06",
-      label: "Conductor started, or a running lot makes the same conductor size",
-      ok: o.conductorStarted || (running && lot.some((p) => p.conductorStarted && p.conductorSize !== null && p.conductorSize === o.conductorSize)),
-      order: o.conductorStarted ? "started" : `not started (${show(o.conductorSize)} sq mm)`,
-      lot: running ? "running" : "not running",
+      code: "PCR-L-06",
+      label: "A lot made earlier whose conductor is all made takes no new order",
+      ok: !(running && lot.length > 0 && lot.every((p) => p.conductorLeftPct === 0)),
+      order: o.conductorStarted ? "conductor started" : `conductor not started (${show(o.conductorSize)} sq mm)`,
+      lot: running ? (lot.length && lot.every((p) => p.conductorLeftPct === 0) ? "running · conductor all made" : "running · conductor still to make") : "new lot",
       blocking: true,
     },
     ...(unarmoured
@@ -232,6 +237,7 @@ export const lotMachine = (machines: string[]) => (new Set(machines).size === 1 
 
 /** The checks that decide whether two whole lots may run as one: armour size, machine, lot km, HT / LT, General / IS. */
 const MERGE_CODES = new Set(["B1", "B1 machine", "B2", "HT / LT", "PCR-D-03", "PCR-L-03/04", "kV", "PCR-D-04", "PCR-L"]);
+// PCR-L-06 is not a merge condition: two lots made the same day are merged whatever their conductor.
 
 /**
  * Rule 8 (MD, 15-Dec-26): small lots are merged when every rule allows. For each pair of lots not finished, the lots that
