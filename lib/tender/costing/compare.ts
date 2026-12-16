@@ -67,14 +67,16 @@ export function compareItem(ai: AiItem | undefined, team: TeamItem | undefined):
 }
 
 export function compareCosting(ai: AiItem[], team: TeamItem[]): CostingCompare {
-  const teamBy = new Map(team.map((t) => [codeOf(t.itemCode), t]));
-  const used = new Set<string>();
+  // a docket may list one item on several lines: they pair in order, and an AI line beyond the team's takes the team's last
+  const teamBy = Map.groupBy(team, (t) => codeOf(t.itemCode));
+  const used = new Set<TeamItem>();
   const items = ai.map((a) => {
-    const t = teamBy.get(codeOf(a.itemCode));
-    if (t) used.add(codeOf(a.itemCode));
+    const same = teamBy.get(codeOf(a.itemCode));
+    const t = same && (same.length > 1 ? same.shift() : same[0]);
+    if (t) used.add(t);
     return compareItem(a, t);
   });
-  for (const t of team) if (!used.has(codeOf(t.itemCode))) items.push(compareItem(undefined, t));
+  for (const t of team) if (!used.has(t)) items.push(compareItem(undefined, t));
   const diffs = items.map((i) => i.diffPct).filter((d): d is number => d != null);
   const maxAbsDiffPct = diffs.length ? diffs.reduce((m, d) => (Math.abs(d) > Math.abs(m) ? d : m)) : null;
   const line = (i: ItemCompare) => {

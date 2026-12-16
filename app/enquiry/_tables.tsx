@@ -16,12 +16,13 @@ import type { Row } from "@/lib/tables/shared";
 import { deskLinks } from "@/lib/flow/types";
 import { checkMailNowAction, createFromMailAction, ignoreMailAction, linkMailAction, type MailActionResponse } from "./actions";
 import { Attachments, type AttachedFile } from "./_attachments";
+import { CostingCompareSheet } from "./_costing-compare";
 import { editEnquiry } from "./docket/actions";
 import type { openDocket } from "./docket/open";
 import { runDraftCosting } from "../quotation/costing/[docket]/actions";
 
 /** What the windows of the list need from the server: the docket's details, the Preview and Compare tables of a GTP cell, and whether the reader may run a comparison. */
-type GtpCompareProps = { openDocket: typeof openDocket; auto: AutoTable; table: AutoTable; mayWrite: boolean };
+type GtpCompareProps = { openDocket: typeof openDocket; auto: AutoTable; table: AutoTable; mayWrite: boolean; /** The same for a docket's costing. */ costing: { table: AutoTable; mayRun: boolean } };
 const GtpCompareContext = createContext<GtpCompareProps | null>(null);
 
 const link = "font-medium text-accent-ink hover:underline";
@@ -693,7 +694,24 @@ function AutoCosting({ r, mayCost }: { r: Row; mayCost: boolean }) {
     </div>
   );
 }
-const costingCell = (mayCost: boolean) => ({ aiCosting: (r: Row) => (r.__child ? null : <AutoCosting r={r} mayCost={mayCost} />) });
+const GAP_TONE: Record<string, "good" | "accent" | "warning"> = { "Within 0.5%": "good", "Within 3%": "accent", "Over 3%": "warning" };
+/** The auto costing against the costing team's sheet: the gap, its reasons, and the Compare window (user, 16-Dec-26). */
+function CostingCompare({ r }: { r: Row }) {
+  const docket = str(r.docketNumber), key = `${docket}:costing-compare`;
+  const costed = useSyncExternalStore(onMade, () => madeDocs.get(`${docket}:costing`), () => undefined);
+  const now = useSyncExternalStore(onMade, () => madeDocs.get(key), () => undefined);
+  const costing = useContext(GtpCompareContext)?.costing;
+  const gap = now?.status ?? str(r.costingGap), why = now ? now.message : str(r.costingDiff);
+  const auto = !!costed || !!str(r.aiCosting), real = !!str(r.teamCosting);
+  return (
+    <div className={cellBox}>
+      {auto && real && costing && <CostingCompareSheet docket={docket} {...costing} onCompared={(c) => setMade(key, { id: "", status: c.gap, message: c.summary })} />}
+      {gap ? <ToneBadge tone={GAP_TONE[gap] ?? "neutral"}>{gap}</ToneBadge> : <span className={muted}>{!real ? "No real costing to compare with" : !auto ? "Generate the auto costing to compare" : "Not compared"}</span>}
+      {gap && why && <span className={`${muted} whitespace-pre-line wrap-break-word`}>{why}</span>}
+    </div>
+  );
+}
+const costingCell = (mayCost: boolean) => ({ costingGap: (r: Row) => (r.__child ? null : <CostingCompare r={r} />), aiCosting: (r: Row) => (r.__child ? null : <AutoCosting r={r} mayCost={mayCost} />) });
 
 /** The docket's attachment, its annexed files and its factory GTP. */
 function attachedFiles(r: Row): AttachedFile[] {

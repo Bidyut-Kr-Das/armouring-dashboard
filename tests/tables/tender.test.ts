@@ -28,7 +28,7 @@ describe("enquiry → quotation desk (laser-tender merge)", () => {
     for (const p of TENDER_PAGES) expect(TABLES).toHaveProperty(p.table);
     // tq-price-move lives in defs-price-move.ts (its own page, app/quotation/price-move); tq-enquiries-new in defs-enquiry-write.ts (app/enquiry/new)
     // tq-schedule-lines opens from the item-schedule tiles (app/enquiry/schedules/lines), not from a desk page.
-    expect(new Set(TENDER_PAGES.map((p) => p.table))).toEqual(new Set([...Object.keys(TENDER_TABLES), "tq-price-move", "tq-enquiries-new"].filter((t) => t !== "tq-page-status" && t !== "tq-status-history" && t !== "tq-schedule-lines")));
+    expect(new Set(TENDER_PAGES.map((p) => p.table))).toEqual(new Set([...Object.keys(TENDER_TABLES), "tq-price-move", "tq-enquiries-new"].filter((t) => t !== "tq-page-status" && t !== "tq-status-history" && t !== "tq-costing-diff" && t !== "tq-schedule-lines")));
   });
 
   it("keeps every table to signed-in readers (Asset: fewer), with its column keys unique", () => {

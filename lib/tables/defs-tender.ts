@@ -203,6 +203,8 @@ const ITEM_GTPS = `(
     FROM l LEFT JOIN m ON m.id = l.id LEFT JOIN g ON g.item_id = l.id GROUP BY 1 HAVING count(m.id) > 0)`;
 const OWN_GTP = `e.docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file) OR e.smartsheet_docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file)`;
 const realGtpWord = (onItems: string) => `(CASE WHEN ${OWN_GTP} THEN 'Available' WHEN ${onItems} THEN 'Pre-approved on items' ELSE 'Not available' END)`;
+/** The comparison's word (alias cc = costing_compare). Compared, but no line has a price on both sides: said, not left blank (user, 16-Dec-26). */
+const GAP_WORD = `CASE WHEN cc.docket_no IS NULL THEN NULL WHEN cc.status = 'error' THEN 'Not read' WHEN cc.max_diff_pct IS NULL THEN 'No price to compare' WHEN abs(cc.max_diff_pct) <= 0.005 THEN 'Within 0.5%' WHEN abs(cc.max_diff_pct) <= 0.03 THEN 'Within 3%' ELSE 'Over 3%' END`;
 export const DOC_STATES = {
   realGtp: realGtpWord(`e.docket_no IN (SELECT x.docket_no FROM ${ITEM_GTPS} x)`),
   compareGtp: words(`e.docket_no IN (SELECT gd."docketNumber" FROM gtp_compare gc JOIN gtp_docket gd ON gd."id" = gc."recordId")`, "Compared", "Not compared"),
@@ -212,7 +214,7 @@ export const DOC_STATES = {
   autoDd: words(madeIn("DD"), "Generated", "Not generated"),
   realDd: words(drawingIn(DD_FILE), "Available", "Not available"),
   compareDd: words(`${madeIn("DD")} AND ${drawingIn(DD_FILE)}`, "Both available", "Not comparable yet"),
-  gap: `(SELECT CASE WHEN cc.status = 'error' THEN 'Not read' WHEN cc.max_diff_pct IS NULL THEN NULL WHEN abs(cc.max_diff_pct) <= 0.005 THEN 'Within 0.5%' WHEN abs(cc.max_diff_pct) <= 0.03 THEN 'Within 3%' ELSE 'Over 3%' END FROM costing_compare cc WHERE cc.docket_no = e.docket_no)`,
+  gap: `(SELECT ${GAP_WORD} FROM costing_compare cc WHERE cc.docket_no = e.docket_no)`,
 } as const;
 
 const ITEM_COSTING_COLS = ["Item ID", "ENQ Docket", "Party", "Utility", "Quotation No", "Party item name", "ERP item", "ERP code", "Qty (km)", "Category", "Design basis (Claude)",
@@ -282,8 +284,7 @@ export const TENDER_TABLES = {
              (SELECT 'Rev ' || r.revision || ', ' || to_char(r.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY') FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCostingNote",
              tc.link AS "teamCosting", tc.at AS "teamCostingNote",
              cc.summary AS "costingDiff",
-             CASE WHEN cc.status = 'error' THEN 'Not read' WHEN cc.max_diff_pct IS NULL THEN NULL WHEN abs(cc.max_diff_pct) <= 0.005 THEN 'Within 0.5%'
-                  WHEN abs(cc.max_diff_pct) <= 0.03 THEN 'Within 3%' ELSE 'Over 3%' END AS "costingGap"
+             ${Prisma.raw(GAP_WORD)} AS "costingGap"
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
       LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
       -- each read once and joined: looked up per docket, their filters took 30 to 60 s (user, 16-Dec-26)
@@ -363,7 +364,7 @@ export const TENDER_TABLES = {
       text("lineDd", "Auto drum drawing", { array: true, wrap: true, group: "Drum drawing" }), text("realDd", "Real drum drawing", { wrap: true, group: "Drum drawing" }), text("compareDd", "Compare drum drawing", { wrap: true, group: "Drum drawing" }),
       text("aiCosting", "Auto costing", { link: true, note: "aiCostingNote", group: "Costing" }),
       text("teamCosting", "Real costing", { link: true, note: "teamCostingNote", group: "Costing" }),
-      text("costingGap", "Compare costing", { wrap: true, note: "costingDiff", group: "Costing", tones: { "Within 0.5%": "good", "Within 3%": "accent", "Over 3%": "warning", "Not read": "neutral" } }),
+      text("costingGap", "Compare costing", { wrap: true, note: "costingDiff", group: "Costing", tones: { "Within 0.5%": "good", "Within 3%": "accent", "Over 3%": "warning", "Not read": "neutral", "No price to compare": "neutral" } }),
       { key: "costingDiff", label: "Costing differences and reasons", kind: "text", hidden: true },
       { key: "aiCostingNote", label: "AI costing revision", kind: "text", hidden: true }, { key: "teamCostingNote", label: "Team sheet uploaded", kind: "text", hidden: true },
       text("emailId", "Email Id", { editText: true }),
@@ -468,6 +469,29 @@ export const TENDER_TABLES = {
     tiebreak: Prisma.sql`"id" DESC`,
   }),
   // Status history of a docket (every save is in audit_log) with the AI next steps (Puja, 15-Dec-26): shown in the nested part.
+  // The Compare window of a docket's costing (app/enquiry/_costing-compare.tsx; user, 16-Dec-26): one row per reason of each item line,
+  // from the docket's stored comparison (lib/tender/costing-compare.ts). `scope.key` is the docket.
+  "tq-costing-diff": def({
+    name: "tq-costing-diff",
+    title: "Auto costing against real costing",
+    source: ({ key }) => Prisma.sql`(
+      SELECT i.ord::int * 1000 + coalesce(w.ord, 0)::int AS "n", i.val->>'itCode' AS "line", concat_ws(' - ', nullif(i.val->>'itemCode', ''), nullif(i.val->>'erpName', '')) AS "item",
+             (i.val->>'ai')::float8 AS "auto", (i.val->>'team')::float8 AS "real", round((i.val->>'diffPct')::numeric * 100, 2)::float8 AS "gap", w.what AS "what", w.rs AS "effect"
+        FROM costing_compare c CROSS JOIN LATERAL jsonb_array_elements(coalesce(c.detail->'items', '[]'::jsonb)) WITH ORDINALITY i(val, ord)
+        CROSS JOIN LATERAL (
+          SELECT 0 AS ord, coalesce(i.val->>'note', 'No difference in rates, weights or percentages') AS what, NULL::float8 AS rs
+           WHERE i.val->>'note' IS NOT NULL OR coalesce(jsonb_array_length(i.val->'reasons'), 0) = 0
+          UNION ALL SELECT x.ord, x.r->>'what', (x.r->>'rsPerKm')::float8 FROM jsonb_array_elements(coalesce(i.val->'reasons', '[]'::jsonb)) WITH ORDINALITY x(r, ord)) w
+       WHERE btrim(c.docket_no) = ${key ?? ""}) t`,
+    columns: [
+      text("line", "Line"), text("item", "Item", { wrap: true, width: 260 }), num("auto", "Auto price (Rs/km)"), num("real", "Real price (Rs/km)"), num("gap", "Gap (%)"),
+      text("what", "Why (auto vs real)", { wrap: true, width: 360 }), num("effect", "Effect (Rs/km)"), hidden("n"),
+    ],
+    defaultOrder: Prisma.sql`"n" ASC`,
+    defaultSort: null,
+    defaultSize: 100,
+    tiebreak: Prisma.sql`"n" ASC`,
+  }),
   "tq-status-history": def({
     name: "tq-status-history",
     title: "Status history",

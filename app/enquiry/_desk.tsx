@@ -5,7 +5,7 @@ import Link from "next/link";
 import { FlowPage } from "@/components/flow/page";
 import { SettingsSheet } from "@/components/ui/sheet";
 import { ServerTable, tableProps, type TableOptions } from "@/components/table/server-table";
-import { CLEAR_EDIT, DOC_STATES } from "@/lib/tables/defs-tender";
+import { CLEAR_EDIT, DOC_STATES, TENDER_TABLES } from "@/lib/tables/defs-tender";
 import { requiredSql } from "@/lib/tender/item-docs-rules";
 import { allocatedToOptions } from "@/lib/tender/enquiry-detail";
 import { readAssignedCounts } from "@/lib/tender/enquiry-edit";
@@ -79,7 +79,8 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   // The Compare window of a line's GTP cell, as on the GTP page (app/gtp/page.tsx)
   const diff = GTP_TABLES["gtp-compare-rows"];
   const draft = GTP_TABLES["gtp-auto-values"];
-  const compare = { openDocket, auto: { table: draft.name, machine: "FLOW", title: draft.title, columns: clientColumns(draft), defaultSort: draft.defaultSort, defaultSize: draft.defaultSize }, mayWrite: mayWriteGtp(user), table: { table: diff.name, machine: "FLOW", title: diff.title, columns: clientColumns(diff), defaultSort: diff.defaultSort, defaultSize: diff.defaultSize } };
+  const costDiff = TENDER_TABLES["tq-costing-diff"];
+  const compare = { openDocket, costing: { mayRun: mayEdit, table: { table: costDiff.name, machine: "FLOW", title: costDiff.title, columns: clientColumns(costDiff), defaultSort: costDiff.defaultSort, defaultSize: costDiff.defaultSize } }, auto: { table: draft.name, machine: "FLOW", title: draft.title, columns: clientColumns(draft), defaultSort: draft.defaultSort, defaultSize: draft.defaultSize }, mayWrite: mayWriteGtp(user), table: { table: diff.name, machine: "FLOW", title: diff.title, columns: clientColumns(diff), defaultSort: diff.defaultSort, defaultSize: diff.defaultSize } };
   const table = mayEditRows ? <EnquiriesTable compare={compare} props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} belowStats={below} /> : enquiries ? <EnquiriesReadTable compare={compare} props={await tableProps(options)} belowStats={below} /> : <ServerTable {...options} />;
   return (
     <FlowFrame>
