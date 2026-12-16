@@ -1,6 +1,9 @@
 import { scheduleLinesSql } from "../tender/schedule-tiles.ts";
 import { docketFitSql, FIT_TONES, scheduleFitSql } from "../tender/schedule-fit.ts";
 import { Prisma } from "../generated/prisma/client.ts";
+
+/** A utility name reduced for matching: lower case, the bracketed short name, punctuation and Ltd / Limited / Pvt / Private / Co dropped. */
+const UTIL_KEY = (col: string) => `btrim(regexp_replace(regexp_replace(regexp_replace(lower(coalesce(${col}, '')), '\\([^)]*\\)', ' ', 'g'), '[^a-z0-9 ]', ' ', 'g'), '\\m(ltd|limited|pvt|private|co|company|the)\\M|\\s+', ' ', 'g'))`;
 import { rolesWith } from "../access/roles.ts";
 import type { ColumnDef, RowsTableDef, SqlTableDef } from "./defs.ts";
 import type { PageSize, Row } from "./shared.ts";
@@ -510,15 +513,26 @@ export const TENDER_TABLES = {
         LEFT JOIN LATERAL (SELECT id, status FROM item_document x WHERE x.item_id = i.id AND x.kind = 'DD' ORDER BY x.id DESC LIMIT 1) d ON true
         LEFT JOIN sun own ON own.docket_no = i.docket_no
         LEFT JOIN sun tw ON tw.docket_no = e.smartsheet_docket_no
-        -- No existing GTP: the pre-approved GTP of the same utility (Puja, 16-Dec-26), the same ERP item first, then the same item name
-        LEFT JOIN LATERAL (SELECT p.data->>'GTP ATTACHMENT' AS link, concat_ws(', ', 'Pre-approved GTP', p.data->>'Utility', nullif(p.data->>'Contract Number', ''),
-                                  nullif(p.data->>'APPROVAL STATUS', ''), nullif(p.data->>'ITEM CODE', '')) AS note
+        -- No existing GTP: the pre-approved GTP of the same utility (Puja, 16-Dec-26): the same ERP item first, then the same item name,
+        -- then the nearest item of that utility (same conductor code name or same size), marked "similar item". The utility is matched
+        -- loosely (16-Dec-26: "TP Western Odisha Distribution Ltd" vs "...Ltd. (TPWODL)"): case, punctuation, Ltd / Limited / Pvt and the
+        -- bracketed short name are ignored, and the short name alone also matches.
+        LEFT JOIN LATERAL (SELECT p.data->>'GTP ATTACHMENT' AS link,
+                                  concat_ws(', ', CASE WHEN m.tier = 3 THEN 'Similar item, pre-approved GTP' ELSE 'Pre-approved GTP' END, p.data->>'Utility',
+                                            nullif(p.data->>'Contract Number', ''), nullif(p.data->>'APPROVAL STATUS', ''),
+                                            CASE WHEN m.tier = 3 THEN concat_ws(' ', p.data->>'ITEM CODE', p.data->>'Item Name') ELSE nullif(p.data->>'ITEM CODE', '') END) AS note
              FROM sheet_snapshot p
-            WHERE p.sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(p.data->>'GTP ATTACHMENT'), '') IS NOT NULL
-              AND lower(btrim(p.data->>'Utility')) = lower(btrim(e.utility))
-              AND (upper(btrim(p.data->>'ITEM CODE')) = upper(btrim(split_part(i.propose_erp_item, '@', 2)))
-                   OR upper(btrim(p.data->>'Item Name')) = upper(btrim(split_part(i.propose_erp_item, '@', 1))))
-            ORDER BY (upper(btrim(p.data->>'ITEM CODE')) = upper(btrim(split_part(i.propose_erp_item, '@', 2)))) DESC, p.row_no DESC LIMIT 1) pre ON true
+             CROSS JOIN LATERAL (SELECT CASE
+                 WHEN upper(btrim(p.data->>'ITEM CODE')) = upper(btrim(split_part(i.propose_erp_item, '@', 2))) THEN 1
+                 WHEN upper(btrim(p.data->>'Item Name')) = upper(btrim(split_part(i.propose_erp_item, '@', 1))) THEN 2
+                 WHEN substring(upper(i.propose_erp_item) FROM ':\\s*([A-Z]+)\\s+CONDUCTOR') IS NOT NULL
+                      AND upper(p.data->>'Item Name') LIKE '%' || substring(upper(i.propose_erp_item) FROM ':\\s*([A-Z]+)\\s+CONDUCTOR') || '%' THEN 3
+                 END AS tier) m
+            WHERE p.sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(p.data->>'GTP ATTACHMENT'), '') IS NOT NULL AND m.tier IS NOT NULL
+              AND (${Prisma.raw(UTIL_KEY("p.data->>'Utility'"))} = ${Prisma.raw(UTIL_KEY("e.utility"))}
+                   OR upper(btrim(p.data->>'Utility')) = upper(substring(e.utility FROM '\\(([^)]+)\\)'))
+                   OR upper(substring(p.data->>'Utility' FROM '\\(([^)]+)\\)')) = upper(coalesce(substring(e.utility FROM '\\(([^)]+)\\)'), btrim(e.utility))))
+            ORDER BY m.tier, p.row_no DESC LIMIT 1) pre ON true
        WHERE i.deleted_at IS NULL) t`,
     columns: [hidden("id"), text("docket", "Docket", { copy: true, href: DOCKET }), text("party", "Party"), text("partyItemName", "Party item name", { wrap: true }), text("appItem", "ERP item"),
       text("gtpRequired", "GTP required", { search: false, tones: { Required: "accent", "Not required": "neutral" } }),
