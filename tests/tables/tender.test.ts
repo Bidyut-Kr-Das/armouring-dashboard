@@ -125,6 +125,24 @@ describe("contract, logistics and asset desks (laser-tender merge, part 2)", () 
 });
 
 describe("enquiry list against the database (PGlite)", () => {
+  it("Real GTP: a docket with no file of its own counts its items' pre-approved GTPs, as its item lines show them", { timeout: 60_000 }, async () => {
+    const pg = new PGlite();
+    await pg.exec(schemaSql());
+    await pg.exec(`
+      INSERT INTO enquiry (docket_no, utility, gtp_requirement) VALUES ('ENQ-1', 'Power Utility Ltd. (PUL)', 'Yes'), ('ENQ-2', 'Other Utility', 'Yes'), ('ENQ-3', 'Power Utility Limited', 'Yes');
+      INSERT INTO enquiry_item (id, docket_no, propose_erp_item, gtp_required) VALUES (1, 'ENQ-1', 'Cable A@FA1', NULL), (2, 'ENQ-1', 'Cable B@FA2', NULL), (3, 'ENQ-1', 'Cable A@FA1', 'No'), (4, 'ENQ-2', 'Cable A@FA1', NULL), (5, 'ENQ-3', 'cable a@FA9', NULL);
+      INSERT INTO item_document (item_id, docket_no, kind, status) VALUES (1, 'ENQ-1', 'GTP', 'GENERATED');
+      INSERT INTO gtp_smartsheet_file ("id", "docketNumber", "name") VALUES ('F', 'ENQ-3', 'own.docx');`);
+    await pg.query(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES ('PRE_APPROVED_GTP', 'Pree approved GTP', 2, $1)`,
+      [JSON.stringify({ "ITEM CODE": "FA1", "Item Name": "Cable A", Utility: "Power Utility Limited", "GTP ATTACHMENT": "https://drive.example/g" })]);
+    const env = { client: { $queryRaw: async <T,>(q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows as T }, since: new Date() };
+    const read = async (t: "tq-enquiries" | "tq-item-docs") => (await fetchRows(TENDER_TABLES[t], defaultParams(TENDER_TABLES[t], "FLOW"), env)).rows;
+    const dockets = Object.fromEntries((await read("tq-enquiries")).map((r) => [r.docketNumber, [r.realGtp, r.gtpItems, r.gtpItemsPre, r.gtpItemsReady]]));
+    expect(dockets).toEqual({ "ENQ-1": ["Pre-approved on items", 2, 1, 1], "ENQ-2": ["Not available", null, null, null], "ENQ-3": ["Available", 1, 1, 0] });
+    const lines = (await read("tq-item-docs")).filter((r) => r.gtpRequired === "Required" && r.preGtp).map((r) => r.docket).sort();
+    expect(lines).toEqual(["ENQ-1", "ENQ-3"]);
+  });
+
   it("attachment: a plain link stays, an encrypted office-server path is never sent (page, filter values and export read the same rows); the count tiles", { timeout: 60_000 }, async () => {
     expect([shownAttachment("ENC1.aXY=.dGFn.ZGF0YQ=="), shownAttachment(" https://drive.example/f "), shownAttachment("  "), shownAttachment(null)]).toEqual([ON_OFFICE_SERVER, "https://drive.example/f", null, null]);
     const pg = new PGlite();

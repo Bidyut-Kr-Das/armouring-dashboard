@@ -16,7 +16,7 @@ import type { AutoTable } from "./_preview";
 // running it needs the edit.gtp right.
 
 type FileRef = { id: string; name: string };
-type Summary = { rows?: number; counts?: Record<string, number>; notes?: string[] };
+export type Summary = { rows?: number; counts?: Record<string, number>; reasons?: { reason: string; count: number }[]; notes?: string[] };
 type Stored = { id: string; fileId: string; fileName: string; summary: Summary | null; createdAt: string; createdBy: string | null; stale: boolean };
 type State = { compare: Stored | null } | { error: string; noTable: boolean };
 type Item = { value: string; count: number };
@@ -29,12 +29,17 @@ const answer = async (res: Response): Promise<State> => {
   return res.ok ? { compare: body?.compare ?? null } : { error: body?.error || `The comparison could not be read (${res.status}).`, noTable: res.status === 503 };
 };
 
-function Compare({ recordId, files, mayWrite, table }: { recordId: string; files: FileRef[]; mayWrite: boolean; table: AutoTable }) {
+function Compare({ recordId, files, mayWrite, table, onCompared }: { recordId: string; files: FileRef[]; mayWrite: boolean; table: AutoTable; onCompared?: (summary: Summary) => void }) {
   const [state, setState] = useState<State | null>(null);
   const [fileId, setFileId] = useState((files.find(isWord) ?? files[0])?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
   const [page, setPage] = useState<{ id: string; data: ServerDataTableProps["initial"] | null; items: Item[] } | null>(null);
+
+  const show = (next: State) => {
+    setState(next);
+    if ("compare" in next && next.compare) onCompared?.(next.compare.summary ?? {});
+  };
 
   // Makes a comparison and shows it, or says why not.
   const make = async (id: string) => {
@@ -42,7 +47,7 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
     setFailed("");
     try {
       const next = await answer(await fetch("/api/gtp/compare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recordId, fileId: id }) }));
-      if ("compare" in next) setState(next);
+      if ("compare" in next) show(next);
       else setFailed(next.error);
     } catch (e) {
       setFailed((e as Error).message || "The comparison could not be made.");
@@ -58,7 +63,7 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
     fetch(`/api/gtp/compare?recordId=${encodeURIComponent(recordId)}`, { signal: stop.signal })
       .then(async (res) => {
         const read = await answer(res);
-        setState(read);
+        show(read);
         if ("compare" in read && !read.compare && auto && !stop.signal.aborted) void make(auto);
       })
       .catch((e) => stop.signal.aborted || setState({ error: (e as Error).message || "The comparison could not be read.", noTable: false }));
@@ -213,11 +218,11 @@ function Compare({ recordId, files, mayWrite, table }: { recordId: string; files
   );
 }
 
-/** The row's Compare button and its window. */
-export function CompareSheet({ recordId, docket, files, mayWrite, table }: { recordId: string; docket: string; files: FileRef[]; mayWrite: boolean; table: AutoTable }) {
+/** The row's Compare button and its window. `onCompared`: the window has a comparison to show, so the row behind it can show it too. */
+export function CompareSheet({ recordId, docket, files, mayWrite, table, onCompared }: { recordId: string; docket: string; files: FileRef[]; mayWrite: boolean; table: AutoTable; onCompared?: (summary: Summary) => void }) {
   return (
     <SettingsSheet wide size="sm" icon={<GitCompareArrows className="size-3.5" aria-hidden />} label="Compare" title={`Real GTP against AUTO GTP – ${docket}`}>
-      <Compare recordId={recordId} files={files} mayWrite={mayWrite} table={table} />
+      <Compare recordId={recordId} files={files} mayWrite={mayWrite} table={table} onCompared={onCompared} />
     </SettingsSheet>
   );
 }

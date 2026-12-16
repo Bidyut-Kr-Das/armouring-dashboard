@@ -88,9 +88,9 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
   if (!isRequiredKind(kind, { line: line.line_req, docket: line.docket_req }, { line: line.gtp_line, docket: line.gtp_docket }))
     return { ok: false, status: 409, error: `${c.label} is not required for this line. Set "${c.label} required" on the line (or the docket) first.` };
 
-  const record = (status: string, note: string, gtp?: { recordId: string; runId: string }) => db.query(
-    `INSERT INTO item_document (item_id, docket_no, kind, status, gtp_record_id, gtp_run_id, note, requested_by) VALUES ($1::bigint,$2,$3,$4,$5,$6,$7,$8) RETURNING id::text`,
-    [line.id, line.docket_no, kind, status, gtp?.recordId ?? null, gtp?.runId ?? null, note, user.email]).then(r => String(r.rows[0].id));
+  const record = (status: string, note: string) => db.query(
+    `INSERT INTO item_document (item_id, docket_no, kind, status, note, requested_by) VALUES ($1::bigint,$2,$3,$4,$5,$6) RETURNING id::text`,
+    [line.id, line.docket_no, kind, status, note, user.email]).then(r => String(r.rows[0].id));
 
   if (kind === 'CSD') {
     // typed fields: only the known ones, short text; kept so the next click starts from them
@@ -132,7 +132,30 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
 
   const { code } = splitNameCode(String(line.propose_erp_item ?? ''));
   if (!code) return { ok: false, status: 409, error: 'No ERP item proposed on this line yet: the GTP needs the ERP item' };
+  const started = await startGtp(db, user, line as GtpDocket, [{ id: line.id, code }]);
+  return started.ok ? { ok: true, kind, status: 'GENERATING', note: started.note, job: started.job, documentId: started.documentIds[0] } : started;
+}
 
+type GtpDocket = { docket_no: string; utility: string | null; party_name: string | null; master: string };
+type GtpStarted = { ok: true; note: string; job: AutoJob; documentIds: string[]; itemIds: string[] };
+
+/** The GTP of every line of a docket that needs one, in one run (user, 16-Dec-26: Generate on the docket's own row). */
+export async function requestDocketGtp(db: Db, user: GtpUser, docket: unknown): Promise<GtpStarted | Fail> {
+  if (!user?.email) return { ok: false, status: 401, error: 'Sign in first' };
+  const rows = (await db.query(
+    `SELECT i.id::text, i.docket_no, i.propose_erp_item, i.gtp_required AS line_req, e.gtp_requirement AS docket_req, e.master, e.utility, e.party_name
+       FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no
+      WHERE i.docket_no = $1 AND i.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY i.id`, [String(docket ?? '')])).rows;
+  const need = rows.filter(r => isRequired(r.line_req, r.docket_req));
+  if (!need.length) return { ok: false, status: 409, error: 'No line of this docket needs a GTP' };
+  const lines = need.map(r => ({ id: String(r.id), code: splitNameCode(String(r.propose_erp_item ?? '')).code })).filter(l => l.code);
+  if (!lines.length) return { ok: false, status: 409, error: 'No ERP item proposed on this docket yet: the GTP needs the ERP item' };
+  const started = await startGtp(db, user, need[0], lines);
+  return started.ok && lines.length < need.length ? { ...started, note: `${started.note}; ${need.length - lines.length} lines have no ERP item yet` } : started;
+}
+
+async function startGtp(db: Db, user: GtpUser, line: GtpDocket, lines: { id: string; code: string }[]): Promise<GtpStarted | Fail> {
+  const codes = [...new Set(lines.map(l => l.code))];
   // the GTP tool's record of the docket; an app docket gets one on its first GTP
   let recordId: string | undefined = (await db.query(`SELECT "id" FROM gtp_docket WHERE "docketNumber" = $1 ORDER BY "createdAt" LIMIT 1`, [line.docket_no])).rows[0]?.id;
   if (!recordId) recordId = (await db.query(
@@ -150,10 +173,13 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
       ...(dup ? { skipped: 'Marked DUPLICATE ITEM' } : !s.name ? { skipped: 'No ERP item proposed' } : {}) };
   }) : undefined;
 
-  const started = await startAutoRun(db, user, recordId, { items, onlyCodes: [code] });
+  const started = await startAutoRun(db, user, recordId, { items, onlyCodes: codes });
   if (!started.ok) return started;
   if (!started.job) return { ok: false, status: 409, error: 'An AUTO GTP run of this docket is already running: wait for it to finish, then click again' };
-  const note = `AUTO GTP started for ${code}`;
-  const documentId = await record('GENERATING', note, { recordId: started.job.recordId, runId: started.run.id });
-  return { ok: true, kind, status: 'GENERATING', note, job: started.job, documentId };
+  const note = `AUTO GTP started for ${codes.length > 3 ? `${codes.length} items` : codes.join(', ')}`;
+  const made = (await db.query(
+    `INSERT INTO item_document (item_id, docket_no, kind, status, gtp_record_id, gtp_run_id, note, requested_by)
+     SELECT x::bigint, $2, 'GTP', 'GENERATING', $3, $4, $5, $6 FROM unnest($1::text[]) WITH ORDINALITY u(x, n) ORDER BY n RETURNING id::text`,
+    [lines.map(l => l.id), line.docket_no, started.job.recordId, started.run.id, note, user!.email])).rows;
+  return { ok: true, note, job: started.job, documentIds: made.map(r => String(r.id)), itemIds: lines.map(l => l.id) };
 }

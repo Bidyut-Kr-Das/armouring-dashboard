@@ -13,6 +13,7 @@ import { prismaDb } from "@/lib/tender/sql";
 import { mayWriteGtp } from "@/lib/gtp/desk";
 import { clientColumns } from "@/lib/tables/defs";
 import { GTP_TABLES } from "@/lib/tables/defs-gtp";
+import { openDocket } from "./docket/open";
 import { EnquiriesReadTable, EnquiriesTable } from "./_tables";
 import { NewEnquiryForm } from "./_form";
 import { mayWriteEnquiry } from "./_access";
@@ -56,7 +57,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   const quick = quickPicks(sp);
   const user = await requireFlowUser(`/${stage}/${slug}`);
   if (page.roles && !page.roles.includes(user.role ?? "")) notFound(); // e.g. Asset: the roles that may view everything
-  // The enquiry list (laser-tender home): a row opens its docket page; "Refresh data" and "Allocate tender" for those who may edit enquiries.
+  // The enquiry list (laser-tender home): the docket number opens its details in a side window; "Refresh data" and "Allocate tender" for those who may edit enquiries.
   const enquiries = page.table === "tq-enquiries";
   const mayEdit = enquiries && (can(user, "edit.enquiry") || can(user, "edit.tender"));
   // The editable cells of the list: also the "user" role (Puja, 15-Dec-26); viewer stays read only.
@@ -68,7 +69,6 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
     // ?allocatedTo= (the "Assigned tenders by person" links below): one person's enquiries; empty = the unallocated ones
     initialFilters: typeof status === "string" && status ? { status: [status] }
       : enquiries ? { ...(typeof allocatedTo === "string" ? { allocatedTo: [allocatedTo] } : {}), ...quickFilters(quick) } : undefined,
-    rowLink: enquiries ? { path: "/enquiry/docket", key: "docketNumber" } : undefined,
     // From / To of enquiry date and quotation date (Puja, 15-Dec-26), from the filter row above the list
     initialRange: enquiries || page.table === "tq-quotations" ? dateRanges(sp) : undefined,
   };
@@ -79,7 +79,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   // The Compare window of a line's GTP cell, as on the GTP page (app/gtp/page.tsx)
   const diff = GTP_TABLES["gtp-compare-rows"];
   const draft = GTP_TABLES["gtp-auto-values"];
-  const compare = { auto: { table: draft.name, machine: "FLOW", title: draft.title, columns: clientColumns(draft), defaultSort: draft.defaultSort, defaultSize: draft.defaultSize }, mayWrite: mayWriteGtp(user), table: { table: diff.name, machine: "FLOW", title: diff.title, columns: clientColumns(diff), defaultSort: diff.defaultSort, defaultSize: diff.defaultSize } };
+  const compare = { openDocket, auto: { table: draft.name, machine: "FLOW", title: draft.title, columns: clientColumns(draft), defaultSort: draft.defaultSort, defaultSize: draft.defaultSize }, mayWrite: mayWriteGtp(user), table: { table: diff.name, machine: "FLOW", title: diff.title, columns: clientColumns(diff), defaultSort: diff.defaultSort, defaultSize: diff.defaultSize } };
   const table = mayEditRows ? <EnquiriesTable compare={compare} props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} belowStats={below} /> : enquiries ? <EnquiriesReadTable compare={compare} props={await tableProps(options)} belowStats={below} /> : <ServerTable {...options} />;
   return (
     <FlowFrame>
