@@ -11,14 +11,11 @@ describe("where", () => {
   it("no search and no filters: no conditions, nothing bound", () => {
     expect(buildWhere(def, p({})).values).toEqual([]);
   });
-  it("search is bound, and % _ \\ in it are matched literally", () => {
-    const w = buildWhere(def, p({ q: "50%_o'k\\" }));
+  it("contains text is bound, and % _ \\ in it are matched literally", () => {
+    const w = buildWhere(def, p({ text: { customer: "50%_o'k\\" } }));
     expect(w.values).toContain("%50\\%\\_o'k\\\\%");
     expect(w.sql).not.toContain("50%");
     expect(w.sql).toMatch(/ILIKE \? ESCAPE '\\'/);
-  });
-  it("search covers only the search columns", () => {
-    expect(buildWhere(def, p({ q: "x" })).values).toEqual(["%x%", "%x%", "%x%"]);
   });
   it("filter values are bound, never written into the statement", () => {
     const w = buildWhere(def, p({ filters: { customer: ["A'; DROP TABLE users;--"] } }));

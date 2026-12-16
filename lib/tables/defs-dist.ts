@@ -18,7 +18,7 @@ const day = (x: Prisma.Sql) => q`to_char(${x}, 'YYYY-MM-DD')`;
 const TODAY = q`(now() AT TIME ZONE 'Asia/Kolkata')::date`;
 const person = (alias: string) => q`coalesce(${Prisma.raw(alias)}.name, ${Prisma.raw(alias)}.email)`;
 
-const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", search: true, ...o });
+const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...o });
 const pick = (key: string, label: string, tones?: Record<string, Tone>): ColumnDef => ({ key, label, kind: "text", ...(tones && { tones }) });
 const lakh = (key: string, label: string): ColumnDef => ({ key, label: `${label} (Rs lakh)`, kind: "number", format: "km" });
 const num = (key: string, label: string): ColumnDef => ({ key, label, kind: "number", format: "plain" });

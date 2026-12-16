@@ -4,8 +4,9 @@ import Google from "next-auth/providers/google";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
-import { adminPermission, can } from "@/lib/access/roles";
+import { apiPageOf, canRead, canWrite, firstPage, isOpenPath, pageKeyOf, type Grants } from "@/lib/access/pages";
 import { logUsage } from "@/lib/access/usage-log";
+import { domainAllowed } from "@/lib/access/domain";
 
 const credentialsSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
@@ -35,7 +36,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const user = await db.user.findUnique({ where: { email } });
         // Same null for unknown email, Google-only account, and wrong password.
         if (!user?.passwordHash || !(await verifyPassword(password, user.passwordHash))) return null;
-        await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+        await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date(), lastProvider: "credentials" } });
         return { id: user.id, email: user.email, name: user.name, role: user.role };
       },
     }),
@@ -50,25 +51,33 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   callbacks: {
     // Google accounts are linked by email, so only accept Google-verified emails.
-    signIn({ account, profile }) {
-      if (account?.provider === "google") return profile?.email_verified === true;
-      return true;
+    // New accounts only at the company domains (lib/access/domain.ts); an email already in the users table may still come in.
+    async signIn({ account, profile }) {
+      if (account?.provider !== "google") return true;
+      if (profile?.email_verified !== true) return false;
+      const email = profile.email?.toLowerCase();
+      return domainAllowed(email) || (!!email && !!(await db.user.findUnique({ where: { email }, select: { id: true } })));
     },
     async jwt({ token, account }) {
       if (account?.provider === "google" && token.email) {
         const email = token.email.toLowerCase();
         const row = await db.user.upsert({
           where: { email },
-          create: { email, name: token.name, lastLoginAt: new Date() }, // role: the table's default, viewer
-          update: { lastLoginAt: new Date() },
+          // role: the table's default, viewer; no pages until a developer grants them. The picture is refreshed at each sign-in.
+          create: { email, name: token.name, image: token.picture ?? null, lastProvider: "google", lastLoginAt: new Date() },
+          // passwordHash: null: Google proved who owns this email, so a password someone else registered for it stops working.
+          update: { lastLoginAt: new Date(), lastProvider: "google", passwordHash: null, ...(token.picture ? { image: token.picture } : {}) },
         });
         token.sub = row.id;
       }
       // The role lives only in the users table and is read on every request, so a change there applies at once.
       if (token.sub) {
-        const u = await db.user.findUnique({ where: { id: token.sub }, select: { role: true, factoryRights: true, factoryCustom: true } });
+        const u = await db.user.findUnique({ where: { id: token.sub }, select: { role: true, factoryRights: true, factoryCustom: true, image: true, pages: { select: { page: true, write: true } } } });
         token.role = u?.role ?? "viewer";
         token.factoryRights = u?.factoryCustom ? u.factoryRights : null;
+        // Page grants (lib/access/pages.ts) ride on the token, read fresh like the role: a change on /dev/access applies at once.
+        token.pages = Object.fromEntries((u?.pages ?? []).map((p) => [p.page, p.write ? "write" : "read"])) as Grants;
+        token.picture = u?.image ?? token.picture;
       }
       return token;
     },
@@ -76,14 +85,26 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (token.sub) session.user.id = token.sub;
       session.user.role = token.role ?? "viewer";
       session.user.factoryRights = token.factoryRights ?? null;
+      session.user.pages = token.pages ?? {};
+      session.user.image = token.picture ?? null;
       return session;
     },
-    // Used by proxy.ts, which only guards /admin: the dashboard is readable by everyone.
-    // Signed out -> login page. Signed in without the page's permission (lib/access/roles.ts) -> back to the dashboard, not a login loop.
+    // proxy.ts: every page and page API (lib/access/pages.ts). Signed out -> sign-in. A page the reader may not open, or a
+    // change (a server action posts to its page) the reader may not make -> /not-authorized; an API answers 403.
     authorized({ auth, request }) {
-      if (!auth?.user) return false;
-      if (can(auth.user, adminPermission(request.nextUrl.pathname))) return true;
-      return Response.redirect(new URL("/club-run", request.nextUrl));
+      const { pathname, search } = request.nextUrl;
+      const api = pathname.startsWith("/api/");
+      const key = api ? apiPageOf(pathname) : pageKeyOf(pathname);
+      if (api && key === undefined) return true; // tables, jobs, assistant: the route checks its caller
+      if (!api && isOpenPath(pathname)) return true;
+      const user = auth?.user;
+      if (!user) return api ? Response.json({ error: "Sign in first." }, { status: 401 }) : Response.redirect(new URL(`/login?callbackUrl=${encodeURIComponent(pathname + search)}`, request.nextUrl));
+      if (pathname === "/") return Response.redirect(new URL(firstPage(user) ?? "/not-authorized", request.nextUrl));
+      const change = request.method !== "GET" && request.method !== "HEAD";
+      if (change ? canWrite(user, key ?? null) : canRead(user, key ?? null)) return true;
+      // A server action (JS) gets a plain 403: its form shows the error; the top bar already says "View only" on such a page.
+      if (api || request.headers.has("next-action")) return Response.json({ error: change ? "View only: you can open this page but not change it." : "Not authorized." }, { status: 403 });
+      return Response.redirect(new URL(`/not-authorized${change ? "?change=1" : ""}`, request.nextUrl));
     },
   },
 });

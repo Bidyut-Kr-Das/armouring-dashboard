@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adminPermission, can, onlyPath, isRole, NO_PERMISSION, PERMISSIONS, permissionsOf, ROLE_DEFS, ROLE_KEYS, roleLabel, rolesWith, type Permission } from "../../lib/access/roles";
+import { can, onlyPath, isRole, NO_PERMISSION, PERMISSIONS, permissionsOf, ROLE_DEFS, ROLE_KEYS, roleLabel, rolesWith, type Permission } from "../../lib/access/roles";
 import { ROLES as ASSISTANT_ROLES } from "../../lib/assistant/questions";
 import { ROLE_RIGHTS, rightsOf } from "../../lib/factory/rights";
 import { MISC_TABLES } from "../../lib/tables/defs-misc";
@@ -90,15 +90,6 @@ describe("roles and permissions (draft)", () => {
     }
     expect(roleLabel("director")).toBe("Director (draft – MD Sir to confirm)");
     expect(roleLabel("planner")).toBe("Planner");
-  });
-
-  it("admin pages: the usage log for view.usage, every other one for edit.users", () => {
-    expect(adminPermission("/admin/usage")).toBe("view.usage");
-    expect(adminPermission("/admin/usage/x")).toBe("view.usage");
-    expect(adminPermission("/admin/users")).toBe("edit.users");
-    expect(adminPermission("/admin/usagex")).toBe("edit.users");
-    expect(can(u("director"), adminPermission("/admin/users"))).toBe(false);
-    expect(can(u("director"), adminPermission("/admin/usage"))).toBe(true);
   });
 
   it("the usage table is for those who may view the log", () => {

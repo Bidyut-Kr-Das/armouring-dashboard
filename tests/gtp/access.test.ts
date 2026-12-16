@@ -19,7 +19,7 @@ const ROUTES: Record<string, string[]> = {
   compare: ["compareInfo(", "runCompare("], // GET the stored comparison: signed in; POST run one: write
   review: ["reviewStep("], // write
   upload: ["uploadBlock("], // write
-  docket: ["authorized(request)"], // the old app's machine endpoint: Bearer JOB_SECRET
+  docket: ["jobAuthorized(request)"], // the old app's machine endpoint: Bearer JOB_SECRET
 };
 
 describe("GTP access", () => {
@@ -42,7 +42,7 @@ describe("GTP access", () => {
   });
 
   it("the edit.gtp right is what separates a writer from a reader", () => {
-    expect(rolesWith("edit.gtp")).toEqual(["admin", "costing", "technical"]);
+    expect(rolesWith("edit.gtp")).toEqual(["admin", "costing", "technical", "developer"]);
     for (const { key: role } of ROLE_DEFS) {
       const user = { email: "someone@example.com", role };
       expect(mayWriteGtp(user), role).toBe(can(user, "edit.gtp") && role !== "asset");

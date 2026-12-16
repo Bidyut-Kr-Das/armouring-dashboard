@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { jobAuthorized, probe, unauthorized } from "@/lib/tender/sync/job-auth";
 import { db } from "@/lib/db";
 import { syncMasterSheets } from "@/lib/master/sync";
 
@@ -6,22 +6,11 @@ import { syncMasterSheets } from "@/lib/master/sync";
 // an interval by the outside scheduler (e.g. n8n): POST with Authorization: Bearer JOB_SECRET. Read-only towards the sheet.
 export const maxDuration = 300;
 
-const hash = (s: string) => createHash("sha256").update(s).digest();
-
-/** Bearer JOB_SECRET, compared in constant time. No secret set = the job is closed. */
-function authorized(req: Request) {
-  const secret = process.env.JOB_SECRET;
-  const given = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
-  return !!secret && !!given && timingSafeEqual(hash(given), hash(secret));
-}
-
 /** Credential probe for the scheduler: checks the secret, runs nothing. */
-export function GET(req: Request) {
-  return authorized(req) ? Response.json({ ok: true, auth: "ok" }) : Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
-}
+export const GET = probe;
 
 export async function POST(req: Request) {
-  if (!authorized(req)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  if (!jobAuthorized(req)) return unauthorized();
   try {
     const tabs = await syncMasterSheets(db);
     return Response.json({ ok: tabs.every((t) => t.ok), tabs }, { status: tabs.every((t) => t.ok) ? 200 : 207 });

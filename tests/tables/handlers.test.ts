@@ -49,11 +49,11 @@ describe("GET /api/tables/:table", () => {
 describe("GET /api/tables/:table/facets", () => {
   it("returns the choices for a filter column", async () => {
     const d = deps();
-    const res = await handleFacets("work-left", sp("machine=ARM5&column=customer&oq=ac&offset=50&q=tata"), d);
+    const res = await handleFacets("work-left", sp("machine=ARM5&column=customer&oq=ac&offset=50"), d);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ options: [{ value: "ACME", count: 2 }], hasMore: false });
-    const [, column, params, oq, offset] = d.fetchFacet.mock.calls[0];
-    expect([column, params.q, oq, offset]).toEqual(["customer", "tata", "ac", 50]);
+    const [, column, , oq, offset] = d.fetchFacet.mock.calls[0];
+    expect([column, oq, offset]).toEqual(["customer", "ac", 50]);
   });
   it.each(["column=km", "column=password", "", "column=customer&offset=-1", "column=customer&offset=x", "column=customer&oq=" + "x".repeat(201), "column=customer&oq=a%00"])(
     "'%s' is 400 and nothing is queried",

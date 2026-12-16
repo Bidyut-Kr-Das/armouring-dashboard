@@ -107,11 +107,11 @@ describe.skipIf(!url)("database: views match calc.ts, tables page in SQL", () =>
     expect(p1.rows.map((r) => r.prodOrder)).toEqual([...all].sort().slice(0, 5));
     expect(far).toEqual({ rows: [], total: all.length });
   });
-  it("rows: search and filters narrow rows and total together", async () => {
-    expect((await fetchRows(work, wp({ q: "planned" }), env)).rows.map((r) => r.prodOrder)).toEqual(["P7-7"]);
+  it("rows: contains boxes and filters narrow rows and total together", async () => {
+    expect((await fetchRows(work, wp({ text: { cable: "planned" } }), env)).rows.map((r) => r.prodOrder)).toEqual(["P7-7"]);
     expect((await fetchRows(work, wp({ filters: { approved: ["false"] } }), env)).rows.map((r) => r.prodOrder)).toEqual(["P7-6"]);
     expect((await fetchRows(work, wp({ filters: { customer: [""] } }), env)).rows.map((r) => r.prodOrder)).toEqual(["P7-6"]);
-    expect((await fetchRows(work, wp({ filters: { inPlan: ["true"] }, q: "acme" }), env)).total).toBe(1);
+    expect((await fetchRows(work, wp({ filters: { inPlan: ["true"] }, text: { customer: "acme" } }), env)).total).toBe(1);
   });
   it("facet: blank is always the first choice, and counts add up to the total", async () => {
     const { options, hasMore } = await fetchFacet(work, "customer", wp(), "", 0, env);
@@ -162,9 +162,9 @@ describe.skipIf(!url)("database: views match calc.ts, tables page in SQL", () =>
       { value: "P7-2", count: 1 },
     ]);
   });
-  it("entries: % and _ in a search are ordinary characters", async () => {
-    expect((await fetchRows(ent, ep({ q: "50%_" }), env)).rows.map((r) => r.drumNo)).toEqual(["50%_off"]);
-    expect((await fetchRows(ent, ep({ q: "%" }), env)).total).toBe(1);
+  it("entries: % and _ in a contains box are ordinary characters", async () => {
+    expect((await fetchRows(ent, ep({ text: { drumNo: "50%_" } }), env)).rows.map((r) => r.drumNo)).toEqual(["50%_off"]);
+    expect((await fetchRows(ent, ep({ text: { drumNo: "%" } }), env)).total).toBe(1);
   });
   it("entries: day and shift filters", async () => {
     expect((await fetchRows(ent, ep({ filters: { shiftDay: ["2026-11-18"], shift: ["NIGHT"] } }), env)).rows.map((r) => r.drumNo)).toEqual(["D-2"]);

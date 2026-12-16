@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { auth } from "@/auth";
+import { isDeveloper } from "@/lib/access/pages";
 import type { SideItem } from "@/lib/nav";
 import type { PlantId } from "@/lib/plants";
 import { AccountMenu } from "./account-menu";
@@ -13,17 +15,20 @@ export type MainPath = string;
  * sub-processes and their sub-tabs, and a tab row for a sub-tab's own pages (sidebar.tsx). `query` is carried on the Cards links, so a chosen
  * card version stays chosen; `side` adds counts or sub-items to sidebar entries; `sideItems` gives a page without configured entries its own (its views). `active` is ignored.
  */
-export function MainNav({ plant, query = "", side, sideItems }: { plant: PlantId; active?: MainPath; query?: string; side?: SideExtra; sideItems?: SideItem[] }) {
+export async function MainNav({ plant, query = "", side, sideItems }: { plant: PlantId; active?: MainPath; query?: string; side?: SideExtra; sideItems?: SideItem[] }) {
+  // Only the pages the reader may open are shown (lib/access/pages.ts); null = every page.
+  const user = (await auth())?.user;
+  const pages = isDeveloper(user) ? null : (user?.pages ?? {});
   return (
     <>
       <div className="topbar">
-        <StageTabs plant={plant} query={query} account={<AccountMenu />} />
+        <StageTabs plant={plant} query={query} account={<AccountMenu />} pages={pages} />
         <Suspense fallback={null}>
-          <Sidebar plant={plant} query={query} extra={side} items={sideItems} />
+          <Sidebar plant={plant} query={query} extra={side} items={sideItems} pages={pages} />
         </Suspense>
       </div>
       <Suspense fallback={null}>
-        <PageTabs plant={plant} query={query} extra={side} items={sideItems} />
+        <PageTabs plant={plant} query={query} extra={side} items={sideItems} pages={pages} />
       </Suspense>
     </>
   );

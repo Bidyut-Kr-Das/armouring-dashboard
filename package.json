@@ -50,10 +50,11 @@
     "react-dom": "19.3.0",
     "sonner": "^2.0.8",
     "unpdf": "3.0.0",
-    "xlsx": "^0.18.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@prisma/adapter-pg": "^7.10.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^24.19.2",
     "@types/react": "^19",

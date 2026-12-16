@@ -297,7 +297,7 @@ describe("running, storing and reading a comparison", () => {
     expect(rows.map((r) => r.n)).toEqual([...rows.map((r) => r.n)].sort((a, b) => Number(a) - Number(b)));
     expect(def.columns.filter((c) => !c.hidden).map((c) => c.label)).toEqual(["Item", "Particulars", "Unit", "Real GTP value", "AUTO GTP value", "Difference", "Why"]);
     expect(await page("d1", { filters: { result: ["Match"] } })).toEqual([]);
-    expect((await page("d1", { q: "not an item" })).map((r) => r.product)).toEqual(["Sample conductor", "Sample conductor", "Sample conductor", "Sample conductor"]);
+    expect((await page("d1", { text: { reason: "not an item" } })).map((r) => r.product)).toEqual(["Sample conductor", "Sample conductor", "Sample conductor", "Sample conductor"]);
     const facet = await fetchFacet(def, "result", defaultParams(def, "FLOW", "d1"), "", 0, pg.env);
     expect(facet.options.filter((o) => o.count).map((o) => `${o.value}:${o.count}`).sort()).toEqual(["Blank in AUTO:1", "Only in Real:5"]);
     const items = await fetchFacet(def, "product", defaultParams(def, "FLOW", "d1"), "", 0, pg.env); // the window's per-item counts

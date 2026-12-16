@@ -18,7 +18,7 @@ const nextConfig: NextConfig = {
   // Club & Run is the dashboard now; the old machine dashboard is retired and its URLs land there.
   async redirects() {
     return [
-      { source: "/", destination: "/kgp/club-run", permanent: false },
+      // "/" is not here: proxy.ts sends it to the reader's first page (lib/access/pages.ts firstPage).
       { source: "/dashboard/:path*", destination: "/kgp/club-run", permanent: false },
       // Before the plants shared one app, Kharagpur's pages had no plant in the URL: old links and bookmarks still open.
       ...["club-run", "cards", "ppc", "connectors"].map((p) => ({ source: `/${p}/:path*`, destination: `/kgp/${p}/:path*`, permanent: false })),

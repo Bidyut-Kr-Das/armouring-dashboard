@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { ACCESS_PAGES, ACCESS_SECTIONS, apiPageOf, canRead, canWrite, firstPage, isOpenPath, pageKeyOf } from "../../lib/access/pages.ts";
+
+describe("page access", () => {
+  it("lists each page once, under its section", () => {
+    const keys = ACCESS_PAGES.map((p) => p.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(ACCESS_SECTIONS[0].label).toBe("0 Marketing");
+  });
+  it("maps a URL to its page", () => {
+    expect(pageKeyOf("/marketing/tenders/12")).toBe("/marketing");
+    expect(pageKeyOf("/enquiry/docket/ENQ-1")).toBe("/enquiry");
+    expect(pageKeyOf("/flow/tenders")).toBe("/flow/tenders");
+    expect(pageKeyOf("/flow/profit")).toBe("/flow");
+    expect(pageKeyOf("/kgp/cards/rules")).toBe("/cards");
+    expect(pageKeyOf("/dhulagori/club-run/lots")).toBe("/club-run");
+    expect(pageKeyOf("/kgp/factory/mails")).toBe("/factory/mails");
+    expect(pageKeyOf("/admin/users")).toBe("/admin/users");
+    expect(pageKeyOf("/dev/access")).toBeNull();
+    expect(pageKeyOf("/cards")).toBeNull(); // plant pages need a plant
+  });
+  it("reads and writes by grant; a developer has all, an admin only its grants", () => {
+    const u = { role: "admin", pages: { "/marketing": "read", "/cards": "write" } as const };
+    expect(canRead(u, "/marketing")).toBe(true);
+    expect(canWrite(u, "/marketing")).toBe(false);
+    expect(canWrite(u, "/cards")).toBe(true);
+    expect(canRead(u, "/gtp")).toBe(false);
+    expect(canRead(u, null)).toBe(false);
+    expect(canWrite({ role: "developer", pages: {} }, null)).toBe(true);
+    expect(canRead(null, "/marketing")).toBe(false);
+  });
+  it("lands on the first readable page", () => {
+    expect(firstPage({ role: "viewer", pages: { "/cards": "read" } })).toBe("/kgp/cards/production");
+    expect(firstPage({ role: "viewer", pages: {} })).toBeNull();
+  });
+  it("keeps sign-in, mailed links and page APIs apart", () => {
+    expect(isOpenPath("/login")).toBe(true);
+    expect(isOpenPath("/enquiry/followup/abc")).toBe(true);
+    expect(isOpenPath("/enquiry")).toBe(false);
+    expect(apiPageOf("/api/gtp/upload")).toBe("/gtp");
+    expect(apiPageOf("/api/tables/x")).toBeUndefined();
+    // Scheduler routes carry Bearer JOB_SECRET, not a session: the proxy must let them reach their own check.
+    expect(apiPageOf("/api/gtp/docket")).toBeUndefined();
+    expect(apiPageOf("/api/marketing/tenders/sync")).toBeUndefined();
+    expect(apiPageOf("/api/marketing/tenders")).toBe("/marketing");
+  });
+});
+
+describe("the role enum", () => {
+  it("lists the same roles as ROLE_DEFS", async () => {
+    const { Role } = await import("../../lib/generated/prisma/enums.ts");
+    const { ROLE_KEYS } = await import("../../lib/access/roles.ts");
+    expect(Object.values(Role).sort()).toEqual([...ROLE_KEYS].sort());
+  });
+});
+
+describe("tables and plant pages", () => {
+  it("reads a table on any page that shows it", async () => {
+    const { canReadTable, tablePages } = await import("../../lib/access/pages.ts");
+    const { TABLES } = await import("../../lib/tables/defs.ts");
+    // dev-* tables have no page: developers only.
+    for (const t of Object.keys(TABLES)) if (!t.startsWith("dev-")) expect(tablePages(t), t).not.toEqual([]);
+    expect(tablePages("dev-access")).toEqual([]);
+    expect(tablePages("tq-log-ready")).toEqual(["/logistics"]);
+    expect(canReadTable({ role: "viewer", pages: { "/marketing": "read" } }, "mkt-tenders")).toBe(true);
+    expect(canReadTable({ role: "viewer", pages: { "/marketing": "read" } }, "dist-bills")).toBe(false);
+    expect(canReadTable({ role: "developer", pages: {} }, "anything")).toBe(true);
+  });
+  it("checks a plant's extra pages as Club & Run", () => {
+    expect(pageKeyOf("/dhulagori/capacity")).toBe("/club-run");
+    expect(pageKeyOf("/kgp")).toBe("/club-run");
+    expect(pageKeyOf("/kgp/sfg")).toBe("/connectors");
+  });
+});
+
+describe("role templates", () => {
+  it("names only real pages, for every role but the developer", async () => {
+    const { rolePages, isPageKey } = await import("../../lib/access/pages.ts");
+    const { ROLE_KEYS } = await import("../../lib/access/roles.ts");
+    for (const r of ROLE_KEYS) for (const k of Object.keys(rolePages(r))) expect(isPageKey(k), `${r} ${k}`).toBe(true);
+    expect(rolePages("cards")).toEqual({ "/cards": "read" });
+    expect(rolePages("developer")).toEqual({});
+  });
+});

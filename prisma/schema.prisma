@@ -1,5 +1,5 @@
 // Tables per Armouring_5_Dashboard_Flow_and_Rules.md (Rev 3).
-// No enums: allowed values are String columns + CHECK constraints in the migration SQL.
+// No enums, except Role (user, 15-Dec-26): allowed values are String columns + CHECK constraints in the migration SQL.
 // Never `prisma db push`. Schema changes go through migration files only.
 
 generator client {
@@ -19,14 +19,54 @@ model User {
   email        String    @unique // stored lowercased
   name         String?
   passwordHash String?   @map("password_hash") // null for Google-only accounts
-  role         String    @default("viewer") // CHECK: lib/access/roles.ts – admin | director | costing | quotation | technical | tender | enquiry | it | asset | projects | accounts | audit | cards | user | viewer, and plant | planner | operator | inspection (admin = MD's rights on Club & Run)
+  role         Role      @default(viewer) // lib/access/roles.ts ROLE_DEFS (admin = MD's rights on Club & Run)
   machine      String? // operator / inspection: the one machine the assistant answers for (c5_machine.machine)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
   lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
   factoryRights String[] @default([]) @map("factory_rights") // Factory tab: what this user may enter (lib/factory/rights.ts)
   factoryCustom Boolean  @default(false) @map("factory_custom") // false = rights follow the role's default
+  image        String? // Google profile picture, saved at each Google sign-in
+  lastProvider String?   @map("last_provider") // how they last signed in: google | credentials
+  pages        PageAccess[]
 
   @@map("users")
+}
+
+/// The roles (lib/access/roles.ts ROLE_DEFS keeps their labels and permissions; keep the two lists equal).
+enum Role {
+  admin
+  director
+  costing
+  quotation
+  technical
+  tender
+  enquiry
+  developer
+  asset
+  projects
+  accounts
+  audit
+  cards
+  capgoods
+  user
+  viewer
+  planner
+  plant
+  operator
+  inspection
+}
+
+/// Page access (user, 15-Dec-26): the pages of lib/access/pages.ts one user may open, and change when `write`. Set on /dev/access.
+model PageAccess {
+  userId    String   @map("user_id")
+  page      String
+  write     Boolean  @default(false)
+  updatedBy String   @default("") @map("updated_by")
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, page])
+  @@map("page_access")
 }
 
 // Production Cards folder access (MD 12-Dec-26): the parts (lib/cards/parts/defaults.ts PART keys, "*" = all) each
