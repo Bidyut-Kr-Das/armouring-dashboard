@@ -15,8 +15,9 @@ export async function autoCostBatch(db: Db, today: string, budgetMs = 50_000): P
      RETURNING job`, [JOB])).rows.length > 0;
   if (!claimed) return { ran: false };
   const t0 = Date.now();
-  const p = await processPending(db, { today, budgetMs, actor: "auto-cost", redoBefore: SPEC_COSTING_FROM });
-  const q = p.stoppedAtBudget ? null : await processPending(db, { today, budgetMs: Math.max(5_000, budgetMs - (Date.now() - t0)), actor: "auto-cost", quoted: true, redoBefore: SPEC_COSTING_FROM });
+  // half the batch for pending dockets, the rest for quoted ones, so the quoted dockets do not wait for every pending one
+  const p = await processPending(db, { today, budgetMs: budgetMs / 2, actor: "auto-cost", redoBefore: SPEC_COSTING_FROM });
+  const q = await processPending(db, { today, budgetMs: Math.max(5_000, budgetMs - (Date.now() - t0)), actor: "auto-cost", quoted: true, redoBefore: SPEC_COSTING_FROM });
   const out = { ran: true, costed: p.costed, quoted: q?.costed ?? 0, failed: p.failed.length + (q?.failed.length ?? 0) };
   await db.query(`UPDATE sync_state SET detail = $2::jsonb WHERE job = $1`, [JOB, JSON.stringify({ ...out, at: new Date().toISOString() })]);
   return out;

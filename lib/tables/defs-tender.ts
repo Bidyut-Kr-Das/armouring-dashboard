@@ -230,7 +230,7 @@ export const TENDER_TABLES = {
              -- Why a docket has no AI costing (Puja, 15-Dec-26): the last pending run's reason, else not run yet.
              CASE WHEN EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no) THEN 'Costed'
                   ELSE coalesce((SELECT 'Not costed: ' || l.note FROM pending_run_log l WHERE l.docket_no = e.docket_no AND l.outcome = 'NOT COSTED'),
-                                CASE WHEN nullif(btrim(e.quotation_no), '') IS NOT NULL THEN 'Quoted before the app costed' ELSE 'Not run yet: click Cost pending' END) END AS "aiCostingStatus",
+                                'Waiting for the automatic costing') END AS "aiCostingStatus",
              (SELECT btrim(u.data->>'Upload Costing Sheet') FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost'
                AND upper(btrim(u.data->>'ENQ Docket No')) = upper(btrim(e.docket_no)) AND btrim(coalesce(u.data->>'Upload Costing Sheet', '')) <> '' ORDER BY u.row_no DESC LIMIT 1) AS "teamCosting",
              (SELECT u.data->>'Timestamp' FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost'
