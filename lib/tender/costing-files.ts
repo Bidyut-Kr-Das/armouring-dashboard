@@ -66,20 +66,35 @@ export const COSTING_DRIVE_FOLDER = "0B4u3FecMqo1bflZjc3ZXUkt1ZEZ5ZC1HQlBBSlNSRE
  * account has no storage of its own (limit 0), so it cannot own a file there: the app's service account acts as
  * COSTING_DRIVE_USER (domain-wide delegation, as lib/mail/gmail.ts), a Workspace user who may add files to the folder.
  */
-async function putInDrive(name: string, bytes: Buffer, description: string): Promise<string> {
-  const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-  const key = process.env.GOOGLE_SERVICE_ACCOUNT_KEY?.replace(/\\n/g, "\n");
-  const subject = process.env.COSTING_DRIVE_USER?.trim();
-  if (!email || !key || !subject) throw new Error("GOOGLE_SERVICE_ACCOUNT_EMAIL / GOOGLE_SERVICE_ACCOUNT_KEY / COSTING_DRIVE_USER are not set");
-  const auth = new google.auth.JWT({ email, key, scopes: ["https://www.googleapis.com/auth/drive"], subject });
-  const res = await google.drive({ version: "v3", auth }).files.create({
+export async function putInDrive(name: string, bytes: Buffer, description: string, folder = COSTING_DRIVE_FOLDER): Promise<string> {
+  const res = await driveAsUser().files.create({
     supportsAllDrives: true,
-    requestBody: { name, parents: [COSTING_DRIVE_FOLDER], description },
-    media: { mimeType: /\.xls$/i.test(name) ? "application/vnd.ms-excel" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body: Readable.from(bytes) },
+    requestBody: { name, parents: [folder], description },
+    media: { mimeType: /\.pdf$/i.test(name) ? "application/pdf" : /\.xls$/i.test(name) ? "application/vnd.ms-excel" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body: Readable.from(bytes) },
     fields: "id",
   });
   if (!res.data.id) throw new Error("Drive returned no file id");
   return `https://drive.google.com/open?id=${res.data.id}`; // the shape of the form's own links
+}
+
+function driveAsUser() {
+  const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
+  const key = process.env.GOOGLE_SERVICE_ACCOUNT_KEY?.replace(/\\n/g, "\n");
+  const subject = process.env.COSTING_DRIVE_USER?.trim();
+  if (!email || !key || !subject) throw new Error("GOOGLE_SERVICE_ACCOUNT_EMAIL / GOOGLE_SERVICE_ACCOUNT_KEY / COSTING_DRIVE_USER are not set");
+  return google.drive({ version: "v3", auth: new google.auth.JWT({ email, key, scopes: ["https://www.googleapis.com/auth/drive"], subject }) });
+}
+
+const DRAWINGS_FOLDER = "Generated CSD and drum drawings";
+/** The folder of the saved drawings: DRAWINGS_DRIVE_FOLDER_ID, else the one of that name in COSTING_DRIVE_USER's Drive, made the first time (user, 16-Dec-26). */
+export async function drawingsFolder(): Promise<string> {
+  const set = process.env.DRAWINGS_DRIVE_FOLDER_ID?.trim();
+  if (set) return set;
+  const drive = driveAsUser(), mimeType = "application/vnd.google-apps.folder";
+  const found = await drive.files.list({ q: `name = '${DRAWINGS_FOLDER}' and mimeType = '${mimeType}' and 'me' in owners and trashed = false`, orderBy: "createdTime", pageSize: 1, fields: "files(id)" });
+  const id = found.data.files?.[0]?.id ?? (await drive.files.create({ requestBody: { name: DRAWINGS_FOLDER, mimeType }, fields: "id" })).data.id;
+  if (!id) throw new Error("Drive returned no folder id");
+  return id;
 }
 
 export type CostingUpload = { ok: true; url: string } | { ok: false; status: number; error: string };

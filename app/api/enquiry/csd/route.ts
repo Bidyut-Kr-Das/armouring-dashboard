@@ -8,6 +8,7 @@ import { prismaDb } from "@/lib/tender/sql";
 
 // GET /api/enquiry/csd?doc=<id>: a drawn CSD or drum drawing as a printable page (Print / Save as PDF).
 // &pdf=1: the same page as a PDF download (user, 16-Dec-26). next.config.ts traces Chromium for this path.
+// ?saved=<id> in place of ?doc=: a drawing of the library (lib/tender/drawing-library.ts).
 // GET /api/enquiry/csd?item=<id>: the line's CSD fields with their values and sources, to fill before drawing (Puja, 15-Dec-26).
 export const maxDuration = 60;
 
@@ -15,10 +16,12 @@ export async function GET(request: Request) {
   await connection();
   if (!(await auth())?.user) return Response.json({ error: "Sign in first" }, { status: 401 });
   const sp = new URL(request.url).searchParams, sql = prismaDb(db);
-  const doc = sp.get("doc"), item = sp.get("item");
+  const saved = sp.get("saved"), doc = saved ?? sp.get("doc"), item = sp.get("item");
   if (doc && /^\d+$/.test(doc)) {
-    const r = (await sql.query(`SELECT content, file_name FROM item_document WHERE id::text = $1 AND kind IN ('CSD', 'DD') AND content IS NOT NULL`, [doc])).rows[0];
-    if (!r) return Response.json({ error: "Drawing not found" }, { status: 404 });
+    const r = saved
+      ? (await sql.query(`SELECT ${sp.get("format") === "pictorial" ? "without_dimensions" : "with_dimensions"} AS content, kind || ' - ' || item_name AS file_name FROM drawing_library WHERE id::text = $1`, [doc])).rows[0]
+      : (await sql.query(`SELECT content, file_name FROM item_document WHERE id::text = $1 AND kind IN ('CSD', 'DD') AND content IS NOT NULL`, [doc])).rows[0];
+    if (!r?.content) return Response.json({ error: "Drawing not found" }, { status: 404 });
     // two formats (16-Dec-26): ?format=pictorial = materials and spec parameters only; default = with dimensions
     let body = r.content as string;
     try { const both = JSON.parse(body); body = sp.get("format") === "pictorial" ? both.pictorial : both.dimensioned; } catch { /* a drawing kept before the two formats */ }
