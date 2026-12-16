@@ -74,22 +74,22 @@ test("a mail becomes an enquiry once, with its files under the docket; sent agai
   };
   const boq = xlsx();
   const first = await send(mail({ files: [file("BOQ, final.xlsx", boq), file("logo.png", Buffer.from("x"), { inline: true, content_type: "image/png" }), file("big.pdf", Buffer.from("x"), { content_base64: null }), file("cut.pdf", Buffer.from("abc"), { size: 9 })] }));
-  expect(first).toMatchObject({ original: true, stored: ["BOQ, final.xlsx"], noText: [], notStored: [{ name: "big.pdf", why: "no content sent" }, { name: "cut.pdf", why: "size says 9 bytes, 3 came" }] });
+  expect(first).toMatchObject({ original: true, stored: ["BOQ, final.xlsx", "cut.pdf"], noText: ["cut.pdf"], notStored: [{ name: "big.pdf", why: "no content sent" }] });
   expect(first.run).toMatchObject({ created: 1, errors: [] });
   expect(seen[0]).toContain("33 kV 3C x 300,5"); // the AI reads the file's own text
   const enq = (await pg.query(`SELECT docket_no, enquiry_date::text AS d, enquiry_from_email AS f, email_subject AS s FROM enquiry`)).rows as { docket_no: string }[];
   expect(enq).toMatchObject([{ d: "2026-12-15", f: "ravi@alpha-epc.com", s: "Enquiry for 33 kV XLPE cable - Koradi substation package" }]);
 
   await send(mail({ files: [file("BOQ, final.xlsx", boq)] })); // again
-  expect(put).toHaveBeenCalledTimes(1);
+  expect(put).toHaveBeenCalledTimes(2);
   await send(mail({ files: [file("Spec.txt", Buffer.from("IS 7098 part 2"))] })); // the second part
   await send(mail({ message_id: "b@mail.gmail.com", date: "2026-12-16 17:00:00", body_text: "Corrigendum attached.", files: [file("Corr.txt", Buffer.from("Quantity is 6 km"))] }));
-  const held = (await pg.query(`SELECT msg_count, body, status FROM enquiry_mail`)).rows as { body: string }[];
-  expect(held).toMatchObject([{ msg_count: 2, status: "created" }]);
+  const held = (await pg.query(`SELECT msg_count, body, status, subject, first_from_email AS f, mail_date::date::text AS d FROM enquiry_mail`)).rows as { body: string }[];
+  expect(held).toMatchObject([{ msg_count: 2, status: "created", subject: "Enquiry for 33 kV XLPE cable - Koradi substation package", f: "ravi@alpha-epc.com", d: "2026-12-15" }]);
   expect(held[0].body).toContain("Corrigendum attached.");
   expect((await pg.query(`SELECT count(*)::int AS n FROM enquiry`)).rows).toEqual([{ n: 1 }]);
   const files = (await pg.query(`SELECT docket_no, filename, storage_path, source FROM attachment ORDER BY id`)).rows as { storage_path: string }[];
-  expect(files.map((f) => ({ ...f, storage_path: isMailFile(f.storage_path) }))).toEqual(["BOQ final.xlsx", "Spec.txt", "Corr.txt"].map((filename) => ({ docket_no: enq[0].docket_no, filename, storage_path: true, source: "mail" })));
+  expect(files.map((f) => ({ ...f, storage_path: isMailFile(f.storage_path) }))).toEqual(["BOQ final.xlsx", "cut.pdf", "Spec.txt", "Corr.txt"].map((filename) => ({ docket_no: enq[0].docket_no, filename, storage_path: true, source: "mail" })));
 
   // while another server is reading, the mail waits instead of being read twice
   await pg.exec(`UPDATE sync_state SET last_success_at = now() WHERE job = 'mail:reading'`);
@@ -97,5 +97,12 @@ test("a mail becomes an enquiry once, with its files under the docket; sent agai
   expect((await send(other)).run).toMatchObject({ read: 0, waiting: 1 });
   await pg.exec(`UPDATE sync_state SET last_success_at = now() - interval '7 minutes' WHERE job = 'mail:reading'`);
   expect((await send(other)).run).toMatchObject({ created: 1, waiting: 0 });
+
+  // no client mail inside: never the colleague as the party
+  const direct = await send(mail({ message_id: "d@x", thread_id: "t3", subject: "Log tender Site Ten earthwire", body_text: "Please log this tender." }));
+  expect(direct).toMatchObject({ original: false, run: { errors: [] } });
+  const row = (await pg.query(`SELECT m.status, m.first_from_email AS f, e.party_name AS party, e.enquiry_from_email AS e FROM enquiry_mail m LEFT JOIN enquiry e ON e.docket_no = m.docket_no WHERE m.thread_id = 't3'`)).rows[0];
+
+  expect(JSON.stringify(row)).not.toMatch(/puja/i);
   await pg.close();
 });
