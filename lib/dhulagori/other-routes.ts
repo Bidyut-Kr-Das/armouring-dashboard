@@ -57,6 +57,8 @@ function coveredConductor(it: HtItem, condItem: string | null): Route {
   const n = strandsInName(condItem) ?? strandsInName(it.cable);
   if (n === null) return hold("CONDUCTOR", "C7", "Q3", "Strands of the covered conductor are not in the SFG name (7 strands → Skip 6, more → MST-7).");
   if (n > 7) return pick("CONDUCTOR", "C7", ["MST-7"], rules.conductor, ["COVERED"]);
+  // plain only or alloy only → Skip 6; plain and alloy mixed → MST-7 (C7)
+  if (isPlain(name) && isAlloy(name)) return pick("CONDUCTOR", "C7", ["MST-7"], rules.conductor, ["COVERED"]);
   if (isPlain(name) || isAlloy(name)) return pick("CONDUCTOR", "C7", ["Skip 6"], null, ["COVERED_S7_PLAIN"], "K6");
   return hold("CONDUCTOR", "C7", "Q3", "Material (plain aluminium / alloy / ACS) not in the SFG name.");
 }

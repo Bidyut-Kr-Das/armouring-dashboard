@@ -37,6 +37,8 @@ describe("Poly Park routing of covered conductor, LT and AB (MD 16-Dec-26)", () 
     expect(ms(acs, "FINISH")).toBe("hold K6 [Rewinding 24]");
     const alloy = otherRoutes("COVERED", item("COVERED CONDUCTOR - 1 CORE X 55 SQ. MM. (AAAC) - 11 KV"), all, "55 SQ. MM. AAAC 7/3.15 (GENERAL)");
     expect(ms(alloy, "CONDUCTOR")).toBe("hold K6 [Skip 6]");
+    const mixed = otherRoutes("COVERED", item("COVERED CONDUCTOR - 1 CORE X 55 SQ. MM. - 11 KV"), all, "55 SQ. MM. AAAC + EC 7/3.15 (GENERAL)");
+    expect(ms(mixed, "CONDUCTOR")).toBe("MST-7 15");
     const unknown = otherRoutes("COVERED", item("COVERED CONDUCTOR - 1 CORE X 120 SQ. MM. (AAAC) - 11 KV"), all, "120 SQ. MM. COVERED CONDUCTOR (GENERAL)");
     expect(ms(unknown, "CONDUCTOR")).toBe("hold Q3 []");
   });
