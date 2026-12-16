@@ -230,10 +230,6 @@ export const TENDER_TABLES = {
              -- costing comparison (Puja, 15-Dec-26): the AI sheet, the costing team's sheet ("Cost" upload) and the differences with reasons
              (SELECT '/api/costing-run/' || r.id || '/sheet' FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCosting",
              (SELECT 'Rev ' || r.revision || ', ' || to_char(r.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY') FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCostingNote",
-             -- Why a docket has no AI costing (Puja, 15-Dec-26): the last pending run's reason, else not run yet.
-             CASE WHEN EXISTS (SELECT 1 FROM costing_run r WHERE r.docket_no = e.docket_no) THEN 'Costed'
-                  ELSE coalesce((SELECT 'Not costed: ' || l.note FROM pending_run_log l WHERE l.docket_no = e.docket_no AND l.outcome = 'NOT COSTED'),
-                                'Waiting for the automatic costing') END AS "aiCostingStatus",
              (SELECT btrim(u.data->>'Upload Costing Sheet') FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost'
                AND upper(btrim(u.data->>'ENQ Docket No')) = upper(btrim(e.docket_no)) AND btrim(coalesce(u.data->>'Upload Costing Sheet', '')) <> '' ORDER BY u.row_no DESC LIMIT 1) AS "teamCosting",
              (SELECT u.data->>'Timestamp' FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost'
@@ -292,7 +288,6 @@ export const TENDER_TABLES = {
       text("lineCsd", "CSD", { array: true, wrap: true }),
       text("lineDd", "Drum drawing", { array: true, wrap: true }),
       text("aiCosting", "AI costing sheet", { link: true, note: "aiCostingNote" }),
-      text("aiCostingStatus", "AI costing status", { wrap: true }),
       text("teamCosting", "Costing team sheet (Cost)", { link: true, note: "teamCostingNote" }),
       text("costingGap", "Costing gap", { tones: { "Within 0.5%": "good", "Within 3%": "accent", "Over 3%": "warning", "Not read": "neutral" } }),
       text("costingDiff", "Costing differences and reasons", { wrap: true }),
