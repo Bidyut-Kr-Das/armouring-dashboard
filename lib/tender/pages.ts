@@ -36,7 +36,7 @@ export const TENDER_PAGES: TenderPage[] = [
   { slug: "standard-csd", table: "standard-csd", label: "Standard CSD", group: "Standard documents", stage: "enquiry", icon: "layers",
     summary: "Laser's standard cross-sectional drawing of each ERP item, checked against the item's code and name: what does not match, and what to correct in its title block." },
   { slug: "type-test-reports", table: "type-test-reports", label: "Type test reports", group: "Standard documents", stage: "enquiry", icon: "file-text",
-    summary: "Every type test report with the tests it covers and how long it is valid: 5 years from issue, and longer only with the Covid extension letter enclosed." },
+    summary: "Every type test report with the tests it covers and how long it is valid: 5 years from issue, and up to 30-09-2022 by CEA's Covid letter for one that ran out from 23-03-2020." },
 
   { slug: "history", table: "tq-quotations", label: "Quotation history", group: "Follow-up and triggers", stage: "quotation", icon: "file-signature",
     summary: "All past quotations with date, party, item and status." },
@@ -69,7 +69,7 @@ export const TENDER_PAGES: TenderPage[] = [
   { slug: "standard-csd", table: "standard-csd", label: "Standard CSD", group: "Attachments and Approvals", stage: "masters", icon: "layers",
     summary: "Laser's standard cross-sectional drawing of each ERP item, checked against the item's code and name: what does not match, and what to correct in its title block." },
   { slug: "type-test-reports", table: "type-test-reports", label: "Type test reports", group: "Attachments and Approvals", stage: "masters", icon: "file-text",
-    summary: "Every type test report with the tests it covers and how long it is valid: 5 years from issue, and longer only with the Covid extension letter enclosed." },
+    summary: "Every type test report with the tests it covers and how long it is valid: 5 years from issue, and up to 30-09-2022 by CEA's Covid letter for one that ran out from 23-03-2020." },
   { slug: "approved-gtp", table: "tq-approved-gtp", label: "Pre-approved GTP", group: "Attachments and Approvals", stage: "masters", icon: "file-text",
     summary: "GTPs already approved by utilities, available to attach to offers." },
   { slug: "costing-sheets", table: "tq-costing-sheets", label: "Costing sheets", group: "Attachments and Approvals", stage: "masters", icon: "file-text",

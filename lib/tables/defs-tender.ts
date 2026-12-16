@@ -790,7 +790,7 @@ export const TENDER_TABLES = {
   "tq-spec-master": snap("tq-spec-master", "Specification master", "SPEC_MASTER", "Specification Master", ["ITEM SCHEDULE", "PROPOSE ERP ITEM NAME @ CODE", "Utility",
     "STATE", "Country", "Voltage Grade", "Conductor", "Insulation", "Armouring", "Inner Sheath", "Outer Sheath", "PROPOSE DRUM TYPE", "FIRST DOCKET NO", "Source", "Availibility"]),
   // shortcut: the certificate number does not open the PDF yet (laser-tender serves it from the office file server, app/api/type-test/file); add that route when the files move.
-  // Validity as the rule gives it (user, 16-Dec-26): 5 years from issue, 2 more only with the Covid letter (lib/tender/standard/type-test-validity.ts).
+  // Validity as the rule gives it (user, 16-Dec-26): 5 years from issue, and the Covid extension as CEA's letter gives it (lib/tender/standard/type-test-validity.ts).
   "tq-type-test": rowsDef({
     name: "tq-type-test",
     title: "Type test",

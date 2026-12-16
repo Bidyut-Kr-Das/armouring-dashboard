@@ -69,7 +69,7 @@ export function matchLine(line: QrLine, ev: Evidence, today: string, submission:
           : { status: "Met", evidence: valid.map(words), gap: null };
       }
       const covid = ev.typeTests.filter((t) => on(t) === "Valid only with Covid letter");
-      if (covid.length) return { status: "Partly", evidence: covid.map(words), gap: `Valid only with the ${COVID_LETTER.name} enclosed, if the client accepts 2 more years` };
+      if (covid.length) return { status: "Partly", evidence: covid.map(words), gap: `Valid only with the ${COVID_LETTER.name} enclosed (valid up to 30-09-2022 by it)` };
       return { status: "Not met", evidence: [], gap: ev.typeTests.length ? `Type test report(s) found but none valid on ${need}: ${ev.typeTests.map((t) => t.certNo ?? "(no number)").join(", ")}` : "No type test report found" };
     }
     default:

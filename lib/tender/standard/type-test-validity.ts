@@ -1,11 +1,11 @@
-// How long a type test report counts (user, 16-Dec-26): 5 years from its issue. A report that was valid when CEA extended validity for
-// Covid is considered for 2 more years, only with that letter enclosed. The letter (CEA-PS-14-80/1/2019-PSETD, 17-09-2021) itself says
-// "valid up to 30-09-2022" for reports that could not be re-validated since 23-03-2020, so the longer reading is the client's to accept.
+// How long a type test report counts (user, 16-Dec-26): 5 years from its issue, and the Covid extension exactly as CEA's letter gives it.
+// The letter (CEA-PS-14-80/1/2019-PSETD, 17-09-2021, para 4a): reports that could not be re-validated due to Covid since 23-03-2020 are
+// treated as valid up to 30-09-2022. So only a report that ran out between those days is extended, to that day, with the letter enclosed.
 export const COVID_LETTER = {
-  date: "2021-09-17", since: "2020-03-23", name: "CEA letter of 17-09-2021 (Covid extension of type test validity)",
+  since: "2020-03-23", upTo: "2022-09-30", name: "CEA letter of 17-09-2021 (Covid extension of type test validity)",
   url: "https://cea.nic.in/notification/extension-of-validity-date-of-type-test-certificate-up-to-30-09-2022-and-amendment-to-ceas-guidelines-for-the-validity-period-of-type-tests-conducted-on-major-electrical-equipment/?lang=en",
 };
-const YEARS = 5, COVID_YEARS = 2;
+const YEARS = 5;
 
 /** "YYYY-MM-DD" moved by whole years (29 Feb becomes 28 Feb). */
 const addYears = (day: string, n: number) => {
@@ -17,8 +17,7 @@ const dayBefore = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_
 /** The last valid day without and with the Covid extension ("" when the extension does not apply). No issue date: the ledger's own expiry. */
 export function validity(issued: string | null, expire: string | null): { till: string | null; covidTill: string | null } {
   const till = issued ? dayBefore(addYears(issued, YEARS)) : expire;
-  const covered = !!till && till >= COVID_LETTER.since && (issued ?? dayBefore(addYears(till, -YEARS))) <= COVID_LETTER.date;
-  return { till, covidTill: covered ? addYears(till, COVID_YEARS) : null };
+  return { till, covidTill: till && till >= COVID_LETTER.since && till < COVID_LETTER.upTo ? COVID_LETTER.upTo : null };
 }
 
 export type Standing = "Valid" | "Valid only with Covid letter" | "Expired" | "No date";

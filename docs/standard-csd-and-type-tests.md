@@ -11,6 +11,6 @@ conductor and bare conductor. Only a drawing that "Matches" is offered on an enq
 **Title block.** Company name must be LASER POWER & INFRA LIMITED; Designed, Checked, Approved, date and edition filled.
 
 **Type tests.** Every page was read by OCR; a test is listed when the report names it (`test-names.json`), with the first page that does. A person
-should confirm before a report is sent. Validity: 5 years from issue; 2 more for a report valid at CEA's letter of 17-09-2021, only with the letter
-enclosed (`type-test-validity.ts`). That letter says "valid up to 30-09-2022", so a QR line met only this way is "Partly", never "Met".
+should confirm before a report is sent. Validity: 5 years from issue; and as CEA's Covid letter of 17-09-2021 says, a report that ran out from
+23-03-2020 counts up to 30-09-2022 with the letter enclosed (`type-test-validity.ts`). A QR line met only this way is "Partly" until it is enclosed.
 The QR check (`lib/marketing/qr-write.ts`) reads these reports with the Type Test ledger and compares the tests the requirement names.

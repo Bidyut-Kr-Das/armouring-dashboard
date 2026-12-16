@@ -6,10 +6,10 @@ const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef
 
 export const STANDING_TONES = { Valid: "good", "Valid only with Covid letter": "warning", Expired: "critical", "No date": "neutral" } as const;
 const dmy = (d: string) => d.split("-").reverse().join("-");
-/** A report's validity as the tables show it; the letter's link only where it is what keeps the report valid today. */
+/** A report's validity as the tables show it; the letter's link for every report the letter extends. */
 export function standingCells(v: { till: string | null; covidTill: string | null }, today: string) {
-  const s = standing(v, today), withLetter = s === "Valid only with Covid letter";
-  return { standing: s, covidNote: withLetter ? `till ${dmy(v.covidTill!)}, letter to be enclosed` : v.till ? `till ${dmy(v.till)}` : null, letter: withLetter ? COVID_LETTER.url : null };
+  const till = v.till ? `till ${dmy(v.till)}` : null;
+  return { standing: standing(v, today), covidNote: v.covidTill ? `${till}; with the Covid letter till ${dmy(v.covidTill)}` : till, letter: v.covidTill ? COVID_LETTER.url : null };
 }
 
 export const STANDARD_TABLES = {

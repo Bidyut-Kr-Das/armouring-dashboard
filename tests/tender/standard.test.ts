@@ -20,12 +20,14 @@ describe("standard CSDs", () => {
 });
 
 describe("type test reports", () => {
-  it("is valid 5 years from issue; 2 more only for one that was valid at the Covid letter", () => {
+  it("is valid 5 years from issue; up to 30-09-2022 by the Covid letter for one that ran out from 23-03-2020", () => {
     expect(validity("2022-07-11", null)).toEqual({ till: "2027-07-10", covidTill: null });
-    expect(validity("2020-06-15", null)).toEqual({ till: "2025-06-14", covidTill: "2027-06-14" });
+    expect(validity("2016-06-15", null)).toEqual({ till: "2021-06-14", covidTill: "2022-09-30" });
+    expect(validity("2020-06-15", null)).toEqual({ till: "2025-06-14", covidTill: null }); // still valid after 30-09-2022: nothing to extend
     expect(validity("2014-06-15", null).covidTill).toBeNull(); // expired before the pandemic
-    expect(validity(null, "2025-06-14")).toEqual({ till: "2025-06-14", covidTill: "2027-06-14" });
-    expect(standing(validity("2020-06-15", null), "2026-12-16")).toBe("Valid only with Covid letter");
+    expect(validity(null, "2020-03-23")).toEqual({ till: "2020-03-23", covidTill: "2022-09-30" });
+    expect(standing(validity("2016-06-15", null), "2022-09-30")).toBe("Valid only with Covid letter");
+    expect(standing(validity("2016-06-15", null), "2022-10-01")).toBe("Expired");
     expect(standing(validity("2019-06-15", null), "2026-12-16")).toBe("Expired");
     expect(standing(validity(null, null), "2026-12-16")).toBe("No date");
   });

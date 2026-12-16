@@ -58,9 +58,11 @@ describe("QR line match (§5.2)", () => {
     const l = line({ category: "Type test", min_value: null });
     const typeTests = [{ certNo: "CPRI-1", expire: "2026-12-31" }, { certNo: "ERDA-2", expire: "2025-01-01" }];
     expect(matchLine(l, ev({ typeTests }), TODAY, "2026-12-31")).toMatchObject({ status: "Met", evidence: ["Type test CPRI-1"] });
-    // ERDA-2 was valid when CEA extended validity for Covid: 2 more years, only with the letter (user, 16-Dec-26)
-    expect(matchLine(l, ev({ typeTests }), TODAY, "2027-01-01")).toMatchObject({ status: "Partly", evidence: ["Type test ERDA-2"] });
-    expect(matchLine(l, ev({ typeTests }), TODAY, "2027-01-02")).toMatchObject({ status: "Not met", gap: "Type test report(s) found but none valid on 2027-01-02: CPRI-1, ERDA-2" });
+    expect(matchLine(l, ev({ typeTests }), TODAY, "2027-01-01")).toMatchObject({ status: "Not met", gap: "Type test report(s) found but none valid on 2027-01-01: CPRI-1, ERDA-2" });
+    // one that ran out during Covid counts up to 30-09-2022, with CEA's letter (user, 16-Dec-26)
+    const covid = [{ certNo: "CPRI-0", expire: "2021-05-02" }];
+    expect(matchLine(l, ev({ typeTests: covid }), TODAY, "2022-09-30")).toMatchObject({ status: "Partly", evidence: ["Type test CPRI-0"] });
+    expect(matchLine(l, ev({ typeTests: covid }), TODAY, "2022-10-01")).toMatchObject({ status: "Not met" });
     // the tests the requirement names, against those read in the report
     const read = [{ certNo: "CPRI-1", expire: "2026-12-31", tests: ["Hot set test"] }];
     expect(matchLine(l, ev({ typeTests: read, testsAsked: ["Hot set test"] }), TODAY, "2026-12-31")).toMatchObject({ status: "Met", evidence: ["Type test CPRI-1: Hot set test"] });
