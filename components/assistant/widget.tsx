@@ -503,7 +503,7 @@ function Widget() {
         onClick={toggle}
         aria-expanded={open}
         aria-label={open ? "Close assistant" : "Open assistant"}
-        className="inline-flex h-11 items-center gap-2 rounded-panel bg-primary px-4 text-label font-medium text-white shadow-[0_8px_28px_rgb(0_0_0/0.18)] transition-[background-color,transform] duration-150 ease-out hover:bg-[color-mix(in_srgb,var(--primary),black_12%)] active:scale-[0.97] motion-reduce:transition-none"
+        className="inline-flex h-11 items-center gap-2 rounded-panel bg-primary px-4 text-label font-medium text-white shadow-[0_8px_28px_rgb(0_0_0/0.18)] transition-[background-color,transform] duration-150 ease-out hover:bg-[color-mix(in_srgb,var(--primary-fill),black_12%)] active:scale-[0.97] motion-reduce:transition-none"
       >
         <Glyph name={open ? "close" : "chat"} size={18} />
         {open ? "Close" : "Ask"}

@@ -368,7 +368,7 @@
       "**Don't** round anything past 4px except true circles; no pills as containers.",
       "**Don't** put a shadow on a table, a section or a button.",
       "**Don't** use red, amber or green for decoration or a non-status series.",
-      "**Don't** add a dark theme; the product is light only.",
+      "**Don't** write a colour into a component; use a token, so dark mode (app/dark.css) follows.",
       "**Don't** show the app's name or a tagline in the top bar; the logo is enough.",
       "**Don't** write that a machine is \"free\" or \"idle\"; its men \"can be utilized for some other purposes\".",
       ""

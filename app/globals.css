@@ -1,8 +1,11 @@
 @import "tailwindcss";
 @import "./v3.css";
+@import "./dark.css";
 
-/* Light only. This app's token names, given the v3 design system's values (app/v3.css). */
-:root {
+/* This app's token names, given the v3 design system's values (app/v3.css; dark: app/dark.css). */
+:root,
+.kgp-sheet,
+.ht-card {
   --ground: var(--canvas);
   --line-2: var(--line);
 
@@ -19,6 +22,25 @@
   --warning: var(--warn);
   --warning-bg: var(--warn-soft);
   --good-bg: var(--good-soft);
+
+  /* backgrounds under white text: the same colour in light, a deeper one in dark (app/dark.css) */
+  --accent-fill: var(--accent);
+  --primary-fill: var(--accent-fill);
+  --secondary-fill: #4f46e5;
+  --bad-fill: #b91c1c;
+
+  /* Business Flow pages (components/flow/theme.ts) */
+  --flow-primary: #303889;
+  --flow-primary-fill: #303889;
+  --flow-primary-tint: #eaebf6;
+  --flow-brand: #303889;
+  --flow-critical: #a4161a;
+  --flow-critical-bg: #fdecec;
+  --flow-warning: #9a4a00;
+  --flow-warning-bg: #fff3e0;
+  --flow-good: #1e7a34;
+  --flow-good-bg: #e7f5ea;
+  --flow-page: #ffffff;
 }
 
 @theme inline {
@@ -40,6 +62,11 @@
   --color-warning-bg: var(--warning-bg);
   --color-good: var(--good);
   --color-good-bg: var(--good-bg);
+  --background-color-accent: var(--accent-fill);
+  --background-color-primary: var(--primary-fill);
+  --background-color-secondary: var(--secondary-fill);
+  --background-color-critical: var(--bad-fill);
+  --background-color-bad: var(--bad-fill);
   --font-sans: var(--font-noto), system-ui, sans-serif;
 
   --radius-control: 0.25rem;

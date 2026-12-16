@@ -1,0 +1,131 @@
+/*
+ * Dark mode (user, 16-Dec-26): the same token names as app/v3.css and app/globals.css, with dark values. Off by default; the
+ * button in the top bar (components/dash/theme-toggle.tsx) sets <html data-theme="dark">. Screen only: paper always prints light.
+ * Apple's dark greys: black page, #1c1c1e surfaces, #2c2c2e for what floats; depth comes from tone, not shadow.
+ */
+@media screen {
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --canvas: #000000;
+    --surface: #1c1c1e;
+    --raised: #2c2c2e;
+    --sunken: #161618;
+    --rail: #111113;
+    --ink: #f5f5f7;
+    --ink-2: #b0b0b6;
+    --ink-3: #98989e;
+    --line: #343438;
+    --line-strong: #55555b;
+    --hover: rgb(255 255 255 / 0.07);
+    /* a blue light enough to read as text on black; a filled control needs the deeper --accent-fill under its white label */
+    --accent: #7fb0ff;
+    --accent-ink: #a9c9ff;
+    --accent-soft: #1f2f4d;
+    --accent-fill: #25438f;
+    --secondary: #a5a0ff;
+    --secondary-fill: #5750d8;
+    --secondary-tint: #2a2850;
+    --secondary-soft: #6f78b8;
+    --good: #5fd483;
+    --good-soft: #16341f;
+    --bad: #ff8078;
+    --bad-soft: #45191b;
+    --bad-fill: #c22f2f;
+    --warn: #ffb454;
+    --warn-soft: #422c0c;
+
+    --apricot-surface: #47220a;
+    --apricot-line: #8f4c1e;
+    --apricot-soft: #5c2e10;
+    --apricot-ink: #ffb783;
+    /* butter in light is coffee in dark (user, 16-Dec-26): the highlighted row on Enquiries */
+    --butter-surface: #402d21;
+    --butter-line: #75543f;
+    --butter-soft: #4c372a;
+    --butter-ink: #ecd3bf;
+    --mint-surface: #10332a;
+    --mint-line: #2f6b5a;
+    --mint-soft: #174a3d;
+    --mint-ink: #8fe8d1;
+    --rose-surface: #3f1824;
+    --rose-line: #803247;
+    --rose-soft: #531f2f;
+    --rose-ink: #ffa6b8;
+
+    /* Business Flow pages (components/flow/theme.ts) */
+    --flow-primary: #a3acff;
+    --flow-primary-fill: #434fae;
+    --flow-primary-tint: #272a4a;
+    --flow-brand: #5562c9;
+    --flow-critical: var(--bad);
+    --flow-critical-bg: var(--bad-soft);
+    --flow-warning: var(--warn);
+    --flow-warning-bg: var(--warn-soft);
+    --flow-good: #5fd483;
+    --flow-good-bg: var(--good-soft);
+    --flow-page: var(--canvas);
+
+    --glass: rgb(28 28 30 / 0.78);
+    --shadow-pop: 0 0 0 1px var(--line-strong), 0 10px 32px rgb(0 0 0 / 0.55);
+    --shadow-sheet: 0 0 0 1px var(--line-strong), 0 24px 64px rgb(0 0 0 / 0.65);
+    --scrim: rgb(0 0 0 / 0.6);
+  }
+
+  /* The KHG unit pages keep their own palettes (components/khg/apps/<name>/style.css): the same names, dark. */
+  html[data-theme="dark"] :is(.khg-calllist, .khg-capital, .khg-cages, .khg-extruder, .khg-landfill, .khg-lintu, .khg-shed, .khg-shed-discussion) {
+    color-scheme: dark;
+    --bg: var(--canvas);
+    --card: var(--surface);
+    --panel: var(--surface);
+    --mute: var(--ink-2);
+    --ok: #5fd483;
+    --oks: #16341f;
+    --bad: #ff8078;
+    --wait: #ffb454;
+    --waits: #422c0c;
+    --grn: #5fd483;
+    --red: #ff8078;
+    --blue: #7fb0ff;
+  }
+  html[data-theme="dark"] :is(.khg-calllist, .khg-cages, .khg-extruder, .khg-landfill, .khg-lintu, .khg-shed, .khg-shed-discussion) {
+    --ink: #f5f5f7;
+    --line: #343438;
+  }
+  html[data-theme="dark"] :is(.khg-calllist, .khg-landfill) { --acc: #ff8a50; --warn: #ffb454; --amb: #ffb454; }
+  html[data-theme="dark"] :is(.khg-cages, .khg-lintu) { --acc: #7fb0ff; }
+  html[data-theme="dark"] :is(.khg-shed, .khg-shed-discussion) { --acc: #ff7aa8; --accs: #45162a; }
+  html[data-theme="dark"] .khg-lintu a { color: var(--accent); }
+
+  /* a light fill carries dark text */
+  html[data-theme="dark"] .khg-calllist :is(.chip[aria-pressed="true"], a.call, .btn:not(.g), .res button.sel),
+  html[data-theme="dark"] :is(.khg-cages, .khg-lintu, .khg-landfill) :is(.rev, .chip.ok, .chip.bad, .chip.blue, .seg button[aria-pressed="true"]),
+  html[data-theme="dark"] .khg-extruder :is(.tag.st-Completed, .tag.st-Blocked, .tag.st-In, .tag.gc-Warn) {
+    color: #0b0b0c;
+  }
+  html[data-theme="dark"] .khg-calllist :is(input, select, textarea, .res button:not(.sel), .ref, .form, .btn.g, .tag, table.t th),
+  html[data-theme="dark"] :is(.khg-cages, .khg-lintu) .chip:not(.ok, .bad, .amb, .blue),
+  html[data-theme="dark"] .khg-landfill .chip.grey,
+  html[data-theme="dark"] .khg-cages .steps i:not(.d, .p, .l),
+  html[data-theme="dark"] .khg-shed th:not(.khg-tbl *) {
+    background-color: var(--raised);
+  }
+  html[data-theme="dark"] .khg-calllist .say { background: var(--warn-soft); border-color: var(--apricot-line); }
+  html[data-theme="dark"] .khg-calllist table.t :is(th, td) { border-bottom-color: var(--line); }
+  html[data-theme="dark"] .khg-calllist .err { color: var(--bad); }
+  html[data-theme="dark"] :is(.khg-cages, .khg-lintu) .tile.late { background: var(--bad-soft); }
+  html[data-theme="dark"] .khg-extruder .tag.gc-Wait { background: var(--warn-soft); color: var(--warn); border-color: var(--apricot-line); }
+  /* the larger blue fills keep white text on the deeper blue */
+  html[data-theme="dark"] .khg-extruder :is(header, .gates button[aria-pressed="true"], .df .go),
+  html[data-theme="dark"] .khg-capital :is(.btn:not(.g), .qlink, #askc):not(:where(.kc-table, .kc-table *)) { background: var(--accent-fill); border-color: transparent; }
+  html[data-theme="dark"] .khg-capital .fill:not(.o):not(:where(.kc-table, .kc-table *)) { background: var(--ink-2); }
+
+  /* drawings stay ink on white paper, with the colours they were drawn in */
+  html[data-theme="dark"] :is(.khg-shed #plan, .khg-shed-discussion svg[role="img"]) {
+    background: #ffffff;
+    --ink: #0e1530;
+    --mute: #4f5872;
+    --ok: #0f6e56;
+    --acc: #e0115f;
+    --wait: #8a5a00;
+  }
+}

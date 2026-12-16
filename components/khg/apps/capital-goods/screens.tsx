@@ -130,7 +130,7 @@ export function Gpt() {
             <button className="btn" type="button" style={{ margin: "6px 0" }} onClick={(e) => copy(i, e.currentTarget.parentElement?.querySelector("pre") ?? null)}>
               {done[i] ?? "Copy command"}
             </button>
-            <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 13, maxHeight: 260, overflow: "auto", background: "#f5f7fa", borderRadius: 8, padding: 8, userSelect: "text", WebkitUserSelect: "text" }}>{g.x}</pre>
+            <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 13, maxHeight: 260, overflow: "auto", background: "var(--ground)", borderRadius: 8, padding: 8, userSelect: "text", WebkitUserSelect: "text" }}>{g.x}</pre>
           </div>
         ))}
       </div>

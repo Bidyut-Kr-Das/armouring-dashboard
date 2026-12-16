@@ -7,7 +7,7 @@ const base =
   "motion-reduce:transition-none motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50";
 
 const variants = {
-  primary: "bg-primary text-white hover:bg-[color-mix(in_srgb,var(--primary)_88%,black)]",
+  primary: "bg-primary text-white hover:bg-[color-mix(in_srgb,var(--primary-fill)_88%,black)]",
   secondary: "border border-line bg-surface text-ink hover:border-ink-3 hover:bg-ground",
   quiet: "text-primary hover:bg-primary-tint",
 } as const;

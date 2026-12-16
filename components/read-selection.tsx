@@ -63,7 +63,7 @@ export function ReadSelection() {
       onPointerDown={(e) => e.preventDefault()}
       onClick={toggle}
       style={at ? { left: at.x, top: at.y } : { left: "50%", bottom: 16 }}
-      className={`no-print fixed z-50 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-control bg-ink px-2.5 text-label font-medium whitespace-nowrap text-white shadow-[0_8px_28px_rgb(0_0_0/0.14)] hover:bg-[color-mix(in_srgb,var(--ink),white_12%)] ${at && !at.below ? "-translate-y-full" : ""}`}
+      className={`no-print fixed z-50 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-control bg-ink px-2.5 text-label font-medium whitespace-nowrap text-surface shadow-[0_8px_28px_rgb(0_0_0/0.14)] hover:bg-[color-mix(in_srgb,var(--ink),white_12%)] ${at && !at.below ? "-translate-y-full" : ""}`}
     >
       <Glyph name={playing ? "stop" : "speaker"} size={15} />
       {playing ? "Stop reading" : "Read aloud"}

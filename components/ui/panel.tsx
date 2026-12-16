@@ -89,7 +89,7 @@ const tones = {
   critical: "bg-critical-bg text-critical",
   warning: "bg-warning-bg text-warning",
   good: "bg-good-bg text-good",
-  neutral: "bg-ground text-ink-2",
+  neutral: "bg-hover text-ink-2",
 } as const;
 
 export function Badge({ tone, children, wrap = false }: { tone: keyof typeof tones; children: ReactNode; wrap?: boolean }) {

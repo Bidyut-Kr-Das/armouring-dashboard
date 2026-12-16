@@ -22,8 +22,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${noto.variable} ${manrope.variable} ${geistMono.variable} h-full`} suppressHydrationWarning>
       <head>
-        {/* The sidebar's collapsed state, before paint (components/dash/sidebar.tsx). */}
-        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("sidebar")==="collapsed")document.documentElement.dataset.sidebar="collapsed"}catch(e){}` }} />
+        {/* The sidebar's collapsed state and dark mode, before paint (components/dash/sidebar.tsx, theme-toggle.tsx). */}
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("sidebar")==="collapsed")document.documentElement.dataset.sidebar="collapsed";if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}` }} />
       </head>
       <body className="flex min-h-full flex-col">
         {children}

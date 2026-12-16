@@ -207,6 +207,9 @@ Status colours. Each has a strong tone for text and marks and a pale background 
 - **Ink / Ink 2 / Ink 3** (`ink`, `ink-2`, `ink-3`): main text; labels, column headers, idle sidebar items; "Updated …" lines, counts, placeholders, the empty-cell dash.
 - **Line / Line strong** (`line`, `line-strong`): hairlines between rows and around surfaces; control outlines.
 
+### Dark mode
+Light is the default; the moon / sun button in the top bar switches, kept per browser (user, 16-Dec-26). `app/dark.css` gives the same token names dark values under `html[data-theme="dark"]`: black page, `#1c1c1e` surfaces, `#2c2c2e` for popovers. Navy splits in two: a light blue for text and lines, a deeper blue (`*-fill`) under white text. The yellow highlighted row becomes coffee (`#402d21`). Production cards, plant drawings, document previews and everything printed stay light.
+
 ### Named Rules
 **The One Navy Rule.** Navy is the only colour that is not status or chart. A page section never gets a colour of its own.
 
@@ -323,6 +326,6 @@ The production card pages print as issued documents and do not use this system i
 - **Don't** round anything past 4px except true circles; no pills as containers.
 - **Don't** put a shadow on a table, a section or a button.
 - **Don't** use red, amber or green for decoration or a non-status series.
-- **Don't** add a dark theme; the product is light only.
+- **Don't** write a colour into a component. Use a token, so dark mode (`app/dark.css`) follows; white text goes only on `bg-primary`, `bg-accent`, `bg-secondary`, `bg-critical` or `bg-bad`.
 - **Don't** show the app's name or a tagline in the top bar; the logo is enough.
 - **Don't** write that a machine is "free" or "idle"; its men "can be utilized for some other purposes".

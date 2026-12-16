@@ -1,11 +1,11 @@
 /*
  * Design system v3 of the tender executive dashboard (D:/tender-executive-dashboard, app/(v2)/v2.css then
- * app/(v3)/v3.css), copied as given so the v2 table and v3 shell render the same here. Light theme only.
+ * app/(v3)/v3.css), copied as given so the v2 table and v3 shell render the same here. Dark values: app/dark.css.
  * globals.css maps this app's own token names (ground, primary, critical…) onto these.
  */
 
 /* ---- v2.css ---- */
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is(html[data-theme="dark"] *));
 
 @theme inline {
   --font-sans: var(--font-geist-sans), system-ui, sans-serif;
@@ -139,51 +139,6 @@
   --z-modal: 50;
   --z-popup: 60;
   --z-tip: 70;
-}
-
-.dark {
-  color-scheme: dark;
-  --canvas: #111113;
-  --surface: #1a1a1d;
-  --raised: #242428;
-  --sunken: #151517;
-  --rail: #0c0c0e;
-  --ink: #f5f5f7;
-  --ink-2: #b4b4ba;
-  --ink-3: #7c7c84;
-  --line: rgb(255 255 255 / 0.09);
-  --line-strong: rgb(255 255 255 / 0.2);
-  --hover: rgb(255 255 255 / 0.06);
-  --accent: #2f8fff;
-  --accent-ink: #6ab0ff;
-  --accent-soft: rgb(47 143 255 / 0.16);
-  --on-accent: #ffffff;
-  --good: #4cd471;
-  --good-soft: rgb(48 209 88 / 0.15);
-  --bad: #ff6961;
-  --bad-soft: rgb(255 69 58 / 0.16);
-  --warn: #ffb340;
-  --warn-soft: rgb(255 159 10 / 0.16);
-  --apricot-surface: #36220f;
-  --apricot-line: #7a4a1f;
-  --apricot-soft: #4a2e14;
-  --apricot-ink: #ffc48f;
-  --butter-surface: #332b0d;
-  --butter-line: #6b5a1f;
-  --butter-soft: #463a12;
-  --butter-ink: #ffe08a;
-  --mint-surface: #10332a;
-  --mint-line: #2f6b5a;
-  --mint-soft: #174a3d;
-  --mint-ink: #8fe8d1;
-  --rose-surface: #3a1820;
-  --rose-line: #7a2e3f;
-  --rose-soft: #4d1f2a;
-  --rose-ink: #ff9fb2;
-  --glass: rgb(30 30 34 / 0.72);
-  --shadow-pop: 0 0 0 1px var(--line-strong), 0 10px 32px rgb(0 0 0 / 0.5);
-  --shadow-sheet: 0 0 0 1px var(--line-strong), 0 24px 64px rgb(0 0 0 / 0.6);
-  --scrim: rgb(0 0 0 / 0.5);
 }
 
 @layer base {
@@ -418,7 +373,7 @@
 
 @media (prefers-contrast: more) {
   :root,
-  .dark {
+  html[data-theme="dark"] {
     --line: var(--line-strong);
   }
   .glass {
@@ -432,7 +387,7 @@
 /*
  * v3 design system. Token and utility names are v2's, so every v2 primitive
  * (button, field, overlay, sheet, data table) renders under v3 unchanged; this
- * file only gives those names the new design's values. Light theme only.
+ * file only gives those names the new design's values (light; dark in app/dark.css).
  */
 @theme inline {
   --font-sans: var(--font-noto), system-ui, sans-serif;
@@ -458,7 +413,10 @@
   );
 }
 
-:root {
+/* Cards print as issued documents: white paper in dark mode too. */
+:root,
+.kgp-sheet,
+.ht-card {
   color-scheme: light;
   --canvas: #f3f5f9;
   --surface: #ffffff;

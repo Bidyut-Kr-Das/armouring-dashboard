@@ -49,7 +49,7 @@ Decided by the user on 2026-11-19; these replace the "colourful screen, a differ
 
 - One primary colour and one secondary colour. Blocks are told apart by title, icon and position, not by colour. Red, amber and green remain for status only.
 - Apple-like user experience: simple, restrained.
-- Light mode only for now.
+- Light mode by default; a button in the top bar switches to dark mode, kept per browser (user, 16-Dec-26). Cards, drawings and printing stay light.
 - One professional typeface; no decorative or mixed fonts.
 - Rounded corners used sparingly.
 

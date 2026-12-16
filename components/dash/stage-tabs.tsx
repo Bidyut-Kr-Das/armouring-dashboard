@@ -7,6 +7,7 @@ import { Eye } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { pageKeyOf, type Grants } from "@/lib/access/pages";
 import { mayOpen } from "./may-open";
+import { ThemeToggle } from "./theme-toggle";
 import { BRAND } from "@/components/flow/theme";
 import { locate, sideTabOf, stageHref, subHref, visibleSideTabs, visibleStages } from "@/lib/nav";
 import type { PlantId } from "@/lib/plants";
@@ -56,6 +57,7 @@ export function StageTabs({ plant, query = "", account, pages: given }: { plant:
             View only
           </span>
         )}
+        <ThemeToggle />
         {/* A light-surface button: it needs ink, not the bar's white. */}
         <span className="ml-2 shrink-0 text-ink">{account}</span>
       </div>
