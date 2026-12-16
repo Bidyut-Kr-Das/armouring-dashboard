@@ -35,7 +35,7 @@ Needed: `message_id`, `from`, `date` (India time). The rest may be empty or null
 
 Vercel refuses a larger call with 413 before the dashboard sees it. Base64 adds a third, so a call holds about **3.2 MB of files**.
 
-- Mail with several files: send the same mail again with the next files, one call after the other. They are added to the same enquiry.
+- Mail with several files: send the same mail again with the next files, one call after the other. They are added to the same enquiry. Send the file with the item list first: the AI may read the mail before the later files arrive, and those are then only attached.
 - One file over 3.2 MB: send it without `content_base64`. The mail is still logged and the answer lists the file under `files_not_stored`.
 
 ## Answer
