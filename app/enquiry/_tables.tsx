@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useContext, useEffect, useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import { CompareSheet } from "@/app/gtp/_compare";
 import type { AutoTable } from "@/app/gtp/_preview";
 import { tableUrl } from "@/lib/tables/client";
@@ -191,17 +191,28 @@ export function MailTable({ props, mayWrite }: { props: ServerDataTableProps; ma
 // run each line also shows the item Smartsheet proposed for the same line, and whether the two agree (table tq-item-compare).
 type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null; priceExGst: number | null };
 type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; csdDocId?: string | null; preGtp?: string | null; preGtpNote?: string | null; preGtpFileId?: string | null; ddStatus: string | null; ddDocId?: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null;
-  gtpDiff: string | null; csdFile: string | null; csdFileId: string | null; ddFile: string | null; ddFileId: string | null };
+  saved?: { CSD?: SavedDrawing; DD?: SavedDrawing }; gtpDiff: string | null; csdFile: string | null; csdFileId: string | null; ddFile: string | null; ddFileId: string | null };
 const DOC_TONE: Record<string, string> = { GENERATED: "bg-good-soft text-good", GENERATING: "bg-accent-soft text-accent-ink", FAILED: "bg-critical-soft text-critical", "NOT BUILT": "bg-warning-soft text-warning" };
 const DOCS = [["GTP", "gtpRequired", "gtpStatus", "GTP"], ["CSD", "csdRequired", "csdStatus", "CSD"], ["DD", "ddRequired", "ddStatus", "Drum drawing"]] as const;
 
-type DocPart = "auto" | "real" | "compare";
+type DocPart = "auto" | "dims" | "plain" | "real" | "compare";
+/** A saved drawing that fits the line (lib/tender/drawing-library.ts): `exact` = its dimensions match too. */
+type SavedDrawing = { id: string; exact: boolean; docket: string; withUrl: string | null; withoutUrl: string | null };
+const docLink = "text-accent-ink hover:underline";
+const Open = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noopener noreferrer" className={docLink}>{children}</a>;
+
+// The document just made, shown at once in every column of its group without waiting for the list to reload (Puja, 16-Dec-26: "no link found").
+type Made = { id: string; status: string };
+const madeDocs = new Map<string, Made>();
+const madeListeners = new Set<() => void>();
+const onMade = (f: () => void) => (madeListeners.add(f), () => void madeListeners.delete(f));
+const setMade = (key: string, m: Made) => { madeDocs.set(key, m); madeListeners.forEach((f) => f()); };
 /** One line's GTP, CSD or drum drawing, in three columns (user, 16-Dec-26): the AI document, the real one, the comparison. A button only where the document is required; the click makes it (Puja, 15-Dec-26). */
 function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS)[number]; part: DocPart }) {
   const [busy, start] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
-  // the document just made: shown at once, without waiting for the list to reload (Puja, 16-Dec-26: "no link found")
-  const [made, setMade] = useState<{ id: string; status: string } | null>(null);
+  const madeKey = `${d?.id}:${kind[0]}`;
+  const made = useSyncExternalStore(onMade, () => madeDocs.get(madeKey), () => undefined);
   const compare = useContext(GtpCompareContext);
   const [k, req, st, label] = kind;
   if (!d) return null;
@@ -210,7 +221,7 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
     const r = await fetch("/api/enquiry/item-doc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: d.id, kind: k, inputs }) });
     const j = (await r.json().catch(() => ({}))) as { note?: string; error?: string; documentId?: string; status?: string };
     setMsg(j.error ?? j.note ?? null);
-    if (j.documentId && j.status) setMade({ id: j.documentId, status: j.status });
+    if (j.documentId && j.status) setMade(madeKey, { id: j.documentId, status: j.status });
   });
   // AI document (made only on a click), the existing document, and the differences (Puja, 15-Dec-26)
   const existing = k === "GTP" ? (d.sunilFileId ? { href: `/api/gtp/real?id=${encodeURIComponent(d.sunilFileId)}`, name: d.sunilFile ?? "Sunilji's GTP" } : null)
@@ -224,6 +235,26 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
     : !existing ? `No real ${label.toLowerCase()} to compare with` : d[st] === "GENERATED" ? "Both available: open them side by side" : `Generate the AI ${label.toLowerCase()} to compare`;
   const realFile = existing ? { id: d.sunilFileId!, name: existing.name } : pre && d.preGtpFileId ? { id: d.preGtpFileId, name: pre.name } : null;
   const view = `/api/enquiry/gtp-view?record=${encodeURIComponent(d.gtpRecordId ?? "")}`;
+  // The CSD or drum drawing to show: the line's own, else the saved one that fits it (user, 16-Dec-26).
+  const status = made?.status ?? d[st];
+  const ownId = status === "GENERATED" ? made?.id ?? (k === "CSD" ? d.csdDocId : d.ddDocId) : null;
+  const saved = k === "GTP" ? undefined : d.saved?.[k];
+  const drawing = (format: "" | "&format=pictorial") => {
+    const plain = format !== "", src = ownId ? `doc=${ownId}` : saved && (saved.exact || plain) ? `saved=${saved.id}` : null;
+    if (!src) return null;
+    const drive = saved && (saved.exact || (plain && !ownId)) ? (plain ? saved.withoutUrl : saved.withUrl) : null;
+    const href = `/api/enquiry/csd?${src}${format}`;
+    return (
+      <div className="grid justify-items-start gap-1.5 text-label">
+        {!ownId && <span className="text-ink-2">Saved from {saved!.docket}</span>}
+        <Open href={href}>Open</Open>
+        <DownloadButton link href={`${href}&pdf=1`} name={k === "CSD" ? "CSD.pdf" : "Drum drawing.pdf"}>Download PDF</DownloadButton>
+        {drive && <Open href={drive}>Open in Drive</Open>}
+      </div>
+    );
+  };
+  if (part === "dims") return drawing("") ?? <span className="text-ink-2">{saved ? "The saved CSD has other dimensions" : "No saved CSD of this item or specification"}</span>;
+  if (part === "plain") return drawing("&format=pictorial") ?? <span className="text-ink-2">No saved CSD of this item or specification</span>;
   if (part === "real") {
     const real = existing ?? pre;
     return real ? <a href={real.href} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">{real.name}</a>
@@ -241,18 +272,10 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
     <div className="grid justify-items-start gap-1.5 text-label">
       <div className="flex flex-wrap items-center gap-1.5">
         {(made?.status ?? d[st]) && <span className={`rounded-full px-2 py-0.5 ${DOC_TONE[(made?.status ?? d[st])!] ?? "bg-(--row-hover-bg) text-ink-2"}`}>{made?.status ?? d[st]}</span>}
-        <Button variant="secondary" loading={busy} disabled={d[st] === "GENERATING"} onClick={() => make()}>{d[st] && d[st] !== "NOT BUILT" ? "Generate again" : "Generate"}</Button>
-        {k === "CSD" && (made?.status === "GENERATED" || (d.csdDocId && d.csdStatus === "GENERATED")) && <>
-          <a href={`/api/enquiry/csd?doc=${made?.id ?? d.csdDocId}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">CSD with dimensions</a>
-          <DownloadButton link href={`/api/enquiry/csd?doc=${made?.id ?? d.csdDocId}&pdf=1`} name="CSD.pdf">PDF with dimensions</DownloadButton>
-          <a href={`/api/enquiry/csd?doc=${made?.id ?? d.csdDocId}&format=pictorial`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">CSD materials only</a>
-          <DownloadButton link href={`/api/enquiry/csd?doc=${made?.id ?? d.csdDocId}&format=pictorial&pdf=1`} name="CSD.pdf">PDF materials only</DownloadButton>
-        </>}
-        {k === "DD" && (made?.status === "GENERATED" || (d.ddDocId && d.ddStatus === "GENERATED")) && <>
-          <a href={`/api/enquiry/csd?doc=${made?.id ?? d.ddDocId}`} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">Open drum drawing</a>
-          <DownloadButton link href={`/api/enquiry/csd?doc=${made?.id ?? d.ddDocId}&pdf=1`} name="Drum drawing.pdf">Download PDF</DownloadButton>
-        </>}
+        <Button variant="secondary" loading={busy} disabled={status === "GENERATING"} onClick={() => make()}>{status && status !== "NOT BUILT" ? "Generate again" : "Generate"}</Button>
       </div>
+      {k === "CSD" && !ownId && saved && <span>{saved.exact ? "A saved CSD is selected: same item or specification, same dimensions." : "A saved CSD without dimensions is selected: the dimensions do not match."}</span>}
+      {k === "DD" && drawing("")}
       {k === "GTP" && d.gtpStatus === "GENERATED" && d.gtpRecordId && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <a href={view} target="_blank" rel="noopener noreferrer" className="text-accent-ink hover:underline">View AI GTP</a>
@@ -267,9 +290,9 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
 }
 
 /** The list's column of each document's part (lib/tables/defs-tender.ts tq-enquiries). */
-const DOC_KEYS: Record<(typeof DOCS)[number][0], Record<DocPart, string>> = {
+const DOC_KEYS: Record<(typeof DOCS)[number][0], { auto: string; real: string; compare: string; dims?: string; plain?: string }> = {
   GTP: { auto: "lineGtp", real: "realGtp", compare: "compareGtp" },
-  CSD: { auto: "lineCsd", real: "realCsd", compare: "compareCsd" },
+  CSD: { auto: "lineCsd", dims: "csdDims", plain: "csdPlain", real: "realCsd", compare: "compareCsd" },
   DD: { auto: "lineDd", real: "realDd", compare: "compareDd" },
 };
 
@@ -487,14 +510,16 @@ function DocketPanel({ r, mayCost }: { r: Row; mayCost: boolean }) {
 async function loadLines(r: Row): Promise<Row[]> {
   const docket = str(r.docketNumber);
   const ac = new AbortController();
-  const [lines, pv, docs, files] = await Promise.all([
+  const [saved, lines, pv, docs, files] = await Promise.all([
+    fetch(`/api/enquiry/item-doc?docket=${encodeURIComponent(docket)}`).then((x) => (x.ok ? x.json() : {})).catch(() => ({})) as Promise<Record<string, DocLine["saved"]>>,
     docketRows<ItemLine>("tq-item-compare", "docket", docket, ac.signal),
     docketRows<PvLine>("tq-pv-terms", "docket", docket, ac.signal),
     docketRows<DocLine>("tq-item-docs", "docket", docket, ac.signal),
     docketRows<DocketFile>("tq-docket-attachments", "docket", docket, ac.signal),
   ]);
   const pvBy = new Map(pv.map((x) => [String(x.id), x]));
-  const docBy = new Map(docs.map((x) => [String(x.id), x]));
+  const docBy = new Map(docs.map((x) => [String(x.id), { ...x, saved: saved[String(x.id)] }]));
+  for (const x of docs) for (const [k] of DOCS) madeDocs.delete(`${x.id}:${k}`); // these rows are read fresh
   return lines.map((l): Row => {
     const p = pvBy.get(String(l.id));
     const d = docBy.get(String(l.id));
@@ -508,7 +533,7 @@ async function loadLines(r: Row): Promise<Row[]> {
       linePrice: l.priceExGst == null ? null : l.priceExGst.toLocaleString("en-IN", { maximumFractionDigits: 2 }),
       lineGtp: d?.gtpStatus ?? d?.gtpRequired ?? null, lineCsd: d?.csdStatus ?? d?.csdRequired ?? null, lineDd: d?.ddStatus ?? d?.ddRequired ?? null,
       // the phone cards show a field only when it has a value; the cells draw the rest from __doc
-      ...Object.fromEntries(DOCS.flatMap(([k, req]) => (d?.[req] === "Required" ? [[DOC_KEYS[k].real, "shown"], [DOC_KEYS[k].compare, "shown"]] : []))),
+      ...Object.fromEntries(DOCS.flatMap(([k, req]) => (d?.[req] === "Required" ? Object.values(DOC_KEYS[k]).slice(1).map((key) => [key, "shown"]) : []))),
     } as Row;
   });
 }

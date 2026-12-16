@@ -5,7 +5,8 @@ import Link from "next/link";
 import { FlowPage } from "@/components/flow/page";
 import { SettingsSheet } from "@/components/ui/sheet";
 import { ServerTable, tableProps, type TableOptions } from "@/components/table/server-table";
-import { CLEAR_EDIT } from "@/lib/tables/defs-tender";
+import { CLEAR_EDIT, DOC_STATES } from "@/lib/tables/defs-tender";
+import { requiredSql } from "@/lib/tender/item-docs-rules";
 import { allocatedToOptions } from "@/lib/tender/enquiry-detail";
 import { readAssignedCounts } from "@/lib/tender/enquiry-edit";
 import { prismaDb } from "@/lib/tender/sql";
@@ -114,6 +115,18 @@ const QUICK = [
   { key: "basis", label: "Offer basis", column: "lineOfferBasis" },
   { key: "scope", label: "Lost / still scope", column: "lostStillScope" },
   { key: "holder", label: "Account holder", column: "accountHolder" },
+  // the other columns that hold a choice (user, 16-Dec-26); free text (party, item, email ...) is searched in its column's own filter
+  { key: "utility", label: "Location / utility", column: "utility" },
+  { key: "reverse", label: "Reverse auction", column: "reverseAuction" },
+  { key: "gtp", label: "GTP", column: "lineGtp" },
+  { key: "realGtp", label: "Real GTP", column: "realGtp" },
+  { key: "compareGtp", label: "Compare GTP", column: "compareGtp" },
+  { key: "csd", label: "CSD", column: "lineCsd" },
+  { key: "autoCsd", label: "Auto CSD", column: "csdDims" },
+  { key: "realCsd", label: "Real CSD", column: "realCsd" },
+  { key: "dd", label: "Drum drawing", column: "lineDd" },
+  { key: "realDd", label: "Real drum drawing", column: "realDd" },
+  { key: "gap", label: "Compare costing", column: "costingGap" },
 ] as const;
 type QuickKey = (typeof QUICK)[number]["key"];
 const quickPicks = (sp: Record<string, string | string[] | undefined>) =>
@@ -131,13 +144,21 @@ async function QuickFilters({ path, sp, picks }: { path: string; sp: Record<stri
              nullif(btrim(e.enquiry_category), '') AS type,
              CASE WHEN nullif(btrim(t."contractNo"), '') IS NOT NULL THEN 'Awarded' ELSE nullif(btrim(t."LostStillScope"), '') END AS scope,
              nullif(btrim(e.account_holder), '') AS holder,
-             ARRAY(SELECT DISTINCT coalesce(i.offer_basis, 'FIRM') FROM enquiry_item i WHERE i.docket_no = e.docket_no AND i.deleted_at IS NULL) AS bases
-        FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no) WHERE e.deleted_at IS NULL)
+             nullif(btrim(e.utility), '') AS utility, t."reverseAuctionApplicable" AS reverse,
+             ${DOC_STATES.realGtp} AS "realGtp", ${DOC_STATES.compareGtp} AS "compareGtp", ${DOC_STATES.csdDims} AS "autoCsd", ${DOC_STATES.realCsd} AS "realCsd", ${DOC_STATES.realDd} AS "realDd", ${DOC_STATES.gap} AS gap
+        FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no) WHERE e.deleted_at IS NULL),
+    l AS (
+      SELECT DISTINCT i.docket_no, x.k, x.v FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL
+       CROSS JOIN LATERAL (VALUES ('basis', coalesce(i.offer_basis, 'FIRM')), ('gtp', CASE WHEN ${requiredSql("GTP")} THEN 'Required' ELSE 'Not required' END),
+         ('csd', CASE WHEN ${requiredSql("CSD")} THEN 'Required' ELSE 'Not required' END), ('dd', CASE WHEN ${requiredSql("DD")} THEN 'Required' ELSE 'Not required' END)) x(k, v)
+       WHERE i.deleted_at IS NULL)
     SELECT 'stage' AS k, stage AS v, count(*)::int AS n FROM d WHERE stage IS NOT NULL GROUP BY 2
     UNION ALL SELECT 'type', coalesce(type, ''), count(*)::int FROM d GROUP BY 2
     UNION ALL SELECT 'scope', coalesce(scope, ''), count(*)::int FROM d GROUP BY 2
     UNION ALL SELECT 'holder', coalesce(holder, ''), count(*)::int FROM d GROUP BY 2
-    UNION ALL SELECT 'basis', b, count(*)::int FROM d, unnest(bases) b GROUP BY 2`);
+    UNION ALL SELECT x.k, coalesce(x.v, ''), count(*)::int FROM d CROSS JOIN LATERAL (VALUES ('utility', utility), ('reverse', reverse), ('realGtp', "realGtp"), ('compareGtp', "compareGtp"),
+      ('autoCsd', "autoCsd"), ('realCsd', "realCsd"), ('realDd', "realDd"), ('gap', gap)) x(k, v) GROUP BY 1, 2
+    UNION ALL SELECT k, v, count(*)::int FROM l GROUP BY 1, 2`);
   const href = (key: QuickKey, value: string | null) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries(sp)) if (typeof v === "string" && k !== key) q.set(k, v);

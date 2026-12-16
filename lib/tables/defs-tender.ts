@@ -175,11 +175,22 @@ const rmRates = Prisma.raw(
 /** App-edited fields (SmartsheetTender) win over the synced enquiry (laser-tender lib/enquiryRead.ts). */
 const edited = (tCol: string, eCol: string) => Prisma.raw(`coalesce(nullif(btrim(t."${tCol}"), ''), nullif(btrim(e.${eCol}), ''))`);
 
-/** A docket's real CSD / drum drawing: its attachments with such a name, as tq-item-docs finds them; and whether both drawings are there. */
+/** A docket's real and compared documents as words (alias e = enquiry), for the list's columns and the filters above it. Uncorrelated INs: each is read once, not per docket. */
+const drawingIn = (re: string) => `e.docket_no IN (SELECT a.docket_no FROM attachment a WHERE a.filename ~* '${re}')`;
+const madeIn = (kind: "CSD" | "DD") => `e.docket_no IN (SELECT x.docket_no FROM item_document x WHERE x.kind = '${kind}' AND x.status = 'GENERATED')`;
+const words = (test: string, yes: string, no: string) => `(CASE WHEN ${test} THEN '${yes}' ELSE '${no}' END)`;
 const CSD_FILE = "(\\mcsd\\M|cross[ ._-]?section)", DD_FILE = "drum";
-const realDrawing = (re: string) => Prisma.raw(`(SELECT string_agg(a.filename, '; ' ORDER BY a.id) FROM attachment a WHERE a.docket_no = e.docket_no AND a.filename ~* '${re}')`);
-const drawingCompare = (kind: "CSD" | "DD", re: string) => Prisma.raw(`(CASE WHEN NOT EXISTS (SELECT 1 FROM attachment a WHERE a.docket_no = e.docket_no AND a.filename ~* '${re}') THEN NULL
-  WHEN EXISTS (SELECT 1 FROM item_document x WHERE x.docket_no = e.docket_no AND x.kind = '${kind}' AND x.status = 'GENERATED') THEN 'Both available' ELSE 'AI drawing not generated' END)`);
+export const DOC_STATES = {
+  realGtp: words(`e.docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file) OR e.smartsheet_docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file)`, "Available", "Not available"),
+  compareGtp: words(`e.docket_no IN (SELECT gd."docketNumber" FROM gtp_compare gc JOIN gtp_docket gd ON gd."id" = gc."recordId")`, "Compared", "Not compared"),
+  csdDims: words(madeIn("CSD"), "Generated", "Not generated"),
+  realCsd: words(drawingIn(CSD_FILE), "Available", "Not available"),
+  compareCsd: words(`${madeIn("CSD")} AND ${drawingIn(CSD_FILE)}`, "Both available", "Not comparable yet"),
+  autoDd: words(madeIn("DD"), "Generated", "Not generated"),
+  realDd: words(drawingIn(DD_FILE), "Available", "Not available"),
+  compareDd: words(`${madeIn("DD")} AND ${drawingIn(DD_FILE)}`, "Both available", "Not comparable yet"),
+  gap: `(SELECT CASE WHEN cc.status = 'error' THEN 'Not read' WHEN cc.max_diff_pct IS NULL THEN NULL WHEN abs(cc.max_diff_pct) <= 0.005 THEN 'Within 0.5%' WHEN abs(cc.max_diff_pct) <= 0.03 THEN 'Within 3%' ELSE 'Over 3%' END FROM costing_compare cc WHERE cc.docket_no = e.docket_no)`,
+} as const;
 
 const ITEM_COSTING_COLS = ["Item ID", "ENQ Docket", "Party", "Utility", "Quotation No", "Party item name", "ERP item", "ERP code", "Qty (km)", "Category", "Design basis (Claude)",
   "Touhid key", "RM cost/km (Claude)", "RM cost/km (Touhid)", "RM kg/km total (Claude)", "RM kg/km total (Touhid)", "Drum/km (Claude - input)", "Drum/km (Touhid)", "Extra cons %",
@@ -231,12 +242,10 @@ export const TENDER_TABLES = {
              array_to_string(coalesce(il.gtp_req, ARRAY[]::text[]), '; ') AS "lineGtp", coalesce(il.gtp_req, ARRAY[]::text[]) AS "lineGtpArr",
              array_to_string(coalesce(il.csd_req, ARRAY[]::text[]), '; ') AS "lineCsd", coalesce(il.csd_req, ARRAY[]::text[]) AS "lineCsdArr",
              array_to_string(coalesce(il.dd_req, ARRAY[]::text[]), '; ') AS "lineDd", coalesce(il.dd_req, ARRAY[]::text[]) AS "lineDdArr",
-             -- Real and Compare beside each AI document (user, 16-Dec-26): the docket's real files, and the newest comparison
-             (SELECT string_agg(f."name", '; ' ORDER BY f."name") FROM gtp_smartsheet_file f WHERE f."docketNumber" IN (e.docket_no, e.smartsheet_docket_no)) AS "realGtp",
-             (SELECT 'Match ' || coalesce(gc."summary"->'counts'->>'Match', '0') || ' of ' || coalesce(gc."summary"->>'rows', '0') || ' rows'
-                FROM gtp_compare gc JOIN gtp_docket gd ON gd."id" = gc."recordId" WHERE gd."docketNumber" = e.docket_no ORDER BY gc."createdAt" DESC LIMIT 1) AS "compareGtp",
-             ${realDrawing(CSD_FILE)} AS "realCsd", ${drawingCompare("CSD", CSD_FILE)} AS "compareCsd",
-             ${realDrawing(DD_FILE)} AS "realDd", ${drawingCompare("DD", DD_FILE)} AS "compareDd",
+             -- beside each AI document (user, 16-Dec-26): whether the docket has the real one, and the comparison
+             ${Prisma.raw(DOC_STATES.realGtp)} AS "realGtp", ${Prisma.raw(DOC_STATES.compareGtp)} AS "compareGtp",
+             ${Prisma.raw(DOC_STATES.csdDims)} AS "csdDims", ${Prisma.raw(DOC_STATES.csdDims)} AS "csdPlain", ${Prisma.raw(DOC_STATES.realCsd)} AS "realCsd", ${Prisma.raw(DOC_STATES.compareCsd)} AS "compareCsd",
+             ${Prisma.raw(DOC_STATES.realDd)} AS "realDd", ${Prisma.raw(DOC_STATES.compareDd)} AS "compareDd",
              coalesce(nullif(btrim(e.smartsheet_docket_no), ''),
                (SELECT a.docket_no FROM enquiry a WHERE a.smartsheet_docket_no = btrim(e.docket_no) AND a.deleted_at IS NULL LIMIT 1)) AS "parallelDocket",
              -- costing comparison (Puja, 15-Dec-26): the AI sheet, the costing team's sheet ("Cost" upload) and the differences with reasons
@@ -298,7 +307,7 @@ export const TENDER_TABLES = {
       text("linePrice", "Draft price ex GST"),
       // Each document is one column; its header's dropdown opens Auto, Real and Compare (user, 16-Dec-26).
       text("lineGtp", "Auto GTP", { array: true, wrap: true, group: "GTP" }), text("realGtp", "Real GTP", { wrap: true, group: "GTP" }), text("compareGtp", "Compare GTP", { wrap: true, group: "GTP" }),
-      text("lineCsd", "Auto CSD", { array: true, wrap: true, group: "CSD" }), text("realCsd", "Real CSD", { wrap: true, group: "CSD" }), text("compareCsd", "Compare CSD", { wrap: true, group: "CSD" }),
+      text("lineCsd", "Auto CSD", { array: true, wrap: true, group: "CSD" }), text("csdDims", "CSD with dimensions", { wrap: true, group: "CSD" }), text("csdPlain", "CSD without dimensions", { wrap: true, group: "CSD" }), text("realCsd", "Real CSD", { wrap: true, group: "CSD" }), text("compareCsd", "Compare CSD", { wrap: true, group: "CSD" }),
       text("lineDd", "Auto drum drawing", { array: true, wrap: true, group: "Drum drawing" }), text("realDd", "Real drum drawing", { wrap: true, group: "Drum drawing" }), text("compareDd", "Compare drum drawing", { wrap: true, group: "Drum drawing" }),
       text("aiCosting", "Auto costing", { link: true, note: "aiCostingNote", group: "Costing" }),
       text("teamCosting", "Real costing", { link: true, note: "teamCostingNote", group: "Costing" }),
