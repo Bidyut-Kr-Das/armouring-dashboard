@@ -108,9 +108,9 @@ describe("contract, logistics and asset desks (laser-tender merge, part 2)", () 
     expect(links("tq-mail-documents")).toEqual(["Drive link", "Mail link"]);
     expect(links("tq-costing-sheets")).toEqual(["Claude costing sheet", "Touhid costing sheet"]);
     expect(links("tq-performance")).toEqual(["Certificate file"]);
-    // the Min / Max boxes in a header filter number columns of the same table (user, 16-Dec-26)
+    // the Min / Max boxes in a column's filter are for number columns of the same table (user, 16-Dec-26)
     const enq = TENDER_TABLES["tq-enquiries"].columns;
-    expect(enq.flatMap((c) => c.headerRanges ?? []).map((r) => enq.find((c) => c.key === r.key)?.kind)).toEqual(["number", "number"]);
+    expect(enq.flatMap((c) => c.ranges ?? []).map((r) => enq.find((c) => c.key === r.key)?.kind)).toEqual(["number", "number"]);
     expect(links("tq-enquiries")).toEqual(["Auto costing", "Real costing"]); // attachment nested under each docket; costing sheets compared (user, 15-Dec-26)
     expect(sheetRows([{ key: "u", label: "Drive link", kind: "text", link: true }], [{ u: "https://example.com/a" }])[1]).toEqual(["https://example.com/a"]);
   });

@@ -3,7 +3,7 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, ListFilter, SearchX, X } from "lucide-react";
-import { ColumnFilterPanel, HeaderRange, summarizeFilter } from "./column-filter";
+import { ColumnFilterPanel, summarizeFilter } from "./column-filter";
 import { Button, CheckMark, Clamp, cn, Dash, EmptyState, FIELD, IconButton, Input, Popover, Spinner } from "./ui";
 import { isFilterActive, type DataTableColumn, type DataTableProps } from "./types";
 
@@ -34,8 +34,8 @@ const pinnedShadow = "group-data-[sx=true]/dt:shadow-[6px_0_8px_-6px_rgb(0_0_0/0
 
 /* --------------------------------- Header ---------------------------------- */
 
-/** The table's least height, also when the page above it leaves less (px). */
-const MIN_HEIGHT = 320;
+/** The table's least height: its header and two rows. Low, so that the page itself does not scroll (user, 16-Dec-26). */
+const MIN_HEIGHT = 160;
 
 function HeaderCellInner<Row>({
   column,
@@ -70,12 +70,12 @@ function HeaderCellInner<Row>({
     state: DataTableProps<Row>["filters"][string] | undefined;
     /** The filter state of `column.rangeOf`, a date shown in this column (e.g. the enquiry date under the docket). */
     rangeState?: DataTableProps<Row>["filters"][string] | undefined;
-    /** Every filter, for a column with `headerRanges`. */
+    /** Every filter, for a column with `ranges`. */
     rangeStates?: DataTableProps<Row>["filters"];
   }) {
   const sortable = column.sortable !== false;
   const hasFilter = !!column.search || !!column.filter || sortable;
-  const active = isFilterActive(panel.state) || isFilterActive(panel.rangeState);
+  const active = isFilterActive(panel.state) || isFilterActive(panel.rangeState) || !!column.ranges?.some((r) => isFilterActive(rangeStates?.[r.key]));
 
   // Pointer capture keeps the drag alive when the cursor leaves the handle.
   const onHandleDown = (e: React.PointerEvent<HTMLSpanElement>) => {
@@ -129,17 +129,10 @@ function HeaderCellInner<Row>({
               className: cn("press relative inline-flex size-6 shrink-0 items-center justify-center rounded-md", active ? "bg-surface text-accent" : "text-on-accent/80 not-disabled:hover:bg-white/15"),
             }}
           >
-            <ColumnFilterPanel column={column} sortDirection={sortDirection} onSort={onPick} {...panel} />
+            <ColumnFilterPanel column={column} sortDirection={sortDirection} onSort={onPick} rangeStates={rangeStates} {...panel} />
           </Popover>
         )}
       </div>
-      {column.headerRanges && (
-        <div className="grid gap-1 pb-2 pl-3 pr-2">
-          {column.headerRanges.map((r) => (
-            <HeaderRange key={r.key} label={r.label} short={r.short} state={rangeStates?.[r.key]} onChange={(range) => panel.onFilterChange(r.key, "range", range)} />
-          ))}
-        </div>
-      )}
       <span
         role="separator"
         aria-orientation="vertical"
@@ -589,7 +582,7 @@ export function DataTable<Row>({
   // (never under FIT_MIN_WIDTH), so the table fits a laptop or tablet without a sideways scroll. Phones get cards (CardList).
   const naturalWidth = visible.reduce((sum, c) => sum + baseWidthOf(c), 0);
   const fitScale = viewportWidth > 0 && Object.keys(widths).length === 0 && naturalWidth > viewportWidth ? viewportWidth / naturalWidth : 1;
-  const widthOf = useCallback((c: DataTableColumn<Row>) => (fitScale < 1 ? Math.max(!c.group ? (c.headerRanges || (c.frozen && expand) ? GROUP_MIN_WIDTH : FIT_MIN_WIDTH) : openGroups[c.group] ? OPEN_GROUP_MIN_WIDTH : GROUP_MIN_WIDTH, Math.floor(baseWidthOf(c) * fitScale)) : baseWidthOf(c)), [fitScale, baseWidthOf, openGroups, expand]);
+  const widthOf = useCallback((c: DataTableColumn<Row>) => (fitScale < 1 ? Math.max(!c.group ? (c.frozen && expand ? GROUP_MIN_WIDTH : FIT_MIN_WIDTH) : openGroups[c.group] ? OPEN_GROUP_MIN_WIDTH : GROUP_MIN_WIDTH, Math.floor(baseWidthOf(c) * fitScale)) : baseWidthOf(c)), [fitScale, baseWidthOf, openGroups, expand]);
 
   // The rows scroll inside the table and the page itself does not (user, 14-Dec-26): the table fills the rest of the page, down to
   // where the window ends less what the page shows below it, short lists included; never under MIN_HEIGHT (user, 15-Dec-26).
@@ -645,7 +638,7 @@ export function DataTable<Row>({
   const handlePick = useCallback((id: string, direction: "asc" | "desc") => onSortChange({ column: id, direction }), [onSortChange]);
   const handleResize = useCallback((id: string, width: number) => setWidths((prev) => ({ ...prev, [id]: width })), []);
 
-  const withRanges = columns.flatMap((c) => [c, ...(c.headerRanges ?? []).map((r): DataTableColumn<Row> => ({ id: r.key, header: r.label, filter: { type: "numberRange" } }))]);
+  const withRanges = columns.flatMap((c) => [c, ...(c.ranges ?? []).map((r): DataTableColumn<Row> => ({ id: r.key, header: r.label, filter: { type: "numberRange" } }))]);
   const chips = withRanges.flatMap((c) =>
     isFilterActive(filters[c.id])
       ? [
@@ -680,7 +673,7 @@ export function DataTable<Row>({
       onToggleGroup={toggleGroup}
       state={filters[column.id]}
       rangeState={column.rangeOf ? filters[column.rangeOf.id] : undefined}
-      rangeStates={column.headerRanges && filters}
+      rangeStates={column.ranges && filters}
       onFilterChange={onFilterChange}
       getFilterOptions={getFilterOptions}
       onFilterOpen={onFilterOpen}

@@ -42,8 +42,8 @@ export interface DataTableColumn<Row> {
   cell?: (row: Row) => ReactNode;
   /** A date shown in this column (its value is another, hidden column): its From / To filter is in this column's panel. */
   rangeOf?: { id: string; label: string };
-  /** Number columns not shown themselves: their Min / Max boxes stand in this column's header, under its name. */
-  headerRanges?: readonly { key: string; label: string; short: string }[];
+  /** Number columns not shown themselves: their Min / Max filters are in this column's panel. */
+  ranges?: readonly { key: string; label: string }[];
   /** Columns of one group: closed, only the first shows, under this name; its header's dropdown opens the rest beside it. */
   group?: string;
   /** Show the whole text, wrapped over as many lines as it needs (no 3-line cap, no scrolling inside the cell). */

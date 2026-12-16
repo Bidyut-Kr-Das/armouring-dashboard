@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 
 export type QuickGroup = { key: string; label: string; current: string; options: { value: string; label: string; count?: number; href: string }[] };
 
-/** All quick filters in one row, each a dropdown (Puja, 15-Dec-26), then From / To of enquiry date and quotation date. */
+/** All quick filters in one row that scrolls sideways (wrapped, they pushed the table off the page: user, 16-Dec-26), each a dropdown (Puja, 15-Dec-26), then From / To of enquiry date and quotation date. */
 export function QuickSelects({ groups, path, dates, keep }: { groups: QuickGroup[]; path: string; dates: Record<string, string>; keep: Record<string, string> }) {
   const router = useRouter();
   const setDate = (k: string, v: string) => {
@@ -17,7 +17,13 @@ export function QuickSelects({ groups, path, dates, keep }: { groups: QuickGroup
       className={`h-8 rounded-sm border px-2 text-sm ${dates[k] ? "border-accent bg-accent-soft text-accent-ink" : "bg-surface text-ink"}`} />
   );
   return (
-    <div className="flex flex-wrap items-end gap-2">
+    <div className="flex items-end gap-2 overflow-x-auto pb-1 *:shrink-0">
+      {([["Enquiry date", "eFrom", "eTo"], ["Quotation date", "qFrom", "qTo"]] as const).map(([label, from, to]) => (
+        <div key={label} className="grid gap-0.5 text-xs text-ink-2">
+          <span>{label} from / to</span>
+          <span className="flex items-center gap-1">{dateBox(from)}{dateBox(to)}</span>
+        </div>
+      ))}
       {groups.map((g) => (
         <label key={g.key} className="grid min-w-36 gap-0.5 text-xs text-ink-2">
           <span>{g.label}</span>
@@ -31,12 +37,6 @@ export function QuickSelects({ groups, path, dates, keep }: { groups: QuickGroup
             ))}
           </select>
         </label>
-      ))}
-      {([["Enquiry date", "eFrom", "eTo"], ["Quotation date", "qFrom", "qTo"]] as const).map(([label, from, to]) => (
-        <div key={label} className="grid gap-0.5 text-xs text-ink-2">
-          <span>{label} from / to</span>
-          <span className="flex items-center gap-1">{dateBox(from)}{dateBox(to)}</span>
-        </div>
       ))}
     </div>
   );

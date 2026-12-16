@@ -350,8 +350,8 @@ export const TENDER_TABLES = {
       text("lineQty", "Qty"),
       text("lineErpItem", "ERP item (proposed)", { array: true, wrap: true }),
       { key: "aluminiumRate", label: "Aluminium (Rs/kg)", kind: "number", hidden: true }, { key: "copperRate", label: "Copper (Rs/kg)", kind: "number", hidden: true },
-      // laser-tender app/page.tsx:1501-1545: aluminium and copper rate, min and max, in this column's header (user, 16-Dec-26)
-      text("rawMaterials", "Raw materials / rate (Rs/kg)", { wrap: true, headerRanges: [{ key: "aluminiumRate", label: "Aluminium (Rs/kg)", short: "Al" }, { key: "copperRate", label: "Copper (Rs/kg)", short: "Cu" }] }), text("cvaValue", "CVA value", { wrap: true }),
+      // laser-tender app/page.tsx:1501-1545: aluminium and copper rate, min and max, in this column's filter (user, 16-Dec-26)
+      text("rawMaterials", "Raw materials / rate (Rs/kg)", { wrap: true, ranges: [{ key: "aluminiumRate", label: "Aluminium (Rs/kg)" }, { key: "copperRate", label: "Copper (Rs/kg)" }] }), text("cvaValue", "CVA value", { wrap: true }),
       text("lineStdLength", "Std length (m)"),
       text("lineOfferBasis", "Offer basis", { array: true, tones: { FIRM: "neutral", VARIABLE: "accent" } }),
       text("linePrice", "Draft price ex GST"),
