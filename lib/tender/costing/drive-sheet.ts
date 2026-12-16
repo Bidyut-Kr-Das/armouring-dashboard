@@ -23,7 +23,7 @@ export type SheetResult = { url: string } | { error: string; xlsx?: Buffer; name
 const TEMPLATE = () => process.env.COSTING_TEMPLATE_SPREADSHEET_ID?.trim() || "1d-lYhN_MkvlNAlK1aiv4lAav9g6LhXzfdFpZ8W9UoPY";
 const MASTER = () => process.env.COSTING_SHEETS_SPREADSHEET_ID?.trim() || "171GssM60bMr_Z1Gd5bJliB4tRCSR91rHkROqIE4Xwnk";
 /** Raised when the format changes: tabs made by an older format are written again on their next open. */
-const FORMAT = "v3";
+const FORMAT = "v4";
 const tabUrl = (held: string) => { const [id, rest] = held.split("#gid="); const gid = rest?.split("#")[0]; return gid ? `https://docs.google.com/spreadsheets/d/${id}/edit#gid=${gid}` : sheetUrl(id); };
 
 function sheetsClient() {
@@ -63,7 +63,7 @@ export async function costingDriveSheet(db: Db, runId: string): Promise<SheetRes
   if (held.drive_file_id && String(held.drive_file_id).endsWith(`#${FORMAT}`)) return { url: tabUrl(held.drive_file_id) };
   const [run] = await readCostingRuns(db, "id", runId);
   const { buffer } = await teamFormatWorkbook(run);
-  const name = `AI Costing - ${run.docket_no} - Rev ${run.revision}`;
+  const name = `${run.docket_no}_Costing_Claude R${run.revision}`;
   const g = sheetsClient();
   if (!g) return { error: "No Google service account is set: the sheet is downloaded instead", xlsx: buffer, name };
   try {
@@ -71,7 +71,8 @@ export async function costingDriveSheet(db: Db, runId: string): Promise<SheetRes
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buffer as unknown as ArrayBuffer);
     const { itemNotes, docketNotes } = await teamFormatWorkbook(run);
-    const base = `${run.docket_no.replace(/-\d\d-\d\d(-A)?$/, "$1")} R${run.revision}`.slice(0, 80);
+    // the costing sheet naming rule (LASER_Costing_Instructions_Summary §4): ENQ-<docket>_Costing_Claude, plus the revision
+    const base = `${run.docket_no}_Costing_Claude R${run.revision}`.slice(0, 95);
     const id = MASTER();
     // The team's own sheet (Puja, 16-Dec-26: "open one existing cost format, the lines, borders and formulas the same"): the template
     // spreadsheet's AUTO CALCULATION tab (Touhid's Costing_22345 converted to Google Sheets) is copied, its item row repeated per line.

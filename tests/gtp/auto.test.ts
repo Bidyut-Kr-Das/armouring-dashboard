@@ -105,7 +105,7 @@ assert.equal(by("drum_length").value, "2000 m ± 5 %");
 assert.equal(by("cond_res").value, "0.0778", "the tender spec value is the guaranteed value");
 assert.equal(by("cond_res").sourceType, "TENDER");
 assert.ok(by("cond_res").sourceRef!.startsWith("Spec "));
-assert.equal(by("weight").status, "FLAGGED");
+assert.equal(item.values.find((v) => v.param === "weight"), undefined, "mass is not declared unless the tender or the client form asks (Puja, 16-Dec-26)");
 assert.equal(by("type_test").status, "FLAGGED", "expired report is flagged");
 assert.equal(by("armour").sourceType, "SPEC_MASTER");
 assert.equal(by("armour").status, "FLAGGED", "a master value is Laser practice, flagged until checked against Sunilji's value");
@@ -125,7 +125,7 @@ assert.ok(internal.rows.flatMap((r) => r.cells.map((c) => c.text)).every((t) => 
 const clientText = JSON.stringify(client);
 assert.ok(!clientText.includes("9870.00"), "flagged BOM weight is not in the client copy");
 assert.ok(!/FLAGGED|MISSING|SPEC_MASTER/.test(clientText), "no status or source in the client copy");
-assert.ok(JSON.stringify(internal).includes("9870.00"));
+assert.ok(!JSON.stringify(internal).includes("9870.00"), "mass not asked: the BOM weight is not declared at all");
 
 // Client format: the client's rows and wording, in the client's order.
 const formatted = buildItem({ ...data, clientFormat: [

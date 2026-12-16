@@ -8,8 +8,8 @@ import { splitNameCode } from '../gtp/auto/parse-item.ts';
 import { startAutoRun, type AutoJob, type GtpUser } from '../gtp/desk.ts';
 import { csdSpec, csdSvg, CSD_FIELDS, type CsdInputs } from './csd.ts';
 
-import { COLS, isRequired, type DocKind } from './item-docs-rules.ts';
-export { DOC_KINDS, isRequired, requiredSql, type DocKind } from './item-docs-rules.ts';
+import { COLS, isRequired, isRequiredKind, type DocKind } from './item-docs-rules.ts';
+export { DOC_KINDS, isRequired, isRequiredKind, requiredSql, type DocKind } from './item-docs-rules.ts';
 
 export type Fail = { ok: false; status: number; error: string };
 export type ItemDocResult = { ok: true; kind: DocKind; status: 'GENERATING' | 'GENERATED' | 'NOT BUILT'; note: string; job: AutoJob | null; documentId: string };
@@ -22,11 +22,11 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
   const c = COLS[kind];
   const line = (await db.query(
     `SELECT i.id::text, i.docket_no, i.propose_erp_item, i.party_item_name, i.conductor, i.armouring, i.voltage_grade, i.std_length::text AS std_length,
-            i.qty::text AS qty, i.unit, i.${c.line} AS line_req, e.${c.docket} AS docket_req, e.master, e.utility, e.party_name
+            i.qty::text AS qty, i.unit, i.${c.line} AS line_req, e.${c.docket} AS docket_req, i.gtp_required AS gtp_line, e.gtp_requirement AS gtp_docket, e.master, e.utility, e.party_name
        FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no
       WHERE i.id::text = $1 AND i.deleted_at IS NULL AND e.deleted_at IS NULL`, [String(itemId)])).rows[0];
   if (!line) return { ok: false, status: 404, error: 'Item line not found' };
-  if (!isRequired(line.line_req, line.docket_req))
+  if (!isRequiredKind(kind, { line: line.line_req, docket: line.docket_req }, { line: line.gtp_line, docket: line.gtp_docket }))
     return { ok: false, status: 409, error: `${c.label} is not required for this line. Set "${c.label} required" on the line (or the docket) first.` };
 
   const record = (status: string, note: string, gtp?: { recordId: string; runId: string }) => db.query(

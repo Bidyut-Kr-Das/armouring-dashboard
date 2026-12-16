@@ -351,9 +351,11 @@ function isFill(param: string, d: ItemData): Fill | undefined {
 
 
 export function buildItem(d: ItemData, now = Date.now()): GtpItem {
+  // Mass is declared only when the tender or the client's form asks for it (Puja, 16-Dec-26).
+  const massAsked = d.requirements.has("weight") || !!d.clientFormat?.some((r) => r.param === "weight");
   const defs =
     d.family.type !== "conductor"
-      ? CABLE_PARAMS
+      ? CABLE_PARAMS.filter(([key]) => key !== "weight" || massAsked)
       // Only ACSR has steel wires.
       : CONDUCTOR_PARAMS.filter(([key]) => key !== "zinc" || d.family.conductor === "ACSR");
 
