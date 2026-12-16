@@ -1,6 +1,7 @@
 import { after, connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
 import { Plus } from "lucide-react";
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { FlowPage } from "@/components/flow/page";
 import { SettingsSheet } from "@/components/ui/sheet";
@@ -85,6 +86,8 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   const table = mayEditRows ? <EnquiriesTable compare={compare} props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} belowStats={below} /> : enquiries ? <EnquiriesReadTable compare={compare} props={await tableProps(options)} belowStats={below} /> : <ServerTable {...options} />;
   return (
     <FlowFrame>
+      {/* the rows' highlight colour on Enquiries (user, 16-Dec-26); contents: no box of its own */}
+      <div className="contents" style={enquiries ? ({ "--row-tint": "var(--butter-surface)" } as CSSProperties) : undefined}>
       <FlowPage
         title={page.label}
         subtitle={<>{(await readPageSummaries(db))[summaryKey(page)] ?? page.summary}{stage === "logistics" && <LogisticsInfo />}</>}
@@ -94,6 +97,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
         {page.table === "tq-quotations" && <div className="mb-3"><DateBar path={`/${stage}/${slug}`} sp={sp} /></div>}
         {stage === "logistics" ? <LogisticsGate>{table}</LogisticsGate> : table}
       </FlowPage>
+      </div>
     </FlowFrame>
   );
 }

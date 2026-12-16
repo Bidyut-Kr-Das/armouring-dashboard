@@ -80,8 +80,9 @@ export function toWhatsAppNumber(phone: string | null): string | null {
 /** The fields the follow-up form offers and asks for. */
 export const FOLLOWUP_FIELDS = ["status", "reverseAuction", "lostStillScope"] as const;
 
-/** lastStatus: the Status saved from a "no response" reply, when the docket is asked again the next day. */
-export interface Followup { name: string; docket: string; category: string | null; party: string | null; dateLabel: string | null; missing: string; more: number; lastStatus?: string | null }
+/** pending: all of the person's dockets whose Status is empty, as Enquiries shows them with Assigned to = the person and Status = blank (user, 16-Dec-26).
+ *  lastStatus: the Status saved from a "no response" reply, when the docket is asked again the next day. */
+export interface Followup { name: string; docket: string; category: string | null; party: string | null; dateLabel: string | null; missing: string; pending: number; lastStatus?: string | null }
 
 /**
  * Per allocated person, the one enquiry to ask about now: of those whose Status is empty (user, 15-Dec-26: only those are due),
@@ -89,9 +90,11 @@ export interface Followup { name: string; docket: string; category: string | nul
  * `keep` (person -> docket): the docket already asked of that person, picked again while still pending (one at a time, user, 15-Dec-26).
  */
 export async function readFollowups(db: Db, keep = new Map<string, string>(), skip = new Map<string, Set<string>>()): Promise<Followup[]> {
-  type Row = Omit<Followup, "name" | "more" | "lastStatus"> & { allocated: string; date: string | null; status: string | null; no_status: boolean; quotation: string | null };
+  type Row = Omit<Followup, "name" | "pending" | "lastStatus"> & { allocated: string; date: string | null; status: string | null; no_status: boolean; quotation: string | null };
   const byPerson = new Map<string, Row[]>();
+  const pending = new Map<string, number>();
   for (const r of (await db.query(PENDING_SQL, [[...keep.values()]])).rows as Row[]) {
+    if (r.no_status) for (const name of new Set(r.allocated.split(",").map((n) => n.trim().toUpperCase()).filter(Boolean))) pending.set(name, (pending.get(name) ?? 0) + 1);
     if (!r.quotation) continue; // no quotation number yet: not asked (user, 15-Dec-26); noQuotation tells the manager after 2 days
     for (const name of r.allocated.split(",").map((n) => n.trim().toUpperCase()).filter(Boolean)) {
       if (!r.no_status && keep.get(name) !== r.docket) continue; // a filled Status is due only for whom it is asked again
@@ -104,7 +107,7 @@ export async function readFollowups(db: Db, keep = new Map<string, string>(), sk
   return [...byPerson].map(([name, rows]) => {
     rows.sort((a, b) => purchase(a) - purchase(b) || (b.date ?? "").localeCompare(a.date ?? "") || b.docket.localeCompare(a.docket, undefined, { numeric: true }));
     const top = rows.find((r) => r.docket === keep.get(name)) ?? rows[0];
-    return { name, docket: top.docket, category: top.category, party: top.party, dateLabel: top.dateLabel, missing: top.missing, more: rows.length - 1, ...(top.no_status ? {} : { lastStatus: top.status }) };
+    return { name, docket: top.docket, category: top.category, party: top.party, dateLabel: top.dateLabel, missing: top.missing, pending: pending.get(name) ?? 0, ...(top.no_status ? {} : { lastStatus: top.status }) };
   });
 }
 
@@ -120,7 +123,7 @@ export function buildFollowupText(f: Followup): string {
     `Hi ${f.name}, ${f.party ? `party: ${f.party}, ` : ""}enquiry date: ${f.dateLabel ?? "not given"}.\n` +
     (f.lastStatus ? `Last update: "${f.lastStatus}". Please reply to this WhatsApp with the latest status of this enquiry ` : `Still to fill: ${f.missing}.\nPlease reply to this WhatsApp with the current status of this enquiry `) +
     `(and Reverse Auction yes / no, Lost / Still Scope, if known).\n\n` +
-    (f.more ? `${f.more} more pending after this one.` : "This is your last pending docket.");
+    (f.pending ? `Your pending follow-ups (enquiries with Status empty): ${f.pending}.` : "You have no other pending follow-up.");
 }
 
 // The form link's token: the docket and the person, signed, good for a week. Whoever holds it may edit that one docket.

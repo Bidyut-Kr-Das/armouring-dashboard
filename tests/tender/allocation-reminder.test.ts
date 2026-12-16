@@ -73,14 +73,17 @@ it("follow-up: one docket per person whose Status is empty, Purchase first then 
 
   const { buildFollowupText, followupMessages, readFollowups, signFollowup, verifyFollowup } = await import("../../lib/tender/allocation-reminder");
   const picks = await readFollowups(db);
-  expect(picks.find((p) => p.name === "PRITIKANA")).toEqual({ name: "PRITIKANA", docket: "ENQ-3", category: "Purchase", party: "ABC Ltd", dateLabel: "01 Dec 2026", missing: "Status, Reverse Auction", more: 2 });
-  expect(picks.find((p) => p.name === "TASHMITA")).toMatchObject({ docket: "ENQ-1", more: 0 });
+  expect(picks.find((p) => p.name === "PRITIKANA")).toEqual({ name: "PRITIKANA", docket: "ENQ-3", category: "Purchase", party: "ABC Ltd", dateLabel: "01 Dec 2026", missing: "Status, Reverse Auction", pending: 4 });
+  expect(picks.find((p) => p.name === "TASHMITA")).toMatchObject({ docket: "ENQ-1", pending: 1 });
+  // pending = every docket of theirs with no Status, the one without a quotation number and the ones dropped (skip) too: the dashboard's number.
+  expect((await readFollowups(db, undefined, new Map([["PRITIKANA", new Set(["ENQ-2"])]]))).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-3", pending: 4 });
+  expect((await readPendingByPerson(db)).get("PRITIKANA")).toHaveLength(4);
   // The docket already asked stays the pick while it is pending (one at a time).
-  expect((await readFollowups(db, new Map([["PRITIKANA", "ENQ-1"]]))).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-1", more: 2 });
+  expect((await readFollowups(db, new Map([["PRITIKANA", "ENQ-1"]]))).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-1", pending: 4 });
   expect(buildFollowupText(picks.find((p) => p.name === "PRITIKANA")!)).toBe(
     "*Follow-up needed: ENQ-3 (Purchase)*\nHi PRITIKANA, party: ABC Ltd, enquiry date: 01 Dec 2026.\n" +
       "Still to fill: Status, Reverse Auction.\nPlease reply to this WhatsApp with the current status of this enquiry " +
-      "(and Reverse Auction yes / no, Lost / Still Scope, if known).\n\n2 more pending after this one.",
+      "(and Reverse Auction yes / no, Lost / Still Scope, if known).\n\nYour pending follow-ups (enquiries with Status empty): 4.",
   );
 
   const token = signFollowup("ENQ-3", "PRITIKANA", "s3cret", 1000);
