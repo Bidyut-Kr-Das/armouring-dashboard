@@ -43,8 +43,9 @@ export function polyParkTables(c: Clone) {
       };
       return [`${l.stage}|${l.sfgCode}`, l] as const; // the feed repeats a few lines: one per key
     })).values()];
-    // Armoured cable lots first; unarmoured items (covered conductor, AB cable) come later (PCR-G-01, G-02).
-    if (!ls.some((l) => l.stage === "ARMOURING")) { left.unarmoured++; continue; }
+    // PCR-G-02 replaced (MD 16-Dec-26): unarmoured items (covered conductor, AB cable, LT unarmoured) now get lots on
+    // their own rules (PCR-L-03, L-04); they are counted, not left out.
+    if (!ls.some((l) => l.stage === "ARMOURING")) left.unarmoured++;
     if (!ls.some((l) => l.balance > 0.05)) { left.done++; continue; }
     const bal = Object.fromEntries(BAL_FIELDS.map((f) => [f, 0])) as Bal;
     for (const l of ls) {

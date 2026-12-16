@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { failed, lotChecks, profileOf, type LineIn } from "../../lib/club/insight";
-import { lotMachine, machineFor, parseArmour, ppExtra, ppMergeHints } from "../../lib/club/polypark";
+import { coveredConductorOf, kindOf, lotMachine, machineFor, parseArmour, ppExtra, ppMergeHints } from "../../lib/club/polypark";
 
 const ln = (prodOrder: string, stage: string, sfgItem: string, netQty: number, doneQty: number, fgType: string, sfgBom: string | null = null): LineIn => ({ prodOrder, fgType, stage, sfgItem, netQty, doneQty, balance: netQty - doneQty, sfgBom });
 const boms = new Map([["S", "STEEL STRIP 4*0.80 MM (IS)"], ["S2", "STEEL STRIP 4*0.60 MM (N)"], ["W", "STEEL WIRE 1.60 MM (N)"], ["AL", "ALUMINIUM STRIP"]]);
@@ -125,5 +125,56 @@ describe("Rule 8 (MD 15-Dec-26): lots that can run as one", () => {
     expect(h.get("PL-14")).toEqual(["PL-06 (21 km together)"]);
     expect(h.has("PL-15")).toBe(false);
     expect(h.has("PL-16")).toBe(false);
+  });
+});
+
+describe("MD rules 16-Dec-26: LT, covered conductor and AB lots (PCR-L-01..05)", () => {
+  /** An unarmoured order: conductor, insulation and finish lines, `ins` km of insulation left. */
+  const un = (o: string, fg: string, cable: string, cond: string, km: number, more: { condDone?: number; insDone?: number } = {}) => {
+    const p = profileOf(o, [
+      ln(o, "CONDUCTOR", cond, km, more.condDone ?? km, fg),
+      ln(o, "INSULATION", "CORE - XLPE", km, more.insDone ?? 0, fg),
+      ln(o, "FINISH", cable, km, 0, fg),
+    ], boms);
+    p.pp = ppExtra("L126Y-00001", p, null, cond, { fg, cable });
+    return p;
+  };
+  const cov = (o: string, km: number, cond = "AL-59 ACS DOG (6/1/4.72) - 33 KV (IS)", cable = "COVERED CONDUCTOR - AL-59-ACS-DOG (6/1/4.72) - 33 KV", more = {}) => un(o, "COVERED CONDUCTOR", cable, cond, km, more);
+  it("kind from the SFG FG category", () => {
+    expect([kindOf("HT POWER CABLE - ARD"), kindOf("1 CORE BIG POWER CABLE - ARD"), kindOf("COVERED CONDUCTOR"), kindOf("SMALL ABC"), kindOf("RAILWAY-SIGNALING")]).toEqual(["HT", "LT", "COVERED", "AB", null]);
+    expect(coveredConductorOf("AL-59 ACS DOG (6/1/4.72) - 33 KV (GENERAL)")).toBe(coveredConductorOf("AL-59-ACS-DOG (6/1/4.72) - 33 KV (IS)"));
+    expect(coveredConductorOf("120 SQ. MM. COVERED CONDUCTOR (GENERAL)")).toBe("120 SQ. MM. COVERED CONDUCTOR");
+  });
+  it("PCR-L-03: covered conductor – same conductor and kV, General and IS apart, 400 km of insulation left", () => {
+    expect(fails(cov("B", 38), [cov("A", 84)])).toEqual([]);
+    expect(fails(cov("B", 62, "AL-59 ACS DOG (6/1/4.72) - 33 KV (GENERAL)"), [cov("A", 84)])).toEqual(["PCR-D-03"]);
+    expect(fails(cov("B", 9, "AL-59 ACS DOG (6/1/4.72) - 11 KV (IS)", "COVERED CONDUCTOR - AL-59 ACS DOG (6/1/4.72) - 11 KV"), [cov("A", 84)])).toEqual(["kV"]);
+    expect(fails(cov("B", 50, "120 SQ. MM. COVERED CONDUCTOR (IS)", "COVERED CONDUCTOR - 1 CORE X 120 SQ. MM. (AAAC) - 33 KV"), [cov("A", 84)])).toEqual(["PCR-L-03/04"]);
+    expect(fails(cov("B", 300), [cov("A", 200)])).toEqual(["B2"]); // 500 km > 400 + 20 %
+    expect(fails(cov("B", 270), [cov("A", 200)])).toEqual([]); // 470 km inside 480
+  });
+  it("PCR-L-04: AB cable – same item and kV, small and big apart, 200 km of cable to finish", () => {
+    const ab = (o: string, km: number, fg = "BIG ABC", cable = "3 CORE X 70 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 50 SQ MM (AB CABLES) - 1.1 KV") => un(o, fg, cable, "70 SQ. MM. COMPACT CONDUCTOR - GENERAL", km);
+    expect(fails(ab("B", 60), [ab("A", 80)])).toEqual([]);
+    expect(fails(ab("B", 200), [ab("A", 80)])).toEqual(["B2"]);
+    expect(fails(ab("B", 10, "SMALL ABC"), [ab("A", 80)])).toEqual(["PCR-D-04"]);
+    expect(fails(ab("B", 10, "BIG ABC", "3 CORE X 25 SQ MM + 1 CORE X 25 SQ MM (AB CABLES) - 1.1 KV"), [ab("A", 80)])).toEqual(["PCR-L-03/04"]);
+  });
+  it("PCR-L-01: HT, LT, covered conductor and AB never in one lot", () => {
+    expect(fails(cov("B", 10), [pp("A", 10)])).toContain("HT / LT");
+  });
+  it("PCR-L-05 / PCR-D-06: conductor not started – no lot, for covered conductor too", () => {
+    expect(fails(cov("B", 10, undefined, undefined, { condDone: 0 }), [cov("A", 84)])).toEqual(["PCR-D-06"]);
+  });
+  it("PCR-L-02: LT aluminium armour – strip or wire and machine, 200 km; the IS size is no lot condition", () => {
+    const lt = (o: string, km: number, bom = "AL") => pp(o, km, { fg: "1 CORE BIG POWER CABLE - ARD", bom, count: 13 });
+    const a = lt("A", 123);
+    expect(fails(lt("B", 60), [a])).toEqual([]);
+    expect(fails(lt("B", 130), [a])).toEqual(["B2"]); // 253 km > 240
+    expect(lotChecks(lt("B", 246), [], false).find((c) => c.code === "B2")!.order).toBe("246 km: split into 2 lots of about 123 km");
+  });
+  it("LT unarmoured: no lot rule given yet – the check says so", () => {
+    const p = un("B", "1 CORE BIG POWER CABLE - UNARD", "1 CORE X 185 SQ. MM. AL/UNARD. (XLPE)", "185 SQ. MM. COMPACT CONDUCTOR - GENERAL", 5);
+    expect(fails(p, [])).toEqual(["PCR-L"]);
   });
 });

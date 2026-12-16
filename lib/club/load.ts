@@ -48,7 +48,8 @@ export async function loadClub(db: PrismaClient, now = new Date()) {
       // General / IS from the conductor name in SFG (MD 15-Dec-26); a part of a split order reads its order's lines.
       const base = o.prodOrder.replace(/\s*\(part \d+\)$/i, "");
       const cond = lines.filter((l) => l.prodOrder === base && l.stage === "CONDUCTOR").sort((a, b) => b.netQty - a.netQty)[0];
-      p.pp = ppExtra(o.mcNo, p, countOf(counts, o.cable), cond?.sfgItem ?? null);
+      const fg = lines.find((l) => l.prodOrder === base && l.fgType)?.fgType ?? null;
+      p.pp = ppExtra(o.mcNo, p, countOf(counts, o.cable), cond?.sfgItem ?? null, { fg, cable: o.cable });
     }
   const etas: Map<string, Eta> = expectedDates(orders, lots, profiles, plan, today);
   const views = lotViews(lots, orders, profiles, etas, plan, today);
@@ -74,7 +75,9 @@ export const ppCounts = async (db: Pick<PrismaClient, "setting">) => ((await db.
  */
 export async function ppLotMachine(db: PrismaClient, lotNo: string): Promise<{ machine: string | null } | { error: string }> {
   const [d, counts] = await Promise.all([loadClub(db), ppCounts(db)]);
-  const mine = d.orders.filter((o) => o.lotNo === lotNo && !isStock(o));
+  // Covered conductor, AB and unarmoured LT have no armouring: no count and no armouring machine (PCR-L-03, L-04).
+  const mine = d.orders.filter((o) => o.lotNo === lotNo && !isStock(o) && d.profiles.get(o.prodOrder)?.armoured !== false);
+  if (!mine.length) return { machine: null };
   const ask = [...new Set(mine.filter((o) => !countOf(counts, o.cable)).map((o) => o.cable ?? o.prodOrder))];
   if (ask.length) return { error: `How many wires or strips? Fill the count on the Strip-Wire Count tab for: ${ask.join("; ")}.` };
   const machines = mine.map((o) => {
