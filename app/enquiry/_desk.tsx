@@ -1,4 +1,4 @@
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import Link from "next/link";
@@ -38,6 +38,15 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   if (!page) notFound();
   // The enquiry desk is one page, Enquiries: a docket's items, documents, PV terms and mails are in its row's dropdown (user, 15-Dec-26).
   if (stage === "enquiry" && slug !== "enquiries") redirect("/enquiry/enquiries");
+  // AI costing runs by itself in the background whenever the desk is opened (at most one batch every 10 minutes), 16-Dec-26
+  if (stage === "enquiry" || stage === "quotation")
+    after(async () => {
+      try {
+        const { autoCostBatch } = await import("@/lib/tender/auto-cost");
+        const { todayIst } = await import("@/lib/tender/logistics-data");
+        await autoCostBatch(prismaDb(db, 280_000), todayIst(), 240_000);
+      } catch (e) { console.error("[AutoCost]", e); }
+    });
   const sp = await searchParams;
   const { status, allocatedTo } = sp;
   const quick = quickPicks(sp);

@@ -93,7 +93,10 @@ export async function runTenderDaily(client: PrismaClient, opts: { allocate?: bo
       try {
         const { processPending } = await import("../pending.ts");
         const { todayIst } = await import("../logistics-data.ts");
+        const { autoCostBatch } = await import("../auto-cost.ts");
         result.pending = await processPending(db, { today: todayIst(), budgetMs: 60_000 });
+        // the automatic costing batch too (pending, then quoted dockets), 16-Dec-26
+        await autoCostBatch(db, todayIst(), 60_000).catch((e) => console.error("[TenderDaily] auto-cost:", msg(e)));
       } catch (err) {
         result.pending = { error: msg(err) };
         console.error("[TenderDaily] Pending run failed:", msg(err));

@@ -1,0 +1,12 @@
+# Automatic AI costing (Puja, 16-Dec-26): every 15 minutes, whether or not anyone opens the app, one costing batch runs on the live site.
+name: auto-cost
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+jobs:
+  batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - run: curl -fsS --max-time 310 https://armouring-dashboard-v1.vercel.app/api/jobs/auto-cost || true
