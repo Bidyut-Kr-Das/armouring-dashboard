@@ -107,6 +107,8 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
 
 const NO_QUOTE = "no quotation number for 2 days";
 const NO_REPLY = "no reply after 2 messages";
+/** Asked of the manager; the docket is not sent to the person again (user, 16-Dec-26). */
+const NO_CONTACT = "contact number not available. What should be done about this enquiry?";
 
 /**
  * Dockets with no quotation number 2 days after the enquiry date: one WhatsApp to the manager listing the new ones; each is told once
@@ -168,6 +170,7 @@ export const Verdict = z.object({
   status: z.string().nullable(),
   reverseAuction: z.enum(["yes", "no"]).nullable(),
   lostStillScope: z.enum(["Lost", "Still Scope"]).nullable(),
+  noContact: z.boolean(),
   note: z.string(),
 });
 export type Verdict = z.infer<typeof Verdict>;
@@ -185,6 +188,7 @@ Return JSON only:
 - status: for "update", "no_response" or "issue", the status in short plain words taken from the reply; null for "no_reply".
 - reverseAuction: "yes" or "no" only when the reply says whether a reverse auction applies; else null.
 - lostStillScope: "Lost" when the reply says the enquiry is lost, "Still Scope" when it says it is still in scope; else null.
+- noContact: true only when the reply says they do not have the client's contact details (phone number, email, contact person's details): "contact no not available", "no contact number", "number not given"; the verdict is then "issue". False when there is a number but no one answered it ("not reachable", "switched off", "contact person not available": "no_response").
 - note: one line on why you chose the verdict.`;
 
 export const followupClient = (): MessagesClient => new Anthropic(gtpEnv("ANTHROPIC_API_KEY") ? { apiKey: gtpEnv("ANTHROPIC_API_KEY") } : undefined); // as lib/gtp/auto
@@ -201,11 +205,11 @@ export async function judgeReply(client: () => MessagesClient, reply: string, ct
       output_config: { format: zodOutputFormat(Verdict) },
     });
     const v = Verdict.safeParse(res.parsed_output);
-    if (res.stop_reason === "end_turn" && v.success) return v.data;
+    if (res.stop_reason === "end_turn" && v.success) return v.data.noContact ? { ...v.data, verdict: "issue" } : v.data; // never "no_response": that is asked again
   } catch (e) {
     console.error("[EnquiryFollowup] judge", e);
   }
-  return { verdict: "issue", status: reply, reverseAuction: null, lostStillScope: null, note: COULD_NOT_JUDGE };
+  return { verdict: "issue", status: reply, reverseAuction: null, lostStillScope: null, noContact: false, note: COULD_NOT_JUDGE };
 }
 
 /**
@@ -271,7 +275,7 @@ export async function handleReply(
   const next = await d.notify(async (publish) => {
     const dp = { ...d, publish, now };
     if (v.verdict === "no_reply") await escalate(dp, now, ask, "unsure reply, no clear status", party, reply, v.note);
-    if (v.verdict === "issue") await escalate(dp, now, ask, v.note === COULD_NOT_JUDGE ? "reply could not be judged automatically" : "negative or pending reply", party, reply, v.note);
+    if (v.verdict === "issue") await escalate(dp, now, ask, v.noContact ? NO_CONTACT : v.note === COULD_NOT_JUDGE ? "reply could not be judged automatically" : "negative or pending reply", party, reply, v.note);
     return runFollowups(dp, { only: ask.person, to: ask.test ? ask.phone : null });
   });
   return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note, next };
