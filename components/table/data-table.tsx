@@ -541,12 +541,16 @@ export function DataTable<Row>({
   const [widths, setWidths] = useState<Record<string, number>>({});
   const [scrolledX, setScrolledX] = useState(false);
 
+  const [viewportWidth, setViewportWidth] = useState(0);
+  const phone = viewportWidth > 0 && viewportWidth < PHONE_WIDTH;
+
+  // A phone's cards have no header to open a group from, so all its columns show there.
   // A closed group is its first column under the group's name; open, all its columns with their own names.
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const toggleGroup = useCallback((group: string) => setOpenGroups((o) => ({ ...o, [group]: !o[group] })), []);
+  const toggleGroup = useCallback((group: string) => setOpenGroups((o) => ({ ...o, [group]: o[group] === false })), []);
   const listed = useMemo(
-    () => columns.flatMap((c, i) => (!c.group || openGroups[c.group] ? [c] : columns[i - 1]?.group === c.group ? [] : [{ ...c, header: c.group }])),
-    [columns, openGroups],
+    () => columns.flatMap((c, i) => (!c.group || phone || openGroups[c.group] !== false ? [c] : columns[i - 1]?.group === c.group ? [] : [{ ...c, header: c.group }])),
+    [columns, openGroups, phone],
   );
   const visible = useMemo(() => {
     const shown = listed.filter((c) => columnVisibility[c.id] !== false);
@@ -556,7 +560,6 @@ export function DataTable<Row>({
   const baseWidthOf = useCallback((c: DataTableColumn<Row>) => widths[c.id] ?? c.width ?? DEFAULT_WIDTH, [widths]);
 
   // Pinned columns may take at most this share of the viewport; past it the rest scroll, so there is always room.
-  const [viewportWidth, setViewportWidth] = useState(0);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -567,10 +570,9 @@ export function DataTable<Row>({
 
   // Fit to the screen (user, 15-Dec-26): until someone drags a column edge, the columns shrink in proportion to the window's width
   // (never under FIT_MIN_WIDTH), so the table fits a laptop or tablet without a sideways scroll. Phones get cards (CardList).
-  const phone = viewportWidth > 0 && viewportWidth < PHONE_WIDTH;
   const naturalWidth = visible.reduce((sum, c) => sum + baseWidthOf(c), 0);
   const fitScale = viewportWidth > 0 && Object.keys(widths).length === 0 && naturalWidth > viewportWidth ? viewportWidth / naturalWidth : 1;
-  const widthOf = useCallback((c: DataTableColumn<Row>) => (fitScale < 1 ? Math.max(!c.group ? FIT_MIN_WIDTH : openGroups[c.group] ? OPEN_GROUP_MIN_WIDTH : GROUP_MIN_WIDTH, Math.floor(baseWidthOf(c) * fitScale)) : baseWidthOf(c)), [fitScale, baseWidthOf, openGroups]);
+  const widthOf = useCallback((c: DataTableColumn<Row>) => (fitScale < 1 ? Math.max(!c.group ? FIT_MIN_WIDTH : openGroups[c.group] !== false ? OPEN_GROUP_MIN_WIDTH : GROUP_MIN_WIDTH, Math.floor(baseWidthOf(c) * fitScale)) : baseWidthOf(c)), [fitScale, baseWidthOf, openGroups]);
 
   // The rows scroll inside the table and the page itself does not (user, 14-Dec-26): the table fills the rest of the page, down to
   // where the window ends less what the page shows below it, short lists included; never under MIN_HEIGHT (user, 15-Dec-26).
@@ -705,7 +707,7 @@ export function DataTable<Row>({
                     onSort={handleSort}
                     onPick={handlePick}
                     onResize={handleResize}
-                    groupOpen={column.group && placed[i - 1]?.column.group !== column.group ? !!openGroups[column.group] : undefined}
+                    groupOpen={column.group && placed[i - 1]?.column.group !== column.group ? openGroups[column.group] !== false : undefined}
                     onToggleGroup={toggleGroup}
                     state={filters[column.id]}
                     rangeState={column.rangeOf ? filters[column.rangeOf.id] : undefined}
