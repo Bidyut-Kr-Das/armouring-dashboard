@@ -17,7 +17,7 @@ import type { Db } from "./sql.ts";
 export type Publish = (payload: WhatsAppNotification) => Promise<boolean>;
 export type Save = (actor: string, docket: string, field: "status" | "reverseAuction" | "lostStillScope", value: string) => Promise<{ success: boolean; error?: string }>;
 export interface Deps { db: Db; publish: Publish; save: Save; now?: Date }
-export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; first_sent_at: Date; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null; state: string };
+export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; first_sent_at: Date; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null; state: string; reply_text: string | null };
 
 const RESEND_MS = 20 * 60_000;
 const FIRST_HOUR = 10; // India time: nothing is sent to anyone before 10 am (user, 16-Dec-26)
@@ -209,7 +209,7 @@ export async function judgeReply(client: () => MessagesClient, reply: string, ct
 }
 
 /**
- * A reply to a waiting ask: recorded and judged. no_reply = still waiting (re-sends and escalation go on), nothing saved.
+ * A reply to a waiting ask: recorded and judged. no_reply ("ok", "will check") is an answer too: saved, next docket (user, 16-Dec-26).
  * update / issue = the status (and Reverse Auction, Lost / Still Scope when given) saved to the docket, the ask answered,
  * an issue told to the manager, and that person's next docket asked at once. `notify` opens the WhatsApp queue only when needed.
  */
@@ -228,8 +228,8 @@ export async function handleReply(
   const party = ((await d.db.query(`SELECT "partyName" AS party FROM "SmartsheetTender" WHERE "docketNumber" = $1`, [ask.docket])).rows[0]?.party as string | null) ?? null;
   const reply = msg.text.slice(0, MAX_TEXT);
   const v = await judgeReply(d.client, reply, { docket: ask.docket, party });
-  if (v.verdict === "no_reply") {
-    // "ok": read, but the answer already held (reply_text, verdict) stays: a parked docket comes back by it.
+  if (v.verdict === "no_reply" && ask.state !== "waiting" && ask.reply_text) {
+    // An "ok" / "thanks" after the real answer does not replace that answer in Status.
     await d.db.query(`UPDATE enquiry_followup SET reply_at = $2, reply_message_id = $3 WHERE id = $1`, [ask.id, msg.at ?? now, msg.messageId]);
     return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note };
   }

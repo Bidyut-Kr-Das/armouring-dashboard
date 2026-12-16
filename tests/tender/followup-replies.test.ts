@@ -156,3 +156,22 @@ it("no reply is missed: a late answer goes to the docket it quotes, the current 
   await readReplies(d, queue([rec("m2", "919830600932@s.whatsapp.net", "Quoted", "2026-12-16T05:46:00Z")])); // no quote: the waiting one
   expect(saved[1]).toBe("ENQ-2-25-26: Quoted");
 });
+
+it("'ok' / 'will check' is a reply: saved to Status and the docket is answered; after a real answer it does not replace it (user, 16-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at) VALUES ('a1', 'ASMITA', '919830600932', 'ENQ-1-25-26', $1, $1)`, [new Date("2026-12-16T05:00:00Z")]);
+  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "no_reply", status: null, reverseAuction: null, lostStillScope: null, note: "acknowledged" } }) } })) as unknown as () => MessagesClient;
+  const saved: string[] = [];
+  let next = 0;
+  const d = { db, client, now: new Date("2026-12-16T05:50:00Z"), notify: async <T,>() => (next++, {} as T), save: async (_a: string, docket: string, f: string, value: string) => (saved.push(`${docket} ${f}=${value}`), { success: true }) };
+  await readReplies(d, queue([rec("m1", "919830600932@s.whatsapp.net", "will check", "2026-12-16T05:10:00Z")]));
+  expect(saved).toEqual(["ENQ-1-25-26 status=will check"]);
+  expect(next).toBe(1); // the next docket goes at once
+  expect((await db.query(`SELECT state FROM enquiry_followup`)).rows).toEqual([{ state: "answered" }]);
+  const thanks = rec("m2", "919830600932@s.whatsapp.net", "thanks", "2026-12-16T05:12:00Z");
+  Object.assign(thanks.data, { contextInfo: { quotedMessage: { conversation: "*Follow-up needed: ENQ-1-25-26 (Purchase)*" } } });
+  await readReplies(d, queue([thanks]));
+  expect(saved).toHaveLength(1);
+});
