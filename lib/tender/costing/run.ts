@@ -403,7 +403,7 @@ async function planDocketFreight(db: Db, items: Record<string, unknown>[], typed
  * Export lines of a docket (country other than India): drum geometry from STD DRUM MAP / STD DRUM COST, outer lagging, gross drum
  * weight (cable kg/km x length + lagging wood) and one mixed-loading container plan for the docket (one lot: no lot column yet).
  */
-async function planDocketExport(db: Db, items: Record<string, any>[], typed: Map<string, TypedInputs>) {
+async function planDocketExport(db: Db, items: Record<string, unknown>[], typed: Map<string, TypedInputs>) {
   const out = new Map<string, { drumPerKm: number | null; drumNote: string; fobPerKm: number; warnings: string[] }>();
   const lines: ExportLine[] = [];
   for (const it of items.filter(i => isExport(i.country))) {
