@@ -9,6 +9,7 @@ import { roleDef } from "@/lib/access/roles";
 import { db } from "@/lib/db";
 
 export const metadata = { title: "No access" };
+export const instant = false;
 
 /** Where proxy.ts sends a reader without the page (or, with ?change=1, without the right to change it). Says who to ask. */
 export default async function NotAuthorized({ searchParams }: PageProps<"/not-authorized">) {
