@@ -247,6 +247,7 @@ export const TENDER_TABLES = {
              -- laser-tender app/page.tsx:37,775-781: Allocated To may hold several names ("A, B"); its filter offers and matches each name
              ARRAY(SELECT btrim(x) FROM unnest(string_to_array(coalesce(t."allocatedTo", ''), ',')) x WHERE btrim(x) <> '') AS "allocatedToArr", ${edited("emailId", "enquiry_from_email")} AS "emailId",
              ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNo",
+             array_to_string(pc.phones, ', ') AS "partyPhones", coalesce(pc.phones, '{}') AS "partyPhonesArr",
              t."reverseAuctionApplicable" AS "reverseAuction", t."cvaValue" AS "cvaValue", nullif(btrim(e.enquiry_category), '') AS "tenderPurchase",
              -- a type the app filled or a person picked here (lib/tender/enquiry-type.ts), not Smartsheet's: it can be changed on the list
              e.field_source->'enquiry_category'->>'source' AS "typeSource",
@@ -293,6 +294,7 @@ export const TENDER_TABLES = {
              cc.summary AS "costingDiff",
              ${Prisma.raw(GAP_WORD)} AS "costingGap"
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
+      LEFT JOIN ${Prisma.raw(PARTY_PHONES)} pc ON pc.key = ${Prisma.raw(UTIL_KEY("e.party_name"))} AND pc.key <> ''
       LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
       -- each read once and joined: looked up per docket, their filters took 30 to 60 s (user, 16-Dec-26)
       LEFT JOIN (SELECT DISTINCT ON (upper(btrim(u.data->>'ENQ Docket No'))) upper(btrim(u.data->>'ENQ Docket No')) AS docket, btrim(u.data->>'Upload Costing Sheet') AS link, u.data->>'Timestamp' AS at
@@ -335,6 +337,8 @@ export const TENDER_TABLES = {
       // beside the docket (user, 16-Dec-26)
       text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
       text("contactNo", "Contact No", { editText: true }),
+      // the party's contacts saved in WhatsApp, beside the enquiry's own number (user, 16-Dec-26); not editable here: they come from the sheet
+      text("partyPhones", "Party phone numbers", { format: "phone", array: true, width: 300 }),
       { key: "enquiryDate", label: "Enquiry Date", kind: "day", hidden: true }, { key: "enquiryDateShort", label: "Enquiry date", kind: "text", hidden: true }, { key: "quotationDateShort", label: "Quotation date", kind: "text", hidden: true },
       text("partyName", "Party Name", { copy: true }),
       text("stage", "Stage", { tones: { Quoted: "good", "Costed, not quoted": "accent", "Not costed": "warning" } }),
@@ -715,10 +719,8 @@ export const TENDER_TABLES = {
       SELECT e.quotation_no AS "quotationNo", ${ymd("e.quotation_date")} AS "quotationDate", e.docket_no AS "docket", e.party_name AS "party", e.utility,
              e.account_holder AS "accountHolder", coalesce(f.fit, 'Capacity not recorded') AS "fit", f.schedule AS "fitSchedule",
              nullif(btrim(e.enquiry_category), '') AS "enquiryType", ${ymd("e.enquiry_date")} AS "enquiryDate",
-             concat_ws(' · ', to_char(e.quotation_date, 'DD Mon YYYY'), e.docket_no) AS "quoteNote",
-             array_to_string(pc.phones, ', ') AS "phone", coalesce(pc.phones, '{}') AS "phoneArr"
+             concat_ws(' · ', to_char(e.quotation_date, 'DD Mon YYYY'), e.docket_no) AS "quoteNote"
       FROM enquiry e LEFT JOIN (${Prisma.raw(docketFitSql("(now() AT TIME ZONE 'Asia/Kolkata')::date"))}) f ON f.docket_no = e.docket_no
-      LEFT JOIN ${Prisma.raw(PARTY_PHONES)} pc ON pc.key = ${Prisma.raw(UTIL_KEY("e.party_name"))} AND pc.key <> ''
       WHERE e.deleted_at IS NULL AND coalesce(btrim(e.quotation_no), '') <> '') t`,
     // Company interest (Puja, 15-Dec-26): the same colour as the item-schedule tiles, for the docket's best-fitting schedule.
     // Quotation no., its date and the docket in one column (Puja, 15-Dec-26); the date's From / To sits in that column's filter.
@@ -726,7 +728,7 @@ export const TENDER_TABLES = {
       { key: "quoteNote", label: "Quotation date and docket", kind: "text", hidden: true },
       { ...dayCol("quotationDate", "Quotation date"), hidden: true }, { ...text("docket", "Docket", { copy: true }), hidden: true },
       text("enquiryType", "Enquiry type"), dayCol("enquiryDate", "Enquiry date"), text("party", "Party", { copy: true }),
-      text("phone", "Phone number", { format: "phone", array: true, width: 300 }), text("utility", "Utility"), text("accountHolder", "Account holder"),
+      text("utility", "Utility"), text("accountHolder", "Account holder"),
       text("fit", "Company interest", { tones: FIT_TONES, note: "fitSchedule" }), { key: "fitSchedule", label: "Schedule (interest)", kind: "text", hidden: true }],
     defaultOrder: Prisma.sql`"quotationDate" DESC NULLS LAST`,
     defaultSort: { key: "quotationDate", dir: "desc" },

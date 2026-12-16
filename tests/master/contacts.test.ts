@@ -97,30 +97,26 @@ describe("master_contact", () => {
   });
 });
 
-describe("Quotation history: the party's phone numbers", () => {
-  it("lists the contacts of the same party as Name: number, without the Verify ones, one row per quotation", async () => {
+describe("Enquiries: the party's phone numbers", () => {
+  it("lists the contacts of the same party as Name: number, without the Verify ones, one row per enquiry, and leaves Contact No as it is", async () => {
     const pg = new PGlite();
     await pg.exec(schemaSql());
-    await pg.exec(MIGRATION);
-    // the plant tables the company-interest column reads
-    await pg.exec(`CREATE TABLE machine_speeds (machine_code text PRIMARY KEY, stage text, km_per_day float8 NOT NULL);
-      CREATE TABLE kgp_orders (prod_order text PRIMARY KEY, cable text, finish_bal_km float8, on_hold boolean NOT NULL DEFAULT false);
-      INSERT INTO enquiry (docket_no, party_name, quotation_no, quotation_date, master) VALUES
-        ('ENQ-1', 'ALPHA & SONS PVT. LTD.', 'Q1', '2026-12-04', 'smartsheet'), ('ENQ-2', 'Alpha & Sons Limited', 'Q2', '2026-12-03', 'smartsheet'),
-        ('ENQ-3', 'Beta Works', 'Q3', '2026-12-02', 'smartsheet'), ('ENQ-4', 'Pvt. Ltd.', 'Q4', '2026-12-01', 'smartsheet');
+    await pg.exec(`INSERT INTO enquiry (docket_no, party_name, enquiry_contact_no, enquiry_date, master) VALUES
+        ('ENQ-1', 'ALPHA & SONS PVT. LTD.', '90000 00009', '2026-12-04', 'smartsheet'), ('ENQ-2', 'Alpha & Sons Limited', NULL, '2026-12-03', 'smartsheet'),
+        ('ENQ-3', 'Beta Works', NULL, '2026-12-02', 'smartsheet'), ('ENQ-4', 'Pvt. Ltd.', NULL, '2026-12-01', 'smartsheet');
       INSERT INTO master_contact (whatsapp_no, party_company, contact_name, relation, match_status) VALUES
         ('919000000001', 'Alpha & Sons', 'A One, Head: 2/3', 'LASER', 'Confirmed'), ('919000000002', 'Alpha & Sons Ltd', 'B Two', 'GMD', NULL),
         ('919000000003', 'Alpha & Sons', 'C Three', 'LASER', 'Verify'), ('919000000004', 'Beta Works', 'D Four', 'LASER', 'Verify'),
         ('919000000005', NULL, 'E Five', 'OTHER', NULL), ('919000000006', 'Limited', 'F Six', 'OTHER', NULL);`);
-    const def = TENDER_TABLES["tq-quotations"];
+    const def = TENDER_TABLES["tq-enquiries"];
     const client = { $queryRaw: <T>(q: Prisma.Sql) => pg.query(q.text, q.values as unknown[]).then((r) => r.rows as T) };
     const env = { client, since: new Date(0) } as Parameters<typeof fetchRows>[2];
     const start = defaultParams(def, "FLOW", "");
     const alpha = "A One Head 2 3: +919000000001, B Two: +919000000002";
     const { rows, total } = await fetchRows(def, start, env);
     expect(total).toBe(4);
-    expect(rows.map((r) => [r.docket, r.phone])).toEqual([["ENQ-1", alpha], ["ENQ-2", alpha], ["ENQ-3", null], ["ENQ-4", null]]);
-    expect((await fetchRows(def, { ...start, text: { phone: "0000002" } }, env)).rows.map((r) => r.docket)).toEqual(["ENQ-1", "ENQ-2"]);
-    expect((await fetchFacet(def, "phone", start, "", 0, env)).options).toEqual([{ value: "", count: 2 }, { value: "A One Head 2 3: +919000000001", count: 2 }, { value: "B Two: +919000000002", count: 2 }]);
+    expect(rows.map((r) => [r.docketNumber, r.contactNo, r.partyPhones])).toEqual([["ENQ-1", "90000 00009", alpha], ["ENQ-2", null, alpha], ["ENQ-3", null, null], ["ENQ-4", null, null]]);
+    expect((await fetchRows(def, { ...start, text: { partyPhones: "0000002" } }, env)).rows.map((r) => r.docketNumber)).toEqual(["ENQ-1", "ENQ-2"]);
+    expect((await fetchFacet(def, "partyPhones", start, "", 0, env)).options).toEqual([{ value: "", count: 2 }, { value: "A One Head 2 3: +919000000001", count: 2 }, { value: "B Two: +919000000002", count: 2 }]);
   }, 60_000);
 });
