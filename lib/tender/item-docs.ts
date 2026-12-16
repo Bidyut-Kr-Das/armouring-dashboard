@@ -65,7 +65,7 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
     else {
       const pick = chooseDrum(await drumMasters(db), a.od, lengthM, { fixed, standard: std?.drum ? String(std.drum).trim() : undefined });
       if (!pick.fit) { status = 'FAILED'; note = `drum drawing not made: ${pick.note}`; }
-      else { note = `drum drawing: ${pick.note}`; content = drumSvg(pick.fit, { docket: line.docket_no, item: name, od: a.od, lengthM, note: pick.note, date: new Date().toISOString().slice(0, 10) }); }
+      else { note = `drum drawing: ${pick.note}`; content = drumSvg(pick.fit, { docket: line.docket_no, item: name, od: a.od, lengthM, note: pick.note, date: new Date().toISOString().slice(0, 10), steel: /steel/i.test(`${fixed ?? ''} ${pick.fit.code} ${pick.fit.size}`) || /^SD/i.test(pick.fit.code) }); }
     }
     const id = (await db.query(
       `INSERT INTO item_document (item_id, docket_no, kind, status, note, requested_by, content, file_name) VALUES ($1::bigint,$2,'DD',$3,$4,$5,$6,$7) RETURNING id::text`,

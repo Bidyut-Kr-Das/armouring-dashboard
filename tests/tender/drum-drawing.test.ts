@@ -17,6 +17,7 @@ describe("drum drawing (Puja, 16-Dec-26; DRUM_CAPACITY_STANDARD 14-Dec-26)", () 
     expect(fixed.fit?.holds).toBe(false);
     expect(fixed.note).toMatch(/reconsider the length per drum/);
     const svg = drumSvg(chooseDrum(masters, 40, 500, {}).fit!, { docket: "ENQ-1", item: "x", od: 40, lengthM: 500, note: "n", date: "2026-12-16" });
-    expect(svg).toContain("DRUM DRAWING");
+    expect(svg).toContain("GENERAL ARRANGEMENT (GA) DRAWING OF DRUM");
+    expect(svg).not.toMatch(/(sal|teak|pine|hard ?wood|soft ?wood|plywood)/i);
   });
 });
