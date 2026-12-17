@@ -2,6 +2,7 @@
 
 import { auth } from "@/auth";
 import { changed } from "@/lib/cached";
+import { allocateTenders } from "@/lib/tender/allocation";
 import { db } from "@/lib/db";
 import { mayWriteEnquiry, NO_ENQUIRY_WRITE } from "./_access";
 import { prismaDb, type Db } from "@/lib/tender/sql";
@@ -55,7 +56,11 @@ export async function newEnquiryFormAction() {
 
 // laser-tender actions/enquiryWrite.ts:36-50
 export async function createEnquiryAction(values: Values) {
-  return write((d, actor) => createEnquiry(d, values, actor));
+  return write(async (d, actor) => {
+    const made = await createEnquiry(d, values, actor);
+    await allocateTenders(db, "allocation rule").catch((e) => console.error("[Allocation]", e)); // allocated as it comes (Puja, 17-Dec-26); else the 5-minute job does it
+    return made;
+  });
 }
 export async function updateEnquiryAction(docketNo: string, values: Values) {
   return write((d, actor) => updateEnquiry(d, String(docketNo), values, actor));

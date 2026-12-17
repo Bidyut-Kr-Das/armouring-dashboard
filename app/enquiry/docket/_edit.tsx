@@ -1,13 +1,12 @@
 "use client";
 
 // laser-tender components/TenderDetailSheet.tsx:156-276 "Editable Fields" (same autosave: blur / Enter, Escape restores)
-// and app/page.tsx:476-510 "Allocate tender".
 import { useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/panel";
 import { Field, Input, Select } from "@/components/ui/field";
 import { EditPencil } from "@/components/table/ui";
-import { allocateTendersAction, editEnquiry, refreshEnquiriesAction } from "./actions";
+import { editEnquiry, refreshEnquiriesAction } from "./actions";
 
 export type Editable = {
   docketNumber: string;
@@ -181,33 +180,6 @@ export function RefreshButton() {
         }
       >
         {pending ? "Refreshing…" : "Refresh data"}
-      </Button>
-    </span>
-  );
-}
-
-/** laser-tender app/page.tsx:476-510: round-robin allocation of the unallocated dockets, then a summary per category. */
-export function AllocateButton() {
-  const [pending, start] = useTransition();
-  const [msg, setMsg] = useState<string | null>(null);
-  return (
-    <span className="flex items-center gap-2">
-      {msg && <span className="max-w-md text-label text-ink-2">{msg}</span>}
-      <Button
-        variant="primary"
-        loading={pending}
-        onClick={() =>
-          start(async () => {
-            const r = await allocateTendersAction();
-            if (!r.success) return setMsg(r.error ?? "Failed to allocate tenders.");
-            const summary = Object.entries(r.allocationSummary ?? {})
-              .map(([category, { total: _total, skipped, ...people }]) => `${category}: ${Object.entries(people).map(([n, c]) => `${n} ${c}`).join(", ")}${skipped ? ` (${skipped} skipped)` : ""}`)
-              .join(" · ");
-            setMsg(`Allocated ${r.updatedCount ?? 0} tenders. ${summary}`);
-          })
-        }
-      >
-        Allocate tender
       </Button>
     </span>
   );

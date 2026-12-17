@@ -1,11 +1,10 @@
 "use server";
 
-// laser-tender actions/tenders.ts:38-262 (allocateTenders and the update* actions): same calls, our auth and audit actor.
+// laser-tender actions/tenders.ts:38-262 (the update* actions; enquiries are allocated by themselves, lib/tender/allocation.ts): same calls, our auth and audit actor.
 import { auth } from "@/auth";
 import { changed } from "@/lib/cached";
 import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
-import { allocateTenders, type TenderAllocationPlan } from "@/lib/tender/allocation";
 import { batchUpdateAllocatedTo, isEditField, updateAllocatedTo, updateField, type EditResult } from "@/lib/tender/enquiry-edit";
 import { mayOpenDocket, NOT_YOURS } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
@@ -92,20 +91,6 @@ export async function refreshEnquiriesAction(): Promise<{ success: boolean; text
   } catch (err) {
     console.error("[SmartsheetRefresh] Error:", err);
     return { success: false, text: err instanceof Error ? err.message : "Failed to refresh from Smartsheet." };
-  }
-}
-
-/** laser-tender actions/tenders.ts:38-56 "Allocate tender". */
-export async function allocateTendersAction(): Promise<{ success: boolean; error?: string; updatedCount?: number; allocationSummary?: TenderAllocationPlan["byCategory"] }> {
-  const actor = await editor();
-  if (!actor) return DENIED;
-  try {
-    const result = await allocateTenders(db, actor);
-    changed();
-    return { success: true, updatedCount: result.totalUpdated, allocationSummary: result.byCategory };
-  } catch (err) {
-    console.error("[TenderAllocation] Error:", err);
-    return { success: false, error: err instanceof Error ? err.message : "Failed to allocate tenders." };
   }
 }
 

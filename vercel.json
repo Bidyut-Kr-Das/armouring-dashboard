@@ -15,6 +15,10 @@
     {
       "path": "/api/jobs/maker-supplies",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/jobs/allocate-enquiries",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

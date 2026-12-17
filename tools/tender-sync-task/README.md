@@ -17,6 +17,6 @@ cut-over add `-Whole` to the task's arguments. The enquiry-mail check and the pr
 for the same reason: laser-tender's scheduler still runs both.
 
 The `laser` step (`npm run sync:tender -- laser`, needs `TENDER_DATABASE_URL`) brings what laser-tender's own database holds and
-no source sheet does: the Status, Allocated To and other fields people edit there, the assignees' phone numbers, costing
+no source sheet does: the Status, Allocated To (only where it is empty here: the app allocates by its own rule every 5 minutes, `lib/tender/allocation.ts`) and other fields people edit there, the assignees' phone numbers, costing
 results, and its ERP logistics copy with the day's history. It adds and updates, never truncates. It stops by itself once
 settings `tender_copy_disabled` is set at the cut-over.

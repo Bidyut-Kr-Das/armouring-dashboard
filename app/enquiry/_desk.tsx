@@ -27,7 +27,7 @@ import { requireFlowUser } from "../flow/_auth";
 import { FlowFrame } from "../flow/_frame";
 import { can } from "@/lib/access/roles";
 import { COSTING_COLUMNS } from "@/lib/access/own-dockets";
-import { AllocateButton, JobButton, RefreshButton } from "./docket/_edit";
+import { JobButton, RefreshButton } from "./docket/_edit";
 import { compareCostingsAction, costPendingAction } from "./docket/actions";
 import { db } from "@/lib/db";
 import { readPageSummaries, summaryKey } from "@/lib/tender/page-summary";
@@ -66,7 +66,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   const ownDef = user.own ? ownTable(TABLES[page.table as TableName], user.own) : undefined;
   if (ownDef === null) notFound();
   if (page.roles && !page.roles.includes(user.role ?? "")) notFound(); // e.g. Asset: the roles that may view everything
-  // The enquiry list (laser-tender home): the docket number opens its details in a side window; "Refresh data" and "Allocate tender" for those who may edit enquiries.
+  // The enquiry list (laser-tender home): the docket number opens its details in a side window; "Refresh data" for those who may edit enquiries.
   const enquiries = page.table === "tq-enquiries";
   const mayEdit = enquiries && (can(user, "edit.enquiry") || can(user, "edit.tender"));
   // The editable cells of the list: also the "user" role (Puja, 15-Dec-26); viewer stays read only.
@@ -99,7 +99,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
         title={page.label}
         subtitle={<>{(await readPageSummaries(db))[summaryKey(page)] ?? page.summary}{stage === "logistics" && <LogisticsInfo />}</>}
         updated={(await deskFreshness(db, page.table)) || undefined}
-        actions={enquiries || mayEdit || mayWrite ? <>{enquiries && !user.own && <Link href="/enquiry/schedules" className="press inline-flex h-8 items-center rounded-lg bg-surface px-3 text-md font-medium text-ink edge hover:bg-hover">Purchase by item schedule</Link>}{mayWrite && <NewEnquiry />}{mayEdit && <><RefreshButton /><AllocateButton /><JobButton label="Cost pending" busy="Costing…" run={costPendingAction} /><JobButton label="Compare costings" busy="Comparing…" run={compareCostingsAction} /></>}</> : undefined}
+        actions={enquiries || mayEdit || mayWrite ? <>{enquiries && !user.own && <Link href="/enquiry/schedules" className="press inline-flex h-8 items-center rounded-lg bg-surface px-3 text-md font-medium text-ink edge hover:bg-hover">Purchase by item schedule</Link>}{mayWrite && <NewEnquiry />}{mayEdit && <><RefreshButton /><JobButton label="Cost pending" busy="Costing…" run={costPendingAction} /><JobButton label="Compare costings" busy="Comparing…" run={compareCostingsAction} /></>}</> : undefined}
       >
         {page.table === "tq-quotations" && <div className="mb-3"><DateBar path={`/${stage}/${slug}`} sp={sp} /></div>}
         {stage === "logistics" ? <LogisticsGate>{table}</LogisticsGate> : table}
