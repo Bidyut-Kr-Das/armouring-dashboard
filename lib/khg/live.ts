@@ -13,6 +13,8 @@ export const KHG_SHEETS = {
   CAGES: "1gdGL6EyRxwMEH_vsffEFro1eByzE4yZP82EWYyXzI34",
   LINTUCIV: "1TWv282SHUIrbRtLKLhG3CMEzEt14qGH4bKHFCWTU2lI",
   LINTUBOQ: "1chnAnSd2vqUUJlolHmkQkEu3INlDRmTPrXd6pNu1T2Q",
+  /** Project Purchase Execution Tracking – Power BI Data: read only, its ERP purchase parties mark a found vendor as existing (MD 17-Dec-26). */
+  PURCHASE: "1tufqtvLbTRmdfyHYRLBuZwp6Lb-Hst_iFlsMwRnwTRQ",
 } as const;
 export type KhgSheet = keyof typeof KHG_SHEETS;
 

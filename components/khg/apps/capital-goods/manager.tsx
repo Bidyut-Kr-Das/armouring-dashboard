@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Globe, ClipboardCopy, Compass, FilePlus2, Hand, MessageSquareReply, UserPlus } from "lucide-react";
 import { SITES, VENDOR_TABS } from "@/lib/khg/apps/capital-goods";
-import { MATCH, RESULT_RUN, byOf, isPrompt, missedOf, needsMd, plain, runsOf, waitingOf, type MgrData, type Match, type Run } from "@/lib/khg/apps/purchase-manager";
+import { MATCH, RESULT_RUN, byOf, searchVendorRows, isPrompt, missedOf, needsMd, plain, runsOf, waitingOf, type MgrData, type Match, type Run } from "@/lib/khg/apps/purchase-manager";
 import { searchQueue } from "@/lib/khg/search-plan";
 import type { WriteResult } from "@/lib/khg/write";
 import { offTitle, useKhgPerms } from "../perms";
@@ -251,7 +251,7 @@ function NewReqForm({ have }: { have: readonly string[] }) {
   );
 }
 
-export function Manager({ mgr }: { mgr: MgrData }) {
+export function Manager({ mgr, newVendorsTable }: { mgr: MgrData; newVendorsTable: ReactNode }) {
   const [sel, setSel] = useState<Sec>("wait");
   const [asel, setAsel] = useState<Match | "">("");
   const waiting = waitingOf(mgr.runs);
@@ -265,7 +265,7 @@ export function Manager({ mgr }: { mgr: MgrData }) {
     ["wait", <Hand key="i" aria-hidden size={18} />, "Waiting for your Yes", waiting.length, "#ff4f00"],
     ["miss", <AlertTriangle key="i" aria-hidden size={18} />, "Missed + misses log", missed.length, "#b3261e"],
     ["results", <Globe key="i" aria-hidden size={18} />, "Vendor search results", results.length, "#7c3aed"],
-    ["newv", <UserPlus key="i" aria-hidden size={18} />, "New vendors added", mgr.newVendors.reduce((a, d) => a + d.tabs.reduce((b, t) => b + t.rows.length, 0), 0), "#1f8a4c"],
+    ["newv", <UserPlus key="i" aria-hidden size={18} />, "New vendors", mgr.newVendors.reduce((a, d) => a + d.tabs.reduce((b, t) => b + t.rows.length, 0), 0) + searchVendorRows(mgr.runs, new Map()).length, "#1f8a4c"],
     ["nr", <FilePlus2 key="i" aria-hidden size={18} />, "New requirement", null, "#0e7490"],
     ["ans", <MessageSquareReply key="i" aria-hidden size={18} />, "Questions answered", mgr.ours.length, "#64748b"],
     ["runs", <Compass key="i" aria-hidden size={18} />, "What the manager did (runs)", runs.length, "#455a64"],
@@ -384,65 +384,14 @@ export function Manager({ mgr }: { mgr: MgrData }) {
         </div>
       )}
 
-      {sel === "newv" &&
-        (mgr.newVendors.length ? (
-          <More
-            items={mgr.newVendors}
-            render={(d, i) => {
-              const tot = d.tabs.reduce((a, t) => a + t.rows.length, 0);
-              return (
-                <details key={d.day} className="pdef" style={{ marginBottom: 12, borderLeft: "5px solid #1f8a4c" }} open={i === 0}>
-                  <summary>
-                    <b>
-                      New vendors added {d.day}: {tot}
-                    </b>{" "}
-                    <span className="m">{d.tabs.map((t) => `${t.tab} ${t.rows.length}`).join(" · ")}</span>
-                  </summary>
-                  {d.tabs.map((t) => {
-                    const cc: Record<string, number> = {};
-                    t.rows.forEach((x) => (cc[x.cn] = (cc[x.cn] || 0) + 1));
-                    return (
-                      <div key={t.tab}>
-                        <p className="dh" style={{ margin: "10px 0 4px", fontWeight: 700 }}>
-                          {t.tab} · {t.rows.length}{" "}
-                          <span className="m">
-                            ({Object.entries(cc)
-                              .map(([c, n]) => `${c} ${n}`)
-                              .join(" · ")}
-                            )
-                          </span>
-                        </p>
-                        <ul style={{ paddingLeft: 18, margin: "4px 0" }}>
-                          <More
-                            items={t.rows}
-                            render={(x, j) => (
-                              <li key={j} style={{ marginBottom: 6 }}>
-                                <b>{x.n}</b>{" "}
-                                <span className="m">
-                                  {x.cn}
-                                  {x.loc ? ` · ${x.loc}` : ""}
-                                  {x.by ? ` · added by ${x.by}` : ""}
-                                </span>
-                                {x.m && (
-                                  <>
-                                    <br />
-                                    <span className="m">{x.m.slice(0, 110)}</span>
-                                  </>
-                                )}
-                              </li>
-                            )}
-                          />
-                        </ul>
-                      </div>
-                    );
-                  })}
-                </details>
-              );
-            }}
-          />
-        ) : (
-          <p className="empty">No vendor rows with an “Added on” date in the last 14 days.</p>
-        ))}
+      {sel === "newv" && (
+        <div>
+          <p className="m" style={{ margin: "0 0 8px" }}>
+            Every vendor the backend search found, and every vendor entered in a vendor tab in the last 14 days, in one table. Filter by Category, Country or MD decision from each column&apos;s filter. For a vendor the search found, pick Use or Don&apos;t use. Your pick is saved in the sheet (tab App – Search Vendor Decisions); only the vendors you mark Use go forward.
+          </p>
+          {newVendorsTable}
+        </div>
+      )}
 
       {sel === "nr" && (
         <div className="pdef">

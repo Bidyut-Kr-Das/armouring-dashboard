@@ -27,7 +27,7 @@ const NAV: [View, string][] = [
  * Compare offers, Purchase manager), the vendor sheet and the bottom nav. All state is the view; the
  * controls that write call the server actions of actions-*.ts.
  */
-export function CapitalApp({ data, compareTable }: { data: CapData; compareTable: ReactNode }) {
+export function CapitalApp({ data, compareTable, newVendorsTable }: { data: CapData; compareTable: ReactNode; newVendorsTable: ReactNode }) {
   const [view, setView] = useState<View>("home");
   const [hfil, setHfil] = useState("");
   const [vf, setVf] = useState<VendorFilter>({ q: "", fr: "", fs: "" });
@@ -163,7 +163,7 @@ export function CapitalApp({ data, compareTable }: { data: CapData; compareTable
         {view === "manager" && (
           <section>
             {back}
-            <Manager mgr={data.mgr} />
+            <Manager mgr={data.mgr} newVendorsTable={newVendorsTable} />
           </section>
         )}
 

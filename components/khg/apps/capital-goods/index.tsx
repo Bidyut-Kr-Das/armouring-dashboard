@@ -1,9 +1,10 @@
 import { connection } from "next/server";
-import { ServerTable } from "@/components/table/server-table";
+import { ServerTable, tableProps } from "@/components/table/server-table";
 import { KhgPermsProvider } from "../perms";
 import { khgPerms } from "@/lib/khg/guard";
 import { CapitalApp } from "./app";
 import { loadCapitalGoods } from "./load";
+import { NewVendorsTable } from "./new-vendors-table";
 import "./style.css";
 
 // Capital goods purchase (Cable mfg unit new): the claude.ai app of the same name, inside the dashboard in the dashboard's
@@ -13,13 +14,18 @@ import "./style.css";
 
 export default async function App() {
   await connection(); // live sheet data: read at request time, never prerendered
-  const [data, perms] = await Promise.all([loadCapitalGoods(), khgPerms()]);
+  const [data, perms, newVendors] = await Promise.all([loadCapitalGoods(), khgPerms(), tableProps({ name: "khg-new-vendors", machineCode: "KGP" })]);
   return (
     <KhgPermsProvider value={perms}>
       <div className="khg-capital">
         {/* Compare offers is a data table: the one shared table (CLAUDE.md), left out of the app's own CSS (.kc-table). */}
         <CapitalApp
           data={data}
+          newVendorsTable={
+            <div className="kc-table">
+              <NewVendorsTable table={newVendors} />
+            </div>
+          }
           compareTable={
             <div className="kc-table">
               <ServerTable name="khg-compare" machineCode="KGP" />

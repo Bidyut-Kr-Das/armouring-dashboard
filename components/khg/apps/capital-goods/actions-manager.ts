@@ -5,10 +5,10 @@
 // fresh read where the plan needs one, then the write-set of lib/khg/links-manager.ts – all of it or nothing. Nothing
 // here sends a mail or a WhatsApp: the manager acts on these cells at its next run (9:30 AM / 3 PM IST).
 import { z } from "zod";
-import { MGR_TABS, MH } from "@/lib/khg/apps/purchase-manager";
+import { DECISIONS, MGR_TABS, MH } from "@/lib/khg/apps/purchase-manager";
 import { col } from "@/lib/khg/apps/capital-goods";
 import { khgWrite } from "@/lib/khg/guard";
-import { cardStatus, mdAnswer, newRequirement } from "@/lib/khg/links-manager";
+import { cardStatus, mdAnswer, newRequirement, vendorDecision } from "@/lib/khg/links-manager";
 import { records, tabOf } from "@/lib/khg/live";
 import { clearLive, liveTabs } from "@/lib/khg/live-read";
 import type { WriteResult } from "@/lib/khg/write";
@@ -68,6 +68,26 @@ export async function setCardStatus(raw: CardStatusInput): Promise<WriteResult> 
       const hit = rows.filter((r) => col(r, MH.closed.card).trim() === p.data.card.trim());
       if (hit.length > 1) return `${MGR_TABS.closed}: ${p.data.card} is there more than once.`;
       return cardStatus({ card: p.data.card, close: p.data.close, shown: p.data.shown, have: hit.length > 0, user: email, now: new Date() });
+    },
+  });
+}
+
+const pickIn = z.object({ actionId, company: text(300).min(1), search: text(1000).min(1), decision: z.enum(DECISIONS), shown: text(100) });
+export type VendorDecisionInput = z.infer<typeof pickIn>;
+/** Use / Don't use on a vendor found by the auto search → its row of 'App – Search Vendor Decisions'. */
+export async function setVendorDecision(raw: VendorDecisionInput): Promise<WriteResult> {
+  const p = pickIn.safeParse(raw);
+  if (!p.success) return bad;
+  return khgWrite({
+    actionId: p.data.actionId,
+    mdOnly: true,
+    ops: async () => {
+      const rows = await freshTab(MGR_TABS.pick);
+      if (typeof rows === "string") return rows;
+      const same = (r: Record<string, string>) => col(r, MH.pick.company).trim().toLowerCase() === p.data.company.trim().toLowerCase() && col(r, MH.pick.search).trim() === p.data.search.trim();
+      const hit = rows.filter(same);
+      if (hit.length > 1) return `${MGR_TABS.pick}: ${p.data.company} is there more than once for this search.`;
+      return vendorDecision({ ...p.data, company: hit[0] ? col(hit[0], MH.pick.company) : p.data.company, have: hit.length > 0, now: new Date() });
     },
   });
 }

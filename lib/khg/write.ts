@@ -10,7 +10,7 @@ import { KHG_SHEETS, type KhgSheet } from "./live.ts";
 
 /** The tabs the apps may write (docs/khg-sheet-map.md names, en dash kept). Anything else is refused. */
 export const WRITE_TABS: Record<KhgSheet, readonly string[]> = {
-  CAPGOODS: ["App – RFQ Vendors", "App – Pending Items", "App – MD Checklist", "App – Requirement Site", "App – Alerts", "App – Change Log", "App – Manager Runs", "App – New Requirements", "App – Closed Cards"],
+  CAPGOODS: ["App – RFQ Vendors", "App – Pending Items", "App – MD Checklist", "App – Requirement Site", "App – Alerts", "App – Change Log", "App – Manager Runs", "App – New Requirements", "App – Closed Cards", "App – Search Vendor Decisions"],
   CALLLIST: ["Call Log", "Control"],
   MASTER: ["Tracker", "Meeting Updates"],
   CCVBLDG: [],
@@ -20,6 +20,7 @@ export const WRITE_TABS: Record<KhgSheet, readonly string[]> = {
   CAGES: ["Cage Work"],
   LINTUCIV: [],
   LINTUBOQ: [],
+  PURCHASE: [],
 };
 export const LOG = { sheet: "CAPGOODS", tab: "App – Change Log" } as const;
 export const LOG_HEAD = ["Date & time", "Tab", "Key", "What changed", "Old", "New"] as const;

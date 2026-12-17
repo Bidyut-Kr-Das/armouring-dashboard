@@ -12,6 +12,7 @@ import { HT_TABLES } from "./defs-ht.ts";
 import { DRUM_TABLES } from "./defs-drum.ts";
 import { CARD_ACCESS_TABLES } from "./defs-card-access.ts";
 import { KHG_TABLES } from "./defs-khg.ts";
+import { KHG_LIVE_TABLES } from "./defs-khg-live.ts";
 import { TENDER_TABLES } from "./defs-tender.ts";
 import { STANDARD_TABLES } from "./defs-standard.ts";
 import { COSTING_TABLES } from "./defs-costing.ts";
@@ -339,6 +340,7 @@ export const TABLES = {
   ...DRUM_TABLES,
   ...CARD_ACCESS_TABLES,
   ...KHG_TABLES,
+  ...KHG_LIVE_TABLES,
   ...TENDER_TABLES,
   ...STANDARD_TABLES,
   ...COSTING_TABLES,

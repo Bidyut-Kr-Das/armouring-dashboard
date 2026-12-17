@@ -186,3 +186,17 @@ tile of each RFQ / legend colour. Every value must equal the source; mismatches 
   answer is saved as a 'App – Manager Runs' row (run "Website AI search") and the prompt row is marked run. The app shows
   only "Vendor search results"; no prompt text or search button is on any page. No vendor tab is written by the job and
   nothing is sent to any vendor: the manager checks the sources and merges.
+
+## New vendors table and the MD's Use / Don't use (MD, 17-Dec-26)
+
+- Purchase manager, tile "New vendors": ONE shared table (`khg-new-vendors`, lib/tables/defs-khg-live.ts, rows from
+  lib/khg/new-vendors.ts). It holds every vendor the backend auto search found (read back from the result's Markdown
+  table in 'App – Manager Runs') and every vendor entered in a vendor tab in the last 14 days. Category is a column, not
+  a heading per tab. "Date of search / entry" is the day the search found it or the day it was entered.
+- The searches run only on the backend, for every card, whatever its status (MD 17-Dec-26: "the MD has no role in the
+  search"). The MD's only step: Use or Don't use on a found vendor, saved in CAPGOODS 'App – Search Vendor Decisions'
+  (Company + Search key; MD only; a stale value is refused). The manager takes only the "Use" vendors forward.
+- "Existing vendor?": a vendor whose name matches one of our ERP purchase parties in the PURCHASE sheet (Project
+  Purchase Execution Tracking – Power BI Data, tab "ONE PAGER - Party", read only) is marked "Existing vendor" with the
+  ERP party and code. Matching ignores case, punctuation, "M/s", "Pvt", "Ltd", "Limited", "India"; a partial match needs
+  at least two words and 8 letters. That tab is a Power BI snapshot (9-Dec-26) of project purchase parties only.

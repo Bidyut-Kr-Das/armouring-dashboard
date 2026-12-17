@@ -13,6 +13,7 @@ export const MGR_TABS = {
   misses: "App – Misses Log",
   closed: "App – Closed Cards",
   exp: "App – Expected Price",
+  pick: "App – Search Vendor Decisions",
 } as const;
 
 /** Headers of those tabs (as in the sheet). */
@@ -23,6 +24,7 @@ export const MH = {
   misses: { found: "Found (date, by)", card: "Card", what: "What was missed", cause: "Cause", fix: "Fix", check: "Check every run", last: "Last check" },
   closed: { card: "Card (item / RFQ name)", status: "Status (Closed / Open)", at: "Changed at (IST)", by: "By", why: "Reason" },
   exp: { card: "RFQ (card name)", price: "Expected price (manager's estimate, ex-GST)", basis: "Basis / source", upd: "Updated" },
+  pick: { company: "Company", search: "Search (result step)", decision: "MD decision (Use / Don't use)", at: "Decided at (IST)", by: "By" },
 } as const;
 
 /** Sheet text without emoji, variation selectors or flags, spaces tidied (the website shows no emoji). */
@@ -182,29 +184,174 @@ const pick = (h: readonly string[], r: readonly string[], keys: readonly string[
   return "";
 };
 const INDIA = /india|bengal|gujarat|maharashtra|delhi|haryana|tamil|karnataka|pradesh|punjab|rajasthan|odisha|jharkhand|telangana|kerala|bihar/i;
-/** Vendor rows whose "Added on" date is within the last 14 days, by day (newest first) and tab. */
-export function newVendorsOf(vendorTabs: Record<string, string[][]>, now: Date): NewVendorDay[] {
+/** One new vendor as a table row: its vendor tab is the Category column (MD 17-Dec-26: one table, not a list per tab). */
+export type NewVendorRow = {
+  id: string; added: string; category: string; company: string; country: string; location: string;
+  kind: string; what: string; phone: string; email: string; website: string; source: string; by: string;
+  /** The search's result step (key of the MD's decision); blank for a vendor entered in a vendor tab. */
+  search: string;
+  /** Use / Don't use / Waiting for MD for a vendor found by the auto search; "In vendor sheet" for one already entered. */
+  decision: string;
+  /** "Existing vendor" when the company is one of our ERP purchase parties, else "New". */
+  existing: string;
+  /** The ERP party it matched, "NAME (CODE)". */
+  erp: string;
+};
+const ISO = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+type Found = { day: string; t: number; tab: string; v: NewVendor; row: NewVendorRow };
+function* found(vendorTabs: Record<string, string[][] | null>, now: Date): Generator<Found> {
   const lim = now.getTime() - 14 * 864e5;
-  const by = new Map<string, { t: number; g: Map<string, NewVendor[]> }>();
   for (const [tab, d] of Object.entries(vendorTabs)) {
     const h = d?.[0];
     if (!h) continue;
     const ia = h.findIndex((x) => /^added on/i.test(String(x).trim()));
     if (ia < 0) continue;
     const ib = h.findIndex((x) => /^added by/i.test(String(x).trim()));
-    for (const r of d.slice(1)) {
+    for (const [ri, r] of d!.slice(1).entries()) {
       const dt = dayOf(r[ia]);
       if (!dt || dt.getTime() < lim) continue;
-      const n = pick(h, r, ["company", "name", "vendor", "firm"]);
+      const n = plain(pick(h, r, ["company", "name", "vendor", "firm"]));
       if (!n) continue;
-      const loc = [pick(h, r, ["city"]), pick(h, r, ["state", "region", "country"])].filter(Boolean).join(", ");
+      const loc = plain([pick(h, r, ["city"]), pick(h, r, ["state", "region", "country"])].filter(Boolean).join(", "));
       const cn = /china/i.test(loc) ? "China" : INDIA.test(loc) ? "India" : loc ? loc.split(",").pop()!.trim() : "Not stated";
-      const k = String(r[ia]).match(/\d{1,2}-[A-Z][a-z]{2}-\d{4}/)![0];
-      if (!by.has(k)) by.set(k, { t: dt.getTime(), g: new Map() });
-      const g = by.get(k)!.g;
-      if (!g.has(tab)) g.set(tab, []);
-      g.get(tab)!.push({ n, loc, cn, by: ib >= 0 ? (r[ib] ?? "") : "", m: pick(h, r, ["services", "products", "type", "machines", "what they"]) });
+      const by = plain(ib >= 0 ? (r[ib] ?? "") : "");
+      const m = plain(pick(h, r, ["services", "products", "type", "machines", "what they"]));
+      const day = String(r[ia]).match(/\d{1,2}-[A-Z][a-z]{2}-\d{4}/)![0];
+      yield {
+        day, t: dt.getTime(), tab, v: { n, loc, cn, by, m },
+        row: { id: `${tab}|${ri + 2}`, added: ISO(dt), category: tab, company: n, country: cn, location: loc, kind: plain(pick(h, r, ["maker or trader", "maker / trader"])), what: m,
+          phone: plain(pick(h, r, ["phone", "mobile", "contact no"])), email: pick(h, r, ["email", "e-mail", "mail"]),
+          website: site(pick(h, r, ["website", "web"])), source: firstUrl(pick(h, r, ["source", "evidence", "machine evidence"])), by, search: "", decision: IN_SHEET, existing: "New", erp: "" },
+      };
     }
+  }
+}
+// ---- Vendors found by the website's auto search (MD 17-Dec-26) ----
+// The search runs only on the backend (app/api/jobs/khg-search). Each answer is a Markdown table in its result row of
+// 'App – Manager Runs'; here it is read back, one vendor per row, with the MD's Use / Don't use from
+// 'App – Search Vendor Decisions' (the MD's only role: whether a found vendor is used).
+export const DECISIONS = ["Use", "Don't use"] as const;
+export type Decision = (typeof DECISIONS)[number];
+export const WAITING = "Waiting for MD";
+export const IN_SHEET = "In vendor sheet";
+const pickKey = (company: string, search: string) => `${company.trim().toLowerCase()}|${search.trim()}`;
+/** The MD's decisions by company + search. */
+export function decisionsOf(rows: readonly Rec[]): Map<string, { d: string; at: string }> {
+  const h = MH.pick, m = new Map<string, { d: string; at: string }>();
+  for (const r of rows) {
+    const c = col(r, h.company).trim(), q = col(r, h.search).trim();
+    if (c && q) m.set(pickKey(c, q), { d: col(r, h.decision).trim(), at: col(r, h.at) });
+  }
+  return m;
+}
+const cells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((x) => x.trim());
+const NONE = /^(not found|not stated|n\/a|-|–)$/i;
+const val = (s: string | undefined) => (s && !NONE.test(s.trim()) ? plain(s) : "");
+/** The vendor rows of one result's Markdown table (header row found by its "Company" cell). */
+export function tableRows(text: string): Record<string, string>[] {
+  const lines = String(text || "").split("\n").filter((l) => l.trim().startsWith("|"));
+  const hi = lines.findIndex((l) => /^company$/i.test(cells(l)[0] ?? "") || cells(l).some((c) => /^company$/i.test(c)));
+  if (hi < 0) return [];
+  const head = cells(lines[hi]).map((c) => c.toLowerCase());
+  const out: Record<string, string>[] = [];
+  for (const l of lines.slice(hi + 1)) {
+    const c = cells(l);
+    if (c.every((x) => /^:?-{2,}:?$/.test(x) || !x)) continue;
+    const r: Record<string, string> = {};
+    head.forEach((k, i) => (r[k] = c[i] ?? ""));
+    out.push(r);
+  }
+  return out;
+}
+const hv = (r: Record<string, string>, keys: readonly string[]) => {
+  for (const k of keys) {
+    const f = Object.keys(r).find((x) => x.startsWith(k));
+    if (f && r[f]) return r[f];
+  }
+  return "";
+};
+const dayIso = (s: string) => {
+  const d = dayOf(s);
+  return d ? ISO(d) : "";
+};
+const firstUrl = (s: string) => (s.match(/https?:\/\/[^\s;,)]+/) ?? [""])[0];
+const site = (s: string) => {
+  const v = val(s);
+  if (!v) return "";
+  return /^https?:\/\//i.test(v) ? v : /^[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(v) ? `https://${v}` : "";
+};
+/** One row per vendor found by the auto search, with the MD's decision (Waiting for MD until he picks). */
+export function searchVendorRows(runs: readonly Run[], decided: Map<string, { d: string; at: string }>): NewVendorRow[] {
+  const out: NewVendorRow[] = [];
+  const seen = new Set<string>();
+  for (const r of runs) {
+    if (r.run !== RESULT_RUN) continue;
+    const tabs = (r.action.match(/^Vendor tabs:\s*(.+)$/m) ?? ["", ""])[1].trim();
+    const what = r.step.replace(/^Result – /, "").replace(/^(Requirement|Prompt for any AI) – /, "");
+    for (const v of tableRows(r.action)) {
+      const company = val(hv(v, ["company"]));
+      if (!company || seen.has(pickKey(company, r.step))) continue;
+      seen.add(pickKey(company, r.step));
+      const loc = [val(hv(v, ["city"])), val(hv(v, ["state", "country"]))].filter(Boolean).join(", ");
+      const cn = /china/i.test(loc) ? "China" : INDIA.test(loc) ? "India" : loc ? loc.split(",").pop()!.trim() : "Not stated";
+      const dec = decided.get(pickKey(company, r.step));
+      out.push({
+        id: `${r.at}|${r.step}|${company}`, added: dayIso(r.at), category: tabs || what, company, country: cn, location: loc,
+        kind: val(hv(v, ["maker or trader", "maker", "type"])), what: val(hv(v, ["what they make", "what", "products", "machines"])),
+        phone: val(hv(v, ["phone", "mobile"])), email: val(hv(v, ["email", "e-mail"])), website: site(hv(v, ["website", "web"])),
+        source: firstUrl(hv(v, ["source"])), by: "Website auto search", search: r.step, existing: "New", erp: "",
+        decision: dec && (DECISIONS as readonly string[]).includes(dec.d) ? dec.d : WAITING,
+      });
+    }
+  }
+  return out;
+}
+
+// ---- Existing vendors (MD 17-Dec-26): a found vendor that is already one of our ERP purchase parties ----
+/** The purchase-history tab whose parties count as existing vendors (PURCHASE sheet, ACC_CODE + ACC_NAME). */
+export const PARTY_TAB = "ONE PAGER - Party";
+export const EXISTING = "Existing vendor";
+const FILLER = new Set(["m", "s", "ms", "the", "pvt", "private", "ltd", "limited", "llp", "co", "company", "corp", "corporation", "inc", "india", "and"]);
+/** A company name for matching: lower case, no punctuation, no "Pvt Ltd" / "Limited" / "M/s" / "India". */
+export const normName = (s: string) =>
+  String(s || "").toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").split(" ").filter((w) => w && !FILLER.has(w)).join(" ");
+export type Parties = { exact: Map<string, string>; list: [string, string][] };
+/** ERP parties from the purchase-history rows (header row first), as "NAME (CODE)" by normalised name. */
+export function partiesOf(rows: readonly (readonly string[])[] | null | undefined): Parties {
+  const exact = new Map<string, string>();
+  const h = rows?.[0] ?? [];
+  const ic = h.findIndex((x) => /acc_?code/i.test(x)), inm = h.findIndex((x) => /acc_?name/i.test(x));
+  if (inm >= 0)
+    for (const r of rows!.slice(1)) {
+      const name = String(r[inm] ?? "").trim(), k = normName(name);
+      if (k && !exact.has(k)) exact.set(k, ic >= 0 && r[ic] ? `${name} (${String(r[ic]).trim()})` : name);
+    }
+  return { exact, list: [...exact.entries()] };
+}
+/** The ERP party a company matches: the same name, or one name the start of the other with at least two words and 8 letters. */
+export function partyOf(company: string, p: Parties): string {
+  const k = normName(company);
+  if (!k) return "";
+  const hit = p.exact.get(k);
+  if (hit) return hit;
+  for (const [n, label] of p.list) {
+    const [s, l] = n.length < k.length ? [n, k] : [k, n];
+    if (s.split(" ").length >= 2 && s.replace(/ /g, "").length >= 8 && (l === s || l.startsWith(s + " "))) return label;
+  }
+  return "";
+}
+
+/** Every vendor added in the last 14 days, newest first (the Purchase manager's "New vendors added" table). */
+export const newVendorRows = (vendorTabs: Record<string, string[][] | null>, now: Date): NewVendorRow[] =>
+  [...found(vendorTabs, now)].sort((a, b) => b.t - a.t || a.tab.localeCompare(b.tab)).map((f) => f.row);
+/** Vendor rows whose "Added on" date is within the last 14 days, by day (newest first) and tab. */
+export function newVendorsOf(vendorTabs: Record<string, string[][] | null>, now: Date): NewVendorDay[] {
+  const by = new Map<string, { t: number; g: Map<string, NewVendor[]> }>();
+  for (const f of found(vendorTabs, now)) {
+    if (!by.has(f.day)) by.set(f.day, { t: f.t, g: new Map() });
+    const g = by.get(f.day)!.g;
+    if (!g.has(f.tab)) g.set(f.tab, []);
+    g.get(f.tab)!.push(f.v);
   }
   return [...by.entries()].sort((a, b) => b[1].t - a[1].t).map(([day, v]) => ({ day, t: v.t, tabs: [...v.g.entries()].map(([tab, rows]) => ({ tab, rows })) }));
 }
@@ -284,8 +431,15 @@ export function assembleMgr(x: { runs: Rec[]; ours: Rec[]; nr: Rec[]; misses: Re
     misses: x.misses.map(missOf).filter((m) => m.found),
     closed,
     exp,
-    newVendors: newVendorsOf(x.vendorTabs, x.now),
+    newVendors: newVendorsOf({ ...x.nrTabs, ...x.vendorTabs }, x.now),
     split: chinaSplit(x.vendorTabs["Cable Machinery"], x.log),
     nrCounts,
   };
 }
+
+/** Marks each row whose company is one of our ERP purchase parties. */
+export const markExisting = (rows: NewVendorRow[], p: Parties): NewVendorRow[] =>
+  rows.map((r) => {
+    const erp = partyOf(r.company, p);
+    return erp ? { ...r, existing: EXISTING, erp } : r;
+  });

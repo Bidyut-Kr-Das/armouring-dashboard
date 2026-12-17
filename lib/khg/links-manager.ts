@@ -1,7 +1,7 @@
 // Capital goods purchase – the Purchase manager's writes (pure write-sets for lib/khg/write.ts). MD only: the MD's answer
 // to the manager, a prompt run or cancelled, a new requirement, a card closed or reopened. Each is a cell or a row in a
 // CAPGOODS tab the manager reads at its next run; nothing is sent from here (docs/khg-apps-rules.md section 2).
-import { MGR_TABS, MH, RESULT_RUN, nrKey, resultStep, type Run } from "./apps/purchase-manager.ts";
+import { MGR_TABS, MH, RESULT_RUN, WAITING, nrKey, resultStep, type Decision, type Run } from "./apps/purchase-manager.ts";
 import { STALE, istStamp, type WriteOp } from "./write.ts";
 
 /** A Manager Runs row is found by its time, run name and step together (the tab has no id column). */
@@ -70,6 +70,21 @@ export function cardStatus(o: { card: string; close: boolean; shown: string; hav
   if (!o.have) return o.shown ? STALE : [{ kind: "append", ...target, row: { [h.card]: card, [h.status]: st, [h.at]: istStamp(o.now), [h.by]: "MD (app)" } }];
   if (o.shown === st) return [];
   return [{ kind: "set", ...target, set: { [h.status]: st, [h.at]: istStamp(o.now), [h.by]: "MD (app)" }, expect: { [h.status]: o.shown } }];
+}
+
+/**
+ * The MD's Use / Don't use on a vendor the auto search found: its one row in 'App – Search Vendor Decisions', keyed by
+ * company + the search's result step. The manager merges the "Use" vendors into the vendor sheet at its next run.
+ */
+export function vendorDecision(o: { company: string; search: string; decision: Decision; shown: string; have: boolean; now: Date }): WriteOp[] | string {
+  const company = o.company.trim(), search = o.search.trim();
+  if (!company || !search) return "No vendor named.";
+  const h = MH.pick;
+  const target = { sheet: "CAPGOODS", tab: MGR_TABS.pick, key: { header: h.company, value: company }, and: { [h.search]: search } } as const;
+  const was = o.shown === WAITING ? "" : o.shown;
+  if (!o.have) return was ? STALE : [{ kind: "append", ...target, row: { [h.company]: company, [h.search]: search, [h.decision]: o.decision, [h.at]: istStamp(o.now), [h.by]: "MD (app)" } }];
+  if (was === o.decision) return [];
+  return [{ kind: "set", ...target, set: { [h.decision]: o.decision, [h.at]: istStamp(o.now), [h.by]: "MD (app)" }, expect: { [h.decision]: was } }];
 }
 
 export { RESULT_RUN, nrKey };

@@ -1,8 +1,9 @@
 // Purchase manager (lib/khg/apps/purchase-manager.ts) and its writes (lib/khg/links-manager.ts): pure, no sheet.
 import { describe, expect, it } from "vitest";
 import { cardOf } from "@/lib/khg/apps/capital-goods";
-import { RESULT_RUN, assembleMgr, chinaSplit, doneLine, missedOf, newVendorsOf, plain, promptsOf, resultStep, resultsFor, runOf, runsOf, waitingOf, type Run } from "@/lib/khg/apps/purchase-manager";
-import { cardStatus, mdAnswer, newRequirement, promptCancel, promptRan, resultRow } from "@/lib/khg/links-manager";
+import { RESULT_RUN, assembleMgr, chinaSplit, decisionsOf, markExisting, partiesOf, partyOf, doneLine, missedOf, newVendorRows, newVendorsOf, searchVendorRows, plain, promptsOf, resultStep, resultsFor, runOf, runsOf, waitingOf, type Run } from "@/lib/khg/apps/purchase-manager";
+import { cardStatus, mdAnswer, newRequirement, promptCancel, promptRan, resultRow, vendorDecision } from "@/lib/khg/links-manager";
+import { STALE } from "@/lib/khg/write";
 
 const H = ["Run at (IST)", "Run", "Step", "What was checked", "Result", "Action taken", "Needs MD", "Link", "MD answer / status"];
 const row = (...c: string[]): Run => runOf(Object.fromEntries(H.map((h, i) => [h, c[i] ?? ""])));
@@ -135,5 +136,51 @@ describe("automatic vendor search (backend)", async () => {
     mgr.runs.push(row("17-Dec-2026 10:15", RESULT_RUN, resultStep("Crane makers"), "", "", "x", "No", "", ""));
     expect(searchQueue(mgr, TABS).map((x) => x.title)).toEqual(["Requirement – Drum lifter"]);
     expect(nrPrompt(mgr.nr[0])).toContain("NEW REQUIREMENT: Drum lifter");
+  });
+});
+
+describe("new vendors table", () => {
+  const md = "Vendor tabs: Weighbridge Vendors\n\n| Company | City | State / Country | Maker or Trader | What they make (as stated) | Phone | Email | Website | Source | Added by |\n|---|---|---|---|---|---|---|---|---|---|\n| Tulsi Weigh | Kolkata | West Bengal, India | Maker | Weighbridges | +91 83350 69222 | info@tulsiweigh.com | tulsiweigh.com | https://tulsiweigh.com/profile/ | Claude |\n| Hada | Howrah | West Bengal, India | Maker | Weighbridges | Not found | Not found | Not found | https://x.in/a; https://y.in | Claude |\n\nFound: 2";
+  const res = row("17-Dec-2026 21:36", RESULT_RUN, resultStep("Requirement – Power room"), "", "", md, "No", "", "");
+  it("reads the result's vendors, waiting for the MD", () => {
+    const r = searchVendorRows([res], new Map());
+    expect(r.map((x) => [x.company, x.category, x.country, x.added, x.decision, x.website, x.phone])).toEqual([
+      ["Tulsi Weigh", "Weighbridge Vendors", "India", "2026-12-17", "Waiting for MD", "https://tulsiweigh.com", "+91 83350 69222"],
+      ["Hada", "Weighbridge Vendors", "India", "2026-12-17", "Waiting for MD", "", ""],
+    ]);
+    expect(r[1].source).toBe("https://x.in/a");
+  });
+  it("shows the MD's decision", () => {
+    const d = decisionsOf([{ Company: "tulsi weigh", "Search (result step)": res.step, "MD decision (Use / Don't use)": "Use", "Decided at (IST)": "17-Dec-2026 22:00", By: "MD (app)" }]);
+    expect(searchVendorRows([res], d)[0].decision).toBe("Use");
+  });
+  it("decision write: append first, then set with a stale check", () => {
+    const now = new Date("2026-12-17T16:30:00Z");
+    const a = vendorDecision({ company: "Hada", search: res.step, decision: "Don't use", shown: "Waiting for MD", have: false, now }) as { kind: string }[];
+    expect(a[0].kind).toBe("append");
+    const b = vendorDecision({ company: "Hada", search: res.step, decision: "Use", shown: "Don't use", have: true, now }) as { kind: string; expect: Record<string, string> }[];
+    expect(b[0].kind).toBe("set");
+    expect(Object.values(b[0].expect)).toEqual(["Don't use"]);
+    expect(vendorDecision({ company: "Hada", search: res.step, decision: "Use", shown: "Use", have: false, now })).toBe(STALE);
+  });
+  it("flat rows of the vendor tabs carry the tab as Category", () => {
+    const r = newVendorRows({ "EOT Cranes": [["Company", "City", "State", "Website", "Added on", "Added by"], ["A Cranes", "Wuxi", "China", "a.cn", "15-Dec-2026", "Claude"]] }, now);
+    expect(r.map((x) => [x.category, x.company, x.country, x.added, x.decision, x.website])).toEqual([["EOT Cranes", "A Cranes", "China", "2026-12-15", "In vendor sheet", "https://a.cn"]]);
+  });
+});
+
+describe("existing vendors", () => {
+  const p = partiesOf([["ACC_CODE", "ACC_NAME", "NET ORD QTY"], ["CAD07", "ADITYA MOTORS", "2"], ["CTW01", "TULSI WEIGH SOLUTIONS PRIVATE LIMITED", "1"], ["CLP01", "LASER", "1"]]);
+  it("matches names without Pvt Ltd, case or punctuation", () => {
+    expect(partyOf("Tulsi Weigh Solutions Pvt. Ltd.", p)).toBe("TULSI WEIGH SOLUTIONS PRIVATE LIMITED (CTW01)");
+    expect(partyOf("M/s Aditya Motors", p)).toBe("ADITYA MOTORS (CAD07)");
+  });
+  it("does not match a short or partial word", () => {
+    expect(partyOf("Laser Weighing Co", p)).toBe("");
+    expect(partyOf("Aditya International", p)).toBe("");
+  });
+  it("marks the rows", () => {
+    const rows = newVendorRows({ T: [["Company", "City", "State", "Added on"], ["Aditya Motors Ltd", "Howrah", "West Bengal", "16-Dec-2026"], ["Hada", "Howrah", "West Bengal", "16-Dec-2026"]] }, now);
+    expect(markExisting(rows, p).map((r) => [r.company, r.existing, r.erp])).toEqual([["Aditya Motors Ltd", "Existing vendor", "ADITYA MOTORS (CAD07)"], ["Hada", "New", ""]]);
   });
 });
