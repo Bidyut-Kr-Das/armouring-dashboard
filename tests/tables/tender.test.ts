@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clientColumns, TABLES, withColumns } from "../../lib/tables/defs.ts";
-import { CLEAR_EDIT, keyOf, TENDER_TABLES } from "../../lib/tables/defs-tender.ts";
+import { CLEAR_EDIT, keyOf, PM_FALL, PM_RISE, PM_WITHIN, TENDER_TABLES } from "../../lib/tables/defs-tender.ts";
 import { TENDER_PAGES, TENDER_STAGES, tenderSide } from "../../lib/tender/pages.ts";
 import { cleanSummary } from "../../lib/tender/page-summary.ts";
 import { rolesWith } from "../../lib/access/roles.ts";
@@ -144,6 +144,28 @@ describe("enquiry list against the database (PGlite)", () => {
     expect(lines).toEqual(["ENQ-1", "ENQ-3"]);
   });
 
+  it("aluminium since the quotation: 2% or more either way, for a quoted docket of the last month that is not variable, awarded or lost; the tile counts them", { timeout: 60_000 }, async () => {
+    const pg = new PGlite();
+    await pg.exec(schemaSql());
+    const day = (n: number) => `(now() AT TIME ZONE 'Asia/Kolkata')::date - ${n}`;
+    await pg.exec(`
+      INSERT INTO rm_rate (rate_date, rm_name, rate, source_tab) VALUES (${day(10)}, 'Alumimium', 100, 'DAILY RM RATES'), (${day(6)}, 'Alumimium', 110, 'DAILY RM RATES'),
+        (${day(3)}, 'Alumimium', 101, 'DAILY RM RATES'), (${day(0)}, 'Alumimium', 102, 'DAILY RM RATES'), (${day(0)}, 'Copper', 900, 'DAILY RM RATES');
+      INSERT INTO enquiry (docket_no, quotation_no, quotation_date) VALUES ('RISE', 'Q1', ${day(10)}), ('FALL', 'Q2', ${day(5)}), ('WITHIN', 'Q3', ${day(3)}),
+        ('AWARDED', 'Q4', ${day(5)}), ('LOST', 'Q5', ${day(5)}), ('VARIABLE', 'Q6', ${day(5)}), ('OLD', 'Q7', ${day(60)}), ('UNQUOTED', NULL, NULL);
+      INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "contractNo", "LostStillScope") VALUES ('1', now(), 'AWARDED', 'C1', NULL), ('2', now(), 'LOST', NULL, 'Lost');
+      INSERT INTO enquiry_item (id, docket_no, offer_basis) VALUES (1, 'VARIABLE', 'VARIABLE'), (2, 'FALL', 'FIRM');`);
+    const env = { client: { $queryRaw: async <T,>(q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows as T }, since: new Date() };
+    const def = TENDER_TABLES["tq-enquiries"];
+    const page = await fetchRows(def, defaultParams(def, "FLOW"), env);
+    // exactly 2% counts; the rate of a day without one is the last before it (day 5 reads day 6)
+    expect(Object.fromEntries(page.rows.filter((r) => r.priceMove).map((r) => [r.docketNumber, [r.priceMove, r.priceMoveNote]]))).toEqual({
+      RISE: [PM_RISE, "Rs 100 to Rs 102 (+2.00%)"], FALL: [PM_FALL, "Rs 110 to Rs 102 (-7.27%)"], WITHIN: [PM_WITHIN, "Rs 101 to Rs 102 (+0.99%)"] });
+    expect(page.stats?.at(-1)?.value).toBe(2);
+    const tile = def.stats!.at(-1)!.filter!;
+    expect((await fetchRows(def, { ...defaultParams(def, "FLOW"), filters: { [tile.key]: [...tile.values] } }, env)).rows.map((r) => r.docketNumber).sort()).toEqual(["FALL", "RISE"]);
+  });
+
   it("attachment: a plain link stays, an encrypted office-server path is never sent (page, filter values and export read the same rows); the count tiles", { timeout: 60_000 }, async () => {
     expect([shownAttachment("ENC1.aXY=.dGFn.ZGF0YQ=="), shownAttachment(" https://drive.example/f "), shownAttachment("  "), shownAttachment(null)]).toEqual([ON_OFFICE_SERVER, "https://drive.example/f", null, null]);
     const pg = new PGlite();
@@ -174,9 +196,10 @@ describe("enquiry list against the database (PGlite)", () => {
       { label: "Purchases", value: 1, filter: { key: "tenderPurchase", values: ["Purchase"] } },
       { label: "Unclassified", value: 2, note: "Budgetary or blank type", filter: { key: "tenderPurchase", values: ["Budgetary", "Bugetary", ""] } },
       { label: "With Quotation", value: 2, filter: { key: "stage", values: ["Quoted"] } },
+      { label: "Aluminium moved 2% or more", value: 0, note: "Firm quotations of the last month", filter: { key: "priceMove", values: [PM_RISE, PM_FALL] } },
     ]);
     const tenders = await fetchRows(def, { ...defaultParams(def, "FLOW"), filters: { tenderPurchase: ["Tender"] } }, { client, since: new Date() });
-    expect(tenders.stats?.map((s) => s.value)).toEqual([1, 1, 0, 0, 1]);
+    expect(tenders.stats?.map((s) => s.value)).toEqual([1, 1, 0, 0, 1, 0]);
 
     // laser-tender app/page.tsx:37,846-875: "A, B" counts for both people; no name (no row, NULL, blank) = unallocated; a deleted enquiry is not counted
     await pg.exec(`
