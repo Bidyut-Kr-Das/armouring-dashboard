@@ -34,14 +34,15 @@ async function slot<T>(fn: () => Promise<T>) {
   }
 }
 
-/** The page at `url` as PDF bytes; throws when the page does not answer 200. */
-export const printPdf = (url: string) =>
+/** The page at `url` as PDF bytes, opened with the asker's cookie (card pages need a login); throws when the page does not answer 200 or sends to the login. */
+export const printPdf = (url: string, cookie: string | null) =>
   slot(async () => {
     const page = await (await browser()).newPage();
     try {
+      if (cookie) await page.setExtraHTTPHeaders({ cookie });
       // Card pages are server-rendered: "load" + fonts is enough, networkidle0 added half a second idle wait per page.
       const res = await page.goto(url, { waitUntil: "load", timeout: 45_000 });
-      if (!res?.ok()) throw new Error(`Card page answered ${res?.status()}: ${url}`);
+      if (!res?.ok() || /^\/(login|not-authorized)/.test(new URL(page.url()).pathname)) throw new Error(`Card page answered ${res?.status()} (${new URL(page.url()).pathname}): ${url}`);
       await page.evaluate(() => document.fonts.ready);
       return await page.pdf({ preferCSSPageSize: true, printBackground: true });
     } finally {

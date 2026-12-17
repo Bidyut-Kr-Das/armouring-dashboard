@@ -42,7 +42,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
 
   try {
     // All pages at once; printPdf's pool caps how many Chrome prints together.
-    const out = await Promise.all(files.map(async (f) => ({ name: f.name.replace(/[\\:*?"<>|]/g, "_"), data: await printPdf(f.url) })));
+    const out = await Promise.all(files.map(async (f) => ({ name: f.name.replace(/[\\:*?"<>|]/g, "_"), data: await printPdf(f.url, req.headers.get("cookie")) })));
     const name = card5File(0, data, plant).replace(/^0_(\w+?)_Card0_/, "$1_Production_Cards_");
     return new Response(zip(out), { headers: { "Content-Type": "application/zip", "Content-Disposition": attachment(`${name}.zip`) } });
   } catch (e) {

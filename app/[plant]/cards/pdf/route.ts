@@ -3,7 +3,7 @@ import { PLANTS } from "@/lib/plants";
 import { attachment, printPdf } from "@/lib/cards/pdf";
 import { plantOf } from "@/lib/plant-request";
 
-// Card as a PDF download. Card pages are public (proxy.ts guards /admin only), so no cookie is passed.
+// Card as a PDF download. Card pages need a login (page access), so Chrome opens them with the asker's cookie.
 export const maxDuration = 60;
 
 const CARDS = new Set(["production", "labour", "drum-requirement", "drum-assembly"]);
@@ -30,7 +30,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
     : new URL(`/${plant}/cards/${card === "production" ? "production/card" : card}${issue ? `?issue=${issue}` : ""}`, req.url);
 
   try {
-    const pdf = await printPdf(url.href);
+    const pdf = await printPdf(url.href, req.headers.get("cookie"));
     return new Response(Buffer.from(pdf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": attachment(`${name}.pdf`) } });
   } catch (e) {
     return new Response((e as Error).message, { status: 502 });
