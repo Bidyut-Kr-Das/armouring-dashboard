@@ -471,22 +471,26 @@ function CsdFields({ itemId, busy, onDraw, note }: { itemId: string; busy: boole
   );
 }
 
-type GtpMailDraft = { docket: string; to: string[]; cc: string[]; subject: string; body: string; attachmentName: string; note: string };
+type GtpMailDraft = { docket: string; to: string[]; cc: string[]; subject: string; body: string; attachmentName: string; note: string; runId: string | null; sent: SentMail | null };
+type SentMail = { to: string; at: string; confirmed: boolean; current: boolean };
 /**
- * The final GTP mail as the technical team sends it (Puja, 15-Dec-26): one PDF attachment named "GTP and CSD - <docket> - <items>.pdf",
+ * The final GTP mail as the technical team sends it (Puja, 15-Dec-26): one PDF attachment named "GTP - <docket> - <items>.pdf",
  * a short body, the standard CC list, and the reviewer's instructions to modify. Drafted and editable here; Send stays off until the
- * sending mailbox is connected.
+ * mail has an address. It goes through n8n (user, 17-Dec-26), and a GTP already mailed asks for "Send again".
  */
 function FinalGtpMail({ docket, recordId }: { docket: string; recordId: string }) {
   const [notes, setNotes] = useState("");
   const [mail, setMail] = useState<GtpMailDraft | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [drafted, setDrafted] = useState(""); // the instructions the shown message holds: Send waits while they differ
+  const mayWrite = useContext(GtpCompareContext)?.mayWrite;
   const load = useCallback(async (instructions: string) => {
     setErr(null);
-    const r = await fetch(`/api/enquiry/gtp-mail?docket=${encodeURIComponent(docket)}&instructions=${encodeURIComponent(instructions)}`).catch(() => null);
+    const r = await fetch(`/api/enquiry/gtp-mail?docket=${encodeURIComponent(docket)}&record=${encodeURIComponent(recordId)}&instructions=${encodeURIComponent(instructions)}`).catch(() => null);
     const j = await r?.json().catch(() => null);
-    if (!r?.ok || !j) setErr(j?.error ?? "Could not draft the mail"); else setMail(j);
-  }, [docket]);
+    if (!r?.ok || !j) setErr(j?.error ?? "Could not draft the mail"); else { setMail((m) => (m ? { ...j, to: m.to, cc: m.cc } : j)); setDrafted(instructions); }
+  }, [docket, recordId]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft is read as the window opens
   useEffect(() => { void load(""); }, [load]);
   const [busy, start] = useTransition();
@@ -499,11 +503,19 @@ function FinalGtpMail({ docket, recordId }: { docket: string; recordId: string }
     a.href = url; a.download = mail?.attachmentName ?? "GTP.pdf"; a.click();
     URL.revokeObjectURL(url);
   });
+  const send = () => start(async () => {
+    if (!mail) return;
+    setErr(null);
+    const r = await fetch("/api/enquiry/gtp-mail", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recordId, runId: mail.runId, to: mail.to.join(","), cc: mail.cc.join(","), subject: mail.subject, message: mail.body, attachmentName: mail.attachmentName, again: !!mail.sent?.current }) }).catch(() => null);
+    const j = await r?.json().catch(() => null);
+    if (r?.ok && j?.sent) { setMail({ ...mail, sent: j.sent }); setDone(true); }
+    else setErr(j?.error ?? "No answer, so the mail may have gone. Check Sent mail before you send it again.");
+  });
   const label = "flex flex-col gap-1 text-sm font-medium text-ink-2", field = cn(FIELD, "h-8");
   return (
     <div className="space-y-4">
       <label className={label}>Instructions to modify (go in the mail)
-        <textarea className={cn(FIELD, "resize-y py-2")} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => load(notes)} /></label>
+        <textarea className={cn(FIELD, "resize-y py-2")} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => { if (notes !== drafted) void load(notes); }} /></label>
       {!mail && !err && <p className="text-sm text-ink-2">Drafting the mail</p>}
       {mail && (
         <>
@@ -512,12 +524,13 @@ function FinalGtpMail({ docket, recordId }: { docket: string; recordId: string }
           <label className={label}>Subject<input className={field} value={mail.subject} onChange={(e) => setMail({ ...mail, subject: e.target.value })} /></label>
           <label className={label}>Message<textarea className={cn(FIELD, "resize-y py-2")} rows={9} value={mail.body} onChange={(e) => setMail({ ...mail, body: e.target.value })} /></label>
           <p className={muted}>Attachment: {mail.attachmentName}. {mail.note}</p>
+          {mail.sent && <p role="status" className="text-sm text-ink-2">{mail.sent.confirmed ? "Mailed to" : "Not confirmed by n8n, check Sent mail. Addressed to"} {mail.sent.to} on {new Date(mail.sent.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}{mail.sent.current ? "." : ", with an earlier GTP."}</p>}
         </>
       )}
       <div className="flex flex-wrap gap-2">
         <SmallButton disabled={busy} onClick={pdf}>{busy ? "Making..." : "Download PDF"}</SmallButton>
         <SmallButton disabled={!mail} onClick={() => mail && navigator.clipboard.writeText(`To: ${mail.to.join(", ")}\nCC: ${mail.cc.join(", ")}\nSubject: ${mail.subject}\n\n${mail.body}`)}>Copy mail</SmallButton>
-        <SmallButton disabled title="Sending waits for the sending mailbox to be connected">Send</SmallButton>
+        <SmallButton disabled={busy || done || notes !== drafted || !mayWrite || !mail?.runId || !mail.to.some((t) => t.trim())} title={mayWrite ? undefined : "Sending needs the GTP right (ask the admin)"} onClick={send}>{busy ? "Working..." : done ? "Sent" : mail?.sent?.current ? "Send again" : "Send"}</SmallButton>
       </div>
       {err && <p role="alert" className="text-sm text-bad">{err}</p>}
     </div>
