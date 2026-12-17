@@ -1023,7 +1023,7 @@
     },
     {
       "code": "K6",
-      "label": "K6 – LT / AB rules parked by the MD"
+      "label": "K6 – rate not given yet (LT / AB / covered conductor machine)"
     },
     {
       "code": "A5",
@@ -1032,6 +1032,22 @@
     {
       "code": "A1",
       "label": "Not approved in ERP"
+    },
+    {
+      "code": "K8",
+      "label": "K8 – Skip 3 / Skip 4 names to confirm"
+    },
+    {
+      "code": "K9",
+      "label": "K9 – LT inner sheath / laying machine not given"
+    },
+    {
+      "code": "K10",
+      "label": "K10 – LT conductor of 8 to 11 strands not covered"
+    },
+    {
+      "code": "K12",
+      "label": "K12 – HT AB rewinding / drum to confirm"
     }
   ],
   "orderDecisionReasonCodes": [],
@@ -1072,7 +1088,7 @@
       "seq": 5,
       "machine": "–",
       "orderRef": "K6",
-      "field": "LT / AB / covered conductor: routing now given (M, N, O, MD 16-Dec-26). Still to give: rates (km/day) for every LT / AB / covered machine, incl. Skip 6 for 7-strand covered conductor; the planner does not plan these products yet.",
+      "field": "LT / AB / covered conductor: routing given (M, N, O, MD 16-Dec-26). Still to give: the rate (km/day) of every LT / AB / covered conductor machine, incl. Skip 6 for 7-strand covered conductor, Extruder 24 / 40 / 23 / 41, Skip 1600, DT-7, Boiler 2 and the Rewinding machines.",
       "valueUsed": "to confirm",
       "who": "MD"
     },
