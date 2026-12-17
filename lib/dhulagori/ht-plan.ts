@@ -67,6 +67,11 @@ export function htInputFromClone(c: Clone): HtInput {
       }
     }
     const r = rs[0];
+    // O4 (MD 16-Dec-26): covered conductor is cured on Boiler 2 between insulation and rewinding. SFG has no curing
+    // line, so the curing step is the insulation quantity; what is rewound (finish done) has been cured.
+    const ins = lines.get("INSULATION");
+    if (productOf(text(r.FG_LEVEL_4_NAME), text(r.FG_ITEM_NAME)) === "COVERED" && ins && !lines.has("CURING"))
+      lines.set("CURING", { stage: "CURING", item: `Curing · ${ins.item}`, net: ins.net, done: Math.min(ins.done, lines.get("FINISH")?.done ?? 0), unit: ins.unit, bom: [], hod: ins.hod, codes: new Set(["CURING"]) });
     orders.push({
       prodOrder, mcNo: text(r.MC_NO) || null, party: text(r.ACC_NAME) || null, partyRef: text(r.PARTYREFNO ?? r.PARTY_REF_NO) || null, cable: text(r.FG_ITEM_NAME) || null, approved: text(r.APPROVE_STATUS) === "APPROVED",
       category: text(r.FG_LEVEL_4_NAME) || null,

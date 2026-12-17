@@ -25,8 +25,10 @@ export function shortCable(cable: string) {
   return [c && s ? `${c}C×${s}` : cable, /AL/i.test(cable) ? `Al${arm ? ` ${arm}` : ""}` : arm, /XLPE/i.test(cable) ? "XLPE" : "", kv ? `${kv} kV` : ""].filter(Boolean).join(" ");
 }
 
-const JOB: Record<HtStage, string> = { CONDUCTOR: "HT conductor", INSULATION: "HT insulation", TAPING: "Taping", LAYING: "Laying", INNER: "Inner sheath", ARMOURING: "Armouring", FINISH: "Outer sheath" };
-const CORE_STAGE = new Set<HtStage>(["CONDUCTOR", "INSULATION", "TAPING"]);
+const JOB: Record<HtStage, string> = { CONDUCTOR: "HT conductor", INSULATION: "HT insulation", CURING: "Curing", TAPING: "Taping", LAYING: "Laying", INNER: "Inner sheath", ARMOURING: "Armouring", FINISH: "Outer sheath" };
+const CORE_STAGE = new Set<HtStage>(["CONDUCTOR", "INSULATION", "CURING", "TAPING"]);
+/** The finish line of covered conductor and AB cable is rewinding or laying, not an outer sheath (rules O5, N3). */
+const finishJob = (machine: string) => (/^Rewinding/.test(machine) ? "Rewinding" : /^(Skip 1600|DT-)/.test(machine) ? "Laying" : null);
 
 /** The feed of a row as the card's structured feed list. */
 function feedsOf(r: HtRow): Feed[] {
@@ -48,12 +50,12 @@ export function cardRows(plan: HtPlan, input: HtInput): { rows: PlanRow[]; halts
       const o = view.get(r.prodOrder);
       const customer = r.party.split(" · ")[0] || "–";
       const cable = shortCable(r.cable);
-      const job = `${JOB[r.stage]}${r.stage === "INSULATION" && o?.kv ? ` ${o.kv} kV` : ""}${r.stage === "ARMOURING" && o?.armour ? ` · ${o.armour}` : ""}`;
+      const job = `${(r.stage === "FINISH" && finishJob(r.machine)) || JOB[r.stage]}${r.stage === "INSULATION" && o?.kv ? ` ${o.kv} kV` : ""}${r.stage === "ARMOURING" && o?.armour ? ` · ${o.armour}` : ""}`;
       return {
         version: "", rowNo: i + 1, day: r.day, process: r.stage === "ARMOURING" ? "Armouring" : r.stage === "LAYING" ? "Laying" : (GROUP.get(r.machine) ?? STAGE_LABEL[r.stage]),
         machine: r.machine, prodOrder: r.prodOrder, mc: mc.get(r.prodOrder.replace(/ \(part \d+\)$/, "")) ?? "–", partyCable: `${customer} · ${cable}`, lot: r.lotNo, qty: r.qty,
         unit: CORE_STAGE.has(r.stage) ? "core km" : "km",
-        sizeCore: r.stage === "INNER" ? "INNER sheath" : r.stage === "FINISH" ? "OUTER sheath" : CORE_STAGE.has(r.stage) && o?.sqmm ? `${o.sqmm} sq mm – ${o.kv ?? "?"} kV core` : "–",
+        sizeCore: r.stage === "INNER" ? "INNER sheath" : r.stage === "FINISH" ? (finishJob(r.machine)?.toUpperCase() ?? "OUTER sheath") : CORE_STAGE.has(r.stage) && o?.sqmm ? `${o.sqmm} sq mm – ${o.kv ?? "?"} kV core` : "–",
         material: r.stage === "ARMOURING" && o?.armour ? o.armour : "–", feed: r.feed, feedStatus: "ok", job,
         materials: [], timeUsed: r.share, customer, cable, jobSpec: job, change: r.labels.some((l) => /change/i.test(l)), feeds: feedsOf(r), labels: r.labels,
       };

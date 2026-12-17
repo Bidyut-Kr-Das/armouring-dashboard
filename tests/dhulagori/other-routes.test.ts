@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HtItem, HtStage } from "../../lib/dhulagori/ht-rules";
-import { otherRoutes, productOf, strandsInName } from "../../lib/dhulagori/other-routes";
+import { abCoresOf, otherRoutes, productOf, strandsInName } from "../../lib/dhulagori/other-routes";
 
 const item = (cable: string, more: Partial<HtItem> = {}): HtItem => ({
   cable, kv: Number(/(\d+)\s*KV/i.exec(cable)?.[1] ?? NaN) || null, sqmm: Number(/(\d+)\s*SQ/i.exec(cable)?.[1] ?? NaN) || null,
@@ -35,6 +35,8 @@ describe("Poly Park routing of covered conductor, LT and AB (MD 16-Dec-26)", () 
     expect(ms(acs, "CONDUCTOR")).toBe("MST-7 15");
     expect(ms(acs, "INSULATION")).toBe("Sioplass Line 2 20");
     expect(ms(acs, "FINISH")).toBe("hold K6 [Rewinding 24]");
+    // O4: curing on Boiler 2
+    expect(ms(otherRoutes("COVERED", item("COVERED CONDUCTOR - AL-59 ACS DOG (6/1/4.72) - 11 KV"), new Set<HtStage>(["CURING"]), null), "CURING")).toBe("hold K6 [Boiler 2]");
     const alloy = otherRoutes("COVERED", item("COVERED CONDUCTOR - 1 CORE X 55 SQ. MM. (AAAC) - 11 KV"), all, "55 SQ. MM. AAAC 7/3.15 (GENERAL)");
     expect(ms(alloy, "CONDUCTOR")).toBe("hold K6 [Skip 6]");
     const mixed = otherRoutes("COVERED", item("COVERED CONDUCTOR - 1 CORE X 55 SQ. MM. - 11 KV"), all, "55 SQ. MM. AAAC + EC 7/3.15 (GENERAL)");
@@ -65,8 +67,19 @@ describe("Poly Park routing of covered conductor, LT and AB (MD 16-Dec-26)", () 
     const ab = otherRoutes("AB_SMALL", item("3 CORE X 50 SQ. MM. AB CABLE - 1.1 KV"), new Set<HtStage>(["CONDUCTOR", "INSULATION", "FINISH"]), "50 SQ. MM. AAAC 7/3.0");
     expect(ms(ab, "CONDUCTOR")).toBe("Skip 6 70, Skip 7 65");
     expect(ms(ab, "INSULATION")).toBe("hold K6 [Extruder 24, Extruder 40, Extruder 23, Extruder 41]");
-    expect(ms(ab, "FINISH")).toBe("hold Q3 []");
+    expect(ms(ab, "FINISH")).toBe("hold K6 [Skip 1600]");
     const ht = otherRoutes("AB_HT", item("3 CORE X 95 SQ. MM. AB CABLE - 11 KV"), new Set<HtStage>(["INSULATION"]), null);
     expect(ms(ht, "INSULATION")).toBe("hold K6 [Sioplass Line 2]");
+  });
+  it("N3: AB laying by cores and size; N4: HT AB taping, DT-3, outer sheath by the HT rules", () => {
+    expect(abCoresOf("3 CORE X 70 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 50 SQ MM (AB CABLES)")).toEqual({ cores: 5, sqmm: 70 });
+    const fin = (cable: string) => ms(otherRoutes("AB_SMALL", item(cable), new Set<HtStage>(["FINISH"]), null), "FINISH");
+    expect(fin("3 CORE X 70 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 50 SQ MM (AB CABLES)")).toBe("hold K6 [Skip 1600]");
+    expect(fin("4 CORE X 95 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 70 SQ MM (AB CABLES)")).toBe("hold K6 [DT-7]");
+    expect(fin("4 CORE X 120 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 120 SQ MM (AB CABLES)")).toBe("hold K6 [DT-3]");
+    expect(fin("3 CORE X 150 SQ MM + 1 CORE X 125 SQ MM + 1 CORE X 16 SQ MM (AB CABLES)")).toBe("hold Q2 []");
+    const ht = otherRoutes("AB_HT", item("3 CORE X 95 SQ. MM. AB CABLE - 11 KV"), new Set<HtStage>(["INSULATION", "LAYING", "FINISH"]), null);
+    expect(ms(ht, "LAYING")).toBe("hold K6 [DT-3]");
+    expect(ht.find((r) => r.stage === "FINISH")!.rule).toMatch(/^N4 \(H/);
   });
 });
