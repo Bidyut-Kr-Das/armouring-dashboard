@@ -109,10 +109,14 @@ export async function searchSegment(client: Client, segment: Segment, today: str
   const until = Date.now() + 230_000; // the job has 300 s
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: searchPrompt(segment, today, days) }];
   const seen = new Set<string>();
-  for (let turn = 0; turn < 3; turn++) {
+  for (let turn = 0; turn < 4; turn++) {
     const msg = await client.messages.create({ model: "claude-haiku-5-5", max_tokens: 6000, thinking: { type: "disabled" }, tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 10 }], messages }, { timeout: Math.max(1_000, until - Date.now()), maxRetries: 0 });
     for (const b of msg.content) if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) { const u = webLink(r.url); if (u) seen.add(u); }
     if (msg.stop_reason === "pause_turn") { messages.push({ role: "assistant", content: msg.content as Anthropic.ContentBlockParam[] }); continue; }
+    if (!seen.size) { // answered without searching
+      messages.push({ role: "assistant", content: msg.content as Anthropic.ContentBlockParam[] }, { role: "user", content: "You have not searched yet. Use the web_search tool now, then answer with only the JSON list." });
+      continue;
+    }
     const last = msg.content.map((b) => b.type).lastIndexOf("web_search_tool_result");
     const found = readReply(msg.content.slice(last + 1).map((b) => (b.type === "text" ? b.text : "")).join(""), segment, "Claude", today);
     const why = (a: Found["awards"][number]) => (!seen.has(a.link!) ? "its link was not among the search results" : /\blaser power\b/i.test(a.contractor) ? "our own order" : daysBetween(a.award_date, today) > days + 7 ? "older than asked" : null);

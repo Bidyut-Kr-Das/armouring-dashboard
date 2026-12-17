@@ -49,6 +49,10 @@ describe("who won our tenders (user, 17-Dec-26)", () => {
     expect(readWinner("sorry", seen, g, "2026-12-17").found).toBe(false);
   });
 
+  it("says the JSON may stand after other text", () => {
+    expect(readWinner('I looked at {three} pages.\n{"found": true, "winner": "Good EPC", "link": "https://ok.in/a"}', new Set(["https://ok.in/a"]), [enq("1", "X", "U", "2026-09-01", [])], "2026-12-17").winner).toBe("Good EPC");
+  });
+
   it("searches what can be searched: old enough, quoted, several contractors first; again only after a while", () => {
     const one = [enq("1", "A", "U1", "2026-11-10", [])], two = [enq("2", "B", "U2", "2026-10-01", []), enq("3", "C", "U2", "2026-10-02", [])], young = [enq("4", "D", "U3", "2026-12-10", [])], open = [enq("5", "E", "Open Market", "2026-10-01", [])], none = [enq("6", "F", "U4", "2026-10-01", [], { quoted: false })];
     const gs = [one, two, young, open, none], pick = (s: object) => toSearch(gs, gs.map((g) => tenderRow(g, [], s as never)), s as never, "2026-12-17").map((g) => g[0].docket);
@@ -77,13 +81,14 @@ describe("in the database", () => {
     await e("P1", "BETA LIMITED", "Kanpur Electricity", "Purchase", "2026-11-05");
     await e("L1", "ALPHA LTD", "Kanpur Electricity", "Laser Tender", "2026-10-05");
     await pg.query(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES ('TENDER_DUMP', 'QTN DUMP', 1, $1)`, [JSON.stringify({ QUOTATION_NO: "lq-1", ITEM_CODE: "FA1", QUOTATION_QTY: "276.450" })]);
-    await pg.query(`INSERT INTO enquiry_item (docket_no, propose_erp_item, qty) VALUES ('T2', 'CABLE @ FA1', 276.45)`);
+    await pg.query(`INSERT INTO enquiry_item (docket_no, propose_erp_item, qty) VALUES ('T2', 'CABLE @ FA1', 276.45), ('P1', 'CABLE @ fa1', 100)`);
   }, 60_000);
 
   it("reads the contractors' tenders with their items, groups them, searches and keeps the list the page shows", async () => {
     const rows = await readTenderEnquiries(db, "2026-12-17");
     expect(rows.map((r) => [r.docket, r.lines, r.later?.docket ?? null])).toEqual([["T1", ["FA1#276.45"], null], ["T2", ["FA1#276.45"], "P1"]]);
     const create = vi.fn(async () => ({ stop_reason: "end_turn", content: [{ type: "web_search_tool_result", content: [{ url: "https://news.in/kesco" }] }, { type: "text", text: '{"found": true, "winner": "Alpha Ltd", "value_cr": 40, "award_date": "2026-11-20", "link": "https://news.in/kesco", "note": "KESCo work"}' }] }));
+    create.mockResolvedValueOnce({ stop_reason: "end_turn", content: [{ type: "text", text: '{"found": false, "note": "Search not yet performed"}' }] } as never); // told to search
     const client = { messages: { create } } as never;
     expect(await winnersStep(db, client, "2026-12-17")).toEqual({ ran: true, tenders: 1, searched: 1, found: 1, errors: [] });
     expect(await winnersStep(db, client, "2026-12-17")).toEqual({ ran: false });
