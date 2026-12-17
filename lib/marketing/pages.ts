@@ -29,9 +29,9 @@ export const MARKETING_PAGES: MarketingPage[] = [
   { slug: "awards", label: "Market intelligence", icon: "trophy", needs: "app_setting", migration: "laser_tender_price_draft_costing_input",
     summary: "Projects won, plants announced and cable bought elsewhere, matched with our enquiries: which never came to us, which came and were not quoted.",
     panels: [
-      { table: "mkt-awards", edit: "award", links: ["link"] },
+      { table: "mkt-awards", edit: "award" },
       { table: "mkt-awards-month" }, { table: "mkt-awards-segment" }, { table: "mkt-awards-utility" }, { table: "mkt-awards-contractor" },
-      { table: "mkt-competitors" }, { table: "mkt-maker-buyers", links: ["link"] }, { table: "mkt-maker-supplies", links: ["link"] },
+      { table: "mkt-competitors" }, { table: "mkt-maker-buyers" }, { table: "mkt-maker-supplies" },
     ] },
   { slug: "certificates", label: "Certificates", icon: "trophy", needs: "mkt_cert_verification", migration: M1,
     summary: "Performance certificates on record with their source and verification, and the collection drive. Only a certificate verified with the customer can go with a bid.",

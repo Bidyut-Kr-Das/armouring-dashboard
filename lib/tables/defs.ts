@@ -134,11 +134,15 @@ type BaseDef = {
   defaultSize: PageSize;
   /** Who may read it through /api/tables. Absent: anyone (the dashboard is public). [] = any signed-in user; a list = only these roles. */
   roles?: readonly string[];
+  /** Columns whose filters also stand above the table as dropdowns, each narrowed by the others (components/table/quick-filters.tsx). */
+  quick?: readonly string[];
   /** The full column list, read when the table is served (e.g. headers a Google Sheet adds later); `columns` are the known ones. */
   columnsFor?: () => Promise<ColumnDef[]>;
 };
 
 export type SqlTableDef = BaseDef & {
+  /** A figure that filters is counted without its own column's filter, so the figures beside the chosen one keep their counts (user, 17-Dec-26). */
+  statsBeside?: boolean;
   /** A relation aliased `t` whose columns are the column keys, already limited to this table's fixed scope. */
   source: (scope: TableScope) => Prisma.Sql;
   /** Order when the reader has not chosen one. Constant SQL. */

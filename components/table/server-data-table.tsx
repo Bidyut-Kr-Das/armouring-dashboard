@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { QuickFilters } from "./quick-filters";
 import { useRouter } from "next/navigation";
 import { Check, Copy, Download } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -286,6 +287,8 @@ export type ServerDataTableProps = {
   title: string;
   columns: ClientColumn[];
   initial: Page;
+  /** Columns whose filters stand above the table (the definition's `quick`). */
+  quick?: readonly string[];
   defaultSort: { key: string; dir: "asc" | "desc" } | null;
   defaultSize: number;
   version: string;
@@ -314,6 +317,7 @@ export function ServerDataTable({
   title,
   columns,
   initial,
+  quick,
   defaultSort,
   defaultSize,
   version,
@@ -492,6 +496,10 @@ export function ServerDataTable({
             );
           })}
         </div>
+      )}
+      {quick && (
+        <QuickFilters table={table} params={params} version={`${version}|${retries}`} columns={quick.flatMap((k) => { const c = byKey.get(k); return c ? [{ key: k, label: c.label, optionLabel: (v: string) => optionLabel(c, v) }] : []; })}
+          onPick={(k, v) => setState((st) => { const next = { ...st.filters }; if (v === null) delete next[k]; else next[k] = [v]; return { ...st, page: 1, filters: next }; })} />
       )}
       {belowStats && <div className="mb-3 grid gap-2">{belowStats}</div>}
       <DataTable<Row>

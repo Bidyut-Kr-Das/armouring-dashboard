@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { Maker, Supply } from "../../lib/marketing/makers.ts";
 import { findDocuments, partsOf, readDocument, robotsAllow, suppliesStatus, suppliesStep } from "../../lib/marketing/supplies.ts";
 import { MARKETING_TABLES as T } from "../../lib/tables/defs-marketing.ts";
+import { parseTableParams } from "../../lib/tables/params.ts";
+import { fetchFacet } from "../../lib/tables/query.ts";
 import { freshDb, tableRows, tableStats } from "./_db.ts";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -56,6 +58,15 @@ describe("other makers' buyers", () => {
     await db.query("INSERT INTO enquiry (docket_no, enquiry_date, party_name, utility) VALUES ('ENQ-1', '2025-10-06', 'RAJESH POWER SERVICES LIMITED', 'OPTCL')");
     expect((await rows()).find((r) => r[0] === "Rajesh Power Services Ltd")).toEqual(["Rajesh Power Services Ltd", "Sends us enquiries", 1]);
     expect(await tableStats(db, T["mkt-maker-buyers"], { key: DAY })).toMatchObject({ Buyers: 2, "Sends us enquiries": 1 });
+    // a chosen figure filters the rows and leaves the figures beside it standing; the dropdowns cascade
+    const one = { key: DAY, "f.position": "Sends us enquiries" };
+    expect(await tableRows(db, T["mkt-maker-buyers"], one)).toHaveLength(1);
+    expect(await tableStats(db, T["mkt-maker-buyers"], one)).toMatchObject({ Buyers: 2, "Older supply": 1, "Sends us enquiries": 1, "With phone or email": 0 });
+    const def = T["mkt-maker-buyers"], client2 = { $queryRaw: async <R>(q: { text: string; values: unknown[] }) => (await db.query(q.text, q.values)).rows as R };
+    const years = (f: string) => fetchFacet(def, "year", parseTableParams(def, new URLSearchParams(`machine=FLOW&key=${DAY}${f}`)), "", 0, { client: client2 as never, since: new Date(0) });
+    expect((await years("")).options.filter((o) => o.count).map((o) => o.value).sort()).toEqual(["2010", "2025"]);
+    expect((await years("&f.position=Sends+us+enquiries")).options.filter((o) => o.count).map((o) => o.value)).toEqual(["2025"]);
+    expect(await tableRows(db, def, { key: DAY, "f.makers": "Volt Cables", "f.year": "2010" })).toHaveLength(1);
     expect(await tableRows(db, T["mkt-competitors"], { key: DAY })).toMatchObject([{ maker: "Volt Cables", buyers: 2, newLeads: 1, ours: 1, contacts: 0, km: 120, year: "2025" }]);
     expect((await tableRows(db, T["mkt-maker-supplies"], { key: DAY })) as unknown as Supply[]).toHaveLength(2);
   });

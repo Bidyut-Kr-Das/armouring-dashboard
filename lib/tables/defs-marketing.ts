@@ -96,7 +96,7 @@ const awardRows = (scope: TableScope) => Prisma.sql`(
        m AS (SELECT id, count(*)::int AS "all", max(day) AS last_day, string_agg(docket, ', ' ORDER BY day DESC, docket DESC) FILTER (WHERE after) AS maybe, (array_agg(holder ORDER BY coalesce(same, false) DESC, day DESC NULLS LAST) FILTER (WHERE holder IS NOT NULL))[1] AS holder,
               (count(*) FILTER (WHERE same))::int AS came, (count(*) FILTER (WHERE same AND quoted))::int AS quoted, coalesce(bool_or(won) FILTER (WHERE same), false) AS won,
               string_agg(docket, ', ' ORDER BY day DESC, docket DESC) FILTER (WHERE same) AS dockets, string_agg(docket, ', ' ORDER BY day DESC, docket DESC) FILTER (WHERE same AND NOT quoted) AS open FROM p GROUP BY 1)
-  SELECT a.id AS "id", a.contractor AS "contractor", a.segment AS "segment", a.utility AS "utility", a.project AS "project", a.state AS "state", a.scope AS "scope", a.tender_no AS "tenderNo", a.consultant AS "consultant", a.contact AS "contact", nullif(a.last_date, '') AS "lastDate", a.value_cr::float8 AS "valueCr", to_char(a.day, 'YYYY-MM-DD') AS "awardDate", to_char(a.day, 'YYYY-MM') AS "month",
+  SELECT a.id AS "id", a.contractor AS "contractor", a.segment AS "segment", a.utility AS "utility", a.project AS "project", a.state AS "state", a.scope AS "scope", a.tender_no AS "tenderNo", a.consultant AS "consultant", a.contact AS "contact", nullif(a.last_date, '') AS "lastDate", a.value_cr::float8 AS "valueCr", to_char(a.day, 'YYYY-MM-DD') AS "awardDate", to_char(a.day, 'YYYY-MM') AS "month", to_char(a.day, 'YYYY') AS "year",
          CASE WHEN m.won THEN 'Order won' WHEN coalesce(m.came, 0) = 0 AND m.maybe IS NOT NULL THEN 'Possible match' WHEN coalesce(m.came, 0) = 0 THEN CASE WHEN ${today(scope)} - a.day > ${rule("award_missed_days")} THEN 'Missed' ELSE 'No enquiry yet' END
               WHEN m.quoted < m.came THEN 'Came, not quoted' ELSE 'Quoted' END AS "position",
          coalesce(m.came, 0) AS "came", coalesce(m.quoted, 0) AS "quoted", coalesce(m.dockets, m.maybe) AS "dockets", m.open AS "notQuoted", coalesce(m."all", 0) AS "partyEnquiries", to_char(m.last_day, 'YYYY-MM-DD') AS "lastEnquiry",
@@ -127,7 +127,7 @@ const SUPPLIES = Prisma.sql`jsonb_to_recordset(coalesce((SELECT value::jsonb FRO
 const makerBuyers = (scope: TableScope) => Prisma.sql`(
   WITH s AS MATERIALIZED (SELECT s.*, ${Prisma.raw(UTIL_KEY("s.buyer"))} AS key FROM ${SUPPLIES}),
        b AS MATERIALIZED (SELECT key, (array_agg(buyer ORDER BY length(buyer) DESC))[1] AS buyer, min(buyer_words) AS words, mode() WITHIN GROUP (ORDER BY kind) AS kind, mode() WITHIN GROUP (ORDER BY country) AS country,
-              string_agg(DISTINCT maker, ', ') AS makers, string_agg(DISTINCT product, '; ') AS products, sum(qty_km)::float8 AS km, max(year) AS year, count(*)::int AS supplies, bool_or(certificate) AS certificate,
+              string_agg(DISTINCT maker, ', ') AS makers, array_agg(DISTINCT maker) AS makers_arr, string_agg(DISTINCT product, '; ') AS products, sum(qty_km)::float8 AS km, max(year) AS year, count(*)::int AS supplies, bool_or(certificate) AS certificate,
               (array_agg(concat_ws(', ', designation, office) ORDER BY year DESC NULLS LAST) FILTER (WHERE office IS NOT NULL OR designation IS NOT NULL))[1] AS office,
               string_agg(DISTINCT phone, ', ') AS phone, string_agg(DISTINCT email, ', ') AS email, (array_agg(link ORDER BY certificate DESC, year DESC NULLS LAST))[1] AS link FROM s WHERE key <> '' GROUP BY key),
        e AS MATERIALIZED (SELECT name, ${Prisma.raw(UTIL_KEY("name"))} AS key, lower(name) AS low, count(*)::int AS n, max(day) AS last, (array_agg(holder ORDER BY day DESC NULLS LAST) FILTER (WHERE holder IS NOT NULL))[1] AS holder
@@ -135,7 +135,7 @@ const makerBuyers = (scope: TableScope) => Prisma.sql`(
                 WHERE e.deleted_at IS NULL AND nullif(btrim(e.smartsheet_docket_no), '') IS NULL AND nullif(btrim(x.name), '') IS NOT NULL) y GROUP BY name),
        m AS (SELECT b.key, sum(e.n)::int AS n, max(e.last) AS last, (array_agg(e.holder ORDER BY e.last DESC NULLS LAST) FILTER (WHERE e.holder IS NOT NULL))[1] AS holder
          FROM b JOIN e ON e.key = b.key OR (length(b.words) >= 5 AND position(b.words IN e.low) = 1) GROUP BY b.key)
-  SELECT b.key AS "id", b.buyer AS "buyer", b.kind AS "kind", b.country AS "country", b.makers AS "makers", b.products AS "products", b.km AS "km", b.year::text AS "year", b.supplies AS "supplies", b.certificate AS "certificate", nullif(b.office, '') AS "office", b.phone AS "phone", b.email AS "email",
+  SELECT b.key AS "id", b.buyer AS "buyer", b.kind AS "kind", b.country AS "country", b.makers AS "makers", b.makers_arr AS "makersArr", (b.phone IS NOT NULL OR b.email IS NOT NULL) AS "hasContact", b.products AS "products", b.km AS "km", b.year::text AS "year", b.supplies AS "supplies", b.certificate AS "certificate", nullif(b.office, '') AS "office", b.phone AS "phone", b.email AS "email",
          CASE WHEN m.n > 0 THEN 'Sends us enquiries' WHEN b.year >= extract(year FROM ${today(scope)}) - 3 THEN 'New lead' WHEN b.year IS NULL THEN 'New lead, year not given' ELSE 'New lead, older supply' END AS "position",
          coalesce(m.n, 0) AS "enquiries", to_char(m.last, 'YYYY-MM-DD') AS "lastEnquiry", m.holder AS "owner", b.link AS "link"
   FROM b LEFT JOIN m ON m.key = b.key)`;
@@ -144,10 +144,12 @@ export const MARKETING_TABLES = {
   "mkt-maker-buyers": def({
     name: "mkt-maker-buyers",
     title: "Competitors' buyers",
+    quick: ["year", "position", "kind", "country", "makers", "hasContact", "owner"],
+    statsBeside: true,
     source: (scope) => Prisma.sql`${makerBuyers(scope)} t`,
     columns: [hiddenId, text("buyer", "Buyer", { copy: true }), text("position", "With us", { tones: { "New lead": "critical", "New lead, year not given": "warning", "New lead, older supply": "warning", "Sends us enquiries": "good" } }), text("kind", "Type"), text("country", "Country"),
-      text("makers", "Bought from"), text("products", "Products", { wrap: true }), num("km", "km"), text("year", "Last year"), num("supplies", "Supplies found", "int"), { key: "certificate", label: "Gave a certificate", kind: "bool" },
-      text("office", "Office", { wrap: true }), text("phone", "Phone"), text("email", "Email", { copy: true }), num("enquiries", "Enquiries to us", "int"), dayCol("lastEnquiry", "Last enquiry"), text("owner", "Person"), text("link", "Source")],
+      text("makers", "Bought from", { array: true }), text("products", "Products", { wrap: true }), num("km", "km"), text("year", "Last year"), num("supplies", "Supplies found", "int"), { key: "certificate", label: "Gave a certificate", kind: "bool" },
+      text("office", "Office", { wrap: true }), text("phone", "Phone"), text("email", "Email", { copy: true }), { key: "hasContact", label: "Phone or email", kind: "bool" }, num("enquiries", "Enquiries to us", "int"), dayCol("lastEnquiry", "Last enquiry"), text("owner", "Person"), text("link", "Source", { link: true })],
     defaultOrder: Prisma.sql`("position" = 'Sends us enquiries') ASC, ("phone" IS NOT NULL OR "email" IS NOT NULL) DESC, "year" DESC NULLS LAST, "km" DESC NULLS LAST`,
     defaultSort: null,
     tiebreak: Prisma.sql`"id" ASC`,
@@ -157,7 +159,7 @@ export const MARKETING_TABLES = {
       { label: "Older supply", sql: Prisma.sql`count(*) FILTER (WHERE "position" = 'New lead, older supply')`, filter: { key: "position", values: ["New lead, older supply"] } },
       { label: "Year not given", sql: Prisma.sql`count(*) FILTER (WHERE "position" = 'New lead, year not given')`, filter: { key: "position", values: ["New lead, year not given"] } },
       { label: "Sends us enquiries", sql: Prisma.sql`count(*) FILTER (WHERE "position" = 'Sends us enquiries')`, filter: { key: "position", values: ["Sends us enquiries"] } },
-      { label: "With phone or email", sql: Prisma.sql`count(*) FILTER (WHERE "phone" IS NOT NULL OR "email" IS NOT NULL)` },
+      { label: "With phone or email", sql: Prisma.sql`count(*) FILTER (WHERE "hasContact")`, filter: { key: "hasContact", values: ["true"] } },
     ],
   }),
   "mkt-competitors": def({
@@ -177,10 +179,11 @@ export const MARKETING_TABLES = {
   "mkt-maker-supplies": def({
     name: "mkt-maker-supplies",
     title: "Their supplies",
+    quick: ["year", "maker", "kind", "country", "certificate"],
     source: () => Prisma.sql`(SELECT md5(concat_ws('|', link, buyer, order_no, product, qty_km, year, project)) AS "id", maker AS "maker", buyer AS "buyer", kind AS "kind", country AS "country", product AS "product", qty_km::float8 AS "km", value AS "value", year::text AS "year",
       project AS "project", order_no AS "orderNo", certificate AS "certificate", concat_ws(', ', designation, office) AS "office", phone AS "phone", email AS "email", found_on AS "foundOn", link AS "link" FROM ${SUPPLIES}) t`,
     columns: [hiddenId, text("maker", "Maker"), text("buyer", "Buyer", { copy: true }), text("kind", "Type"), text("country", "Country"), text("product", "Product", { wrap: true }), num("km", "km"), text("value", "Order value"), text("year", "Year"), text("project", "Project", { wrap: true }), text("orderNo", "Order no."),
-      { key: "certificate", label: "Certificate", kind: "bool" }, text("office", "Office", { wrap: true }), text("phone", "Phone"), text("email", "Email"), dayCol("foundOn", "Read on"), text("link", "Source")],
+      { key: "certificate", label: "Certificate", kind: "bool" }, text("office", "Office", { wrap: true }), text("phone", "Phone"), text("email", "Email"), dayCol("foundOn", "Read on"), text("link", "Source", { link: true })],
     defaultOrder: Prisma.sql`"year" DESC NULLS LAST, "km" DESC NULLS LAST`,
     defaultSort: null,
     tiebreak: Prisma.sql`"id" ASC`,
@@ -188,12 +191,14 @@ export const MARKETING_TABLES = {
   "mkt-awards": def({
     name: "mkt-awards",
     title: "Awards",
+    quick: ["year", "segment", "position", "utility", "state", "check"],
+    statsBeside: true,
     source: (scope) => Prisma.sql`${awardRows(scope)} t`,
-    columns: [hiddenId, text("contractor", "Won by", { copy: true }), text("utility", "Utility / client"), text("segment", "Segment"), num("valueCr", "Value (Rs crore)"), dayCol("awardDate", "Award date"),
+    columns: [hiddenId, text("contractor", "Won by", { copy: true }), text("utility", "Utility / client"), text("segment", "Segment"), num("valueCr", "Value (Rs crore)"), dayCol("awardDate", "Award date"), text("year", "Year"),
       text("position", "Our position", { tones: POSITION_TONES }), num("came", "Enquiries came", "int"), num("quoted", "Quoted", "int"), text("notQuoted", "Not quoted yet"), text("dockets", "Enquiries for it", { wrap: true }), num("partyEnquiries", "All enquiries of the party", "int"), dayCol("lastEnquiry", "Party's last enquiry"),
       text("owner", "Person"), text("followUp", "Follow-up", { tones: { "To contact": "warning", Contacted: "accent", "Enquiry received": "good", "Not for us": "neutral" } }),
       text("project", "Project", { wrap: true }), text("state", "State"), text("scope", "Cable / conductor scope", { wrap: true }), text("tenderNo", "Tender / LOA no."), dayCol("lastDate", "Last date to submit"), text("consultant", "Consultant"), text("contact", "Purchase / project office", { wrap: true }), text("cableFrom", "Cable bought from", { wrap: true }), text("remark", "Remark", { wrap: true }),
-      text("check", "Checked", { tones: { "To check": "warning", Confirmed: "good", "Not relevant": "neutral" } }), text("foundBy", "Found by"), text("link", "Source")],
+      text("check", "Checked", { tones: { "To check": "warning", Confirmed: "good", "Not relevant": "neutral" } }), text("foundBy", "Found by"), text("link", "Source", { link: true })],
     defaultOrder: Prisma.sql`"awardDate" DESC NULLS LAST`,
     defaultSort: { key: "awardDate", dir: "desc" },
     tiebreak: Prisma.sql`"id" ASC`,
