@@ -235,7 +235,7 @@ function TransporterForm({ t, onDone }: { t?: TransporterDetail; onDone: () => v
       <Field label="Truck types"><Input value={f.truckTypes} onChange={(e) => setF({ ...f, truckTypes: e.target.value })} /></Field>
       <Field label="Remarks"><Input value={f.remarks} onChange={(e) => setF({ ...f, remarks: e.target.value })} /></Field>
       <div>
-        <Checkbox label="Trusted: its lowest bid is allotted automatically" checked={f.trusted} onChange={(e) => setF({ ...f, trusted: e.target.checked })} />
+        <Checkbox label="Trusted: marked beside its name in the bids" checked={f.trusted} onChange={(e) => setF({ ...f, trusted: e.target.checked })} />
         <Checkbox label="Active" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />
       </div>
       <Alert>{save.error}</Alert>

@@ -1,5 +1,5 @@
 import { db } from "../db.ts";
-import { ranking } from "./rules.ts";
+import { ranking, REJECTED } from "./rules.ts";
 import type { Tp } from "./transporters.ts";
 import { bidLink, TEST_TRANSPORTER, whatsapp } from "./whatsapp.ts";
 
@@ -22,7 +22,11 @@ export async function loadView(id: number) {
     auction: a && l.stage !== "NEW" ? {
       id: a.id, startsAt: a.startsAt, endsAt: a.endsAt, status: a.status,
       invited: a.invites.map((i) => ({ name: i.transporter.name, mobiles: i.transporter.contacts.map((c) => c.mobile) })),
-      bids: ranking(a.bids).map((b) => ({ transporterId: b.transporterId, name: b.transporter.name, trusted: b.transporter.trusted, trucks: b.trucks, rate: b.rate })),
+      bids: ranking(a.bids).map((b) => ({
+        transporterId: b.transporterId, name: b.transporter.name, trusted: b.transporter.trusted, trucks: b.trucks, rate: b.rate, at: b.createdAt,
+        earlier: a.bids.filter((x) => x.transporterId === b.transporterId && !x.voidedAt && x.id < b.id).sort((x, y) => x.id - y.id).map((x) => ({ id: x.id, rate: x.rate, at: x.createdAt })),
+      })),
+      out: a.bids.filter((b) => b.voidedAt).sort((x, y) => x.id - y.id).map((b) => ({ id: b.id, name: b.transporter.name, rate: b.rate, at: b.createdAt, reason: b.voidReason })),
     } : null,
     allotments: l.allotments.map((x) => ({
       id: x.id, transporterId: x.transporterId, name: x.transporter.name, trucks: x.trucks, rate: x.rate, reason: x.reason, confirmedBy: x.confirmedBy,
@@ -71,6 +75,7 @@ export async function transporterView(tp: Tp) {
         id: a.id, startsAt: a.startsAt, endsAt: a.endsAt, open: a.status === "OPEN" && a.endsAt > now,
         loading: l.loading, unloading: l.unloading, item: l.item, truckType: l.truckType, trucksNeeded: l.trucksNeeded, weightMt: l.weightMt, drums: l.drums, drumType: l.drumType, dalaLength: l.dalaLength, requiredDate: l.requiredDate,
         myRank: i < 0 ? null : i + 1, myRate: i < 0 ? null : ranked[i].rate, myTrucks: i < 0 ? null : ranked[i].trucks,
+        rejected: i < 0 && a.bids.some((b) => b.transporterId === tp.transporterId && b.voidReason.startsWith(REJECTED)), // only that it was, not why
       };
     }),
     won: won.map((w) => ({

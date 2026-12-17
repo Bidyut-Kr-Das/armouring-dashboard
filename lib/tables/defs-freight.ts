@@ -14,17 +14,19 @@ export const FREIGHT_TABLES = {
     roles: [],
     source: () => Prisma.sql`(
       SELECT l.id::text AS id, l.req_no AS "reqNo",
-             CASE l.stage WHEN 'NEW' THEN CASE WHEN l.closed_in_sheet THEN 'FO already made' ELSE 'New' END WHEN 'ALLOTMENT' THEN 'Allot and FO' WHEN 'FO_TRUCK' THEN 'Truck number' WHEN 'DONE' THEN 'Done' WHEN 'CANCELLED' THEN 'Cancelled'
+             CASE l.stage WHEN 'NEW' THEN CASE WHEN l.closed_in_sheet THEN 'FO already made' ELSE 'New' END WHEN 'ALLOTMENT' THEN CASE WHEN x.transporters IS NULL THEN 'Accept or reject' ELSE 'Make FO' END WHEN 'FO_TRUCK' THEN 'Truck number' WHEN 'DONE' THEN 'Done' WHEN 'CANCELLED' THEN 'Cancelled'
                ELSE CASE WHEN a.starts_at > now() THEN 'Scheduled' ELSE 'Live' END END AS stage,
              l.loading, l.unloading, l.party, l.truck_type AS "truckType", l.trucks_needed AS trucks, l.required_date AS "requiredDate",
              CASE WHEN l.stage <> 'NEW' THEN ${ist("a.starts_at")} END AS "startsAt", CASE WHEN l.stage <> 'NEW' THEN ${ist("a.ends_at")} END AS "endsAt",
-             CASE WHEN l.stage <> 'NEW' THEN b.bids END AS bids, CASE WHEN l.stage <> 'NEW' THEN b.l1 END AS "l1Rate",
+             CASE WHEN l.stage <> 'NEW' THEN b.bids END AS bids, CASE WHEN l.stage <> 'NEW' THEN b.l1 END AS "l1Rate", CASE WHEN l.stage <> 'NEW' THEN b.n1 END AS "l1Name",
+             CASE WHEN l.stage <> 'NEW' THEN b.l2 END AS "l2Rate", CASE WHEN l.stage <> 'NEW' THEN b.n2 END AS "l2Name",
              coalesce(x.transporters, s.tp) AS "allottedTo", coalesce(x.fos, s.fo) AS fo, x.placed AS "truckNos", l.weight_mt AS "weightMt", l.drums, l.item, l.di_nos AS "diNos",
              CASE WHEN l.sheet_changed THEN 'Changed in the sheet after the auction started' ELSE nullif(l.stage_reason, '') END AS note
       FROM fd_load l
       LEFT JOIN LATERAL (SELECT * FROM fd_auction WHERE load_id = l.id ORDER BY id DESC LIMIT 1) a ON true
-      LEFT JOIN LATERAL (SELECT count(*)::int AS bids, min(rate) AS l1 FROM (
-        SELECT DISTINCT ON (transporter_id) rate FROM fd_bid WHERE auction_id = a.id AND voided_at IS NULL ORDER BY transporter_id, id DESC) c) b ON true
+      LEFT JOIN LATERAL (SELECT count(*)::int AS bids, max(rate) FILTER (WHERE n = 1) AS l1, max(name) FILTER (WHERE n = 1) AS n1, max(rate) FILTER (WHERE n = 2) AS l2, max(name) FILTER (WHERE n = 2) AS n2 FROM (
+        SELECT c.rate, t.name, row_number() OVER (ORDER BY c.rate, c.id) AS n FROM (
+          SELECT DISTINCT ON (transporter_id) id, transporter_id, rate FROM fd_bid WHERE auction_id = a.id AND voided_at IS NULL ORDER BY transporter_id, id DESC) c JOIN fd_transporter t ON t.id = c.transporter_id) r) b ON true
       LEFT JOIN LATERAL (SELECT string_agg(DISTINCT t.name, ', ') AS transporters, string_agg(DISTINCT f.fo_no, ', ') AS fos,
           (SELECT string_agg(k.truck_no, ', ' ORDER BY k.id) FROM fd_truck k JOIN fd_allotment m ON m.id = k.allotment_id WHERE m.load_id = l.id AND m.cancelled_at IS NULL) AS placed
         FROM fd_allotment m JOIN fd_transporter t ON t.id = m.transporter_id LEFT JOIN fd_fo f ON f.id = m.fo_id WHERE m.load_id = l.id AND m.cancelled_at IS NULL) x ON true
@@ -35,7 +37,7 @@ export const FREIGHT_TABLES = {
         SELECT to_char((now() AT TIME ZONE 'Asia/Kolkata')::date + d, 'DD-Mon-YYYY') FROM generate_series(${-FO_DAYS}::int, 60) d))) t`,
     columns: [
       { key: "reqNo", label: "Requisition", kind: "text", copy: true },
-      { key: "stage", label: "Stage", kind: "text", tones: { New: "accent", "FO already made": "neutral", Scheduled: "accent", Live: "critical", "Allot and FO": "warning", "Truck number": "warning", Done: "good", Cancelled: "neutral" } },
+      { key: "stage", label: "Stage", kind: "text", tones: { New: "accent", "FO already made": "neutral", Scheduled: "accent", Live: "critical", "Accept or reject": "warning", "Make FO": "warning", "Truck number": "warning", Done: "good", Cancelled: "neutral" } },
       { key: "loading", label: "Loading", kind: "text" },
       { key: "unloading", label: "Unloading", kind: "text" },
       { key: "party", label: "Party", kind: "text" },
@@ -45,7 +47,10 @@ export const FREIGHT_TABLES = {
       { key: "startsAt", label: "Auction starts", kind: "text" },
       { key: "endsAt", label: "Auction ends", kind: "text" },
       { key: "bids", label: "Bidders", kind: "number", format: "int" },
-      { key: "l1Rate", label: "Lowest rate per truck", kind: "number", format: "int" },
+      { key: "l1Name", label: "L1 transporter", kind: "text" },
+      { key: "l1Rate", label: "L1 rate per truck", kind: "number", format: "int" },
+      { key: "l2Name", label: "L2 transporter", kind: "text" },
+      { key: "l2Rate", label: "L2 rate per truck", kind: "number", format: "int" },
       { key: "allottedTo", label: "Allotted to", kind: "text" },
       { key: "fo", label: "FO", kind: "text", copy: true },
       { key: "truckNos", label: "Truck numbers", kind: "text" },
@@ -56,7 +61,7 @@ export const FREIGHT_TABLES = {
       { key: "note", label: "Note", kind: "text" },
       { key: "id", label: "Row", kind: "time", hidden: true },
     ],
-    defaultOrder: Prisma.sql`array_position(ARRAY['Live', 'Scheduled', 'Allot and FO', 'Truck number', 'New', 'FO already made', 'Done', 'Cancelled'], "stage")`,
+    defaultOrder: Prisma.sql`array_position(ARRAY['Live', 'Scheduled', 'Accept or reject', 'Make FO', 'Truck number', 'New', 'FO already made', 'Done', 'Cancelled'], "stage")`,
     defaultSort: null,
     tiebreak: Prisma.sql`"id"::int DESC`,
     defaultSize: 50,
@@ -65,7 +70,8 @@ export const FREIGHT_TABLES = {
       { label: "New", sql: Prisma.sql`count(*) FILTER (WHERE "stage" = 'New')`, filter: { key: "stage", values: ["New"] } },
       { label: "FO already made", sql: Prisma.sql`count(*) FILTER (WHERE "stage" = 'FO already made')`, filter: { key: "stage", values: ["FO already made"] } },
       { label: "In auction", sql: Prisma.sql`count(*) FILTER (WHERE "stage" IN ('Scheduled', 'Live'))`, filter: { key: "stage", values: ["Scheduled", "Live"] } },
-      { label: "Allot and FO", sql: Prisma.sql`count(*) FILTER (WHERE "stage" = 'Allot and FO')`, filter: { key: "stage", values: ["Allot and FO"] } },
+      { label: "Accept or reject", sql: Prisma.sql`count(*) FILTER (WHERE "stage" = 'Accept or reject')`, filter: { key: "stage", values: ["Accept or reject"] } },
+      { label: "Make FO", sql: Prisma.sql`count(*) FILTER (WHERE "stage" = 'Make FO')`, filter: { key: "stage", values: ["Make FO"] } },
       { label: "Truck number", sql: Prisma.sql`count(*) FILTER (WHERE "stage" = 'Truck number')`, filter: { key: "stage", values: ["Truck number"] } },
       { label: "Done", sql: Prisma.sql`count(*) FILTER (WHERE "stage" = 'Done')`, filter: { key: "stage", values: ["Done"] } },
     ],

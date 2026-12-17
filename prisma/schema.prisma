@@ -3926,7 +3926,7 @@ model WhatsappLog {
 model FdTransporter {
   id         Int     @id @default(autoincrement())
   name       String  @unique
-  trusted    Boolean @default(false) // its lowest bid is allotted by itself when it covers every truck
+  trusted    Boolean @default(false) // marked beside its name in the bids
   active     Boolean @default(true)
   routes     String  @default("")
   truckTypes String  @default("") @map("truck_types")

@@ -7,7 +7,7 @@ import { auth } from "@/auth";
 import { canWrite } from "@/lib/access/pages";
 import { FULL_ACCESS } from "@/lib/access/roles";
 import { addTruck, allot, cancelLoad, clearSheetNotice, removeTruck, saveFo, undoAllot } from "@/lib/freight/allot";
-import { addTime, cancelAuction, closeNow, startAuctions, voidBid } from "@/lib/freight/auction";
+import { addTime, cancelAuction, closeNow, rejectOffer, startAuctions, voidBid } from "@/lib/freight/auction";
 import { FreightError } from "@/lib/freight/rules";
 import { issueCode, saveTransporter } from "@/lib/freight/transporters";
 import { MODES, saveWhatsapp, sendMessages, sendTest, type Message } from "@/lib/freight/whatsapp";
@@ -50,7 +50,7 @@ export async function startAuction(raw: unknown) {
 }
 
 export async function closeAuctionNow(auctionId: number) {
-  return act(id, auctionId, async (a, actor) => { send(await closeNow(a, actor)); return null; });
+  return act(id, auctionId, async (a, actor) => { await closeNow(a, actor); return null; });
 }
 export async function addAuctionTime(raw: unknown) {
   return act(z.object({ auctionId: id, minutes: z.number("Write the minutes.").int().min(1).max(240), reason }), raw, async (b, actor) => { await addTime(b.auctionId, b.minutes, b.reason, actor); return null; });
@@ -60,6 +60,9 @@ export async function cancelAuctionAction(raw: unknown) {
 }
 export async function removeBid(raw: unknown) {
   return act(z.object({ auctionId: id, transporterId: id, reason }), raw, async (b, actor) => { await voidBid(b.auctionId, b.transporterId, b.reason, actor); return null; });
+}
+export async function rejectOfferAction(raw: unknown) {
+  return act(z.object({ auctionId: id, transporterId: id, reason }), raw, async (b, actor) => { await rejectOffer(b.auctionId, b.transporterId, b.reason, actor); return null; });
 }
 export async function allotLoad(raw: unknown) {
   const schema = z.object({ loadId: id, transporterId: id, trucks: z.number("Write the number of trucks.").int().min(1).max(99), rate: z.number("Write the rate.").int("Write the rate in whole rupees.").min(1).max(10_000_000), reason: z.string().max(300).default("") });

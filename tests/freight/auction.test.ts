@@ -51,6 +51,7 @@ describe.skipIf(!local)("journey", async () => {
   const stage = async () => (await db.fdLoad.findFirstOrThrow()).stage;
 
   beforeEach(async () => {
+    await db.appSetting.deleteMany({ where: { key: "freight_whatsapp" } }); // the switch starts off
     await db.$executeRawUnsafe("TRUNCATE fd_transporter, fd_contact, fd_login_code, fd_session, fd_load, fd_auction, fd_invite, fd_bid, fd_allotment, fd_fo, fd_truck, fd_audit RESTART IDENTITY CASCADE");
   });
 
@@ -96,18 +97,26 @@ describe.skipIf(!local)("journey", async () => {
     expect(JSON.stringify(await V.transporterView({ ...b, transporter: "BETA", mobile: "9000000002" }))).toContain("9999911111");
   });
 
-  test("a trusted L1 is allotted by itself, but not when it cannot give every truck", async () => {
-    let s = await setup("1", true);
-    await A.placeBid({ auctionId: s.auctionId, ...s.a, rate: 5000 });
+  test("offers wait for a person: reject L1 and L2 becomes L1; all rejected frees the load", async () => {
+    const { a, b, loadId, auctionId } = await setup("1", true);
+    await A.placeBid({ auctionId, ...a, rate: 6000 });
+    await A.placeBid({ auctionId, ...a, rate: 5000 });
+    await A.placeBid({ auctionId, ...b, rate: 5500 });
+    await expect(A.rejectOffer(auctionId, a.transporterId, "why", "t")).rejects.toThrow("after the auction has closed");
     await db.fdAuction.updateMany({ data: { endsAt: new Date(Date.now() - 1000) } });
-    expect(await A.closeDue()).toBe(1);
-    expect(await A.closeDue()).toBe(0);
-    expect(await db.fdAllotment.count()).toBe(1);
-    await db.$executeRawUnsafe("TRUNCATE fd_transporter, fd_load RESTART IDENTITY CASCADE");
-    s = await setup("3", true);
-    await A.placeBid({ auctionId: s.auctionId, ...s.a, rate: 5000, trucks: 2 });
-    await A.closeNow(s.auctionId, "t");
-    expect(await db.fdAllotment.count()).toBe(0);
+    expect([await A.closeDue(), await A.closeDue(), await db.fdAllotment.count()]).toEqual([1, 0, 0]); // trusted, yet not accepted by itself
+    const v = await V.loadView(loadId);
+    expect(v?.auction?.bids.map((x) => [x.name, x.rate, x.earlier.map((e) => e.rate)])).toEqual([["ALPHA", 5000, [6000]], ["BETA", 5500, []]]);
+    await A.rejectOffer(auctionId, a.transporterId, "truck is old", "t");
+    const seen = await V.transporterView({ ...a, transporter: "ALPHA", mobile: "9000000001" });
+    expect(seen.auctions[0].rejected).toBe(true);
+    expect(JSON.stringify(seen)).not.toContain("truck is old");
+    await expect(L.allot({ loadId, transporterId: a.transporterId, trucks: 1, rate: 5000 }, "t")).rejects.toThrow("did not bid");
+    await L.allot({ loadId, transporterId: b.transporterId, trucks: 1, rate: 5500 }, "t"); // now L1: no reason needed
+    await expect(A.rejectOffer(auctionId, b.transporterId, "why", "t")).rejects.toThrow("already accepted");
+    await L.undoAllot((await db.fdAllotment.findFirstOrThrow()).id, "changed", "t");
+    await A.rejectOffer(auctionId, b.transporterId, "too high", "t");
+    expect(await stage()).toBe("NEW");
   });
 
   test("many bids at once: one order, no bid lost, no wrong rank", async () => {

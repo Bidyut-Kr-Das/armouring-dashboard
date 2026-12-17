@@ -1,7 +1,7 @@
 import { db } from "../db.ts";
 import { audit, inTx, lockLoad, type Tx } from "./core.ts";
-import { AUCTION, extendedEnd, FreightError, ranking, rupees } from "./rules.ts";
-import { bidLink, sendMessages, TEST_TRANSPORTER, whatsapp, type Message } from "./whatsapp.ts";
+import { AUCTION, extendedEnd, FreightError, ranking, REJECTED, rupees } from "./rules.ts";
+import { bidLink, TEST_TRANSPORTER, whatsapp, type Message } from "./whatsapp.ts";
 
 /** The auction, with its load row locked. */
 async function lockAuction(tx: Tx, auctionId: number) {
@@ -76,6 +76,21 @@ export const voidBid = (auctionId: number, transporterId: number, reason: string
     await audit(tx, actor, "BID_REMOVE", auction.load.reqNo, `${t.name}: ${reason}`);
   });
 
+/** The answer to an offer is no: it leaves the ranking, the next one becomes L1; with no offer left the load is free again. */
+export const rejectOffer = (auctionId: number, transporterId: number, reason: string, actor: string) =>
+  inTx(async (tx) => {
+    const { auction, now } = await lockAuction(tx, auctionId);
+    if (auction.load.stage !== "ALLOTMENT" || auction.status !== "CLOSED") throw new FreightError(409, "An offer is accepted or rejected after the auction has closed.");
+    const given = await tx.fdAllotment.findMany({ where: { loadId: auction.loadId, cancelledAt: null }, select: { transporterId: true } });
+    if (given.some((x) => x.transporterId === transporterId)) throw new FreightError(409, "This offer is already accepted. Undo it first.");
+    const bids = ranking(auction.bids), bid = bids.find((b) => b.transporterId === transporterId);
+    if (!bid) throw new FreightError(404, "Offer not found.");
+    await tx.fdBid.updateMany({ where: { auctionId, transporterId, voidedAt: null }, data: { voidedAt: now, voidReason: `${REJECTED}: ${reason}` } });
+    if (bids.length === 1) await tx.fdLoad.update({ where: { id: auction.loadId }, data: { stage: "NEW", stageReason: "Every offer was rejected" } });
+    const t = await tx.fdTransporter.findUniqueOrThrow({ where: { id: transporterId } });
+    await audit(tx, actor, "OFFER_REJECT", auction.load.reqNo, `${t.name} at ${rupees(bid.rate)}: ${reason}`);
+  });
+
 export const addTime = (auctionId: number, minutes: number, reason: string, actor: string) =>
   inTx(async (tx) => {
     const { auction, now } = await lockAuction(tx, auctionId);
@@ -96,29 +111,22 @@ export const cancelAuction = (auctionId: number, reason: string, actor: string) 
 export const wonText = (load: { loading: string; unloading: string }, trucks: number) =>
   `*Laser Group Freight Auction*\nYou have got the load: ${load.loading} to ${load.unloading}, ${trucks} truck.\nEnter the truck and driver number here: ${bidLink()}`;
 
-/** null = nothing closed; else the messages for a transporter allotted by itself. */
-async function close(tx: Tx, auctionId: number, actor: string, early: boolean): Promise<Message[] | null> {
+/** False = nothing closed. The offers then wait for a person: nothing is accepted by itself (user, 17-Dec-26). */
+async function close(tx: Tx, auctionId: number, actor: string, early: boolean): Promise<boolean> {
   const { auction, now } = await lockAuction(tx, auctionId);
   if (auction.status !== "OPEN") {
     if (early) throw new FreightError(409, "This auction is already closed.");
-    return null;
+    return false;
   }
-  if (!early && now < auction.endsAt) return null; // a late bid moved the end while we waited for the lock
-  const { load } = auction;
+  if (!early && now < auction.endsAt) return false; // a late bid moved the end while we waited for the lock
   const bids = ranking(auction.bids);
   await tx.fdAuction.update({ where: { id: auctionId }, data: { status: "CLOSED", ...(now < auction.endsAt ? { endsAt: now } : {}) } });
-  await tx.fdLoad.update({ where: { id: load.id }, data: bids.length ? { stage: "ALLOTMENT", stageReason: "" } : { stage: "NEW", stageReason: "No bid came" } });
-  await audit(tx, actor, "AUCTION_CLOSE", load.reqNo, bids.length ? `${bids.length} transporters` : "no bids");
-  const l1 = bids[0];
-  if (!l1 || l1.trucks < load.trucksNeeded) return [];
-  const t = await tx.fdTransporter.findUniqueOrThrow({ where: { id: l1.transporterId }, include: { contacts: { where: { active: true } } } });
-  if (!t.trusted || !t.active) return [];
-  await tx.fdAllotment.create({ data: { loadId: load.id, transporterId: t.id, trucks: load.trucksNeeded, rate: l1.rate, confirmedBy: "Automatic (trusted L1)" } });
-  await audit(tx, "system", "ALLOT", load.reqNo, `${t.name} at ${rupees(l1.rate)}, trusted L1`);
-  return t.contacts.map((c) => ({ mobile: c.mobile, text: wonText(load, load.trucksNeeded) }));
+  await tx.fdLoad.update({ where: { id: auction.loadId }, data: bids.length ? { stage: "ALLOTMENT", stageReason: "" } : { stage: "NEW", stageReason: "No bid came" } });
+  await audit(tx, actor, "AUCTION_CLOSE", auction.load.reqNo, bids.length ? `${bids.length} transporters, lowest ${rupees(bids[0].rate)}` : "no bids");
+  return true;
 }
 
-export const closeNow = async (auctionId: number, actor: string) => (await inTx((tx) => close(tx, auctionId, actor, true))) ?? [];
+export const closeNow = (auctionId: number, actor: string) => inTx((tx) => close(tx, auctionId, actor, true));
 
 /**
  * Closes every auction whose time is over. Vercel keeps no worker running, so each page and poll asks first; a bid after the
@@ -127,11 +135,6 @@ export const closeNow = async (auctionId: number, actor: string) => (await inTx(
 export async function closeDue(): Promise<number> {
   const due = await db.fdAuction.findMany({ where: { status: "OPEN", endsAt: { lte: new Date() } }, select: { id: true } });
   let n = 0;
-  for (const a of due) {
-    const messages = await inTx((tx) => close(tx, a.id, "system", false));
-    if (!messages) continue;
-    n++;
-    await sendMessages(messages);
-  }
+  for (const a of due) if (await inTx((tx) => close(tx, a.id, "system", false))) n++;
   return n;
 }
