@@ -128,7 +128,7 @@ export const BLANK_FORMAT_NOTE = "The Real GTP has no offered values: it looks l
 const SOURCE_WORDS: Record<string, string> = {
   TENDER: "the tender papers", ERP: "the ERP item list", SPEC_MASTER: "the Specification Master", BOM: "the Master BOM",
   SFG: "the factory BOM (SFG)", TYPE_TEST: "the type test list", CONSTANT: "Laser's own fixed values",
-  IS: "the IS table", CALC: "a calculation", LASER_PRACTICE: "Laser practice",
+  UTILITY_SPEC: "the same utility's other docket", IS: "the IS table", CALC: "a calculation", LASER_PRACTICE: "Laser practice",
 };
 /** "the Master BOM (MASTER BOM ACTUAL › row 12)"; "" when the draft recorded no source. */
 export function sourceWords(v: { sourceType?: unknown; sourceRef?: unknown }): string {
@@ -145,10 +145,7 @@ const FLAG_WORDS: Record<string, string> = {
   "Laser current-rating table not available yet": "Laser's current-rating table is not available yet, so AUTO leaves it blank.",
   "Short-circuit constants not available yet": "The short-circuit constants are not available yet, so AUTO leaves it blank.",
   "Needs the IS thickness tables": "This needs the IS thickness tables, which AUTO does not have yet.",
-  "Needs the calculated diameters (IS 10462-1): calculation not built yet": "This needs the calculated diameters (IS 10462-1), which AUTO cannot work out yet.",
-  "IS 7098-2 Table 5 needs the calculated dia over laid-up cores (IS 10462-1): calculation not built yet": "IS 7098-2 Table 5 picks this by the calculated diameter over the laid-up cores, which AUTO cannot work out yet.",
-  "IS 7098-2 Table 6 needs the calculated dia under armour (IS 10462-1): calculation not built yet": "IS 7098-2 Table 6 picks this by the calculated diameter under the armour, which AUTO cannot work out yet.",
-  "IS 7098-2 Table 7 needs the calculated dia under sheath (IS 10462-1): calculation not built yet": "IS 7098-2 Table 7 picks this by the calculated diameter under the sheath, which AUTO cannot work out yet.",
+  "Not calculated: no IS table in the app for this cable, or a value it needs is missing": "AUTO could not calculate this: the app has no IS table for this cable, or a value it needs is missing.",
   "No verified IS table for this standard / voltage grade in the app: add the table or take it from the spec": "The tender gives no value and AUTO has no verified IS table for this standard and voltage grade.",
   "No source in spec, IS or Laser practice: left blank": "Neither the tender, the IS tables nor Laser practice gives this value, so it is left blank.",
   "Not Sunilji's value: check against Laser practice": "This is from Laser's masters, not Sunilji's own value: check it against Laser practice.",

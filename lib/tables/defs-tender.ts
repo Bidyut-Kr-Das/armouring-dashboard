@@ -8,7 +8,8 @@ import { rolesWith } from "../access/roles.ts";
 import type { ColumnDef, RowsTableDef, SqlTableDef } from "./defs.ts";
 import type { PageSize, Row } from "./shared.ts";
 import { anyDay } from "../marketing/sheet-day.ts";
-import { validity } from "../tender/standard/type-test-validity.ts";
+import { istToday, standardCsdCodes, typeTestedCodes } from "../tender/standard/index.ts";
+import { LEDGER_TILL, validity } from "../tender/standard/type-test-validity.ts";
 import { STANDING_TONES, standingCells } from "./defs-standard.ts";
 import { ON_OFFICE_SERVER } from "../tender/attachment.ts";
 import { requiredSql } from "../tender/item-docs-rules.ts";
@@ -212,12 +213,20 @@ const OWN_GTP = `e.docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file)
 const realGtpWord = (onItems: string) => `(CASE WHEN ${OWN_GTP} THEN 'Available' WHEN ${onItems} THEN 'Pre-approved on items' ELSE 'Not available' END)`;
 /** The comparison's word (alias cc = costing_compare). Compared, but no line has a price on both sides: said, not left blank (user, 16-Dec-26). */
 const GAP_WORD = `CASE WHEN cc.docket_no IS NULL THEN NULL WHEN cc.status = 'error' THEN 'Not read' WHEN cc.max_diff_pct IS NULL THEN 'No price to compare' WHEN abs(cc.max_diff_pct) <= 0.005 THEN 'Within 0.5%' WHEN abs(cc.max_diff_pct) <= 0.03 THEN 'Within 3%' ELSE 'Over 3%' END`;
+// Laser's standard CSD of an item is its Real CSD, and every item shows its one valid type test (user, 17-Dec-26): the lists are in the
+// app (lib/tender/standard), so their ERP codes go into the SQL as an array.
+const LINE_CODE = `upper(btrim(split_part(i.propose_erp_item, '@', 2)))`;
+const codeList = (codes: string[]) => `'{${codes.filter((c) => /^[A-Z0-9]+$/.test(c)).join(",")}}'::text[]`;
+const HAS_STANDARD_CSD = `${LINE_CODE} = ANY(${codeList(standardCsdCodes())})`;
+const hasTypeTest = (today: string) => `(${LINE_CODE} = ANY(${codeList(typeTestedCodes(today))}) OR ${LINE_CODE} IN (SELECT upper(btrim(data->>'ERP Code')) FROM sheet_snapshot
+  WHERE sheet_key = 'TYPE_TEST_LEDGER' AND tab_name = 'TTR JIST' AND nullif(btrim(data->>'ERP Code'), '') IS NOT NULL AND ${LEDGER_TILL} >= '${today}'))`;
+const REAL_CSD = `(${drawingIn(CSD_FILE)} OR e.docket_no IN (SELECT i.docket_no FROM enquiry_item i WHERE i.deleted_at IS NULL AND ${HAS_STANDARD_CSD}))`;
 export const DOC_STATES = {
   realGtp: realGtpWord(`e.docket_no IN (SELECT x.docket_no FROM ${ITEM_GTPS} x)`),
   compareGtp: words(`e.docket_no IN (SELECT gd."docketNumber" FROM gtp_compare gc JOIN gtp_docket gd ON gd."id" = gc."recordId")`, "Compared", "Not compared"),
   csdDims: words(madeIn("CSD"), "Generated", "Not generated"),
-  realCsd: words(drawingIn(CSD_FILE), "Available", "Not available"),
-  compareCsd: words(`${madeIn("CSD")} AND ${drawingIn(CSD_FILE)}`, "Both available", "Not comparable yet"),
+  realCsd: words(REAL_CSD, "Available", "Not available"),
+  compareCsd: words(`${madeIn("CSD")} AND ${REAL_CSD}`, "Both available", "Not comparable yet"),
   autoDd: words(madeIn("DD"), "Generated", "Not generated"),
   realDd: words(drawingIn(DD_FILE), "Available", "Not available"),
   compareDd: words(`${madeIn("DD")} AND ${drawingIn(DD_FILE)}`, "Both available", "Not comparable yet"),
@@ -281,6 +290,7 @@ export const TENDER_TABLES = {
              array_to_string(coalesce(il.dd_req, ARRAY[]::text[]), '; ') AS "lineDd", coalesce(il.dd_req, ARRAY[]::text[]) AS "lineDdArr",
              -- beside each AI document (user, 16-Dec-26): whether the docket has the real one, and the comparison
              ${Prisma.raw(realGtpWord("ig.docket_no IS NOT NULL"))} AS "realGtp", ig.need AS "gtpItems", ig.pre AS "gtpItemsPre", ig.ready AS "gtpItemsReady", ${Prisma.raw(DOC_STATES.compareGtp)} AS "compareGtp",
+             CASE WHEN il.type_tested > 0 THEN 'Available' ELSE 'Not available' END AS "typeTest", il.type_tested AS "typeTestItems", il.std_csd AS "stdCsdItems", il.lines AS "lineCount",
              ${Prisma.raw(DOC_STATES.csdDims)} AS "csdDims", ${Prisma.raw(DOC_STATES.csdDims)} AS "csdPlain", ${Prisma.raw(DOC_STATES.realCsd)} AS "realCsd", ${Prisma.raw(DOC_STATES.compareCsd)} AS "compareCsd",
              ${Prisma.raw(DOC_STATES.realDd)} AS "realDd", ${Prisma.raw(DOC_STATES.compareDd)} AS "compareDd",
              coalesce(rg.files, rt.files) AS "realGtpFiles", rc.files AS "realCsdFiles", rd.files AS "realDdFiles", ra.files AS "attachmentFiles",
@@ -326,6 +336,7 @@ export const TENDER_TABLES = {
                array_remove(array_agg(DISTINCT to_char(i.base_date, 'YYYY-MM-DD')), NULL) AS base_dates,
                array_remove(array_agg(DISTINCT i.pv_formula), NULL) AS pv_formulas,
                array_remove(array_agg(DISTINCT nullif(btrim(concat_ws(' / ', nullif(btrim(i.pv_terms), ''), nullif(btrim(i.pv_index_rule), ''))), '')), NULL) AS pv_terms,
+               count(*)::int AS lines, (count(*) FILTER (WHERE ${Prisma.raw(HAS_STANDARD_CSD)}))::int AS std_csd, (count(*) FILTER (WHERE ${Prisma.raw(hasTypeTest(istToday()))}))::int AS type_tested,
                array_remove(array_agg(DISTINCT CASE WHEN ${Prisma.raw(requiredSql("GTP"))} THEN 'Required' ELSE 'Not required' END), NULL) AS gtp_req,
                array_remove(array_agg(DISTINCT CASE WHEN ${Prisma.raw(requiredSql("CSD"))} THEN 'Required' ELSE 'Not required' END), NULL) AS csd_req,
                array_remove(array_agg(DISTINCT CASE WHEN ${Prisma.raw(requiredSql("DD"))} THEN 'Required' ELSE 'Not required' END), NULL) AS dd_req
@@ -371,6 +382,8 @@ export const TENDER_TABLES = {
       { key: "gtpItems", label: "Items that need a GTP", kind: "number", hidden: true }, { key: "gtpItemsPre", label: "Items with a pre-approved GTP", kind: "number", hidden: true }, { key: "gtpItemsReady", label: "Items ready to compare", kind: "number", hidden: true },
       { key: "autoGtpRecord", label: "AUTO GTP record", kind: "text", hidden: true }, { key: "autoGtpStatus", label: "AUTO GTP status", kind: "text", hidden: true }, { key: "autoGtpMessage", label: "AUTO GTP message", kind: "text", hidden: true },
       text("lineGtp", "Auto GTP", { array: true, wrap: true, group: "GTP" }), text("realGtp", "Real GTP", { wrap: true, group: "GTP" }), text("compareGtp", "Compare GTP", { wrap: true, group: "GTP" }),
+      // one valid type test per item, after the GTP (user, 17-Dec-26)
+      text("typeTest", "Type test", { wrap: true, width: 240 }), { key: "typeTestItems", label: "Items with a valid type test", kind: "number", hidden: true }, { key: "stdCsdItems", label: "Items with a standard CSD", kind: "number", hidden: true }, { key: "lineCount", label: "Item lines", kind: "number", hidden: true },
       text("lineCsd", "Auto CSD", { array: true, wrap: true, group: "CSD" }), text("csdDims", "CSD with dimensions", { wrap: true, group: "CSD" }), text("csdPlain", "CSD without dimensions", { wrap: true, group: "CSD" }), text("realCsd", "Real CSD", { wrap: true, group: "CSD" }), text("compareCsd", "Compare CSD", { wrap: true, group: "CSD" }),
       text("lineDd", "Auto drum drawing", { array: true, wrap: true, group: "Drum drawing" }), text("realDd", "Real drum drawing", { wrap: true, group: "Drum drawing" }), text("compareDd", "Compare drum drawing", { wrap: true, group: "Drum drawing" }),
       text("aiCosting", "Auto costing", { link: true, note: "aiCostingNote", group: "Costing" }),

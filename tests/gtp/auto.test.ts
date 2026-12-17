@@ -111,7 +111,24 @@ assert.equal(by("armour").sourceType, "SPEC_MASTER");
 assert.equal(by("armour").status, "FLAGGED", "a master value is Laser practice, flagged until checked against Sunilji's value");
 const otherUtility = buildItem({ ...data, spec: { ...data.spec!, otherUtility: true } }).values.find((v) => v.param === "armour")!;
 assert.equal(otherUtility.status, "FLAGGED", "another utility's Specification Master row is not printed to the client");
-assert.equal(by("od").status, "MISSING");
+// step 2: IS 7098-2 with calculated diameters (17-Dec-26); rows picked by a calculated diameter are for the tech team's check
+assert.equal(by("ins_thk").value, "8.8 (nominal) / 7.82 (minimum)");
+assert.equal(by("ins_thk").sourceType, "IS");
+for (const p of ["inner_sheath_thk", "armour_size", "outer_sheath_thk"]) assert.deepEqual([by(p).sourceType, by(p).status], ["IS", "FLAGGED"], p);
+assert.match(by("armour_size").value, /strip/);
+assert.deepEqual([by("od").sourceType, by("od").status], ["CALC", "FLAGGED"]);
+// step 1b: the same utility's other docket comes before IS, after this docket's own spec
+const util = buildItem({ ...data, utilitySpec: { ins_thk: { value: "9.0", docket: "ENQ-2", ref: "Spec TS.pdf p.4" }, cond_res: { value: "0.1", docket: "ENQ-2", ref: "x" }, outer_sheath_thk: { value: "3.2", docket: "ENQ-2", ref: "y", other: "ENQ-1: 3.0" } } });
+const ub = (p: string) => util.values.find((v) => v.param === p)!;
+assert.deepEqual([ub("ins_thk").value, ub("ins_thk").sourceType, ub("ins_thk").status], ["9.0", "UTILITY_SPEC", "OK"]);
+assert.equal(ub("cond_res").value, "0.0778", "this docket's spec is first");
+assert.equal(ub("outer_sheath_thk").status, "FLAGGED", "the utility's dockets differ");
+// step 4: Laser practice is never printed unchecked
+const prac = buildItem({ ...data, laserPractice: new Map([["bend_radius", { value: "15 x OD", ref: "GTP 1" }]]) }).values.find((v) => v.param === "bend_radius")!;
+assert.deepEqual([prac.sourceType, prac.status], ["LASER_PRACTICE", "FLAGGED"]);
+// no IS 7098 table for a cable the tender puts under another standard
+const iec = buildItem({ ...data, requirements: new Map([["standard", req({ param: "standard", value: "IEC 60502-2" })]]) }).values.find((v) => v.param === "ins_thk")!;
+assert.equal(iec.status, "MISSING");
 for (const v of item.values) {
   assert.ok(v.status === "MISSING" ? v.value === "" && v.flag : v.sourceType && v.sourceRef, `${v.param}: every value has a source or is flagged`);
 }

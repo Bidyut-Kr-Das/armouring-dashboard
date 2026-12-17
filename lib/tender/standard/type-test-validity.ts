@@ -25,3 +25,6 @@ export function standing(v: { till: string | null; covidTill: string | null }, o
   if (!v.till) return "No date";
   return v.till >= on ? "Valid" : v.covidTill && v.covidTill >= on ? "Valid only with Covid letter" : "Expired";
 }
+
+/** SQL: the Type Test ledger row's last valid day as yyyy-mm-dd text (its own Expire, dd-mm-yyyy), or null. */
+export const LEDGER_TILL = "(CASE WHEN data->>'Expire' ~ '^[0-9]{2}-[0-9]{2}-[0-9]{4}$' THEN right(data->>'Expire', 4) || '-' || substr(data->>'Expire', 4, 2) || '-' || left(data->>'Expire', 2) END)";

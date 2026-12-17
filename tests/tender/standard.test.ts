@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CSD_RESULTS, STANDARD_CSDS, standardCsd, testsNamedIn, TYPE_TEST_REPORTS } from "../../lib/tender/standard/index.ts";
+import { bestTypeTest, CSD_RESULTS, firstChoiceLab, STANDARD_CSDS, standardCsd, testsNamedIn, TYPE_TEST_REPORTS } from "../../lib/tender/standard/index.ts";
 import { standing, validity } from "../../lib/tender/standard/type-test-validity.ts";
 import { STANDARD_TABLES } from "../../lib/tables/defs-standard.ts";
 
@@ -30,6 +30,19 @@ describe("type test reports", () => {
     expect(standing(validity("2016-06-15", null), "2022-10-01")).toBe("Expired");
     expect(standing(validity("2019-06-15", null), "2026-12-16")).toBe("Expired");
     expect(standing(validity(null, null), "2026-12-16")).toBe("No date");
+  });
+  it("picks one valid report per item: CPRI or ERDA first, then the most tests", () => {
+    const day = "2026-12-17";
+    for (const code of new Set(TYPE_TEST_REPORTS.map((t) => t.code))) {
+      const best = bestTypeTest(code, day);
+      if (!best) continue;
+      expect(best.till >= day).toBe(true);
+      const same = TYPE_TEST_REPORTS.filter((t) => t.code === code && t.result === "Checked" && !t.remarks.length && validity(t.issued, t.expire).till! >= day);
+      if (same.some((t) => firstChoiceLab(t.lab))) expect(firstChoiceLab(best.lab)).toBe(true);
+      for (const t of same) if (firstChoiceLab(t.lab) === firstChoiceLab(best.lab)) expect(best.tests.length).toBeGreaterThanOrEqual(t.tests.length);
+    }
+    expect(bestTypeTest("FA1300004", day)?.certNo).not.toBe("ULR-TC507329000000426F"); // that report is not of this size
+    expect(bestTypeTest("FA0100086", "2040-01-01")).toBeNull();
   });
   it("names the tests a requirement asks for", () => {
     expect(testsNamedIn("Type test report incl. hot set test, partial discharge & impulse test")).toEqual(["Hot set test", "Partial discharge test", "Impulse withstand test"]);

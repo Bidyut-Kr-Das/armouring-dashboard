@@ -6,7 +6,7 @@ import {
   pickSpecRow, rowsWithCode, type SourceFile, type ErpItem,
 } from "./sources.ts";
 import { fileToPages, classifyFiles, extractFromFile, type TenderFile, type Extraction, type Meter } from "./tender.ts";
-import { buildItem, isVerified, countValues, type GtpItem, type Requirement, type ClientFormatRow } from "./draft.ts";
+import { buildItem, isVerified, countValues, type GtpItem, type Requirement, type ClientFormatRow, type UtilityValue } from "./draft.ts";
 import { gtpEnv } from "../env.ts";
 
 export interface DraftResult {
@@ -123,7 +123,7 @@ async function loadTenderFiles(candidates: SourceFile[]): Promise<TenderFile[]> 
 
 /** Builds the draft GTP of a docket from its sources. `onStep` gets a short progress line. */
 export async function buildDraft(
-  record: { docketNumber: string; utility: string; items?: ErpItem[]; onlyCodes?: string[] },
+  record: { docketNumber: string; utility: string; items?: ErpItem[]; onlyCodes?: string[]; /** By ERP code: what the same utility's other tenders fixed (lib/gtp/auto/utility-spec.ts). */ utilitySpec?: Record<string, Record<string, UtilityValue>> },
   onStep: (step: string) => void | Promise<void> = () => {},
   previous?: AiCache
 ): Promise<DraftResult> {
@@ -224,6 +224,7 @@ export async function buildDraft(
       bom: erp.erpCode ? rowsWithCode(masters.bom, "Item Code", erp.erpCode)[0] ?? null : null,
       sfg: sfg && (erp.erpCode ? sfg.filter((b) => b.item_code?.toUpperCase() === erp.erpCode.toUpperCase()) : []),
       typeTests: erp.erpCode ? rowsWithCode(masters.typeTests, "ERP Code", erp.erpCode) : [],
+      utilitySpec: erp.erpCode ? record.utilitySpec?.[erp.erpCode.trim().toUpperCase()] : undefined,
       requirements: tender.requirements,
       clientFormat: tender.clientFormat,
     });

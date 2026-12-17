@@ -2,6 +2,7 @@
 // fields, Excel uploads and review mails, was removed (user, 16-Dec-26).
 // Ported from laser-gtp-generation app/api/auto-gtp/route.ts, 14-Dec-26. Changed: every write asks for the `edit.gtp` right
 // (the old app let any signed-in user write). Plain SQL on a Db, and the document builder and the AI run are passed in, so tests need none of them.
+import { utilitySpecs } from "./auto/utility-spec.ts";
 import { driveFileName, driveIdOf } from "./real-sheet.ts";
 import { can, onlyPath } from "../access/roles.ts";
 import type { Db } from "../tender/sql.ts";
@@ -181,7 +182,7 @@ export async function latestRun(db: Db, recordId: string): Promise<GtpRun | null
 
 /** `items`: the docket's lines when they are not in a Smartsheet item list (app dockets); `onlyCodes`: make the GTP of these ERP codes only
  *  (a GTP asked for one item line, Puja 15-Dec-26). */
-export type AutoJob = { runId: string; recordId: string; record: { docketNumber: string; utility: string; items?: ErpItem[]; onlyCodes?: string[] } };
+export type AutoJob = { runId: string; recordId: string; record: { docketNumber: string; utility: string; items?: ErpItem[]; onlyCodes?: string[]; utilitySpec?: Awaited<ReturnType<typeof utilitySpecs>> } };
 
 /** Starts a run; a second click while one is running returns that one (`job` null: nothing to start). */
 export async function startAutoRun(db: Db, user: GtpUser, recordId: unknown, opts: { items?: ErpItem[]; onlyCodes?: string[] } = {}): Promise<{ ok: true; run: GtpRun; job: AutoJob | null } | Fail> {
@@ -206,7 +207,7 @@ export async function runAuto(db: Db, job: AutoJob, build: Build): Promise<void>
   try {
     // What the AI already read for this docket is not paid for again.
     const earlier = await db.query(`SELECT "result"->'aiCache' AS "cache" FROM gtp_auto_run WHERE "recordId" = $1 AND "status" = 'done' ORDER BY "createdAt" DESC LIMIT 1`, [job.recordId]);
-    const { counts, pages, ...result } = await build(job.record, (step) => save(`"step" = $2`, [step]), (earlier.rows[0]?.cache ?? undefined) as never);
+    const { counts, pages, ...result } = await build({ ...job.record, utilitySpec: await utilitySpecs(db, job.record.docketNumber, job.record.utility) }, (step) => save(`"step" = $2`, [step]), (earlier.rows[0]?.cache ?? undefined) as never);
     await db.query(
       `UPDATE gtp_auto_run SET "status" = 'done', "step" = NULL, "counts" = $2::jsonb, "result" = $3::jsonb, "pages" = $4::jsonb, "finishedAt" = ${UTC_NOW} WHERE "id" = $1`,
       [job.runId, json(counts), json(result), json(pages)],

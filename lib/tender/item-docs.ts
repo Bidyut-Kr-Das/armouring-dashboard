@@ -11,7 +11,8 @@ import { conductorStrands } from './conductor.ts';
 import { assessLayers, specValues } from './costing/spec-consumption.ts';
 import { chooseDrum, drumGa, drumKey, drumMasters, drumSvg } from './drum-drawing.ts';
 
-import { standardCsd } from './standard/index.ts';
+import { bestTypeTest, firstChoiceLab, istToday, standardCsd } from './standard/index.ts';
+import { LEDGER_TILL } from './standard/type-test-validity.ts';
 import { csdKeys, findSaved, saveDrawing, type Keys, type Saved } from './drawing-library.ts';
 import { COLS, isRequired, isRequiredKind, type DocKind } from './item-docs-rules.ts';
 import { requiredSql } from './item-docs-rules.ts';
@@ -57,7 +58,18 @@ async function ddPlan(db: Db, line: Line) {
   return { name, code, od: a.od, lengthM, fit: pick.fit, note: pick.note, steel, key, keys };
 }
 
-export type SavedForLine = Partial<Record<'CSD' | 'DD', Saved>> & { /** Laser's standard CSD of the line's item code (lib/tender/standard). */ standard?: { code: string; url: string } };
+export type SavedForLine = Partial<Record<'CSD' | 'DD', Saved>> & { /** Laser's standard CSD of the line's item code (lib/tender/standard). */ standard?: { code: string; url: string }; /** The one valid type test of the line's item (user, 17-Dec-26). */ typeTest?: LineTypeTest };
+export type LineTypeTest = { certNo: string; lab: string; till: string; /** null: only in the Type Test ledger, its report was not read. */ tests: string[] | null; url: string | null };
+/** Items whose report was not read: the valid type test in the Type Test ledger, CPRI / ERDA first, then the one valid longest. */
+async function ledgerTypeTests(db: Db, codes: string[], today: string): Promise<Map<string, LineTypeTest>> {
+  const out = new Map<string, LineTypeTest>();
+  if (!codes.length) return out;
+  const { rows } = await db.query(`SELECT upper(btrim(data->>'ERP Code')) AS code, data->>'Test Certificate No' AS cert, data->>'Laboratory' AS lab, ${LEDGER_TILL} AS till
+    FROM sheet_snapshot WHERE sheet_key = 'TYPE_TEST_LEDGER' AND tab_name = 'TTR JIST' AND upper(btrim(data->>'ERP Code')) = ANY($1::text[]) AND ${LEDGER_TILL} >= $2`, [codes, today]);
+  rows.sort((a, b) => Number(firstChoiceLab(b.lab ?? '')) - Number(firstChoiceLab(a.lab ?? '')) || String(b.till).localeCompare(String(a.till)));
+  for (const r of rows) if (!out.has(r.code)) out.set(r.code, { certNo: r.cert ?? '(no number)', lab: r.lab ?? '', till: r.till, tests: null, url: null });
+  return out;
+}
 /** The saved drawings that fit each line of a docket that needs one (user, 16-Dec-26), by line id. Nothing is written. */
 export async function savedForDocket(db: Db, docket: string): Promise<Record<string, SavedForLine>> {
   const anySaved = (await db.query('SELECT 1 FROM drawing_library LIMIT 1')).rows.length > 0;
@@ -65,12 +77,17 @@ export async function savedForDocket(db: Db, docket: string): Promise<Record<str
     `SELECT i.id::text, i.docket_no, i.propose_erp_item, i.party_item_name, i.std_length::text AS std_length, (${requiredSql('CSD')}) AS csd, (${requiredSql('DD')}) AS dd,
             (SELECT x.inputs FROM item_document x WHERE x.item_id = i.id AND x.kind = 'CSD' AND x.inputs IS NOT NULL ORDER BY x.id DESC LIMIT 1) AS typed
        FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no WHERE i.docket_no = $1 AND i.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY i.id`, [docket])).rows;
+  const today = istToday(), ledger = await ledgerTypeTests(db, lines.map((l) => splitNameCode(String(l.propose_erp_item ?? '')).code.toUpperCase()).filter(Boolean), today);
   const out: Record<string, SavedForLine> = {};
   for (const l of lines) {
-    const own: SavedForLine = {};
+    const own: SavedForLine = {}, code = splitNameCode(String(l.propose_erp_item ?? '')).code.toUpperCase();
+    // shown on every line of the item, whether or not a document is required (user, 17-Dec-26)
+    const std = standardCsd(code), t = bestTypeTest(code, today);
+    if (std) own.standard = { code: std.code, url: std.url };
+    if (t) own.typeTest = { certNo: t.certNo ?? 'Report', lab: t.lab, till: t.till, tests: t.tests.map((x) => x.name), url: t.url };
+    else own.typeTest = ledger.get(code);
     if (l.csd) {
-      const p = await csdPlan(db, l, l.typed ?? {}), std = standardCsd(p.code);
-      if (std) own.standard = { code: std.code, url: std.url };
+      const p = await csdPlan(db, l, l.typed ?? {});
       if (anySaved) own.CSD = (await findSaved(db, 'CSD', p.code, p.keys)) ?? undefined;
     }
     if (l.dd && anySaved) { const p = await ddPlan(db, l); if (!('error' in p)) own.DD = (await findSaved(db, 'DD', p.code, p.keys)) ?? undefined; }

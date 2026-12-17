@@ -3,9 +3,9 @@ import type { GTPTable, GTPCell, GTPCellBorders } from "../types.ts";
 import { conductorStrands } from "../../tender/conductor.ts";
 import type { ItemFamily } from "./parse-item.ts";
 import type { ErpItem, SheetRow, SfgBom } from "./sources.ts";
-import { armour, innerSheath, insulationThickness, outerSheath, usesIs7098Part2 } from "./is-tables.ts";
+import { assessLayers, type SpecValues } from "../../tender/costing/spec-consumption.ts";
 
-export type SourceType = "TENDER" | "IS" | "CALC" | "LASER_PRACTICE" | "ERP" | "SPEC_MASTER" | "BOM" | "SFG" | "TYPE_TEST" | "CONSTANT";
+export type SourceType = "TENDER" | "UTILITY_SPEC" | "IS" | "CALC" | "LASER_PRACTICE" | "ERP" | "SPEC_MASTER" | "BOM" | "SFG" | "TYPE_TEST" | "CONSTANT";
 /** OK: has a source and may be printed. FLAGGED: has a source but needs a check. MISSING: no source, left blank. */
 export type Status = "OK" | "FLAGGED" | "MISSING";
 
@@ -114,9 +114,11 @@ export const PARAM_GUIDE = [...new Map([...CABLE_PARAMS, ...CONDUCTOR_PARAMS].ma
   .map(([key, particulars]) => `${key}: ${particulars}`)
   .join("\n");
 
-// GTP value-source rule (Puja, 11-Dec-26): for EVERY value the order is 1 tender spec (cited clause), 2 the referenced IS / IEC table
+// GTP value-source rule (Puja, 11-Dec-26; step 1b and the order confirmed 17-Dec-26: an approved GTP comes before IS only in COSTING, never
+// when a GTP is being made): for EVERY value the order is 1 tender spec (cited clause), 1b what the spec of another docket of the same
+// utility fixed for the same ERP item, 2 the referenced IS / IEC table
 // (thickness rows by the calculated diameter under the layer), 3 calculation (marked CALC with its method), 4 Laser practice
-// (Sunilji's factory values as the reference) only where neither spec nor IS fixes it. No source: blank and flagged, never a guess.
+// (Sunilji's factory values as the reference) only where neither spec nor IS fixes it, always marked for the tech team's check. No source: blank and flagged, never a guess.
 // (This replaces spec v1.1 §4, where only standard, core colours, marking and drum length could come from the tender.)
 /** Values of the item itself (what it is), not construction choices: they are not "Laser practice". */
 const IDENTITY = new Set(["manufacturer", "standard", "type", "code_name", "kv", "cores_size", "cond_material", "area", "stranding", "drum_length", "type_test"]);
@@ -125,10 +127,10 @@ const LASER_PRACTICE = "Laser practice - not fixed by spec/IS";
 const MISSING_REASON: Record<string, string> = {
   current_rating: "Laser current-rating table not available yet",
   sc_rating: "Short-circuit constants not available yet",
-  od: "Needs the calculated diameters (IS 10462-1): calculation not built yet",
-  inner_sheath_thk: "IS 7098-2 Table 5 needs the calculated dia over laid-up cores (IS 10462-1): calculation not built yet",
-  armour_size: "IS 7098-2 Table 6 needs the calculated dia under armour (IS 10462-1): calculation not built yet",
-  outer_sheath_thk: "IS 7098-2 Table 7 needs the calculated dia under sheath (IS 10462-1): calculation not built yet",
+  od: "Not calculated: no IS table in the app for this cable, or a value it needs is missing",
+  inner_sheath_thk: "Not calculated: no IS table in the app for this cable, or a value it needs is missing",
+  armour_size: "Not calculated: no IS table in the app for this cable, or a value it needs is missing",
+  outer_sheath_thk: "Not calculated: no IS table in the app for this cable, or a value it needs is missing",
   ins_thk: "No verified IS table for this standard / voltage grade in the app: add the table or take it from the spec",
   bend_radius: "Needs overall diameter",
   core_id: "Not stated in the tender documents read",
@@ -167,11 +169,13 @@ export interface ItemData {
   /** Checked tender requirements of this item, by parameter key. */
   requirements: Map<string, Requirement>;
   clientFormat?: ClientFormatRow[];
-  /** Calculated diameters under each layer (IS 10462-1), mm, when known: they pick the IS 7098-2 thickness rows. */
-  diameters?: { overLaidUp?: number; underArmour?: number; underSheath?: number };
+  /** Values the tender of another docket of the same utility fixed for this ERP item, by parameter key (rule step 1b). */
+  utilitySpec?: Record<string, UtilityValue>;
   /** Sunilji's factory values for this item (his GTP of the same item), by parameter key: the Laser-practice reference. */
   laserPractice?: Map<string, { value: string; ref: string }>;
 }
+
+export interface UtilityValue { value: string; docket: string; ref: string; /** Another docket of the utility gave another value. */ other?: string }
 
 type Fill = Pick<GtpValue, "value" | "sourceType" | "sourceRef"> & { flag?: string };
 
@@ -332,7 +336,6 @@ function itemFlags(d: ItemData): string[] {
   return flags;
 }
 
-/** Rule step 2: the referenced standard's table (IS 7098-2 only, the one verified table set), rows by calculated diameter. */
 /** IS 398 (Part 2) final modulus of elasticity and coefficient of linear expansion of ACSR, by stranding (aluminium / steel wires). */
 const ACSR_MECH: Record<string, { modulus: string; expansion: string }> = {
   "6/1": { modulus: "0.79 x 10^6 kg/sq cm", expansion: "19.1 x 10^-6 per deg C" },
@@ -350,24 +353,34 @@ function conductorIs(param: string, d: ItemData): Fill | undefined {
   return undefined;
 }
 
-function isFill(param: string, d: ItemData): Fill | undefined {
-  if (d.family.type === "conductor") return conductorIs(param, d);
+/** XLPE power and control cables: the IS 7098 tables with the diameters under each layer calculated from the construction, the same
+ *  calculation the costing uses (spec-consumption.ts). Not for AB cable, covered conductor or another standard. */
+function cableIs(d: ItemData): Map<string, Fill> {
+  const out = new Map<string, Fill>(), name = d.erp.erpName || "";
+  const given = (k: string) => d.requirements.get(k)?.value ?? (IDENTITY.has(k) ? undefined : d.utilitySpec?.[k]?.value);
   const standard = d.requirements.get("standard")?.value ?? "";
-  const kvText = d.requirements.get("kv")?.value || col(d.spec, "Voltage Grade") || d.erp.voltage || d.family.kv;
-  if (!usesIs7098Part2(standard, d.family.insulation, d.family.kv)) return undefined;
-  const dia = d.diameters ?? {};
-  const armourKind = /wire/i.test(d.requirements.get("armour")?.value ?? "") ? "wire" : /strip/i.test(d.requirements.get("armour")?.value ?? "") ? "strip" : null;
-  const t = (v: { value: string; ref: string } | null | undefined, flag?: string): Fill | undefined => (v ? { value: v.value, sourceType: "IS", sourceRef: v.ref, flag } : undefined);
-  switch (param) {
-    case "ins_thk": return t(insulationThickness(kvText));
-    case "inner_sheath_thk": return dia.overLaidUp ? t(innerSheath(dia.overLaidUp)) : undefined;
-    case "outer_sheath_thk": return dia.underSheath ? t(outerSheath(dia.underSheath)) : undefined;
-    case "armour_size":
-      if (!dia.underArmour) return undefined;
-      // Table 6 allows strip or wire: the spec decides; without it the row is shown for strip and flagged.
-      return t(armour(dia.underArmour, armourKind ?? "strip"), armourKind ? undefined : "Spec does not say strip or wire: both are permitted by IS 7098-2");
+  if (!name || d.family.type !== "cable" || /COVERED|CONCENTRIC|SIGNAL|RAILWAY|SUBMERSIBLE/i.test(name) || !/xlpe/i.test(given("ins_material") ?? d.family.insulation) || (standard && !/7098/.test(standard))) return out;
+  const sv: SpecValues = new Map();
+  for (const k of ["kv", "cores_size", "cond_material", "ins_material", "cond_dia", "cond_screen", "ins_screen", "metallic_screen", "ins_thk", "inner_sheath_thk", "armour", "armour_size", "outer_sheath_thk"]) {
+    const v = given(k);
+    if (v) sv.set(k, { value: v, source: "given" });
   }
-  return undefined;
+  if (!sv.has("kv")) { const kv = col(d.spec, "Voltage Grade") || d.erp.voltage; if (kv) sv.set("kv", { value: kv, source: "given" }); }
+  // Strip or wire: the spec, the ERP name, the Specification Master; else round wire, for check (agreed rule, spec v1.1 §4.1).
+  const kind = (t: string) => (/strip/i.test(t) ? "strip" : /wire/i.test(t) ? "wire" : "");
+  const told = kind(sv.get("armour")?.value ?? "") || kind(name) || kind(col(d.spec, "Armouring"));
+  if (!sv.has("armour") && !/UN-?AR/i.test(name)) sv.set("armour", { value: told === "strip" ? "flat strip" : "round wire", source: "given" });
+  const { od, notes } = assessLayers(name, sv);
+  const assumedKv = notes.some((n) => n.startsWith("voltage grade taken"));
+  const CHECK = "IS row picked by a calculated diameter: tech team to check";
+  for (const k of ["ins_thk", "inner_sheath_thk", "armour_size", "outer_sheath_thk"]) {
+    const v = sv.get(k);
+    if (!v?.source.startsWith("IS - ")) continue;
+    out.set(k, { value: v.value, sourceType: "IS", sourceRef: v.source.slice(5),
+      flag: k === "ins_thk" ? (assumedKv ? "Voltage grade not written in full: earthed system taken" : undefined) : k === "armour_size" && !told ? "Spec does not say strip or wire: round wire taken" : CHECK });
+  }
+  if (od) out.set("od", { value: String(od), sourceType: "CALC", sourceRef: "Calculated from the layers above (conductor, insulation, sheaths, armour)", flag: "Calculated, approximate: tech team to check" });
+  return out;
 }
 
 
@@ -380,6 +393,7 @@ export function buildItem(d: ItemData, now = Date.now()): GtpItem {
       // Only ACSR has steel wires.
       : CONDUCTOR_PARAMS.filter(([key]) => key !== "zinc" || d.family.conductor === "ACSR");
 
+  const cable = d.family.type === "conductor" ? null : cableIs(d);
   const standard = defs.map(([param, particulars, unit], i): GtpValue => {
     const req = d.requirements.get(param);
     const tender = req && {
@@ -395,11 +409,17 @@ export function buildItem(d: ItemData, now = Date.now()): GtpItem {
     }
     if (req) return { ...base, value: req.value, sourceType: "TENDER", sourceRef: `Spec ${tender!.tenderRef}`, status: "OK" };
     // 2. IS / IEC table (3. calculation feeds the diameters it needs)
-    const is = isFill(param, d);
+    // 1b. The same utility's other docket, for the same ERP item
+    const util = IDENTITY.has(param) ? undefined : d.utilitySpec?.[param];
+    if (util) {
+      return { ...base, value: util.value, sourceType: "UTILITY_SPEC", sourceRef: `Same utility's docket ${util.docket}: ${util.ref}`, status: util.other ? "FLAGGED" : "OK",
+        ...(util.other ? { flag: `The utility's dockets differ (${util.other}): check` } : {}) };
+    }
+    const is = cable ? cable.get(param) : conductorIs(param, d);
     if (is) return { ...base, ...is, status: is.flag ? "FLAGGED" : "OK" };
     // 4. Laser practice: Sunilji's value first, then the factory masters
     const sun = IDENTITY.has(param) ? undefined : d.laserPractice?.get(param);
-    if (sun) return { ...base, value: sun.value, sourceType: "LASER_PRACTICE", sourceRef: `${LASER_PRACTICE}; Sunilji's GTP ${sun.ref}`, status: "OK" };
+    if (sun) return { ...base, value: sun.value, sourceType: "LASER_PRACTICE", sourceRef: `${LASER_PRACTICE}; Sunilji's GTP ${sun.ref}`, status: "FLAGGED", flag: "Laser practice: tech team to check" };
     // No ERP item: nothing is read from the party's wording, so only the company name can be filled.
     const proposed = !!d.erp.erpName;
     const f = proposed || param === "manufacturer" ? fill(param, d, now) : undefined;
