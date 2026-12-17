@@ -24,15 +24,15 @@ export const CORE_STAGES = new Set<HtStage>(["CONDUCTOR", "INSULATION", "CURING"
 export const unitOf = (s: HtStage) => (CORE_STAGES.has(s) ? "core km" : "cable km");
 
 /** Codes of what cannot be planned. K… = the MD's own to-confirm points; Q… = a value the rules or SFG do not give. */
-export const HOLD = { B6: "B6", E2: "E2", K2: "K2", K3: "K3", K4: "K4", K6: "K6", noRate: "Q1", noMachine: "Q2", noData: "Q3", count: "Q5" } as const;
+export const HOLD = { B6: "B6", E2: "E2", K13: "K13", noRate: "Q1", noMachine: "Q2", noData: "Q3", count: "Q5" } as const;
 export const HOLD_TEXT: Record<string, string> = {
   ...Object.fromEntries(rules.toConfirm.map(([c, t]) => [c, t])),
   E2: "Core of this item is made only on Sioplas 4 (KGP): it comes into the Poly Park plan only through the HOD rule (E2), and the SFG HOD of this order is not Kharagpur.",
-  B6: "Aluminium armour size and count come from the IS (B6): the diameter under armour (B6b) and the armour for it (B6c) need the IS construction tables, not loaded in the app yet.",
+  B6: "Fill the Strip-Wire Count table: the aluminium armour wire / strip size (Normal or IS size, by the conductor in SFG) is not in it (P13, MD 17-Dec-26).",
   Q1: "Rate to confirm: the rules give no rate, or two different rates, for this item on this machine.",
   Q2: "Machine to confirm: no machine rule covers this item.",
   Q3: "Not in SFG: the item name or BOM does not give what the rule needs.",
-  Q5: "Wire / strip count to confirm: none filled on the Strip-Wire Count tab (B5).",
+  Q5: "Fill the Strip-Wire Count table: no wire / strip count for this item (B5, P13).",
 };
 
 export type Hold = { code: string; text: string };
@@ -185,6 +185,12 @@ const tapingRoute = (it: HtItem): Route => {
   return route("TAPING", rules.taping, [cls], no3 ? ["Taping No-3"] : []);
 };
 
+/** P8 (MD 17-Dec-26): LT multi-core laying follows the HT rules – DT-3 up to 300 sq mm, DT-4 above, at the 11 kV rates. */
+export const ltLayingRoute = (it: HtItem): Route => {
+  if (it.sqmm === null) return { stage: "LAYING", classes: [], rule: "P8", choices: [], hold: hold(HOLD.noData, "Size not in the item name.") };
+  return { ...route("LAYING", rules.laying, [it.sqmm <= 300 ? "KV11_LE300" : "KV11_GT300"]), rule: "P8 (G2)" };
+};
+
 /** G2 + G4; PP filler items follow the same rule on DT-3 and DT-4 (G3). */
 const layingRoute = (it: HtItem): Route => {
   if (it.kv === null || it.sqmm === null) return { stage: "LAYING", classes: [], rule: "G2", choices: [], hold: hold(HOLD.noData, "kV or size not in the item name.") };
@@ -203,11 +209,12 @@ const ext60Size = (it: HtItem) => it.sqmm !== null && ((it.kv === 11 && it.sqmm 
 /** H3: Extruder 59 outer only up to 300 sq mm 11 kV. */
 const ext59Outer = (it: HtItem) => it.sqmm !== null && it.kv === 11 && it.sqmm <= 300;
 
-/** H3 + H5. Extruder 36 is the last choice and takes inner only on a day it has no outer load (the planner checks). Pressure
- *  inner sheath cannot be recognised yet (K4), so its rule is not applied. */
-const innerRoute = (it: HtItem): Route => {
+/** H3 + H5. Extruder 36 is the last choice and takes inner only on a day it has no outer load (the planner checks). Every
+ *  inner sheath is a normal inner sheath (P3, MD 17-Dec-26: no pressure inner sheath). `lt`: LT multi-core cable follows
+ *  the HT inner sheath rules by size (P8), the Extruder 60 limit of H3 being an HT kV limit. */
+export const innerRoute = (it: HtItem, lt = false): Route => {
   if (it.sqmm === null) return { stage: "INNER", classes: [], rule: "H5", choices: [], hold: hold(HOLD.noData, "Size not in the item name.") };
-  return route("INNER", rules.inner, [it.sqmm <= 185 ? "LE185" : "GT185"], ext60Size(it) ? [] : ["Extruder 60"]);
+  return route("INNER", rules.inner, [it.sqmm <= 185 ? "LE185" : "GT185"], lt || ext60Size(it) ? [] : ["Extruder 60"]);
 };
 
 /** H3 + H6 + H7: STEEL WIRE armour in the BOM is GI wire armour. A job never goes on an extruder that cannot run it;
@@ -221,6 +228,8 @@ const outerRoute = (it: HtItem): Route => {
   if (a?.kind === "strip" && it.sqmm > 185) classes.push("GT185_STRIP");
   if (a?.kind === "wire" && !a.aluminium) classes.push("GI_WIRE");
   if (a?.kind === "wire" && a.aluminium) classes.push("AL_WIRE");
+  // P10 (MD 17-Dec-26): single core above 185 sq mm with aluminium wire armour → Extruder 60, 10 km/day (H6-8).
+  if (a?.kind === "wire" && a.aluminium && it.cores === 1 && it.sqmm > 185) classes.push("AL_WIRE_1C_GT185");
   if (rc) classes.push("RC_TAPE");
   if (it.kv === 33 && it.cores === 3) classes.push("KV33_3C");
   if (tata) classes.push("TATA_1C");
@@ -274,7 +283,7 @@ export function rateRows() {
     tbl.rates.map(([m, c, r]) => ({ stage, machine: String(m), item: tbl.classes[String(c)] ?? String(c), rate: Number(r), unit: unit(stage) }));
   return [
     ...t("Conductor", rules.conductor), ...t("Insulation", rules.insulation), ...t("Taping", rules.taping), ...t("Laying", rules.laying),
-    ...t("Inner sheath", rules.inner), ...t("Outer sheath", rules.outer),
+    ...t("Inner sheath", rules.inner), ...t("Outer sheath", rules.outer), ...t("LT / AB / covered conductor (P6)", rules.other),
     { stage: "Armouring", machine: "Armouring No-1 / No-4", item: "Wire armouring", rate: rules.armouring.rates.wire, unit: "cable km/day" },
     { stage: "Armouring", machine: "Armouring No-1 / No-4", item: "Strip armouring", rate: rules.armouring.rates.strip, unit: "cable km/day" },
     ...Object.entries(rules.armouring.machineRates).flatMap(([machine, r]) => [

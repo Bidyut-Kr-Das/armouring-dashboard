@@ -16,6 +16,18 @@ export function countOf(counts: Record<string, number>, cable: string | null | u
   for (const [c, n] of Object.entries(counts)) if (countKey(c) === k) return n;
   return null;
 }
+/** Normal and IS wire / strip size per cable item (P13, MD 17-Dec-26: the lot sheet's Strip-Wire Count table). */
+export type ArmourSizes = Record<string, { normal: string | null; is: string | null }>;
+/**
+ * P13 (MD 17-Dec-26): the aluminium armour wire / strip size of a cable item from the Strip-Wire Count table – the Normal
+ * size for a General conductor, the IS size for an IS conductor (read from the conductor name in SFG). null = not there.
+ */
+export function armourSizeOf(sizes: ArmourSizes, cable: string | null | undefined, grade: "General" | "IS" | null): string | null {
+  if (!cable || !grade) return null;
+  const k = countKey(cable);
+  const row = sizes[cable] ?? Object.entries(sizes).find(([c]) => countKey(c) === k)?.[1];
+  return (grade === "IS" ? row?.is : row?.normal) ?? null;
+}
 /** Lot size limits in km of armouring left (PCR-E-03, PCR-E-04). */
 export const PP_LOT_KM = { wire: 20, strip: 30 };
 /**
@@ -62,6 +74,7 @@ export type PpExtra = {
   armLeftKm: number;
   feedMissing: boolean;
   /** Armouring machine from the wire / strip count (C1–C3); null = count not filled */ machine: string | null;
+  /** Wire / strip count from the Strip-Wire Count table (B5, P13); null = not filled. */ count?: number | null;
   /** HT, LT, covered conductor or AB (SFG FG category); null = no lot rule for this product. */
   kind: PpKind | null;
   kv: number | null;
@@ -91,12 +104,15 @@ const EPS = 1e-6;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** What the Poly Park checks need beyond the shared profile. */
-export function ppExtra(mcNo: string | null, p: Profile, count: number | null = null, conductorItem: string | null = null, item: { fg?: string | null; cable?: string | null } = {}): PpExtra {
+export function ppExtra(mcNo: string | null, p: Profile, count: number | null = null, conductorItem: string | null = null, item: { fg?: string | null; cable?: string | null; sizes?: ArmourSizes } = {}): PpExtra {
   const arm = p.stages.ARMOURING;
   const armLeftKm = arm ? r2(Math.max(0, arm.net - arm.done)) : 0;
   // Feed of armouring = what the stage before has made and armouring has not yet taken.
   const prev = p.stages.INNER ?? p.stages.LAYING;
-  const armour = parseArmour(p.armour);
+  const parsed = parseArmour(p.armour);
+  // P13 (MD 17-Dec-26): aluminium armour with no size in the BOM takes its size from the Strip-Wire Count table.
+  const tableSize = parsed?.aluminium && !parsed.size ? armourSizeOf(item.sizes ?? {}, item.cable, gradeOf(conductorItem)) : null;
+  const armour = parsed && tableSize ? { ...parsed, size: tableSize } : parsed;
   // Inputs stored before 16-Dec-26 carry no FG category: an order with an HT category on its profile is HT, else LT.
   const kind = item.fg !== undefined ? kindOf(item.fg) : p.category === "HT" ? "HT" : "LT";
   // MD 16-Dec-26: a lot is made on the stages still left. Covered conductor and AB: cable left to finish; armoured
@@ -113,6 +129,7 @@ export function ppExtra(mcNo: string | null, p: Profile, count: number | null = 
     armLeftKm,
     feedMissing: armLeftKm > EPS && (!prev || prev.done - (arm?.done ?? 0) <= EPS),
     machine: armour && count ? machineFor(armour, count) : null,
+    count,
   };
 }
 
@@ -130,7 +147,8 @@ export const PP_LOT_TOLERANCE = 0.2;
  * - Same material in one lot, conductor made or not; a lot made earlier whose conductor is all made takes no new order
  *   (PCR-L-06, MD 16-Dec-26; replaces PCR-D-06).
  * - Feed missing → not into a running lot; an order whose conductor is made can become ready while the lot runs: shown (PCR-J-01).
- * Aluminium armour has its machines (B4); its size and count come from the IS standard (B6), whose tables are not in the app yet.
+ * Aluminium armour has its machines (B4); its size and every count come from the Strip-Wire Count table (P13, MD
+ * 17-Dec-26): an order not in it is not put in a lot – "fill the Strip-Wire Count table".
  */
 export function ppChecks(o: Profile, lot: Profile[], running = false): Check[] {
   const x = o.pp!;
@@ -183,11 +201,11 @@ export function ppChecks(o: Profile, lot: Profile[], running = false): Check[] {
       ? [...product, lotKm]
       : [
           // Strip and wire, and two sizes, are never together: the whole armour text must match. A size missing from the BOM
-          // fails; HT aluminium armour gets its size from the IS standard (B6): IS construction tables not in the app yet.
-          a?.aluminium && !a.size && !ltAl ? { ...size, order: `${armourText(a)} – size from the IS standard (B6), IS tables not in the app yet` } : size,
+          // fails; HT aluminium armour takes its size from the Strip-Wire Count table (P13, MD 17-Dec-26).
+          a?.aluminium && !a.size && !ltAl ? { ...size, order: `${armourText(a)} – fill the Strip-Wire Count table (${x.grade ?? "General / IS not in the conductor name"} size)` } : size,
           lotKm,
-          // The machine is known once the MD has filled the wire / strip count (Strip-Wire Count tab); until then it is shown, not stopped.
-          x.machine && (!first || first.pp?.machine) ? machine : { ...machine, ok: true, blocking: false, order: x.machine ?? "count not filled" },
+          // P13 (MD 17-Dec-26): no lot without the wire / strip count – "fill the Strip-Wire Count table".
+          x.machine ? machine : { ...machine, ok: false, blocking: true, order: x.count ? `no armouring machine for ${x.count} wires / strips` : "fill the Strip-Wire Count table (count)" },
         ]),
     same("HT / LT", "HT, LT, covered conductor and AB never in one lot (SFG FG category; PCR-L-01)", (p) => p.pp?.kind ?? null),
     x.grade

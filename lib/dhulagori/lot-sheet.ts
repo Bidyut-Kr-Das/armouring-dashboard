@@ -10,7 +10,44 @@ import { orderParts, splitOrders } from "./order-parts.ts";
 
 /** Settings key of the lots last read from the A5 sheet. */
 export const PP_HT_LOTS = "pp_ht_lots";
-export type SheetLots = { readAt: string | null; lots: PlanLot[]; orders: PlanMeta[]; skipped: string[]; lastError: string | null; lastTry: string };
+export type SheetLots = { readAt: string | null; lots: PlanLot[]; orders: PlanMeta[]; skipped: string[]; lastError: string | null; lastTry: string;
+  /** P13 (MD 17-Dec-26): the "Strip-Wire Count (MD to fill)" tab – count, Normal and IS wire / strip size per item. */
+  stripWire?: StripWire };
+
+/** Wire / strip count and armour wire / strip size (Normal, IS) per cable item, from the lot sheet's Strip-Wire Count tab. */
+export type StripWire = { counts: Record<string, number>; sizes: Record<string, { normal: string | null; is: string | null }> };
+
+/** "2.50 mm" → "2.5"; "4 x 0.80" → "4×0.8"; blank or no figure → null. */
+export function sizeText(v: unknown): string | null {
+  const m = /(\d+(?:\.\d+)?)(?:\s*[*xX×]\s*(\d+(?:\.\d+)?))?/.exec(cell(v));
+  return m ? [m[1], m[2]].filter(Boolean).map(Number).join("×") : null;
+}
+
+/**
+ * P13 (MD 17-Dec-26): the Strip-Wire Count tab, columns found by their header: the item ("Item"), the count ("No. of
+ * strips / wires …"), the Normal size (a header with "Normal" or "General" and "size") and the IS size (a header with
+ * "IS" and "size"). A size column not there yet gives no sizes.
+ */
+export function parseStripWire(rows: unknown[][]): StripWire {
+  const out: StripWire = { counts: {}, sizes: {} };
+  const hi = rows.findIndex((r) => r.some((v) => /^item$/i.test(cell(v))));
+  if (hi < 0) return out;
+  const head = rows[hi].map(cell);
+  const col = (re: (h: string) => boolean) => head.findIndex(re);
+  const item = col((h) => /^item$/i.test(h));
+  const count = col((h) => /no\.?\s*of\s*(strips|wires)|count/i.test(h) && !/size/i.test(h));
+  const normal = col((h) => /size/i.test(h) && /normal|general/i.test(h));
+  const is = col((h) => /size/i.test(h) && /\bIS\b/.test(h));
+  for (const r of rows.slice(hi + 1)) {
+    const name = cell(r[item]);
+    if (!name) continue;
+    const n = count >= 0 ? Number(cell(r[count])) : NaN;
+    if (Number.isInteger(n) && n > 0 && out.counts[name] === undefined) out.counts[name] = n;
+    const sz = { normal: normal >= 0 ? sizeText(r[normal]) : null, is: is >= 0 ? sizeText(r[is]) : null };
+    if ((sz.normal || sz.is) && !out.sizes[name]) out.sizes[name] = sz;
+  }
+  return out;
+}
 
 const S = HT_RULES.lotSheet;
 const cell = (v: unknown) => String(v ?? "").trim();
@@ -75,10 +112,10 @@ export async function syncLotSheet(db: Pick<PrismaClient, "setting">, series: st
   const prev = (await db.setting.findUnique({ where: { key: PP_HT_LOTS } }))?.value as SheetLots | undefined;
   let value: SheetLots;
   try {
-    const [lotRows, orderRows] = await batchGet(S.id, [`'${S.lotsTab}'!A1:Z500`, `'${S.ordersTab}'!A1:Z3000`]);
-    value = { readAt: now.toISOString(), ...parseLotSheet(lotRows, orderRows, series), lastError: null, lastTry: now.toISOString() };
+    const [lotRows, orderRows, swRows] = await batchGet(S.id, [`'${S.lotsTab}'!A1:Z500`, `'${S.ordersTab}'!A1:Z3000`, `'${S.stripWireTab}'!A1:Z500`]);
+    value = { readAt: now.toISOString(), ...parseLotSheet(lotRows, orderRows, series), lastError: null, lastTry: now.toISOString(), stripWire: parseStripWire(swRows) };
   } catch (e) {
-    value = { readAt: prev?.readAt ?? null, lots: prev?.lots ?? [], orders: prev?.orders ?? [], skipped: prev?.skipped ?? [], lastError: (e as Error).message.slice(0, 300), lastTry: now.toISOString() };
+    value = { readAt: prev?.readAt ?? null, lots: prev?.lots ?? [], orders: prev?.orders ?? [], skipped: prev?.skipped ?? [], lastError: (e as Error).message.slice(0, 300), lastTry: now.toISOString(), stripWire: prev?.stripWire };
   }
   const json = JSON.parse(JSON.stringify(value));
   await db.setting.upsert({

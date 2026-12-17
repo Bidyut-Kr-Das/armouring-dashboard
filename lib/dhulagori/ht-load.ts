@@ -2,7 +2,7 @@
 // (A2), the lots of the Club & Run working sheet (A5; the app's own Club & Run lots until the sheet has been read), and
 // the wire / strip counts the MD filled (B5).
 import { dbFor } from "../db.ts";
-import { plantToday, ppCounts } from "../club/load.ts";
+import { plantToday, ppCounts, ppSizes } from "../club/load.ts";
 import { PP_HT_INPUT, planHt, type HtInput, type HtPlan } from "./ht-plan.ts";
 import { PP_HT_LOTS, type SheetLots } from "./lot-sheet.ts";
 import { PP_KGP_TRANSFERS, type KgpTransfers } from "./kgp-transfers.ts";
@@ -19,7 +19,7 @@ let memo: { key: string; value: HtLoad } | null = null;
  */
 export async function loadHtPlan(now = new Date(), d0Of?: string, at?: Date): Promise<HtLoad> {
   const db = dbFor("dhulagori");
-  const [inp, appLots, appOrders, counts, sheetRow, trRow] = await Promise.all([
+  const [inp, appLots, appOrders, counts, sizes, sheetRow, trRow] = await Promise.all([
     // `at`: the HT input in force then (the newest stored read taken at or before it), else the latest.
     at
       ? db.sourceSnapshot.findFirst({ where: { takenAt: { lte: at } }, orderBy: { takenAt: "desc" }, select: { data: true, takenAt: true } }).then((s) => s && { value: s.data, updatedAt: s.takenAt })
@@ -27,6 +27,7 @@ export async function loadHtPlan(now = new Date(), d0Of?: string, at?: Date): Pr
     db.kgpLot.findMany({ select: { lotNo: true, runOrder: true, approvedByMd: true } }),
     db.kgpOrder.findMany({ select: { prodOrder: true, lotNo: true, runOrderInLot: true } }),
     ppCounts(db),
+    ppSizes(db),
     db.setting.findUnique({ where: { key: PP_HT_LOTS }, select: { value: true } }),
     db.setting.findUnique({ where: { key: PP_KGP_TRANSFERS }, select: { value: true } }),
   ]);
@@ -40,9 +41,9 @@ export async function loadHtPlan(now = new Date(), d0Of?: string, at?: Date): Pr
   const base = { source, transfers: { readAt: tr?.readAt ?? null, error: tr?.lastError ?? null }, lots: { total: lots.length, approved: lots.filter((l) => l.approvedByMd).length } };
   if (!inp) return { ...base, plan: null, pulledAt: null, input: null };
   const input = inp.value as unknown as HtInput;
-  const key = JSON.stringify([inp.updatedAt, lots, orders, counts, d0, tr?.readAt]);
+  const key = JSON.stringify([inp.updatedAt, lots, orders, counts, sizes, d0, tr?.readAt]);
   if (memo?.key === key) return memo.value;
-  const value: HtLoad = { ...base, pulledAt: input.pulledAt, input, plan: planHt({ input, lots, orders, counts, d0 }) };
+  const value: HtLoad = { ...base, pulledAt: input.pulledAt, input, plan: planHt({ input, lots, orders, counts, sizes, d0 }) };
   // J4 (MD, 15-Dec-26): Kharagpur core is taken as available; the transfer-challan feed (developer's own rule) is not used.
   memo = { key, value };
   return value;

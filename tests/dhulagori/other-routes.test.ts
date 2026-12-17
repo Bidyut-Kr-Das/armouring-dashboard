@@ -34,28 +34,32 @@ describe("Poly Park routing of covered conductor, LT and AB (MD 16-Dec-26)", () 
     const acs = otherRoutes("COVERED", item("COVERED CONDUCTOR - AL-59 ACS DOG (6/1/4.72) - 11 KV"), all, "AL-59 ACS DOG (6/1/4.72) - 11 KV (GENERAL)");
     expect(ms(acs, "CONDUCTOR")).toBe("MST-7 15");
     expect(ms(acs, "INSULATION")).toBe("Sioplass Line 2 20");
-    expect(ms(acs, "FINISH")).toBe("hold K6 [Rewinding 24]");
+    expect(ms(acs, "FINISH")).toBe("Rewinding 24 25");
     // O4: curing on Boiler 2
-    expect(ms(otherRoutes("COVERED", item("COVERED CONDUCTOR - AL-59 ACS DOG (6/1/4.72) - 11 KV"), new Set<HtStage>(["CURING"]), null), "CURING")).toBe("hold K6 [Boiler 2]");
+    expect(ms(otherRoutes("COVERED", item("COVERED CONDUCTOR - AL-59 ACS DOG (6/1/4.72) - 11 KV"), new Set<HtStage>(["CURING"]), null), "CURING")).toBe("Boiler 2 20");
     const alloy = otherRoutes("COVERED", item("COVERED CONDUCTOR - 1 CORE X 55 SQ. MM. (AAAC) - 11 KV"), all, "55 SQ. MM. AAAC 7/3.15 (GENERAL)");
-    expect(ms(alloy, "CONDUCTOR")).toBe("hold K6 [Skip 6]");
+    expect(ms(alloy, "CONDUCTOR")).toBe("Skip 6 50");
     const mixed = otherRoutes("COVERED", item("COVERED CONDUCTOR - 1 CORE X 55 SQ. MM. - 11 KV"), all, "55 SQ. MM. AAAC + EC 7/3.15 (GENERAL)");
     expect(ms(mixed, "CONDUCTOR")).toBe("MST-7 15");
     const unknown = otherRoutes("COVERED", item("COVERED CONDUCTOR - 1 CORE X 120 SQ. MM. (AAAC) - 11 KV"), all, "120 SQ. MM. COVERED CONDUCTOR (GENERAL)");
-    expect(ms(unknown, "CONDUCTOR")).toBe("hold Q3 []");
+    // P14 (MD 17-Dec-26): strands not in the name from the standard – 120 sq mm = 19 strands → MST-7
+    expect(ms(unknown, "CONDUCTOR")).toBe("MST-7 15");
+    expect(ms(otherRoutes("COVERED", item("COVERED CONDUCTOR - 11 KV"), all, "COVERED CONDUCTOR (GENERAL)"), "CONDUCTOR")).toBe("hold Q3 []");
   });
   it("M: LT power cable – conductor by strands, insulation by size, HT armouring, outer sheath", () => {
     const small = otherRoutes("LT", item("4 CORE X 35 SQ. MM. AL/ARM - STRIP (XLPE) - 1.1 KV"), all, null);
     expect(ms(small, "CONDUCTOR")).toBe("Skip 6 70, Skip 7 65");
-    expect(ms(small, "INSULATION")).toBe("hold K6 [Extruder 24]");
-    expect(ms(small, "LAYING")).toBe("hold K9 []");
-    expect(ms(small, "INNER")).toBe("hold K9 []");
+    expect(ms(small, "INSULATION")).toBe("Extruder 24 20");
+    // P8 (MD 17-Dec-26): LT multi-core laying and inner sheath by the HT rules
+    expect(ms(small, "LAYING")).toBe("DT-3 8, DT-4 7");
+    expect(ms(small, "INNER")).toBe("Extruder 60 6, Extruder 59 6, Extruder 36 6");
     expect(ms(small, "FINISH")).toBe("Extruder 60 4, Extruder 59 4");
     const mid = otherRoutes("LT", item("3.5 CORE X 95 SQ. MM. AL/ARM - STRIP (XLPE) - 1.1 KV"), all, null);
-    expect(ms(mid, "CONDUCTOR")).toBe("hold K8 []");
+    expect(ms(mid, "CONDUCTOR")).toBe("Skip (12+7)-3 65, Skip (12+7)-4 65");
     const big = otherRoutes("LT", item("3.5 CORE X 240 SQ. MM. AL/ARM - STRIP (XLPE) - 1.1 KV", { armour: { kind: "strip", aluminium: false, size: "4x0.8" } as HtItem["armour"] }), all, null);
     expect(ms(big, "CONDUCTOR")).toBe("MST-2 15, MST-7 15, MST-1 15, MST-6 15");
-    expect(ms(big, "INSULATION")).toBe("hold K6 [Extruder 60]");
+    expect(ms(big, "INSULATION")).toBe("Extruder 60 40");
+    expect(ms(big, "INNER")).toBe("Extruder 59 6, Extruder 36 6");
     expect(ms(big, "FINISH")).toBe("hold Q1 [Extruder 60]");
     const rc = otherRoutes("LT", item("3.5 CORE X 95 SQ. MM. AL/ARM - STRIP (XLPE) - 1.1 KV", { bom: { FINISH: ["PVC", "RUBBERIZED COTTON TAPE"] } }), all, null);
     expect(ms(rc, "FINISH")).toBe("Extruder 36 4");
@@ -66,20 +70,24 @@ describe("Poly Park routing of covered conductor, LT and AB (MD 16-Dec-26)", () 
   it("N: AB cable – Skip 6 / 7 for 7 strands, insulation lines held for rates, laying / rewinding stage to confirm", () => {
     const ab = otherRoutes("AB_SMALL", item("3 CORE X 50 SQ. MM. AB CABLE - 1.1 KV"), new Set<HtStage>(["CONDUCTOR", "INSULATION", "FINISH"]), "50 SQ. MM. AAAC 7/3.0");
     expect(ms(ab, "CONDUCTOR")).toBe("Skip 6 70, Skip 7 65");
-    expect(ms(ab, "INSULATION")).toBe("hold K6 [Extruder 24, Extruder 40, Extruder 23, Extruder 41]");
-    expect(ms(ab, "FINISH")).toBe("hold K6 [Skip 1600]");
-    const ht = otherRoutes("AB_HT", item("3 CORE X 95 SQ. MM. AB CABLE - 11 KV"), new Set<HtStage>(["INSULATION"]), null);
-    expect(ms(ht, "INSULATION")).toBe("hold K6 [Sioplass Line 2]");
+    expect(ms(ab, "INSULATION")).toBe("Extruder 24 20, Extruder 40 25, Extruder 23 25, Extruder 41 25");
+    expect(ms(ab, "FINISH")).toBe("Skip 1600 25");
+    // P14: AB strands not in the name from the standard – 95 sq mm = 19 strands → Skip (12+7)-3 / -4, then Skip 12 (no rate)
+    const ab95 = otherRoutes("AB_SMALL", item("3 CORE X 95 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 70 SQ MM (AB CABLES)"), new Set<HtStage>(["CONDUCTOR"]), "AB CONDUCTOR (GENERAL)");
+    expect(ms(ab95, "CONDUCTOR")).toBe("Skip (12+7)-3 65, Skip (12+7)-4 65, Skip 12 null");
   });
   it("N3: AB laying by cores and size; N4: HT AB taping, DT-3, outer sheath by the HT rules", () => {
     expect(abCoresOf("3 CORE X 70 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 50 SQ MM (AB CABLES)")).toEqual({ cores: 5, sqmm: 70 });
     const fin = (cable: string) => ms(otherRoutes("AB_SMALL", item(cable), new Set<HtStage>(["FINISH"]), null), "FINISH");
-    expect(fin("3 CORE X 70 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 50 SQ MM (AB CABLES)")).toBe("hold K6 [Skip 1600]");
-    expect(fin("4 CORE X 95 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 70 SQ MM (AB CABLES)")).toBe("hold K6 [DT-7]");
-    expect(fin("4 CORE X 120 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 120 SQ MM (AB CABLES)")).toBe("hold K6 [DT-3]");
-    expect(fin("3 CORE X 150 SQ MM + 1 CORE X 125 SQ MM + 1 CORE X 16 SQ MM (AB CABLES)")).toBe("hold Q2 []");
+    expect(fin("3 CORE X 70 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 50 SQ MM (AB CABLES)")).toBe("Skip 1600 25");
+    expect(fin("4 CORE X 95 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 70 SQ MM (AB CABLES)")).toBe("DT-7 36");
+    expect(fin("4 CORE X 120 SQ MM + 1 CORE X 16 SQ MM + 1 CORE X 120 SQ MM (AB CABLES)")).toBe("hold K13 [DT-3]");
+    // P11 (MD 17-Dec-26): up to 5 cores above 120 sq mm → DT-3 (rate still to give, K13)
+    expect(fin("3 CORE X 150 SQ MM + 1 CORE X 125 SQ MM + 1 CORE X 16 SQ MM (AB CABLES)")).toBe("hold K13 [DT-3]");
     const ht = otherRoutes("AB_HT", item("3 CORE X 95 SQ. MM. AB CABLE - 11 KV"), new Set<HtStage>(["INSULATION", "LAYING", "FINISH"]), null);
-    expect(ms(ht, "LAYING")).toBe("hold K6 [DT-3]");
-    expect(ht.find((r) => r.stage === "FINISH")!.rule).toMatch(/^N4 \(H/);
+    expect(ms(ht, "LAYING")).toBe("hold K13 [DT-3]");
+    expect(ht.find((r) => r.stage === "FINISH")!.rule).toMatch(/^N4 \/ P12 \(H/);
+    // P12: outer sheath before laying in the route list
+    expect(ht.map((r) => r.stage).filter((x) => x === "FINISH" || x === "LAYING")).toEqual(["FINISH", "LAYING"]);
   });
 });

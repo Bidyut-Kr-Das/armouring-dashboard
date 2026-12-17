@@ -5,7 +5,7 @@ import { coveredConductorOf, kindOf, lotMachine, machineFor, parseArmour, ppExtr
 const ln = (prodOrder: string, stage: string, sfgItem: string, netQty: number, doneQty: number, fgType: string, sfgBom: string | null = null): LineIn => ({ prodOrder, fgType, stage, sfgItem, netQty, doneQty, balance: netQty - doneQty, sfgBom });
 const boms = new Map([["S", "STEEL STRIP 4*0.80 MM (IS)"], ["S2", "STEEL STRIP 4*0.60 MM (N)"], ["W", "STEEL WIRE 1.60 MM (N)"], ["AL", "ALUMINIUM STRIP"]]);
 /** An armoured cable of `km`, inner sheath done, nothing armoured. */
-const pp = (o: string, km: number, more: { bom?: string; mc?: string; fg?: string; ins?: string; cond?: number; inner?: number; size?: number; count?: number; grade?: string } = {}) => {
+const pp = (o: string, km: number, more: { bom?: string; mc?: string; fg?: string; ins?: string; cond?: number; inner?: number; size?: number; count?: number | null; grade?: string } = {}) => {
   const fg = more.fg ?? "HT POWER CABLE - ARD";
   const p = profileOf(o, [
     ln(o, "CONDUCTOR", `${more.size ?? 300} SQ. MM. COMPACT CONDUCTOR - ${more.grade ?? "GENERAL"}`, 3 * km, more.cond ?? 3 * km, fg),
@@ -14,7 +14,7 @@ const pp = (o: string, km: number, more: { bom?: string; mc?: string; fg?: strin
     ln(o, "ARMOURING", "ARMOUR", km, 0, fg, more.bom ?? "S"),
     ln(o, "FINISH", "FG", km, 0, fg),
   ], boms);
-  p.pp = ppExtra(more.mc ?? "L126Y-00001", p, more.count ?? null, `${more.size ?? 300} SQ. MM. COMPACT CONDUCTOR - ${more.grade ?? "GENERAL"}`);
+  p.pp = ppExtra(more.mc ?? "L126Y-00001", p, "count" in more ? (more.count ?? null) : 44, `${more.size ?? 300} SQ. MM. COMPACT CONDUCTOR - ${more.grade ?? "GENERAL"}`);
   return p;
 };
 const fails = (o: ReturnType<typeof pp>, lot: ReturnType<typeof pp>[], running = false) => failed(lotChecks(o, lot, running)).map((c) => c.code);
@@ -70,15 +70,24 @@ describe("Poly Park lot checks (MD rules 12-Dec-26, section B)", () => {
     expect(fails(big, [])).toEqual([]);
     expect(lotChecks(big, [], false).find((c) => c.code === "B2")!.order).toBe("72 km: split into 3 lots of about 24 km");
   });
-  it("B1: one armouring machine per lot; shown, not stopped, before the count is filled", () => {
+  it("B1: one armouring machine per lot; P13 (MD 17-Dec-26): no lot until the count is in the Strip-Wire Count table", () => {
     const no1 = pp("A", 5, { bom: "W", count: 40 });
     expect(fails(pp("B", 5, { bom: "W", count: 30 }), [no1])).toEqual([]);
     expect(fails(pp("B", 5, { bom: "W", count: 60 }), [no1])).toEqual(["B1 machine"]);
-    expect(fails(pp("B", 5, { bom: "W" }), [no1])).toEqual([]);
+    expect(fails(pp("B", 5, { bom: "W", count: null }), [no1])).toEqual(["B1 machine"]);
+    expect(lotChecks(pp("B", 5, { bom: "W", count: null }), [no1], false).find((c) => c.code === "B1 machine")!.order).toBe("fill the Strip-Wire Count table (count)");
   });
-  it("B6: aluminium armour without a size makes no lot until its IS size is worked out", () => {
+  it("P13 (MD 17-Dec-26): aluminium armour size from the Strip-Wire Count table – Normal or IS size by the conductor", () => {
     expect(fails(pp("B", 5, { bom: "AL" }), [])).toEqual(["B1"]);
-    expect(lotChecks(pp("B", 5, { bom: "AL" }), [], false)[0].order).toContain("from the IS standard (B6)");
+    expect(lotChecks(pp("B", 5, { bom: "AL" }), [], false)[0].order).toContain("fill the Strip-Wire Count table (General size)");
+    const withSize = (grade: string) => {
+      const o = pp("C", 5, { bom: "AL", grade });
+      o.pp = ppExtra("L126Y-00001", o, 44, `300 SQ. MM. COMPACT CONDUCTOR - ${grade}`, { fg: "HT POWER CABLE - ARD", cable: "1 CORE X 300 SQ. MM. AL/ARM (XLPE) - 11 KV", sizes: { "1 CORE X 300 SQ. MM.  AL/ARM (XLPE) - 11 KV": { normal: "2.5", is: "3.15" } } });
+      return o;
+    };
+    expect(withSize("GENERAL").pp!.armour).toEqual({ kind: "strip", aluminium: true, size: "2.5" });
+    expect(withSize("IS").pp!.armour!.size).toBe("3.15");
+    expect(fails(withSize("GENERAL"), [])).toEqual([]);
   });
 });
 
