@@ -168,8 +168,8 @@ describe("enquiry list against the database (PGlite)", () => {
     // exactly 2% counts; the rate of a day without one is the last before it (day 5 reads day 6)
     expect(Object.fromEntries(page.rows.filter((r) => r.priceMove).map((r) => [r.docketNumber, [r.priceMove, r.priceMoveNote]]))).toEqual({
       RISE: [PM_RISE, "Rs 100 to Rs 102 (+2.00%)"], FALL: [PM_FALL, "Rs 110 to Rs 102 (-7.27%)"], WITHIN: [PM_WITHIN, "Rs 101 to Rs 102 (+0.99%)"] });
-    expect(page.stats?.at(-1)?.value).toBe(2);
-    const tile = def.stats!.at(-1)!.filter!;
+    expect(page.stats?.at(-2)?.value).toBe(2);
+    const tile = def.stats!.at(-2)!.filter!;
     expect((await fetchRows(def, { ...defaultParams(def, "FLOW"), filters: { [tile.key]: [...tile.values] } }, env)).rows.map((r) => r.docketNumber).sort()).toEqual(["FALL", "RISE"]);
   });
 
@@ -204,9 +204,10 @@ describe("enquiry list against the database (PGlite)", () => {
       { label: "Unclassified", value: 2, note: "Budgetary or blank type", filter: { key: "tenderPurchase", values: ["Budgetary", "Bugetary", ""] } },
       { label: "With Quotation", value: 2, filter: { key: "stage", values: ["Quoted"] } },
       { label: "Aluminium moved 2% or more", value: 0, note: "Firm aluminium quotations of the last month", filter: { key: "priceMove", values: [PM_RISE, PM_FALL] } },
+      { label: "Price-move mails to approve", value: 0, note: "Discount or withdrawal drafted", filter: { key: "priceMoveStep", values: ["Discount to approve", "Withdrawal to approve"] } },
     ]);
     const tenders = await fetchRows(def, { ...defaultParams(def, "FLOW"), filters: { tenderPurchase: ["Tender"] } }, { client, since: new Date() });
-    expect(tenders.stats?.map((s) => s.value)).toEqual([1, 1, 0, 0, 1, 0]);
+    expect(tenders.stats?.map((s) => s.value)).toEqual([1, 1, 0, 0, 1, 0, 0]);
 
     // laser-tender app/page.tsx:37,846-875: "A, B" counts for both people; no name (no row, NULL, blank) = unallocated; a deleted enquiry is not counted
     await pg.exec(`

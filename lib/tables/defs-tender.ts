@@ -186,12 +186,23 @@ const pmRate = (upTo = "") => `(SELECT r.rate::numeric FROM rm_rate r WHERE r.rm
 const PM_TODAY = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
 const PM_DAYS = `(SELECT d::date AS day, ${pmRate(" AND r.rate_date <= d")} AS was, ${pmRate()} AS now
   FROM generate_series(${PM_TODAY} - interval '${DEFAULT_RULES.lifeMonths} month', ${PM_TODAY}, interval '1 day') d)`;
-const PM_MOVE = "(pm.now - pm.was) / pm.was";
+// A docket in the rule (lib/tender/price-move-enquiries.ts) is measured from its latest base price: after a discount or a new quotation the
+// next 2% counts from there (user, 17-Dec-26). One row per docket, read once and joined.
+const PM_QUOTES = `(SELECT q.docket_no, max(q.base_al) AS base, min(q.validity_date) AS valid, bool_and(q.closed_at IS NOT NULL) AS closed, max(w.kind) AS waiting, max(s.kind) AS sent
+   FROM price_quote q LEFT JOIN (SELECT quote_id, max(kind) AS kind FROM price_quote_event WHERE status = 'DRAFT' GROUP BY 1) w ON w.quote_id = q.id
+   LEFT JOIN (SELECT DISTINCT ON (quote_id) quote_id, kind FROM price_quote_event WHERE status = 'SENT' ORDER BY quote_id, id DESC) s ON s.quote_id = q.id
+  WHERE q.docket_no IS NOT NULL GROUP BY 1)`;
+export const PM_STEPS = { fall: "Discount to approve", rise: "Withdrawal to approve", over: "Validity over", out: "Not calculated", discounted: "Discount sent", requoted: "Quoted again", none: "No action due" } as const;
+const PM_WAS = "coalesce(pq.base, pm.was)";
+const PM_MOVE = `(pm.now - ${PM_WAS}) / ${PM_WAS}`;
 // Aluminium as a raw material (user, 17-Dec-26): the list's own "Raw materials / rate" column names Al or Al Alloy (RM_RATES above).
 const PM_HAS_AL = `(t."aluminiumPrice" IS NOT NULL OR t."aluminiumAlloyPrice" IS NOT NULL)`;
 const PM_COVERED = `${PM_HAS_AL} AND pm.was > 0 AND nullif(btrim(e.quotation_no), '') IS NOT NULL AND nullif(btrim(t."contractNo"), '') IS NULL AND t."LostStillScope" IS DISTINCT FROM 'Lost' AND NOT ('VARIABLE' = ANY(coalesce(il.offer_bases, '{}')))`;
 const PM_WORD = `CASE WHEN NOT coalesce(${PM_COVERED}, false) THEN NULL WHEN ${PM_MOVE} >= ${DEFAULT_RULES.trigger} THEN '${PM_RISE}' WHEN ${PM_MOVE} <= -${DEFAULT_RULES.trigger} THEN '${PM_FALL}' ELSE '${PM_WITHIN}' END`;
-const PM_NOTE = `CASE WHEN coalesce(${PM_COVERED}, false) THEN 'Rs ' || pm.was || ' to Rs ' || pm.now || ' (' || CASE WHEN pm.now > pm.was THEN '+' ELSE '' END || round(${PM_MOVE} * 100, 2) || '%)' END`;
+const PM_NOTE = `CASE WHEN coalesce(${PM_COVERED}, false) THEN 'Rs ' || ${PM_WAS} || ' to Rs ' || pm.now || ' (' || CASE WHEN pm.now > ${PM_WAS} THEN '+' ELSE '' END || round(${PM_MOVE} * 100, 2) || '%)' END`;
+
+const PM_STEP = `CASE WHEN NOT coalesce(${PM_COVERED}, false) THEN NULL WHEN pq.waiting = 'RISE' THEN '${PM_STEPS.rise}' WHEN pq.waiting = 'FALL' THEN '${PM_STEPS.fall}' WHEN pq.docket_no IS NULL OR pq.closed THEN '${PM_STEPS.out}'
+  WHEN pq.valid < ${PM_TODAY} THEN '${PM_STEPS.over}' WHEN pq.sent = 'RISE' THEN '${PM_STEPS.requoted}' WHEN pq.sent = 'FALL' THEN '${PM_STEPS.discounted}' ELSE '${PM_STEPS.none}' END`;
 
 /** App-edited fields (SmartsheetTender) win over the synced enquiry (laser-tender lib/enquiryRead.ts). */
 const edited = (tCol: string, eCol: string) => Prisma.raw(`coalesce(nullif(btrim(t."${tCol}"), ''), nullif(btrim(e.${eCol}), ''))`);
@@ -329,9 +340,10 @@ export const TENDER_TABLES = {
              (SELECT 'Rev ' || r.revision || ', ' || to_char(r.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY') FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCostingNote",
              tc.link AS "teamCosting", tc.at AS "teamCostingNote",
              cc.summary AS "costingDiff",
-             ${Prisma.raw(GAP_WORD)} AS "costingGap", ${Prisma.raw(PM_WORD)} AS "priceMove", ${Prisma.raw(PM_NOTE)} AS "priceMoveNote"
+             ${Prisma.raw(GAP_WORD)} AS "costingGap", ${Prisma.raw(PM_WORD)} AS "priceMove", ${Prisma.raw(PM_NOTE)} AS "priceMoveNote", ${Prisma.raw(PM_STEP)} AS "priceMoveStep"
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
       LEFT JOIN ${Prisma.raw(PM_DAYS)} pm ON pm.day = e.quotation_date
+      LEFT JOIN ${Prisma.raw(PM_QUOTES)} pq ON pq.docket_no = e.docket_no
       LEFT JOIN ${Prisma.raw(PARTY_PHONES)} pc ON pc.key = ${Prisma.raw(UTIL_KEY("e.party_name"))} AND pc.key <> ''
       LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
       -- each read once and joined: looked up per docket, their filters took 30 to 60 s (user, 16-Dec-26)
@@ -376,6 +388,7 @@ export const TENDER_TABLES = {
       // beside the docket (user, 16-Dec-26)
       text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
       text("priceMove", "Aluminium since quotation", { note: "priceMoveNote", tones: { [PM_RISE]: "warning", [PM_FALL]: "good", [PM_WITHIN]: "neutral" } }), { key: "priceMoveNote", label: "Aluminium rate then and now", kind: "text", hidden: true },
+      text("priceMoveStep", "Price-move action", { wrap: true, width: 210, tones: { [PM_STEPS.fall]: "warning", [PM_STEPS.rise]: "warning", [PM_STEPS.discounted]: "good", [PM_STEPS.requoted]: "good", [PM_STEPS.none]: "neutral", [PM_STEPS.over]: "neutral", [PM_STEPS.out]: "neutral" } }),
       text("contactNo", "Contact No", { editText: true }),
       // the party's contacts saved in WhatsApp, beside the enquiry's own number (user, 16-Dec-26); not editable here: they come from the sheet
       text("partyPhones", "Party phone numbers", { format: "phone", array: true, width: 300 }),
@@ -442,6 +455,7 @@ export const TENDER_TABLES = {
       { label: "With Quotation", sql: Prisma.sql`count(*) FILTER (WHERE "quotationNumber" <> '')`, filter: { key: "stage", values: ["Quoted"] } },
       // the MD's price-move rule on the list itself (user, 17-Dec-26): a click shows only those dockets
       { label: `Aluminium moved ${PM_PCT}% or more`, note: "Firm aluminium quotations of the last month", sql: Prisma.raw(`count(*) FILTER (WHERE "priceMove" IN ('${PM_RISE}', '${PM_FALL}'))`), filter: { key: "priceMove", values: [PM_RISE, PM_FALL] } },
+      { label: "Price-move mails to approve", note: "Discount or withdrawal drafted", sql: Prisma.raw(`count(*) FILTER (WHERE "priceMoveStep" IN ('${PM_STEPS.fall}', '${PM_STEPS.rise}'))`), filter: { key: "priceMoveStep", values: [PM_STEPS.fall, PM_STEPS.rise] } },
     ],
   }),
   // app/enquiries/mails: one list, the page's views are the Status filter.

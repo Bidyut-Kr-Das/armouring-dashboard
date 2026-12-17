@@ -15,7 +15,7 @@ export async function priceMoveView(today: string) {
     readRules(db),
     db.$queryRawUnsafe<Quote[]>(selectQuotes()),
     db.$queryRawUnsafe<Draft[]>(`SELECT e.id, e.quote_id, e.at::text AS at, e.kind, e.move_pct::float8 AS move_pct, e.al_now::float8 AS al_now, e.mails, q.quotation_no, q.party_name
-      FROM price_quote_event e JOIN price_quote q ON q.id = e.quote_id WHERE e.status = 'DRAFT' ORDER BY e.id`),
+      FROM price_quote_event e JOIN price_quote q ON q.id = e.quote_id WHERE e.status = 'DRAFT' AND e.decision->>'lead' IS NULL ORDER BY e.id`),
   ]);
   let al: number | null = null, alDate = "", alError = "";
   try {
