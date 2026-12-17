@@ -212,19 +212,23 @@ const PARTY_PHONES = `(SELECT ${UTIL_KEY("party_company")} AS key, array_agg(btr
 const sameUtility = (pUtil: string, eUtil: string) => `(${UTIL_KEY(pUtil)} = ${UTIL_KEY(eUtil)}
                    OR upper(btrim(${pUtil})) = upper(substring(${eUtil} FROM '\\(([^)]+)\\)'))
                    OR upper(substring(${pUtil} FROM '\\(([^)]+)\\)')) = upper(coalesce(substring(${eUtil} FROM '\\(([^)]+)\\)'), btrim(${eUtil}))))`;
-/** Dockets whose item lines have a pre-approved GTP (the same match as tq-item-docs, read once for all dockets): lines that need a GTP, those with a pre-approved one, and of these the ones whose AI GTP is ready. */
+/** What a pre-approved GTP is called on the page: utility, contract, approval status and item code of its row in the sheet. */
+const PRE_NOTE = (p: string) => `concat_ws(', ', 'Pre-approved GTP', ${p}->>'Utility', nullif(${p}->>'Contract Number', ''), nullif(${p}->>'APPROVAL STATUS', ''), nullif(${p}->>'ITEM CODE', ''))`;
+/** Dockets whose item lines have a pre-approved GTP (the same match as tq-item-docs, read once for all dockets): its lines, whether or not a GTP is required (user, 17-Dec-26), those with a pre-approved one, of these the ones whose AI GTP is ready, and the files as links. */
 const ITEM_GTPS = `(
-  WITH p AS MATERIALIZED (SELECT upper(btrim(data->>'ITEM CODE')) AS code, upper(btrim(data->>'Item Name')) AS name, data->>'Utility' AS util
+  WITH p AS MATERIALIZED (SELECT upper(btrim(data->>'ITEM CODE')) AS code, upper(btrim(data->>'Item Name')) AS name, data->>'Utility' AS util,
+              row_no, btrim(data->>'GTP ATTACHMENT') AS link, ${PRE_NOTE("data")} AS note
          FROM sheet_snapshot WHERE sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(data->>'GTP ATTACHMENT'), '') IS NOT NULL),
        l AS MATERIALIZED (SELECT i.id, i.docket_no, e.utility, upper(btrim(split_part(i.propose_erp_item, '@', 2))) AS code, upper(btrim(split_part(i.propose_erp_item, '@', 1))) AS name
-         FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL WHERE i.deleted_at IS NULL AND ${requiredSql("GTP")}),
-       c AS MATERIALIZED (SELECT l.id, l.utility, p.util FROM l JOIN p ON p.code = l.code UNION SELECT l.id, l.utility, p.util FROM l JOIN p ON p.name = l.name),
+         FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL WHERE i.deleted_at IS NULL),
+       c AS MATERIALIZED (SELECT l.id, l.utility, p.util, p.row_no, p.link, p.note, 1 AS tier FROM l JOIN p ON p.code = l.code UNION ALL SELECT l.id, l.utility, p.util, p.row_no, p.link, p.note, 2 FROM l JOIN p ON p.name = l.name),
        d AS MATERIALIZED (SELECT DISTINCT utility, util FROM c), -- each pair of names is matched once
        u AS MATERIALIZED (SELECT * FROM d WHERE ${sameUtility("util", "utility")}),
-       m AS MATERIALIZED (SELECT DISTINCT c.id FROM c JOIN u ON u.utility = c.utility AND u.util = c.util),
+       m AS MATERIALIZED (SELECT DISTINCT ON (c.id) c.id, c.link, c.note FROM c JOIN u ON u.utility = c.utility AND u.util = c.util ORDER BY c.id, c.tier, c.row_no DESC),
        g AS (SELECT DISTINCT ON (x.item_id) x.item_id, (x.status = 'GENERATED' OR (x.status = 'GENERATING' AND r."status" = 'done')) AS ready
          FROM item_document x LEFT JOIN gtp_auto_run r ON r."id" = x.gtp_run_id WHERE x.kind = 'GTP' ORDER BY x.item_id, x.id DESC)
-  SELECT l.docket_no, count(*)::int AS need, count(m.id)::int AS pre, (count(*) FILTER (WHERE m.id IS NOT NULL AND g.ready))::int AS ready
+  SELECT l.docket_no, count(*)::int AS need, count(m.id)::int AS pre, (count(*) FILTER (WHERE m.id IS NOT NULL AND g.ready))::int AS ready,
+         json_agg(DISTINCT jsonb_build_object('href', m.link, 'name', m.note)) FILTER (WHERE m.id IS NOT NULL)::text AS files
     FROM l LEFT JOIN m ON m.id = l.id LEFT JOIN g ON g.item_id = l.id GROUP BY 1 HAVING count(m.id) > 0)`;
 const OWN_GTP = `e.docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file) OR e.smartsheet_docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file)`;
 const realGtpWord = (onItems: string) => `(CASE WHEN ${OWN_GTP} THEN 'Available' WHEN ${onItems} THEN 'Pre-approved on items' ELSE 'Not available' END)`;
@@ -306,7 +310,7 @@ export const TENDER_TABLES = {
              array_to_string(coalesce(il.csd_req, ARRAY[]::text[]), '; ') AS "lineCsd", coalesce(il.csd_req, ARRAY[]::text[]) AS "lineCsdArr",
              array_to_string(coalesce(il.dd_req, ARRAY[]::text[]), '; ') AS "lineDd", coalesce(il.dd_req, ARRAY[]::text[]) AS "lineDdArr",
              -- beside each AI document (user, 16-Dec-26): whether the docket has the real one, and the comparison
-             ${Prisma.raw(realGtpWord("ig.docket_no IS NOT NULL"))} AS "realGtp", ig.need AS "gtpItems", ig.pre AS "gtpItemsPre", ig.ready AS "gtpItemsReady", ${Prisma.raw(DOC_STATES.compareGtp)} AS "compareGtp",
+             ${Prisma.raw(realGtpWord("ig.docket_no IS NOT NULL"))} AS "realGtp", ig.need AS "gtpItems", ig.pre AS "gtpItemsPre", ig.ready AS "gtpItemsReady", ig.files AS "preGtpFiles", ${Prisma.raw(DOC_STATES.compareGtp)} AS "compareGtp",
              CASE WHEN il.type_tested > 0 THEN 'Available' ELSE 'Not available' END AS "typeTest", il.type_tested AS "typeTestItems", il.std_csd AS "stdCsdItems", il.lines AS "lineCount",
              ${Prisma.raw(DOC_STATES.csdDims)} AS "csdDims", ${Prisma.raw(DOC_STATES.csdDims)} AS "csdPlain", ${Prisma.raw(DOC_STATES.realCsd)} AS "realCsd", ${Prisma.raw(DOC_STATES.compareCsd)} AS "compareCsd",
              ${Prisma.raw(DOC_STATES.realDd)} AS "realDd", ${Prisma.raw(DOC_STATES.compareDd)} AS "compareDd",
@@ -398,7 +402,7 @@ export const TENDER_TABLES = {
       text("linePrice", "Draft price ex GST"),
       // Each document is one column; its header's dropdown opens Auto, Real and Compare (user, 16-Dec-26).
       { key: "realGtpFiles", label: "Real GTP files", kind: "text", hidden: true }, { key: "realCsdFiles", label: "Real CSD files", kind: "text", hidden: true }, { key: "realDdFiles", label: "Real drum drawing files", kind: "text", hidden: true }, { key: "attachmentFiles", label: "Attached files", kind: "text", hidden: true },
-      { key: "gtpItems", label: "Items that need a GTP", kind: "number", hidden: true }, { key: "gtpItemsPre", label: "Items with a pre-approved GTP", kind: "number", hidden: true }, { key: "gtpItemsReady", label: "Items ready to compare", kind: "number", hidden: true },
+      { key: "gtpItems", label: "Items of the docket", kind: "number", hidden: true }, { key: "preGtpFiles", label: "Pre-approved GTP files", kind: "text", hidden: true }, { key: "gtpItemsPre", label: "Items with a pre-approved GTP", kind: "number", hidden: true }, { key: "gtpItemsReady", label: "Items ready to compare", kind: "number", hidden: true },
       { key: "autoGtpRecord", label: "AUTO GTP record", kind: "text", hidden: true }, { key: "autoGtpStatus", label: "AUTO GTP status", kind: "text", hidden: true }, { key: "autoGtpMessage", label: "AUTO GTP message", kind: "text", hidden: true },
       text("lineGtp", "Auto GTP", { array: true, wrap: true, group: "GTP" }), text("realGtp", "Real GTP", { wrap: true, group: "GTP" }), text("compareGtp", "Compare GTP", { wrap: true, group: "GTP" }),
       // one valid type test per item, after the GTP (user, 17-Dec-26)
@@ -653,8 +657,7 @@ export const TENDER_TABLES = {
         -- none: "Never approved for <utility>" (16-Dec-26: no similar-item stand-in). The utility is matched loosely ("TP Western Odisha
         -- Distribution Ltd" vs "...Ltd. (TPWODL)"): case, punctuation, Ltd / Limited / Pvt and the bracketed short name are ignored, and the
         -- short name alone also matches.
-        LEFT JOIN LATERAL (SELECT p.data->>'GTP ATTACHMENT' AS link, concat_ws(', ', 'Pre-approved GTP', p.data->>'Utility', nullif(p.data->>'Contract Number', ''),
-                                  nullif(p.data->>'APPROVAL STATUS', ''), nullif(p.data->>'ITEM CODE', '')) AS note
+        LEFT JOIN LATERAL (SELECT p.data->>'GTP ATTACHMENT' AS link, ${Prisma.raw(PRE_NOTE("p.data"))} AS note
              FROM sheet_snapshot p
              CROSS JOIN LATERAL (SELECT CASE
                  WHEN upper(btrim(p.data->>'ITEM CODE')) = upper(btrim(split_part(i.propose_erp_item, '@', 2))) THEN 1

@@ -138,8 +138,12 @@ describe("enquiry list against the database (PGlite)", () => {
       [JSON.stringify({ "ITEM CODE": "FA1", "Item Name": "Cable A", Utility: "Power Utility Limited", "GTP ATTACHMENT": "https://drive.example/g" })]);
     const env = { client: { $queryRaw: async <T,>(q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows as T }, since: new Date() };
     const read = async (t: "tq-enquiries" | "tq-item-docs") => (await fetchRows(TENDER_TABLES[t], defaultParams(TENDER_TABLES[t], "FLOW"), env)).rows;
-    const dockets = Object.fromEntries((await read("tq-enquiries")).map((r) => [r.docketNumber, [r.realGtp, r.gtpItems, r.gtpItemsPre, r.gtpItemsReady]]));
-    expect(dockets).toEqual({ "ENQ-1": ["Pre-approved on items", 2, 1, 1], "ENQ-2": ["Not available", null, null, null], "ENQ-3": ["Available", 1, 1, 0] });
+    const dockets = Object.fromEntries((await read("tq-enquiries")).map((r) => [r.docketNumber, [r.realGtp, r.gtpItems, r.gtpItemsPre, r.gtpItemsReady, r.realGtpFiles ? "own file" : null, r.preGtpFiles && JSON.parse(String(r.preGtpFiles)).map((f: { href: string }) => f.href)]]));
+    expect(dockets).toEqual({
+      "ENQ-1": ["Pre-approved on items", 3, 2, 1, null, ["https://drive.example/g"]], // a line that needs no GTP counts too; one file is one link (user, 17-Dec-26)
+      "ENQ-2": ["Not available", null, null, null, null, null],
+      "ENQ-3": ["Available", 1, 1, 0, "own file", ["https://drive.example/g"]], // both: its own and the pre-approved one
+    });
     const lines = (await read("tq-item-docs")).filter((r) => r.gtpRequired === "Required" && r.preGtp).map((r) => r.docket).sort();
     expect(lines).toEqual(["ENQ-1", "ENQ-3"]);
   });

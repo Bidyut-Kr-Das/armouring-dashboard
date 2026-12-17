@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/field";
 import { SettingsSheet, Sheet } from "@/components/ui/sheet";
 import { ServerDataTable, ToneBadge, type ServerDataTableProps } from "@/components/table/server-data-table";
 import { Button as SmallButton, cn, FIELD } from "@/components/table/ui";
-import type { Row } from "@/lib/tables/shared";
+import { isWebLink, type Row } from "@/lib/tables/shared";
 import { deskLinks } from "@/lib/flow/types";
 import { checkMailNowAction, createFromMailAction, ignoreMailAction, linkMailAction, type MailActionResponse } from "./actions";
 import { Attachments, type AttachedFile } from "./_attachments";
@@ -213,6 +213,10 @@ type SavedDrawing = { id: string; exact: boolean; docket: string; withUrl: strin
 const Open = ({ href, children }: { href: string; children: ReactNode }) => <a href={href} target="_blank" rel="noopener noreferrer" className={smallLink}><ExternalLink className="size-3.5" aria-hidden />{children}</a>;
 
 // The document just made, shown at once in every column of its group without waiting for the list to reload (Puja, 16-Dec-26: "no link found").
+/** A pre-approved GTP of the Pre-approved GTP sheet; what is not a web address there is shown by name only. */
+const PreLink = ({ href, name }: { href: string; name: string }) => isWebLink(href.trim())
+  ? <a href={href.trim()} target="_blank" rel="noopener noreferrer" title={name} onClick={(e) => e.stopPropagation()} className={fileLink}>{name}</a>
+  : <span className={muted}>{name} (no link in the sheet)</span>;
 type Made = { id: string; status: string; recordId?: string; message?: string; /** Part of a whole docket's run: the docket's row follows its progress. */ byDocket?: boolean };
 type GtpRun = { status: "running" | "done" | "failed"; step: string | null; message: string | null; counts: { items?: number; filled?: number; flagged?: number; missing?: number } | null };
 const madeDocs = new Map<string, Made>();
@@ -249,14 +253,15 @@ function useDocketGtp(r: Row) {
   return { key, status: made?.status ?? (str(r.autoGtpStatus) || null), recordId: made?.recordId ?? str(r.autoGtpRecord), message: made ? made.message : str(r.autoGtpMessage) };
 }
 
-/** Generate on the docket's own row: the GTP of every line that needs one, in one run (user, 16-Dec-26). */
+/** Generate on the docket's own row: the GTP of every line that needs one, in one run (user, 16-Dec-26). The button
+ *  is there whether or not a GTP is required: that is a separate decision (user, 17-Dec-26). */
 function DocketGtp({ r }: { r: Row }) {
   const docket = str(r.docketNumber);
   const { key, status, recordId, message } = useDocketGtp(r);
   const [busy, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [items, setItems] = useState<string[]>([]);
-  const running = status === "GENERATING";
+  const running = status === "GENERATING", required = /(^|; )Required/.test(str(r.lineGtp));
   const run = useGtpProgress(recordId, running, (x) => {
     const end = { id: "", recordId, status: x.status === "done" ? "GENERATED" : "FAILED", message: x.message ?? undefined };
     for (const k of [key, ...items.map((id) => `${id}:GTP`)]) setMade(k, end);
@@ -270,11 +275,12 @@ function DocketGtp({ r }: { r: Row }) {
     for (const id of j.itemIds ?? []) setMade(`${id}:GTP`, { id: "", status: "GENERATING", recordId: j.recordId, byDocket: true });
     setMade(key, { id: "", status: "GENERATING", recordId: j.recordId });
   });
-  const [tone, word] = (status && DOC_STATUS[status]) || (["accent", "Required"] as const);
+  const [tone, word] = (status && DOC_STATUS[status]) || (required ? (["accent", "Required"] as const) : (["neutral", "Not required"] as const));
   const view = `/api/enquiry/gtp-view?record=${encodeURIComponent(recordId)}`;
   return (
     <div className={cellBox}>
       <ToneBadge tone={tone}>{word}</ToneBadge>
+      {status && !required && <span className={muted}>GTP not required</span>}
       <span className="flex flex-wrap items-center gap-1">
         <SmallButton size="sm" disabled={busy || running} aria-busy={busy} icon={<Sparkles className="size-3.5" aria-hidden />} onClick={make}>
           {running ? "Running..." : busy ? "Working..." : status ? "Generate again" : "Generate"}<span className="sr-only"> the GTP of {docket}</span>
@@ -329,8 +335,10 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
   const run = useGtpProgress(recordId, k === "GTP" && part === "auto" && status === "GENERATING" && !made?.byDocket, (x) => setMade(madeKey, { id: made?.id ?? "", recordId: recordId!, status: x.status === "done" ? "GENERATED" : "FAILED", message: x.message ?? undefined }));
   if (!d) return null;
   // a real document is linked whether or not one is required on the line (Puja, 16-Dec-26)
-  const hasReal = k === "GTP" ? d.sunilFileId : k === "CSD" ? d.csdFileId || d.saved?.standard : d.ddFileId;
-  if (d[req] !== "Required" && !(part === "real" && hasReal)) return part === "auto" ? <span className={muted}>Not required</span> : null;
+  const hasReal = k === "GTP" ? d.sunilFileId || d.preGtp : k === "CSD" ? d.csdFileId || d.saved?.standard : d.ddFileId;
+  // a GTP can be made on every line: required or not is a separate decision (user, 17-Dec-26)
+  const required = d[req] === "Required", gtpMade = k === "GTP" && (part === "auto" || (part === "compare" && (hasReal || status === "GENERATED")));
+  if (!required && !(part === "real" && hasReal) && !gtpMade) return part === "auto" ? <span className={muted}>Not required</span> : null;
   const make = (inputs?: Record<string, string>) => start(async () => {
     const r = await fetch("/api/enquiry/item-doc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: d.id, kind: k, inputs }) });
     const j = (await r.json().catch(() => ({}))) as { note?: string; error?: string; documentId?: string; status?: string; recordId?: string };
@@ -343,13 +351,13 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
     // the docket's own CSD, else Laser's standard CSD of the item (user, 17-Dec-26)
     : k === "CSD" ? (d.csdFileId ? { href: `/api/enquiry/attachment?id=${d.csdFileId}`, name: d.csdFile ?? "CSD" } : d.saved?.standard ? { href: d.saved.standard.url, name: `Standard CSD ${d.saved.standard.code}` } : null)
     : d.ddFileId ? { href: `/api/enquiry/attachment?id=${d.ddFileId}`, name: d.ddFile ?? "Drum drawing" } : null;
-  // no existing GTP: the same utility's pre-approved GTP stands in for the comparison (Puja, 16-Dec-26)
-  const pre = k === "GTP" && !existing && d.preGtp ? { href: d.preGtp, name: d.preGtpNote ?? "Pre-approved GTP" } : null;
+  // the same utility's pre-approved GTP (Puja, 16-Dec-26), shown and compared beside the docket's own (user, 17-Dec-26)
+  const pre = k === "GTP" && d.preGtp ? { href: d.preGtp, name: d.preGtpNote ?? "Pre-approved GTP" } : null;
   const diff = k === "GTP"
-    ? (recordId ? compared : null) ?? d.gtpDiff ?? (status !== "GENERATED" ? "Generate the AI GTP to compare" : pre ? "Not compared yet with the pre-approved GTP of this utility" : !existing ? (d.preGtpNote ?? "No existing or pre-approved GTP of this utility to compare with") : "Not compared yet")
+    ? (recordId ? compared : null) ?? d.gtpDiff ?? (status !== "GENERATED" ? "Generate the AI GTP to compare" : pre && !existing ? "Not compared yet with the pre-approved GTP of this utility" : !existing ? (d.preGtpNote ?? "No existing or pre-approved GTP of this utility to compare with") : "Not compared yet")
     : k === "CSD" ? (!existing ? "No real CSD to compare with" : status === "GENERATED" ? "Both available: open them side by side" : "Generate the AI CSD to compare")
     : !existing ? `No real ${label.toLowerCase()} to compare with` : status === "GENERATED" ? "Both available: open them side by side" : `Generate the AI ${label.toLowerCase()} to compare`;
-  const realFile = existing ? { id: d.sunilFileId!, name: existing.name } : pre && d.preGtpFileId ? { id: d.preGtpFileId, name: pre.name } : null;
+  const realFiles = [...(existing && d.sunilFileId ? [{ id: d.sunilFileId, name: existing.name }] : []), ...(pre && d.preGtpFileId && d.preGtpFileId !== d.sunilFileId ? [{ id: d.preGtpFileId, name: pre.name }] : [])];
   const view = `/api/enquiry/gtp-view?record=${encodeURIComponent(recordId ?? "")}`;
   // The CSD or drum drawing to show: the line's own, else the saved one that fits it (user, 16-Dec-26).
   const ownId = status === "GENERATED" ? made?.id ?? (k === "CSD" ? d.csdDocId : d.ddDocId) : null;
@@ -375,11 +383,11 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
     return drawing("&format=pictorial") ?? <span className={muted}>No saved CSD of this item or specification</span>;
   }
   if (part === "real") {
-    const real = existing ?? pre;
     return (
       <div className={cellBox}>
-        {real ? <a href={real.href} target="_blank" rel="noopener noreferrer" title={real.name} className={fileLink}>{real.name}</a>
-          : <span className={muted}>{k === "GTP" && d.preGtpNote ? d.preGtpNote : "None found"}</span>}
+        {existing && <a href={existing.href} target="_blank" rel="noopener noreferrer" title={existing.name} className={fileLink}>{existing.name}</a>}
+        {pre && <PreLink {...pre} />}
+        {!existing && !pre && <span className={muted}>{k === "GTP" && d.preGtpNote ? d.preGtpNote : "None found"}</span>}
         {k === "CSD" && d.csdFileId && d.saved?.standard && <a href={d.saved.standard.url} target="_blank" rel="noopener noreferrer" className={fileLink}>Standard CSD {d.saved.standard.code}</a>}
         {/* the Real GTP beside the AUTO GTP; the window reads only the GTP sheet's own files */}
         {k === "GTP" && compare && (existing || (status === "GENERATED" && recordId)) && (
@@ -391,17 +399,18 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
   if (part === "compare")
     return (
       <div className={cellBox}>
-        {k === "GTP" && status === "GENERATED" && recordId && compare && realFile &&
-          <CompareSheet recordId={recordId} docket={d.docket ?? ""} files={[realFile]} mayWrite={compare.mayWrite} table={compare.table} auto={compare.auto} onCompared={(s) => setCompared(d.docket ?? "", compareWords(s))} />}
+        {k === "GTP" && status === "GENERATED" && recordId && compare && realFiles.length > 0 &&
+          <CompareSheet recordId={recordId} docket={d.docket ?? ""} files={realFiles} mayWrite={compare.mayWrite} table={compare.table} auto={compare.auto} onCompared={(s) => setCompared(d.docket ?? "", compareWords(s))} />}
         <span className={`${muted} whitespace-pre-line wrap-break-word`}>{diff}</span>
       </div>
     );
-  const [tone, word] = (status && DOC_STATUS[status]) || (["neutral", "Not run"] as const);
+  const [tone, word] = (status && DOC_STATUS[status]) || (["neutral", required ? "Not run" : "Not required"] as const);
   const running = status === "GENERATING", c = run?.counts;
   const failure = status === "FAILED" ? made?.message ?? (k === "GTP" ? d.gtpNote : null) : null;
   return (
     <div className={cellBox}>
       <ToneBadge tone={tone}>{word}</ToneBadge>
+      {status && !required && <span className={muted}>{label} not required</span>}
       <span className="flex flex-wrap items-center gap-1">
         <SmallButton size="sm" disabled={busy || running} aria-busy={busy} icon={<Sparkles className="size-3.5" aria-hidden />} onClick={() => make()}>
           {running ? "Running..." : busy ? "Working..." : status && status !== "NOT BUILT" ? "Generate again" : "Generate"}
@@ -655,6 +664,7 @@ async function loadLines(r: Row): Promise<Row[]> {
       // the phone cards show a field only when it has a value; the cells draw the rest from __doc
       ...Object.fromEntries(DOCS.flatMap(([k, req]) => (d?.[req] === "Required" ? Object.values(DOC_KEYS[k]).slice(1).map((key) => [key, "shown"]) : []))),
       ...(d?.saved?.standard ? { realCsd: "shown" } : {}),
+      ...(d?.sunilFileId || d?.preGtp ? { realGtp: "shown", compareGtp: "shown" } : {}),
     } as Row;
   });
 }
@@ -690,14 +700,18 @@ function TypeTestCell({ r }: { r: Row }) {
 function RealFiles({ r, column }: { r: Row; column: string }) {
   const [key, href] = REAL_FILES[column];
   const files = r[key] ? (JSON.parse(str(r[key])) as { id: string; name: string }[]) : [];
-  // no file of the docket's own, but its items have pre-approved GTPs: how many (user, 16-Dec-26)
-  if (!files.length && column === "realGtp" && r.gtpItemsPre) return <ToneBadge tone="accent">{`${r.gtpItemsPre} of ${r.gtpItems} ${r.gtpItems === 1 ? "item has" : "items have"} a pre-approved GTP`}</ToneBadge>;
+  // the items' pre-approved GTPs: how many (user, 16-Dec-26), and each as a link beside the docket's own GTP (user, 17-Dec-26)
+  const pre = column === "realGtp" && r.preGtpFiles ? (JSON.parse(str(r.preGtpFiles)) as { href: string; name: string }[]) : [];
   if (!files.length && column === "realCsd" && r.stdCsdItems) return <ItemsWord n={r.stdCsdItems} of={r.lineCount} what="a standard CSD" />;
-  if (!files.length) return <DocWord word={str(r[column])} />;
+  if (!files.length && !pre.length) return <DocWord word={str(r[column])} />;
   return (
     <div className="grid max-h-24 justify-items-start gap-1 overflow-y-auto">
       {files.map((f) => (
         <a key={f.id} href={href(f.id)} target="_blank" rel="noopener noreferrer" title={f.name} onClick={(e) => e.stopPropagation()} className={fileLink}>{f.name}</a>
+      ))}
+      {pre.length > 0 && <ItemsWord n={r.gtpItemsPre} of={r.gtpItems} what="a pre-approved GTP" />}
+      {pre.map((f) => (
+        <PreLink key={f.href + f.name} {...f} />
       ))}
     </div>
   );
@@ -706,7 +720,7 @@ function RealFiles({ r, column }: { r: Row; column: string }) {
 /** The GTP / CSD / drum drawing cells of a line row, by part; the docket row shows its own words, and links to its real files. */
 const docCells: Record<string, (r: Row) => ReactNode> = { typeTest: (r: Row) => <TypeTestCell r={r} />, ...Object.fromEntries(DOCS.flatMap((kind) => (Object.entries(DOC_KEYS[kind[0]]) as [DocPart, string][]).map(([part, key]) => [
   key,
-  (r: Row) => (r.__child ? <DocCell d={r.__doc as unknown as DocLine | undefined} kind={kind} part={part} /> : part === "real" ? <RealFiles r={r} column={key} /> : key === "lineGtp" && /(^|; )Required/.test(str(r[key])) ? <DocketGtp r={r} /> : key === "compareGtp" ? <DocketCompare r={r} /> : <DocWord word={str(r[key])} />),
+  (r: Row) => (r.__child ? <DocCell d={r.__doc as unknown as DocLine | undefined} kind={kind} part={part} /> : part === "real" ? <RealFiles r={r} column={key} /> : key === "lineGtp" && str(r[key]) ? <DocketGtp r={r} /> : key === "compareGtp" ? <DocketCompare r={r} /> : <DocWord word={str(r[key])} />),
 ]))) };
 
 /** The AI costing sheet, opened in Google Sheets only: no PDF, no download (Puja, 16-Dec-26). */
