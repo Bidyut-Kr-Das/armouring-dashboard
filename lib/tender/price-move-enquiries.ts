@@ -183,9 +183,23 @@ export async function priceMoveStep(db: PrismaClient, today: string, every = 60,
     WHERE sync_state.last_success_at IS NULL OR sync_state.last_success_at < now() - make_interval(mins => $1::int) RETURNING job`, every);
   if (!claimed.length) return { ran: false };
   const rates = await addNewRates(db, today).catch((e) => { console.error("[PriceMove] rates:", e); return 0; });
-  const sync = await syncEnquiryQuotes(db, today), run = await runPriceMove(db, today, undefined, send);
-  await db.$executeRawUnsafe("UPDATE sync_state SET detail = $1::jsonb WHERE job = 'price-move'", JSON.stringify({ rates, sync, run, at: new Date().toISOString() }));
-  return { ran: true, rates, sync, run };
+  const note = (o: object) => db.$executeRawUnsafe("UPDATE sync_state SET detail = $1::jsonb WHERE job = 'price-move'", JSON.stringify({ ...o, at: new Date().toISOString() }));
+  try {
+    const sync = await syncEnquiryQuotes(db, today), run = await runPriceMove(db, today, undefined, send);
+    await note({ rates, sync, run });
+    return { ran: true, rates, sync, run };
+  } catch (e) {
+    await note({ rates, error: e instanceof Error ? e.message.slice(0, 600) : String(e) }); // shown to an admin on the docket's calculation
+    throw e;
+  }
+}
+/** When the rule last ran and how it ended, in words. */
+export async function lastStep(db: Db): Promise<{ at: string; text: string; failed: boolean } | null> {
+  const d = (await rowsOf<{ detail: { at?: string; error?: string; sync?: SyncResult; run?: RunResult } | null }>(db, "SELECT detail FROM sync_state WHERE job = 'price-move'"))[0]?.detail;
+  if (!d?.at) return null;
+  const at = new Date(d.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
+  if (d.error) return { at, text: d.error, failed: true };
+  return { at, text: `${d.sync?.dockets ?? 0} quoted enquiries, ${d.sync?.lines ?? 0} items in the rule, ${d.sync?.left ?? 0} not calculated, ${d.run?.drafts ?? 0} mails drafted${d.run?.errors.length ? `. Errors: ${d.run.errors.slice(0, 3).join("; ")}` : ""}`, failed: !!d.run?.errors.length };
 }
 
 // ---- one docket, for the Enquiries tab: the full calculation (section 7 of the MD's note) ----

@@ -9,7 +9,7 @@ import type { DocketDraft, DocketMove } from "@/lib/tender/price-move-enquiries"
 // The MD's price-move rule on one docket (user, 17-Dec-26; lib/tender/price-move-enquiries.ts): base and current aluminium price, the move,
 // the discount offered and what is left for negotiation per item, with the drafted mails and their approval.
 
-type Info = DocketMove & { mayDecide?: boolean; note?: string; error?: string };
+type Info = DocketMove & { mayDecide?: boolean; last?: { at: string; text: string; failed: boolean } | null; note?: string; error?: string };
 const rs = (n: number | null) => (n == null ? "–" : `Rs ${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
 const dmy = (d: string) => d.split("-").reverse().join("-");
 const move = (n: number | null) => (n == null ? "–" : `${n > 0 ? "+" : ""}${n.toFixed(2)}%`);
@@ -111,6 +111,12 @@ function Calculation({ docket, onChange }: { docket: string; onChange: (step: st
           <h3 className="text-sm font-semibold">Not calculated</h3>
           <ul className={`${quiet} list-disc pl-4`}>{info.skips.map((s, n) => <li key={n}>{s.item}: {s.why}</li>)}</ul>
         </section>
+      )}
+      {info.mayDecide && (
+        <div className="space-y-2 border-t border-line pt-3">
+          <p className={info.last?.failed ? "text-sm text-bad" : quiet}>{info.last ? `Last run on all enquiries ${info.last.at}: ${info.last.text}` : "The rule has not run on the enquiries yet."}</p>
+          <Button size="sm" disabled={busy} onClick={() => void act({ run: true } as object)}>{busy ? "Working..." : "Run on all enquiries now"}</Button>
+        </div>
       )}
     </div>
   );

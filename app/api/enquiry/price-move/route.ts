@@ -4,13 +4,14 @@ import { fullAccess } from "@/lib/access/roles";
 import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
 import { approveDraft, rejectDraft } from "@/lib/tender/price-move";
-import { docketMove, setValidity } from "@/lib/tender/price-move-enquiries";
+import { docketMove, lastStep, priceMoveStep, setValidity } from "@/lib/tender/price-move-enquiries";
 import { istDate } from "@/lib/tender/sync/daily";
 
 // The MD's price-move rule on one docket of the Enquiries list (user, 17-Dec-26). GET ?docket=: the full calculation, for any signed-in
 // reader (section 7 of the MD's note). POST { docket, event, decision: "approve" | "reject" }: admins only; approve sends the drafted mails.
+// POST { docket, run: true }: the whole rule now, instead of at the next hourly run, admins only.
 // POST { docket, quotation, validTill }: the validity read off the quotation, admins only. /api/enquiry is checked as the Enquiry page (proxy.ts).
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function GET(request: Request) {
   await connection();
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
   if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
   const docket = new URL(request.url).searchParams.get("docket") ?? "";
   try {
-    return Response.json({ ...(await docketMove(db, docket, istDate())), mayDecide: fullAccess(user.role) });
+    return Response.json({ ...(await docketMove(db, docket, istDate())), mayDecide: fullAccess(user.role), last: fullAccess(user.role) ? await lastStep(db) : null });
   } catch (e) {
     console.error("[PriceMove] docket:", e);
     return Response.json({ error: "The calculation could not be read. Try again." }, { status: 500 });
@@ -34,7 +35,10 @@ export async function POST(request: Request) {
   const docket = String(b?.docket ?? ""), today = istDate();
   let note = "", error: string | null = null;
   try {
-    if (b?.validTill) {
+    if (b?.run === true) {
+      await priceMoveStep(db, today, 0); // mails are only drafted, unless auto-send is on
+      note = "The rule has run on all enquiries";
+    } else if (b?.validTill) {
       error = await setValidity(db, docket, String(b.quotation ?? ""), String(b.validTill), user.email);
       note = "Validity saved";
     } else {
@@ -54,5 +58,5 @@ export async function POST(request: Request) {
   }
   if (error) return Response.json({ error }, { status: 409 });
   changedOutside();
-  return Response.json({ ...(await docketMove(db, docket, today)), mayDecide: true, note });
+  return Response.json({ ...(await docketMove(db, docket, today)), mayDecide: true, last: await lastStep(db), note });
 }
