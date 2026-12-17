@@ -9,6 +9,7 @@ const FROM: Record<string, string> = {
   "tq-erp-contracts": "TENDER_DUMP", "tq-auto-quotation": "CLAUDE_COSTINGS", "tq-bom-master": "MASTER_BOM_ACTUAL", "tq-dd-master": "DRUM_INDENT",
   "tq-drums-per-truck": "CLAUDE_COSTINGS", "tq-item-master": "ITEM_MASTER", "tq-spec-master": "SPEC_MASTER", "tq-type-test": "TYPE_TEST_LEDGER",
   "tq-costing-sheets": "CLAUDE_COSTINGS", "tq-supply-history": "SUPPLY_HISTORY", "tq-performance": "SUPPLY_HISTORY",
+  "tq-sales-contract": "SC_MC_IC", "tq-mc-report": "SC_MC_IC", "tq-inspection-offers": "SC_MC_IC",
 };
 // laser-tender lib/reports.ts:229 – read from their "Copy - auto sync" copies: only as fresh as the copy.
 const COPIES = new Set(["TENDER_DUMP", "PRE_APPROVED_GTP"]);

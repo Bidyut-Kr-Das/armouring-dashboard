@@ -7,6 +7,7 @@ import { rolesWith } from "../access/roles.ts";
 import type { ColumnDef, RowsTableDef, SqlTableDef } from "./defs.ts";
 import type { PageSize, Row } from "./shared.ts";
 import { personName } from "./person-name.ts";
+import { CONTRACT_TABLES } from "./defs-contract.ts";
 import { anyDay } from "../marketing/sheet-day.ts";
 import { istToday, standardCsdCodes, typeTestedCodes } from "../tender/standard/index.ts";
 import { LEDGER_TILL, validity } from "../tender/standard/type-test-validity.ts";
@@ -32,22 +33,6 @@ const dayCol = (key: string, label: string): ColumnDef => ({ key, label, kind: "
 const hidden = (key: string): ColumnDef => ({ key, label: key, kind: "number", hidden: true });
 /** A day column's value: the date as YYYY-MM-DD text. */
 const ymd = (col: string) => Prisma.raw(`to_char(${col}, 'YYYY-MM-DD')`);
-/** A number kept as text ("1,234.5", "12%"), as laser-tender app/sales-contract/page.tsx:75-81 parseNumeric; anything else NULL. */
-const textNum = (col: string) => {
-  const v = `rtrim(replace(btrim("${col}"), ',', ''), '%')`;
-  return Prisma.raw(`(CASE WHEN ${v} ~ '^-?([0-9]+(\.[0-9]*)?|\.[0-9]+)$' THEN ${v}::float8 END)`);
-};
-/** A date kept as text, "7-May-2026" / "1-June-26", as YYYY-MM-DD; anything else, or no such day, NULL (never an error). */
-const textDay = (col: string) => {
-  const part = (n: number) => `split_part(btrim("${col}"), '-', ${n})`;
-  const m = `((position(lower(left(${part(2)}, 3)) in 'janfebmaraprmayjunjulaugsepoctnovdec') + 2) / 3)`;
-  const y = `(CASE WHEN length(${part(3)}) = 2 THEN 2000 + ${part(3)}::int ELSE ${part(3)}::int END)`;
-  return Prisma.raw(`(CASE WHEN btrim("${col}") ~ '^[0-9]{1,2}-[A-Za-z]{3,9}-([0-9]{2}|(19|20)[0-9]{2})$'
-      AND position(lower(left(${part(2)}, 3)) in 'janfebmaraprmayjunjulaugsepoctnovdec') % 3 = 1 THEN
-    CASE WHEN ${part(1)}::int BETWEEN 1 AND extract(day FROM make_date(${y}, ${m}, 1) + interval '1 month - 1 day')
-      THEN to_char(make_date(${y}, ${m}, ${part(1)}::int), 'YYYY-MM-DD') END END)`);
-};
-
 const def = (d: Omit<SqlTableDef, "roles" | "defaultSize"> & { defaultSize?: PageSize; roles?: readonly string[] }): SqlTableDef => ({ defaultSize: 25, roles: [], ...d });
 const rowsDef = (d: Omit<RowsTableDef, "roles" | "defaultSize"> & { defaultSize?: PageSize; roles?: readonly string[] }): RowsTableDef => ({ defaultSize: 25, roles: [], ...d });
 /** Asset pages: laser-tender kept them to its ASSET role and admins; here the asset role and the roles that may view everything. */
@@ -953,43 +938,7 @@ export const TENDER_TABLES = {
     tiebreak: Prisma.sql`"serial" ASC`,
   }),
   // ── Contract side (laser-tender Sales contract, PV, Reports → ERP lists) ──
-  "tq-sales-contract": def({
-    name: "tq-sales-contract",
-    title: "Sales contract",
-    source: () => Prisma.sql`(
-      SELECT id, "contractNumber", "quotationNumber", ${textDay("contractDate")} AS "contractDate", "customerName", "partyOrderNo",
-             ${textDay("partyOrderDate")} AS "partyOrderDate", "itemCode", "itemName", "priceBasis", ${textDay("deliveryDate")} AS "deliveryDate", "contractQty",
-             "netContractQty", rate, "mfgClrnQty", "balanceContractQty", "pendingOfferAgainstMC", "pendingDIAgainstInspection", "pendingDIAgainstContract",
-             "balanceDispatchQty", "cancelledQty", "invoiceQty",
-             -- laser-tender app/sales-contract/page.tsx:83-93 shouldShortClose: balance < 0.5 and < 2% of the contract qty
-             CASE WHEN ${textNum("balanceDispatchQty")} < 0.5 AND ${textNum("balanceDispatchQty")} < 0.02 * ${textNum("contractQty")} THEN 'TO BE SHORT CLOSED'
-               ELSE "percentBalContractQty" END AS "percentBalContractQty",
-             "closedFlag", "itemScheduleName", "ourStaffName", "accountClass",
-             round((${textNum("basicValue")} / 1e7)::numeric, 4)::float8 AS "basicValue", "createdAt"
-      FROM "SalesContract") t`,
-    columns: [
-      { key: "id", label: "id", kind: "text", hidden: true }, { key: "createdAt", label: "Added", kind: "time", hidden: true },
-      text("contractNumber", "Contract No"), text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }), dayCol("contractDate", "Contract Date"),
-      text("customerName", "Customer Name", { copy: true }), text("partyOrderNo", "Party Order No"), dayCol("partyOrderDate", "Party Order Date"),
-      text("itemCode", "Item Code"), text("itemName", "Item Name"), text("priceBasis", "Price Basis"), dayCol("deliveryDate", "Delivery Date"),
-      text("contractQty", "Contract Qty"), text("netContractQty", "Net Contract Qty"), text("rate", "Rate"),
-      text("mfgClrnQty", "Mfg Clrn Qty"), text("balanceContractQty", "Balance Contract Qty"),
-      text("pendingOfferAgainstMC", "Pending Offer MC"), text("pendingDIAgainstInspection", "Pending DI Insp"),
-      text("pendingDIAgainstContract", "Pending DI Cont"), text("balanceDispatchQty", "Balance Dispatch Qty"),
-      text("cancelledQty", "Cancelled Qty"), text("invoiceQty", "Invoice Qty"), text("percentBalContractQty", "% Bal Contract Qty"),
-      text("closedFlag", "Closed Flag"), text("itemScheduleName", "Item Schedule Name"), text("ourStaffName", "Our Staff Name"),
-      text("accountClass", "Account Class"), num("basicValue", "Basic Value (Cr.)"),
-    ],
-    defaultOrder: Prisma.sql`"createdAt" DESC`,
-    defaultSort: null,
-    tiebreak: Prisma.sql`"id" ASC`,
-    // laser-tender app/sales-contract/page.tsx:366-371: over the rows that match
-    stats: [
-      { label: "Total Records", sql: Prisma.sql`count(*)` },
-      { label: "With Rate", sql: Prisma.sql`count(*) FILTER (WHERE rate IS NOT NULL AND rate <> '')` },
-      { label: "With Balance Qty", sql: Prisma.sql`count(*) FILTER (WHERE "balanceContractQty" IS NOT NULL AND "balanceContractQty" <> '')` },
-    ],
-  }),
+  ...CONTRACT_TABLES,
   // PV PROV open contracts: our PV per unit next to the sheet's own PV VALUE (laser-tender lib/pvSheet.ts, Circulars tabs).
   "tq-pv": rowsDef({
     name: "tq-pv",
