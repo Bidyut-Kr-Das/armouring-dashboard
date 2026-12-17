@@ -19,11 +19,13 @@ import { daysBetween } from "./rules.ts";
 
 const JOB = "maker-supplies", AGENT = "LaserMarketDesk";
 const UA = `Mozilla/5.0 (compatible; ${AGENT}/1.0; +https://www.laserpowerinfra.com)`;
+const MAX_KM = 10_000; // more than that in one order is a value or metres read as km
 const DAY_LIMIT = 80, MAX_PAGES = 30, MAX_DOCS = 60, MAX_BYTES = 30_000_000, AGAIN_DAYS = 30, TRIES = 3;
 
 type Doc = { maker: string; url: string; tries: number };
-type State = { day: string; read: number; queue: Doc[]; makers: Record<string, { at: string; docs: number; note: string | null }>; docs: Record<string, { hash: string; at: string; rows: number; note: string | null }> };
-const EMPTY: State = { day: "", read: 0, queue: [], makers: {}, docs: {} };
+type State = { /** Rows read by an older reader are read again. */ v: number; day: string; read: number; queue: Doc[]; makers: Record<string, { at: string; docs: number; note: string | null }>; docs: Record<string, { hash: string; at: string; rows: number; note: string | null }> };
+const READER = 2; // 2: an order value is no longer taken for km (17-Dec-26)
+const EMPTY: State = { v: READER, day: "", read: 0, queue: [], makers: {}, docs: {} };
 type Client = Pick<Anthropic, "messages">;
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -118,7 +120,8 @@ export async function findDocuments(maker: Maker, fetcher: Fetcher, until: numbe
 // ── one document ──
 const Row = z.object({
   buyer: z.string().describe("The organisation that bought or was supplied, without its office or place"), kind: z.enum(["Utility", "EPC contractor", "Industry", "Railway", "Dealer", "Other"]),
-  country: z.string().nullable(), product: z.string().nullable().describe("Cable or conductor, with size and voltage as written"), qty_km: z.number().nullable().describe("Quantity in km; metres converted; null when another unit"),
+  country: z.string().nullable(), product: z.string().nullable().describe("Cable or conductor, with size and voltage as written"), qty_km: z.number().nullable().describe("Length in km, only where the text or the column's heading says km, m or metres (metres converted). A value in rupees, Rs, lakh, US$ or a column headed Value / Amount is not a quantity: null"),
+  order_value: z.string().nullable().describe("The order's value with its currency, as written"),
   year: z.number().nullable().describe("Year of the order, supply or certificate"), project: z.string().nullable(), order_no: z.string().nullable(), certificate: z.boolean().describe("True if this is a certificate the buyer issued"),
   office: z.string().nullable().describe("Issuing office and its postal address, from the buyer's letterhead"), designation: z.string().nullable().describe("Designation of the signatory, never the name"),
   phone: z.string().nullable().describe("The buyer's telephone or mobile numbers as printed on its letterhead or stamp"), email: z.string().nullable().describe("The buyer's office email from its letterhead"),
@@ -129,6 +132,7 @@ Rules:
 - Copy what is written; never guess or add. What is not written is null.
 - The buyer is the organisation supplied, never ${maker} itself, its own group, a test laboratory, a bank, a certifying body (ISO, BIS, UL) or a raw material supplier.
 - Phone, email and office are the buyer's, from its letterhead or stamp; never ${maker}'s own. Leave every person's name out.
+- A large figure without a unit is an order value, not a length.
 - Leave out supplies of anything but cable, wire or conductor. Nothing there: an empty list.`;
 
 const hash = (b: Uint8Array | string) => createHash("sha256").update(b).digest("hex").slice(0, 24);
@@ -193,7 +197,7 @@ export async function readDocument(client: Client, maker: Maker, url: string, to
     const buyer = clean(r.buyer, 140);
     if (!buyer || /\blaser power\b/i.test(buyer) || plain(buyer).trim().split(" ")[0] === own) continue;
     const year = r.year && r.year >= 1950 && r.year <= thisYear ? Math.round(r.year) : null;
-    const row: Supply = { maker: maker.name, buyer, buyer_words: partyWords(buyer), kind: r.kind, country: clean(r.country, 60), product: clean(r.product), qty_km: r.qty_km && r.qty_km > 0 ? r.qty_km : null, year, project: clean(r.project), order_no: clean(r.order_no, 120),
+    const row: Supply = { maker: maker.name, buyer, buyer_words: partyWords(buyer), kind: r.kind, country: clean(r.country, 60), product: clean(r.product), qty_km: r.qty_km && r.qty_km > 0 && r.qty_km <= MAX_KM ? r.qty_km : null, value: clean(r.order_value, 60), year, project: clean(r.project), order_no: clean(r.order_no, 120),
       certificate: r.certificate, office: clean(r.office), designation: clean(r.designation, 80), phone: phones(r.phone), email: email(r.email), link: url, found_on: today };
     rows.set([buyer, row.order_no, row.product, row.qty_km, year, row.project].join("|").toLowerCase(), row);
   }
@@ -211,7 +215,8 @@ export async function suppliesStep(db: Db, client: Client, today: string, o: { b
     WHERE sync_state.detail->>'busy' IS DISTINCT FROM 'true' OR sync_state.last_success_at < now() - interval '10 minutes' RETURNING job`, [JOB])).rows;
   if (!claimed.length) return { ran: false };
   const until = Date.now() + (o.budgetMs ?? 270_000), fetcher = o.fetcher ?? fetch, makers = o.makers ?? MAKERS;
-  const st: State = { ...EMPTY, ...(await load<Partial<State>>(db, SUPPLIES_STATE_KEY, {})) };
+  const st: State = { ...EMPTY, v: 1, ...(await load<Partial<State>>(db, SUPPLIES_STATE_KEY, { v: READER })) };
+  if (st.v !== READER) { Object.assign(st, { v: READER, read: 0, queue: [], makers: {}, docs: {} }); await save(db, SUPPLIES_KEY, []); }
   if (st.day !== today) { st.day = today; st.read = 0; }
   let read = 0, found = 0;
   try {

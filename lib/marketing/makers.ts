@@ -31,6 +31,6 @@ export const MAKERS: readonly Maker[] = [
 ];
 /** One supply as a maker's page or certificate states it. */
 export type Supply = {
-  maker: string; buyer: string; buyer_words: string; kind: string | null; country: string | null; product: string | null; qty_km: number | null; year: number | null; project: string | null; order_no: string | null;
+  maker: string; buyer: string; buyer_words: string; kind: string | null; country: string | null; product: string | null; qty_km: number | null; value: string | null; year: number | null; project: string | null; order_no: string | null;
   certificate: boolean; office: string | null; designation: string | null; phone: string | null; email: string | null; link: string; found_on: string;
 };

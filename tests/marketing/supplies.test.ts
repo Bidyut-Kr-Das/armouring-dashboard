@@ -15,7 +15,7 @@ const site: Record<string, string> = {
   "/our-clients": `<h1>Our clients</h1><p>Rajesh Power Services Ltd, 120 km of 11 kV cable, 2025</p><p>Nova Utility, 2010</p><a href="/files/performance-certificate-nova.pdf"><img alt="x"></a>`,
 };
 const fetcher = vi.fn(async (u: string) => { const p = new URL(u).pathname; return p in site ? new Response(site[p], { headers: { "content-type": p.endsWith(".txt") ? "text/plain" : "text/html" } }) : new Response("", { status: 404 }); });
-const row = (o: object) => ({ buyer: "X", kind: "Utility", country: "India", product: "11 kV XLPE cable", qty_km: null, year: null, project: null, order_no: null, certificate: false, office: null, designation: null, phone: null, email: null, ...o });
+const row = (o: object) => ({ buyer: "X", kind: "Utility", country: "India", product: "11 kV XLPE cable", qty_km: null, order_value: null, year: null, project: null, order_no: null, certificate: false, office: null, designation: null, phone: null, email: null, ...o });
 const ai = (rows: object[]) => ({ messages: { create: vi.fn(async () => ({ stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ supplies: rows }) }] })) } }) as never;
 
 describe("other makers' buyers", () => {
@@ -46,16 +46,17 @@ describe("other makers' buyers", () => {
   it("runs by itself and shows each buyer against our enquiries", async () => {
     const db = await freshDb();
     expect(await suppliesStatus(db)).toMatch(/not read any/);
-    const client = ai([row({ buyer: "Rajesh Power Services Ltd", kind: "EPC contractor", qty_km: 120, year: 2025 }), row({ buyer: "Nova Utility", year: 2010 })]);
+    const client = ai([row({ buyer: "Rajesh Power Services Ltd", kind: "EPC contractor", qty_km: 120, year: 2025 }), row({ buyer: "Nova Utility", year: 2010, qty_km: 3_448_651, order_value: "Rs 34,48,651" })]);
     const run = () => suppliesStep(db, client, DAY, { fetcher, makers: [maker], pause: 0, budgetMs: 20_000 });
     expect(await run()).toMatchObject({ ran: true, read: 1, found: 2, waiting: 0 }); // the certificate is a 404: tried three times, then noted
+    expect((await tableRows(db, T["mkt-maker-supplies"], { key: DAY })).find((r) => r.buyer === "Nova Utility")).toMatchObject({ km: null, value: "Rs 34,48,651" });
     expect(await run()).toMatchObject({ ran: true, read: 0, found: 0 }); // nothing due for 30 days
     const rows = async () => (await tableRows(db, T["mkt-maker-buyers"], { key: DAY })).map((r) => [r.buyer, r.position, r.enquiries]);
     expect(await rows()).toEqual([["Rajesh Power Services Ltd", "New lead", 0], ["Nova Utility", "New lead, older supply", 0]]);
     await db.query("INSERT INTO enquiry (docket_no, enquiry_date, party_name, utility) VALUES ('ENQ-1', '2025-10-06', 'RAJESH POWER SERVICES LIMITED', 'OPTCL')");
     expect((await rows()).find((r) => r[0] === "Rajesh Power Services Ltd")).toEqual(["Rajesh Power Services Ltd", "Sends us enquiries", 1]);
     expect(await tableStats(db, T["mkt-maker-buyers"], { key: DAY })).toMatchObject({ Buyers: 2, "Sends us enquiries": 1 });
-    expect(await tableRows(db, T["mkt-competitors"], { key: DAY })).toMatchObject([{ maker: "Volt Cables", buyers: 2, newLeads: 1, ours: 1, contacts: 0, km: 120, year: 2025 }]);
+    expect(await tableRows(db, T["mkt-competitors"], { key: DAY })).toMatchObject([{ maker: "Volt Cables", buyers: 2, newLeads: 1, ours: 1, contacts: 0, km: 120, year: "2025" }]);
     expect((await tableRows(db, T["mkt-maker-supplies"], { key: DAY })) as unknown as Supply[]).toHaveLength(2);
   });
 });
