@@ -52,6 +52,8 @@ export function sameAward(x: Award, y: Award): boolean {
   return (x.utility ?? "").toLowerCase().trim() === (y.utility ?? "").toLowerCase().trim();
 }
 
+/** The first two words of a company as an enquiry writes them ("rajesh power"): they must stand in its party name as they are. */
+const partyWords = (s: string) => s.toLowerCase().replace(/\([^)]*\)/g, " ").replace(/^\s*m\/s\.?\s*/, "").replace(/\b(ltd|limited|pvt|private|llp)\b\.?/g, " ").replace(/,/g, " ").trim().split(/\s+/).slice(0, 2).join(" ") || s.toLowerCase();
 const str = (v: unknown, max = 300) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 export type Found = { awards: Omit<Award, "id">[]; left: string[] };
 /** The search's reply (a JSON list, possibly inside other text) as awards to check. An entry without a company, a date or a web source is left out, with the reason. */
@@ -66,7 +68,7 @@ export function readReply(reply: string, segment: Segment, channel: string, toda
     const ms = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN, okDate = !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === date && date <= today;
     if (!contractor || !link || !okDate) { out.left.push(`${contractor ?? "An entry"}: ${!contractor ? "no company name" : !link ? "no source link" : "no valid award date"}`); continue; }
     const value = Number(r.value_cr), utility = str(r.utility, 120);
-    out.awards.push({ contractor, segment, utility, project: str(r.project), state: str(r.state, 60), scope: str(r.scope, 400), tender_no: str(r.tender_no, 120), value_cr: r.value_cr != null && Number.isFinite(value) && value > 0 ? value : null, award_date: date!, link, party_words: words(contractor).slice(0, 2).join(" ") || contractor.toLowerCase(),
+    out.awards.push({ contractor, segment, utility, project: str(r.project), state: str(r.state, 60), scope: str(r.scope, 400), tender_no: str(r.tender_no, 120), value_cr: r.value_cr != null && Number.isFinite(value) && value > 0 ? value : null, award_date: date!, link, party_words: partyWords(contractor),
       utility_words: utility ? [...new Set([utility.replace(/\([^)]*\)/g, " ").replace(/[,/]/g, " ").replace(/\s+/g, " ").trim(), /\(([^)]+)\)/.exec(utility)?.[1] ?? ""])].filter(Boolean).join(", ") : null,
       check: "To check", follow_up: null, owner: null, cable_from: str(r.cable_from), remark: null, found_by: channel });
   }
@@ -107,13 +109,14 @@ export async function searchSegment(client: Client, segment: Segment, today: str
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: searchPrompt(segment, today, days) }];
   const seen = new Set<string>();
   for (let turn = 0; turn < 3; turn++) {
-    const msg = await client.messages.create({ model: "claude-haiku-5-5", max_tokens: 6000, thinking: { type: "disabled" }, tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 6 }], messages }, { timeout: Math.max(1_000, until - Date.now()), maxRetries: 0 });
+    const msg = await client.messages.create({ model: "claude-haiku-5-5", max_tokens: 6000, thinking: { type: "disabled" }, tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 10 }], messages }, { timeout: Math.max(1_000, until - Date.now()), maxRetries: 0 });
     for (const b of msg.content) if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) { const u = webLink(r.url); if (u) seen.add(u); }
     if (msg.stop_reason === "pause_turn") { messages.push({ role: "assistant", content: msg.content as Anthropic.ContentBlockParam[] }); continue; }
     const last = msg.content.map((b) => b.type).lastIndexOf("web_search_tool_result");
     const found = readReply(msg.content.slice(last + 1).map((b) => (b.type === "text" ? b.text : "")).join(""), segment, "Claude", today);
-    for (const a of found.awards) if (!seen.has(a.link!)) found.left.push(`${a.contractor}: its link was not among the search results`);
-    return { awards: found.awards.filter((a) => seen.has(a.link!)), left: found.left };
+    const why = (a: Found["awards"][number]) => (!seen.has(a.link!) ? "its link was not among the search results" : /\blaser power\b/i.test(a.contractor) ? "our own order" : daysBetween(a.award_date, today) > days + 7 ? "older than asked" : null);
+    for (const a of found.awards) if (why(a)) found.left.push(`${a.contractor}: ${why(a)}`);
+    return { awards: found.awards.filter((a) => !why(a)), left: found.left };
   }
   throw new Error("The search did not finish");
 }

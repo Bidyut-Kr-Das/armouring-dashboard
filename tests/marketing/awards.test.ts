@@ -68,6 +68,8 @@ describe("award watch", () => {
     const answer = (link: string) => ({ stop_reason: "end_turn", content: [{ type: "web_search_tool_result", content: [{ type: "web_search_result", url: "https://example.com/nova" }] }, { type: "text", text: reply({ link }) }] });
     const client = (link: string) => ({ messages: { create: vi.fn(async () => answer(link)) } }) as never;
     expect((await searchSegment(client("https://made-up.com/x"), SEGMENTS[0], DAY)).awards).toEqual([]);
+    expect((await searchSegment(client("https://example.com/nova"), SEGMENTS[0], "2027-02-01")).left).toEqual(["Nova Grid Projects Ltd: older than asked"]);
+    expect(readReply(reply({ contractor: "M/s Rajesh Power Services Ltd." }), SEGMENTS[0], "Claude", DAY).awards[0].party_words).toBe("rajesh power");
     expect(await awardStep(db, client("https://example.com/nova"), DAY)).toMatchObject({ ran: true, added: 1, known: 6, errors: [] });
     expect(await awardStep(db, client("https://example.com/nova"), DAY)).toEqual({ ran: false });
     expect((await lastSearch(db))?.text).toMatch(/1 new, 6 already here/);
