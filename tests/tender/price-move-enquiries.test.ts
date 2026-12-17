@@ -19,7 +19,7 @@ beforeAll(async () => {
     INSERT INTO rm_rate (rate_date, rm_name, rate, source_tab) VALUES ('2026-12-09', 'Alumimium', 300, 'DAILY RM RATES'), ('2026-11-19', 'Alumimium', 300, 'DAILY RM RATES');
     INSERT INTO app_setting (key, value) VALUES ('price_move_cc', 'entry@x.com');
     INSERT INTO enquiry (docket_no, quotation_no, quotation_date, party_name, account_holder, enquiry_from_email, price_basis) VALUES
-      ('E1', 'LQ1', '2026-12-10', 'Alpha', 'PUJA AGARWAL', 'buyer@alpha.com', 'Firm'), ('E2', 'LQ2', '2026-11-20', 'Beta', 'SOMEONE NEW', 'entry@laserpowerinfra.com', NULL),
+      ('E1', 'LQ1', '2026-12-10', 'Alpha', 'PUJA AGARWAL', 'Buyer <buyer@alpha.com>', 'Firm'), ('E2', 'LQ2', '2026-11-20', 'Beta', 'SOMEONE NEW', 'entry@laserpowerinfra.com', NULL),
       ('E3', 'LQ3', '2026-12-10', 'Gamma', 'PUJA AGARWAL', 'g@g.com', 'Variable'), ('E4', 'LQ4', '2026-12-10', 'Delta', 'PUJA AGARWAL', 'd@d.com', NULL), ('E5', 'LQ5', '2026-10-01', 'Old', 'PUJA AGARWAL', 'o@o.com', NULL);
     INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "aluminiumPrice") SELECT docket_no, now(), docket_no, 300 FROM enquiry;
     INSERT INTO enquiry_item (id, docket_no, propose_erp_item, mfg_pct, prof_pct) VALUES (1, 'E1', 'Cable A@FA1', 0.2, 0.05), (2, 'E1', 'Cable B@FA2', 0.2, 0), (3, 'E2', 'Cable A@FA1', 0.2, 0), (4, 'E4', 'Cable A@FA1', NULL, NULL);`);
@@ -40,7 +40,21 @@ it("covered enquiries enter by themselves; what cannot be calculated is named; a
     { docket_no: "E1", erp_code: "FA2", qty: 5, rate: 600000, al: 500, f: 1.2, mail: "buyer@alpha.com", holder: "puja.agarwal@laserpowerinfra.com", till: "2026-12-25" },
     { docket_no: "E2", erp_code: "FA1", qty: 1, rate: 1000000, al: 1000, f: 1.2, mail: "", holder: "", till: "2026-12-05" }, // our own address is never the party's
   ]);
-  expect((await docketMove(db, "E4", T, { price: 300, date: T })).skips).toEqual([{ item: "Item FA1", why: "MFG % is not given on the docket's item lines" }]);
+  expect((await docketMove(db, "E4", T, { price: 300, date: T })).skips).toEqual([{ item: "Item FA1", why: "MFG % is not given on the docket's item lines or in the costing sheet" }]);
+  expect((await docketMove(db, "E1", T, { price: 300, date: T })).skips).toEqual([{ item: "Item FA3", why: "no aluminium in this item" }]);
+});
+
+it("a blank MFG % is taken from the costing team's sheet of the docket, read once", async () => {
+  await pg.query("INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES ('COST_UPLOAD', 'Cost', 2, $1)", [JSON.stringify({ "ENQ Docket No": "E4", "Upload Costing Sheet": "L" })]);
+  let reads = 0;
+  const read = async () => { reads++; return [{ code: "FA1", al: 990, rms: 3, pct: { mfg: 0.1, prof: 0, extra: 0.01 } }]; };
+  expect(await syncEnquiryQuotes(db, T, async () => { throw new Error("no access"); })).toMatchObject({ added: 0 });
+  expect((await docketMove(db, "E4", T, { price: 300, date: T })).skips[0].why).toContain("costing sheet not read: no access");
+  expect(await syncEnquiryQuotes(db, T, read)).toMatchObject({ added: 1 });
+  expect(await syncEnquiryQuotes(db, T, read)).toMatchObject({ added: 0, updated: 4 });
+  expect(reads).toBe(1);
+  expect(await one(`SELECT al_qty_per_unit::float8 AS al, markup_factor::float8 AS f FROM price_quote WHERE docket_no = 'E4'`)).toEqual([{ al: 1000, f: 1.11 }]); // the price list's weight stays first
+  await pg.exec("UPDATE price_quote SET closed_at = now(), closed_reason = 'test' WHERE docket_no = 'E4'");
 });
 
 it("a fall: one discount mail for the quotation, nothing sent until approved, then the next 2% counts from the new price", async () => {

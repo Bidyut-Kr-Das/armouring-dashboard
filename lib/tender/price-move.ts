@@ -238,6 +238,8 @@ export const AL_COLUMNS = ["Alumimium", "Alumimium Alloy", "AL-59", "AL-7", "AL-
 
 const alLayers = (layers: { rm_name: string; kg: number }[]) => layers.filter((l) => AL_COLUMNS.some((c) => c.toLowerCase() === l.rm_name.toLowerCase()));
 const sumKg = (layers: { kg: number }[]) => Math.round(layers.reduce((a, l) => a + l.kg, 0) * 1e6) / 1e6;
+/** The price-list row states the item's materials (an item without weights there is not known, rather than without aluminium). */
+export const priceListHasLayers = (data: Record<string, string>) => layersFrom(data).length > 0;
 /** Aluminium kg per km in one price-list row. */
 export const aluminiumOf = (data: Record<string, string>) => ({ kg: sumKg(alLayers(layersFrom(data))) });
 

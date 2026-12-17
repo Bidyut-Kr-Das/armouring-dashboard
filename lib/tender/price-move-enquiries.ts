@@ -3,7 +3,8 @@
 // quotation had to be typed on the Price-move page.
 //  - Covered, as the list's "Aluminium since quotation" column: quoted within the life cycle, Al or Al Alloy in the raw materials, not
 //    Variable, awarded or lost.
-//  - Item, quantity and quoted rate: the ERP quotation lines (QTN DUMP). Markups: the docket's item line, or Costing inputs.
+//  - Item, quantity and quoted rate: the ERP quotation lines (QTN DUMP). Markups: the docket's item line or Costing inputs; where
+//    they are blank, and for an aluminium weight the price list lacks, the costing team's own sheet of that docket (what it was quoted on).
 //  - Validity: the enquiry data has none, so quotation date + the validity setting (firm 15 days, lib/flow/rules.ts), or the date a person
 //    sets on the docket. After it nothing is drafted.
 //  - Nothing is guessed: a line without its aluminium weight, MFG % or base price is left out and the reason is shown on the docket.
@@ -12,13 +13,13 @@ import { DEFAULT_RULES as FLOW_DEFAULTS } from "../flow/rules.ts";
 import type { PrismaClient } from "../generated/prisma/client.ts";
 import { addDays } from "./pv.ts";
 import {
-  aluminiumOf, alPriceOn, bomAluminium, calculation, DEFAULT_SOURCE, decide, fetchTab, markupFactor, readAlPrice, readRules, readSettings, rowsOf, runPriceMove, selectQuotes, sendMail, sheetId,
+  aluminiumOf, alPriceOn, bomAluminium, calculation, DEFAULT_SOURCE, decide, fetchTab, markupFactor, priceListHasLayers, readAlPrice, readRules, readSettings, rowsOf, runPriceMove, selectQuotes, sendMail, sheetId,
   type Db, type Mail, type Quote, type RunResult,
 } from "./price-move.ts";
 import { rmRatesFromTab } from "./sync/typed-tables.ts";
 
 export const AUTO = "enquiries"; // price_quote.created_by of a row made here; "enquiries; validity by <email>" once a person set the date
-const VALIDITY_DAYS = "price_move_validity_days", HOLDERS = "price_move_account_emails", SKIPS = "price_move_skips";
+const VALIDITY_DAYS = "price_move_validity_days", HOLDERS = "price_move_account_emails", SKIPS = "price_move_skips", TEAM = "price_move_team";
 export const SETTINGS = { validityDays: VALIDITY_DAYS, holders: HOLDERS } as const;
 /** Account holders whose mail address is known; the rest from the setting, else the app's own user of that name. */
 const KNOWN: Record<string, string> = { "PUJA AGARWAL": "puja.agarwal@laserpowerinfra.com", "SK TOUHID ALAM": "enquiry@laserpowerinfra.com" };
@@ -43,9 +44,11 @@ export async function readEnquirySettings(db: Db): Promise<{ validityDays: numbe
   return { validityDays: Number.isInteger(days) && days > 0 ? days : FLOW_DEFAULTS.validity.firmDays, holders: text || Object.entries(KNOWN).map(([n, m]) => `${n} = ${m}`).join("\n") };
 }
 
-interface Docket { docket: string; quotation: string; day: string; party: string; mail: string | null; holder: string | null; closed: string | null }
+interface Docket { docket: string; quotation: string; day: string; party: string; mail: string | null; holder: string | null; sheet?: string | null; closed: string | null }
 interface Line { quotation: string; code: string; item: string; qty: number; um: string; rate: number; contract: string | null }
 interface Item { docket: string; code: string; bom: string; pct: Record<string, number | null> }
+/** What the costing team's sheet of a docket says per item; kept by its link, so each sheet is read once. */
+export interface TeamCopy { link: string; error?: string; items: { code: string; al: number; rms: number; pct: Record<string, number | null> }[] }
 export type Skip = { item: string; why: string };
 /** A row ready for price_quote. `nth`: the same item may stand twice in a quotation. */
 export interface Planned { quotation_no: string; docket_no: string; erp_code: string; nth: number; bom_id: string; party_name: string; party_email: string; item: string; quantity: number; al_qty_per_unit: number; markup_factor: number; margin: number; account_name: string; account_email: string; quote_date: string; validity_date: string; quoted_rate: number; base_al: number }
@@ -54,7 +57,7 @@ export interface Planned { quotation_no: string; docket_no: string; erp_code: st
 const perKm = (l: Line) => (/^kms?$/i.test(l.um) ? { qty: l.qty, rate: l.rate } : /^(mtrs?|m|meters?|metres?)$/i.test(l.um) ? { qty: l.qty / 1000, rate: l.rate * 1000 } : null);
 
 /** Which ERP quotation lines enter the rule, and why the others do not. Pure. */
-export function planQuotes(dockets: Docket[], lines: Line[], items: Item[], al: Map<string, { kg: number; bom: string }>, base: Map<string, number>, validityDays: number, holderMail: (name: string) => string): { rows: Planned[]; skips: Record<string, Skip[]> } {
+export function planQuotes(dockets: Docket[], lines: Line[], items: Item[], al: Map<string, { kg: number; bom: string }>, base: Map<string, number>, validityDays: number, holderMail: (name: string) => string, none = new Set<string>(), team: Record<string, TeamCopy> = {}): { rows: Planned[]; skips: Record<string, Skip[]> } {
   const rows: Planned[] = [], skips: Record<string, Skip[]> = {};
   for (const d of dockets) {
     if (d.closed) continue;
@@ -66,17 +69,19 @@ export function planQuotes(dockets: Docket[], lines: Line[], items: Item[], al: 
       for (const l of own) {
         const code = l.code.trim().toUpperCase(), name = l.item || code;
         if (l.contract) { skip(name, `ordered: ERP contract ${l.contract}`); continue; }
-        const a = al.get(code), km = perKm(l);
-        if (!a) { skip(name, "no aluminium weight in the Circulars price list or its BOM"); continue; }
+        const sheet = team[d.docket], own2 = sheet?.items.find((i) => i.code === code), km = perKm(l);
+        const a = al.get(code) ?? (own2?.al ? { kg: own2.al, bom: "" } : undefined);
+        if (!a) { skip(name, none.has(code) || own2?.rms ? "no aluminium in this item" : `no aluminium weight in the Circulars price list, its BOM or the costing sheet${sheet?.error ? ` (${sheet.error})` : ""}`); continue; }
         if (!km || !(km.rate > 0) || !(km.qty > 0)) { skip(name, `quoted per ${l.um || "unknown unit"}, or without a rate: the aluminium weight is per km`); continue; }
-        const pct = items.find((i) => i.docket === d.docket && i.code === code)?.pct ?? items.find((i) => i.docket === d.docket && i.pct.mfg != null)?.pct;
-        if (pct?.mfg == null) { skip(name, "MFG % is not given on the docket's item lines"); continue; }
+        // the item's own line, the team's sheet for that item, then another item of the docket (the same order in both)
+        const lineOf = items.filter((i) => i.docket === d.docket), pct = [lineOf.find((i) => i.code === code && i.pct.mfg != null)?.pct, own2?.pct, lineOf.find((i) => i.pct.mfg != null)?.pct, sheet?.items.find((i) => i.pct.mfg != null)?.pct].find((p) => p?.mfg != null);
+        if (pct?.mfg == null) { skip(name, `MFG % is not given on the docket's item lines or in the costing sheet${sheet?.error ? ` (${sheet.error})` : ""}`); continue; }
         const price = base.get(d.day);
         if (!price) { skip(name, `no aluminium price on or before ${d.day}`); continue; }
         const nth = (seen.get(code) ?? 0) + 1;
         seen.set(code, nth);
         const p = { mfg: pct.mfg, prof: pct.prof ?? 0, intt: pct.intt ?? 0, insp: pct.insp ?? 0, ttr: pct.ttr ?? 0, extra: pct.extra ?? 0 };
-        const mails = (d.mail ?? "").split(/[,;\s]+/).filter((m) => isEmail(m) && !/@laserpowerinfra\.com$|^laserentry/i.test(m)); // never our own address as the party's
+        const mails = (d.mail ?? "").split(/[,;\s<>()"']+/).filter((m) => isEmail(m) && !/@laserpowerinfra\.com$|^laserentry/i.test(m)); // never our own address as the party's
         rows.push({
           quotation_no: no, docket_no: d.docket, erp_code: code, nth, bom_id: a.bom, party_name: d.party, party_email: mails.join(", "), item: name, quantity: Math.round(km.qty * 1e6) / 1e6,
           al_qty_per_unit: a.kg, markup_factor: markupFactor(p), margin: Math.round((p.mfg + p.prof) * 1e4) / 100, account_name: d.holder ?? "", account_email: d.holder ? holderMail(d.holder) : "",
@@ -91,6 +96,8 @@ export function planQuotes(dockets: Docket[], lines: Line[], items: Item[], al: 
 // The same cover as lib/tables/defs-tender.ts PM_COVERED; a docket that leaves it is closed with the reason.
 const DOCKETS = `SELECT e.docket_no AS docket, btrim(e.quotation_no) AS quotation, to_char(e.quotation_date, 'YYYY-MM-DD') AS day, coalesce(btrim(e.party_name), '') AS party,
     coalesce(nullif(btrim(t."emailId"), ''), nullif(btrim(e.enquiry_from_email), '')) AS mail, nullif(btrim(e.account_holder), '') AS holder,
+    (SELECT btrim(u.data->>'Upload Costing Sheet') FROM sheet_snapshot u WHERE u.sheet_key = 'COST_UPLOAD' AND u.tab_name = 'Cost' AND upper(btrim(u.data->>'ENQ Docket No')) = upper(btrim(e.docket_no))
+        AND btrim(coalesce(u.data->>'Upload Costing Sheet', '')) <> '' ORDER BY u.row_no DESC LIMIT 1) AS sheet,
     CASE WHEN nullif(btrim(t."contractNo"), '') IS NOT NULL THEN 'awarded, contract ' || btrim(t."contractNo") WHEN t."LostStillScope" = 'Lost' THEN 'lost'
          WHEN EXISTS (SELECT 1 FROM enquiry_item i WHERE i.docket_no = e.docket_no AND i.deleted_at IS NULL
               AND coalesce(i.offer_basis, CASE WHEN e.price_basis ~* '(variation|variable|(^|[^a-z])pv([^a-z]|$))' THEN 'VARIABLE' END) = 'VARIABLE')
@@ -101,9 +108,36 @@ const DOCKETS = `SELECT e.docket_no AS docket, btrim(e.quotation_no) AS quotatio
 const num = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const plain = (v: unknown) => num(String(v ?? "").replace(/,/g, "").trim());
 
+type ReadSheet = (link: string) => Promise<TeamCopy["items"]>;
+const AL_NAME = /^(alumi|al[- ]?\d|al\b)/i;
+const readTeamSheet: ReadSheet = async (link) => {
+  const [{ driveDownload, driveFileId }, { parseTeamSheet }] = await Promise.all([import("./costing-compare.ts"), import("./costing/team-sheet.ts")]);
+  const id = driveFileId(link);
+  if (!id) throw new Error("not a Drive link");
+  return parseTeamSheet(await driveDownload(id)).items.map((i) => ({
+    code: (i.itemCode || i.erpName).split("@").pop()!.trim().toUpperCase(), rms: i.rms.length,
+    al: Math.round(i.rms.filter((r) => AL_NAME.test(r.name.trim()) && !/foil|tape|mylar/i.test(r.name)).reduce((a, r) => a + r.kg, 0) * 1e6) / 1e6,
+    pct: Object.fromEntries(Object.entries(i.pct).map(([k, v]) => [k, v == null ? null : v >= 1 ? v / 100 : v])), // "20%" typed as text reads 20
+  }));
+};
+/** The team's sheets of the dockets that need them, four at a time; a sheet already read at the same link is not read again. */
+async function teamCopies(db: Db, need: Docket[], read: ReadSheet): Promise<Record<string, TeamCopy>> {
+  let kept: Record<string, TeamCopy> = {};
+  try { kept = JSON.parse((await setting(db, TEAM)) || "{}"); } catch { /* read afresh */ }
+  const out: Record<string, TeamCopy> = {};
+  for (let i = 0; i < need.length; i += 4) await Promise.all(need.slice(i, i + 4).map(async (d) => {
+    const link = d.sheet;
+    if (!link) return;
+    const old = kept[d.docket];
+    if (old?.link === link && !old.error) { out[d.docket] = old; return; }
+    out[d.docket] = await read(link).then((items) => ({ link, items }), (e) => ({ link, items: [], error: `costing sheet not read: ${e instanceof Error ? e.message.slice(0, 120) : e}` }));
+  }));
+  return out;
+}
+
 export interface SyncResult { dockets: number; lines: number; added: number; updated: number; closed: number; left: number }
 /** Brings the covered enquiries into the rule; a quotation that already had a mail keeps its rates and only its addresses follow. */
-export async function syncEnquiryQuotes(db: PrismaClient, today: string): Promise<SyncResult> {
+export async function syncEnquiryQuotes(db: PrismaClient, today: string, read: ReadSheet = readTeamSheet): Promise<SyncResult> {
   const rules = await readRules(db), own = await readEnquirySettings(db), holders = { ...KNOWN, ...readHolders(own.holders).map };
   const dockets = await rowsOf<Docket>(db, DOCKETS, today, rules.lifeMonths);
   const open = dockets.filter((d) => !d.closed), nos = [...new Set(open.flatMap((d) => d.quotation.toUpperCase().split(",").map((s) => s.trim()).filter(Boolean)))];
@@ -118,17 +152,20 @@ export async function syncEnquiryQuotes(db: PrismaClient, today: string): Promis
       const typed = (i.typed ?? {}) as Record<string, unknown>;
       return { docket: String(i.docket_no), code: String(i.code ?? ""), bom: String(i.bom ?? ""), pct: Object.fromEntries(["mfg", "prof", "intt", "insp", "ttr", "extra"].map((k) => [k, num(typed[k]) ?? num(i[k])])) };
     });
-  const codes = [...new Set(lines.map((l) => l.code.toUpperCase()).filter(Boolean))], al = new Map<string, { kg: number; bom: string }>();
+  const codes = [...new Set(lines.map((l) => l.code.toUpperCase()).filter(Boolean))], al = new Map<string, { kg: number; bom: string }>(), none = new Set<string>();
   for (const r of await rowsOf<{ code: string; data: Record<string, string> }>(db, `SELECT upper(btrim(data->>'Item Code')) AS code, data FROM sheet_snapshot
       WHERE sheet_key = 'CIRCULARS' AND tab_name = 'price list' AND upper(btrim(data->>'Item Code')) = ANY($1::text[]) ORDER BY row_no`, codes)) {
     const kg = aluminiumOf(r.data).kg;
     if (kg > 0 && !al.has(r.code)) al.set(r.code, { kg, bom: "" });
+    else if (!(kg > 0) && priceListHasLayers(r.data)) none.add(r.code);
   }
   for (const i of items) if (i.bom && i.code && !al.has(i.code)) { const b = await bomAluminium(db, i.bom); if (b) al.set(i.code, { kg: b.kg, bom: i.bom }); }
   const base = new Map<string, number>();
   for (const day of new Set(open.map((d) => d.day))) { const p = await alPriceOn(db, day); if (p) base.set(day, p.price); }
   const users = new Map((await rowsOf<{ name: string; email: string }>(db, "SELECT name, email FROM users WHERE nullif(btrim(name), '') IS NOT NULL AND email ILIKE '%@laserpowerinfra.com'")).map((u) => [nameKey(u.name), u.email]));
-  const { rows, skips } = planQuotes(open, lines, items, al, base, own.validityDays, (n) => holders[nameKey(n)] ?? users.get(nameKey(n)) ?? "");
+  const plan = (team?: Record<string, TeamCopy>) => planQuotes(open, lines, items, al, base, own.validityDays, (n) => holders[nameKey(n)] ?? users.get(nameKey(n)) ?? "", none, team);
+  const first = plan(), team = await teamCopies(db, open.filter((d) => first.skips[d.docket]?.some((s) => /^MFG|^no aluminium weight/.test(s.why))), read);
+  const { rows, skips } = plan(team);
 
   return db.$transaction(async (tx) => {
     await tx.$executeRawUnsafe("SELECT pg_advisory_xact_lock(727217)"); // one sync at a time
@@ -158,6 +195,7 @@ export async function syncEnquiryQuotes(db: PrismaClient, today: string): Promis
     for (const d of dockets.filter((x) => x.closed))
       closed += await tx.$executeRawUnsafe(`UPDATE price_quote SET closed_at = now(), closed_reason = $2, updated_at = now() WHERE docket_no = $1 AND closed_at IS NULL AND created_by LIKE '${AUTO}%'`, d.docket, d.closed);
     await saveSetting(tx, SKIPS, JSON.stringify(skips));
+    await saveSetting(tx, TEAM, JSON.stringify(team));
     return { dockets: open.length, lines: rows.length, added, updated, closed, left: Object.values(skips).flat().length };
   }, { maxWait: 10_000, timeout: 120_000 });
 }
