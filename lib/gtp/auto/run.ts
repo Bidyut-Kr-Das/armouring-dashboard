@@ -27,6 +27,33 @@ export interface AiCache {
   /** The docket items the answers were given for; a changed item list makes the readings stale. */
   items: string;
   files: Record<string, { kind?: TenderFile["kind"]; data?: Extraction }>;
+  /** Content hash of every document the docket had at that run, read or not. */
+  docs?: string[];
+  /** GTP_RULES of that run. */
+  rules?: string;
+  /** Every document was downloaded and read: nothing was left for a next run. */
+  complete?: boolean;
+}
+
+/** The value rules a draft is made by. Change it with the rules: a draft made by older rules is made again from what was already read. */
+export const GTP_RULES = "2026-12-17";
+/** Nothing to do: no document came since the last run (Puja, 17-Dec-26). */
+export interface Unchanged { unchanged: string }
+const LEFT_OVER = /Run again|Download failed|AI could not read|cost limit|Not classified/;
+
+/**
+ * Generate again (Puja, 17-Dec-26): the docket is studied again from the start only when a document came since the last run, for
+ * example a corrigendum. No new document: the draft is kept, and the run says so. Two cases still run, without reading again what was
+ * read: the last run left a document unread, or the draft was made by older value rules.
+ */
+export function studyAgain(files: Pick<TenderFile, "name" | "sha" | "pages" | "flag">[], items: string, previous?: AiCache): { kind: "first" | "new" | "continue"; names: string[] } | { kind: "unchanged"; names: string[] } {
+  if (!previous) return { kind: "first", names: [] };
+  // a run before 17-Dec-26 kept only the documents it could read
+  const had = new Set([...(previous.docs ?? []), ...Object.keys(previous.files ?? {})]);
+  const fresh = files.filter((f) => f.sha && !had.has(f.sha) && (previous.docs || f.pages.length > 0)).map((f) => f.name);
+  if (fresh.length) return { kind: "new", names: fresh };
+  if (previous.items === items && previous.rules === GTP_RULES && previous.complete) return { kind: "unchanged", names: files.filter((f) => !f.sha).map((f) => f.name) };
+  return { kind: "continue", names: [] };
 }
 
 // Cost guards. Claude Opus 5.5: $4 per million input tokens, $20 per million output tokens.
@@ -126,7 +153,7 @@ export async function buildDraft(
   record: { docketNumber: string; utility: string; items?: ErpItem[]; onlyCodes?: string[]; /** By ERP code: what the same utility's other tenders fixed (lib/gtp/auto/utility-spec.ts). */ utilitySpec?: Record<string, Record<string, UtilityValue>> },
   onStep: (step: string) => void | Promise<void> = () => {},
   previous?: AiCache
-): Promise<DraftResult> {
+): Promise<DraftResult | Unchanged> {
   const notes: string[] = [];
   const meter: Meter = { input: 0, output: 0 };
   // shortcut: no AI read starts after this, so a run ends inside the route's 300 s. Move the run to a queue if tenders need longer.
@@ -162,15 +189,24 @@ export async function buildDraft(
   await onStep(`${erpItems.length} items · reading ${rowFiles.length + office.files.length} tender files`);
   const files = await loadTenderFiles([...rowFiles, ...office.files]);
 
-  const aiCache: AiCache = { items: "", files: {} };
+  const names = erpItems.map((i) => [i.partyItemName, i.erpName].filter(Boolean).join(" / "));
+  const study = studyAgain(files, names.join("\n"), previous);
+  if (study.kind === "unchanged")
+    return { unchanged: `No new document since the last run: the same GTP is kept${study.names.length ? `. Could not be opened to check: ${study.names.join(", ")}` : ""}` };
+  if (study.kind === "new") {
+    previous = undefined; // from the start: a corrigendum can change how every other document reads
+    notes.push(`New document since the last run: ${study.names.join(", ")}. The whole docket was studied again`);
+  }
+
+  const aiCache: AiCache = { items: names.join("\n"), files: {}, docs: files.flatMap((f) => (f.sha ? [f.sha] : [])), rules: GTP_RULES, complete: false };
+  let unread = false;
   // Requirements and client formats, per document. Amendments last: the latest corrigendum wins.
   const extractions: (Extracted & { file: TenderFile })[] = [];
   if (!gtpEnv("ANTHROPIC_API_KEY") && !process.env.ANTHROPIC_AUTH_TOKEN) {
+    unread = true;
     notes.push("Claude API key is not set: tender documents were not read");
   } else if (files.some((f) => f.pages.length > 0)) {
     try {
-      const names = erpItems.map((i) => [i.partyItemName, i.erpName].filter(Boolean).join(" / "));
-      aiCache.items = names.join("\n");
       const known = previous?.files ?? {};
       for (const f of files) f.kind = known[f.sha ?? ""]?.kind;
       await classifyFiles(files, meter);
@@ -206,9 +242,12 @@ export async function buildDraft(
       });
       extractions.sort((a, b) => Number(a.file.kind === "AMENDMENT") - Number(b.file.kind === "AMENDMENT"));
     } catch (error) {
+      unread = true;
       notes.push(`Tender documents were not read: ${errorText(error)}`);
     }
   }
+
+  aiCache.complete = !unread && !files.some((f) => LEFT_OVER.test(f.flag ?? ""));
 
   const dropped = new Set<Requirement>();
   const items = erpItems.map((erp, index) => {

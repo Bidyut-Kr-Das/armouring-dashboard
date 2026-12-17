@@ -199,15 +199,27 @@ export async function startAutoRun(db: Db, user: GtpUser, recordId: unknown, opt
   return { ok: true, run, job: { runId: made.rows[0].id, recordId, record: { docketNumber: record.docketNumber, utility: record.utility ?? "", ...(opts.items ? { items: opts.items } : {}), ...(opts.onlyCodes?.length ? { onlyCodes: opts.onlyCodes } : {}) } } };
 }
 
-type Build = (record: AutoJob["record"], onStep: (step: string) => Promise<void>, previous?: never) => Promise<{ counts: unknown; pages: unknown; [k: string]: unknown }>;
+type Build = (record: AutoJob["record"], onStep: (step: string) => Promise<void>, previous?: never) => Promise<{ counts: unknown; pages: unknown; [k: string]: unknown } | { unchanged: string }>;
 
 /** The run itself, after the response (app/api/gtp/auto). It never throws: the outcome is written on the run's row. */
 export async function runAuto(db: Db, job: AutoJob, build: Build): Promise<void> {
   const save = (sql: string, params: unknown[] = []) => db.query(`UPDATE gtp_auto_run SET ${sql} WHERE "id" = $1`, [job.runId, ...params]).then(() => {}, (e) => console.error("[AutoGTP] save failed", e));
   try {
     // What the AI already read for this docket is not paid for again.
-    const earlier = await db.query(`SELECT "result"->'aiCache' AS "cache" FROM gtp_auto_run WHERE "recordId" = $1 AND "status" = 'done' ORDER BY "createdAt" DESC LIMIT 1`, [job.recordId]);
-    const { counts, pages, ...result } = await build({ ...job.record, utilitySpec: await utilitySpecs(db, job.record.docketNumber, job.record.utility) }, (step) => save(`"step" = $2`, [step]), (earlier.rows[0]?.cache ?? undefined) as never);
+    // One item's run follows that item's own last run, not another item's.
+    const codes = job.record.onlyCodes?.map((c) => c.trim().toUpperCase()).sort() ?? [];
+    const earlier = await db.query(
+      `SELECT "id", "result"->'aiCache' AS "cache" FROM gtp_auto_run WHERE "recordId" = $1 AND "status" = 'done'
+        ORDER BY (cardinality($2::text[]) > 0 AND ARRAY(SELECT upper(btrim(x->>'erpCode')) FROM jsonb_array_elements(CASE WHEN jsonb_typeof("result"->'items') = 'array' THEN "result"->'items' ELSE '[]'::jsonb END) x ORDER BY 1) = $2::text[]) DESC, "createdAt" DESC LIMIT 1`, [job.recordId, codes]);
+    const made = await build({ ...job.record, utilitySpec: await utilitySpecs(db, job.record.docketNumber, job.record.utility) }, (step) => save(`"step" = $2`, [step]), (earlier.rows[0]?.cache ?? undefined) as never);
+    if ("unchanged" in made && typeof made.unchanged === "string") {
+      // no new document (Puja, 17-Dec-26): the last draft is this run's draft too
+      await db.query(
+        `UPDATE gtp_auto_run r SET "status" = 'done', "step" = NULL, "message" = $3, "counts" = p."counts", "result" = p."result", "pages" = p."pages", "finishedAt" = ${UTC_NOW}
+           FROM gtp_auto_run p WHERE r."id" = $1 AND p."id" = $2`, [job.runId, earlier.rows[0].id, made.unchanged]);
+      return;
+    }
+    const { counts, pages, ...result } = made as { counts: unknown; pages: unknown; [k: string]: unknown };
     await db.query(
       `UPDATE gtp_auto_run SET "status" = 'done', "step" = NULL, "counts" = $2::jsonb, "result" = $3::jsonb, "pages" = $4::jsonb, "finishedAt" = ${UTC_NOW} WHERE "id" = $1`,
       [job.runId, json(counts), json(result), json(pages)],

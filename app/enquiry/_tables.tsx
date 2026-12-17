@@ -288,6 +288,7 @@ function DocketGtp({ r }: { r: Row }) {
       </span>
       {running && <span className={muted}>{run?.step ?? "Working"}</span>}
       {status === "GENERATED" && <RunCounts c={run?.counts} />}
+      {status === "GENERATED" && message?.startsWith("No new document") && <span className={muted}>{message}</span>}
       {(error || (status === "FAILED" && message)) && <span role="alert" className="line-clamp-3 text-xs text-bad" title={error ?? message}>{error ?? message}</span>}
     </div>
   );
@@ -417,6 +418,7 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
       {running && <span className={muted}>{run?.step ?? "Working"}</span>}
       {failure && <span className="line-clamp-3 text-xs text-bad" title={failure}>{failure}</span>}
       {status === "GENERATED" && <RunCounts c={c} />}
+      {k === "GTP" && status === "GENERATED" && (made ? made.message : d.gtpNote)?.startsWith("No new document") && <span className={muted}>{made ? made.message : d.gtpNote}</span>}
       {k === "CSD" && !ownId && saved && <span className={muted}>{saved.exact ? "A saved CSD is selected: same item or specification, same dimensions." : "A saved CSD without dimensions is selected: the dimensions do not match."}</span>}
       {k === "DD" && drawing("")}
       {msg && !running && status !== "GENERATED" && !failure && <span className={muted}>{msg}</span>}
