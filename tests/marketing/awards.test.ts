@@ -57,16 +57,19 @@ describe("award watch", () => {
     expect(await addFound(db, first, "Perplexity", ME)).toEqual({ added: 1, known: 0 });
     expect(await addFound(db, readReply(reply({ value_cr: 80.4, link: "https://other.com/a" }), SEGMENTS[0], "Gemini", DAY).awards, "Gemini", ME)).toEqual({ added: 0, known: 1 });
     expect(await readAward(db, "8")).toMatchObject({ found_by: "Perplexity, Gemini" });
-    expect((await tableRows(db, T["mkt-awards-contractor"], key)).some((r) => String(r.group).startsWith("Nova"))).toBe(false); // not in the review until confirmed
+    expect((await tableRows(db, T["mkt-awards-contractor"], key)).some((r) => String(r.group).startsWith("Nova"))).toBe(true);
+    await saveRegister(db, REGISTERS.award, "8", { check: "Not relevant" }, ME, DAY);
+    expect((await tableRows(db, T["mkt-awards-contractor"], key)).some((r) => String(r.group).startsWith("Nova"))).toBe(false);
   });
   it("searches once a day and keeps only links the search returned", async () => {
     const db = await freshDb();
     const answer = (link: string) => ({ stop_reason: "end_turn", content: [{ type: "web_search_tool_result", content: [{ type: "web_search_result", url: "https://example.com/nova" }] }, { type: "text", text: reply({ link }) }] });
     const client = (link: string) => ({ messages: { create: vi.fn(async () => answer(link)) } }) as never;
     expect((await searchSegment(client("https://made-up.com/x"), SEGMENTS[0], DAY, [])).awards).toEqual([]);
-    expect(await awardStep(db, client("https://example.com/nova"), DAY)).toMatchObject({ ran: true, added: 1, known: 1, errors: [] });
+    expect(await awardStep(db, client("https://example.com/nova"), DAY)).toMatchObject({ ran: true, added: 1, known: 6, errors: [] });
     expect(await awardStep(db, client("https://example.com/nova"), DAY)).toEqual({ ran: false });
-    expect((await lastSearch(db))?.text).toMatch(/1 new, 1 already here/);
-    expect(new Set(Array.from({ length: 10 }, (_, i) => segmentsOf(`2026-12-${10 + i}`)[1])).size).toBe(6);
+    expect((await lastSearch(db))?.text).toMatch(/1 new, 6 already here/);
+    expect(segmentsOf(DAY, true)).toHaveLength(7);
+    expect(new Set(["2026-12-18", "2026-12-19", "2026-12-20"].flatMap((d) => segmentsOf(d))).size).toBe(7);
   });
 });

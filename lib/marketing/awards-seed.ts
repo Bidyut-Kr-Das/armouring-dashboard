@@ -6,7 +6,6 @@ export const SEGMENTS = ["Distribution EPC", "Transmission EPC", "Solar and wind
 export type Segment = (typeof SEGMENTS)[number];
 export const AWARD_CHECKS = ["To check", "Confirmed", "Not relevant"] as const;
 export const FOLLOW_UPS = ["To contact", "Contacted", "Enquiry received", "Not for us"] as const;
-export const CHANNELS = ["Claude", "Perplexity", "ChatGPT", "Gemini", "Manus", "Qwen", "Other"] as const;
 
 export type Award = {
   id: string; contractor: string; segment: string; utility: string | null; project: string | null; value_cr: number | null; award_date: string; link: string | null;
@@ -40,9 +39,8 @@ export const SIGNALS: Record<Segment, { look: string; where: string }> = {
   "Competitors' customers": { look: "buyers that gave cable or conductor orders to other Indian makers (Polycab, KEI, Havells, RR Kabel, Finolex, Apar, Diamond Power, Universal, Gloster, Dynamic, Paramount, Cords, V-Marc and the makers of Delhi-NCR, Bhiwadi and Haridwar). The buyer is the entry, not the maker", where: "the makers' BSE and NSE order filings, investor presentations and prospectuses, CRISIL, ICRA and CARE rating reports (they name main customers), utilities' purchase order lists" },
   "Dealer and small buyer": { look: "open requirements for cable or conductor by dealers, electrical contractors and small factories", where: "IndiaMART and TradeIndia buy-leads, state electrical inspectorates' licensed contractor lists, dealer associations" },
 };
-export const isSegment = (s: unknown): s is Segment => (SEGMENTS as readonly unknown[]).includes(s);
 
-/** One prompt for every AI channel: the same question and the same answer shape, so any reply can be pasted back. */
+/** The search prompt of one segment; its answer is a JSON list (readReply). */
 export function searchPrompt(segment: Segment, today: string, days: number, clients: string[] = []): string {
   const s = SIGNALS[segment], buyers = segment === "Competitors' customers";
   return `You are the market desk of an Indian maker of ${PRODUCTS}. Today is ${today}.

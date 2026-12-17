@@ -8,8 +8,6 @@ import { auth } from "@/auth";
 import { can, NO_PERMISSION, type Permission } from "@/lib/access/roles";
 import { changed } from "@/lib/cached";
 import { db } from "@/lib/db";
-import { addFound, checkSegment, readReply } from "@/lib/marketing/awards";
-import { CHANNELS } from "@/lib/marketing/awards-seed";
 import { REGISTERS } from "@/lib/marketing/registers";
 import { istToday } from "@/lib/marketing/rules";
 import { issueQrReport, runQrCheck, saveRegister } from "@/lib/marketing/qr-write";
@@ -29,8 +27,8 @@ async function run(back: string, permission: Permission, fn: (d: Db, actor: stri
     to = (await fn(prismaDb(db), user.email ?? user.id ?? "unknown", istToday())) ?? back;
     changed();
   } catch (e) {
-    if ((e as { code?: string })?.code === "42P01") redirect(`${back}${back.includes("?") ? "&" : "?"}error=${encodeURIComponent("The marketing tables are not in this database yet.")}`);
-    redirect(`${back}${back.includes("?") ? "&" : "?"}error=${encodeURIComponent(e instanceof Error ? e.message : "Could not save")}`);
+    if ((e as { code?: string })?.code === "42P01") redirect(`${back}?error=${encodeURIComponent("The marketing tables are not in this database yet.")}`);
+    redirect(`${back}?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not save")}`);
   }
   redirect(to);
 }
@@ -92,15 +90,4 @@ export async function runQrCheckAction(f: FormData) {
 export async function issueQrReportAction(f: FormData) {
   const back = backOf(f);
   await run(back, "edit.tender", async (d, actor) => `${back}?ok=${encodeURIComponent(`QR report no. ${await issueQrReport(d, text(f, "id"), actor)} issued`)}`);
-}
-
-/** Award watch: the pasted reply of any AI channel becomes awards to check. */
-export async function addAwardsAction(f: FormData) {
-  const segment = text(f, "segment"), back = `/marketing/awards?tab=search&segment=${encodeURIComponent(segment)}`;
-  await run(back, "edit.tender", async (d, actor, today) => {
-    const channel = (CHANNELS as readonly string[]).includes(text(f, "channel")) ? text(f, "channel") : "Other";
-    const { awards, left } = readReply(text(f, "reply"), checkSegment(segment), channel, today);
-    const { added, known } = await addFound(d, awards, channel, actor);
-    return `/marketing/awards?ok=${encodeURIComponent(`${added} new award(s) to check, ${known} already here${left.length ? `. Left out: ${left.slice(0, 5).join("; ")}` : ""}`)}`;
-  });
 }

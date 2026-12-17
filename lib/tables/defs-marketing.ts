@@ -100,7 +100,7 @@ const awardRows = (scope: TableScope) => Prisma.sql`(
          coalesce(nullif(btrim(a.owner), ''), m.holder) AS "owner", a.follow_up AS "followUp", a.cable_from AS "cableFrom", a.remark AS "remark", a."check" AS "check", a.found_by AS "foundBy", a.link AS "link"
   FROM a LEFT JOIN m ON m.id = a.id)`;
 const POSITION_TONES = { "Order won": "good", Quoted: "good", "Came, not quoted": "warning", "No enquiry yet": "accent", Missed: "critical" } as const;
-/** The review: confirmed awards by month, segment, utility or contractor, and how many reached us. */
+/** The review: the awards (but those marked Not relevant) by month, segment, utility or contractor, and how many reached us. */
 const awardReview = (name: string, title: string, key: string, label: string, newest = false): SqlTableDef =>
   def({
     name,
@@ -109,7 +109,7 @@ const awardReview = (name: string, title: string, key: string, label: string, ne
       SELECT coalesce(nullif(btrim(${Prisma.raw(`"${key}"`)}), ''), 'Not given') AS "group", count(*)::int AS "awards", coalesce(sum("valueCr"), 0)::float8 AS "valueCr", (count(*) FILTER (WHERE "came" > 0))::int AS "reached",
              (count(*) FILTER (WHERE "position" IN ('Quoted', 'Order won')))::int AS "quoted", (count(*) FILTER (WHERE "position" = 'Came, not quoted'))::int AS "notQuoted",
              (count(*) FILTER (WHERE "came" = 0))::int AS "none", coalesce(sum("valueCr") FILTER (WHERE "came" = 0), 0)::float8 AS "noneCr", round(100.0 * count(*) FILTER (WHERE "came" > 0) / count(*))::int AS "cover"
-      FROM ${awardRows(scope)} x WHERE "check" = 'Confirmed' GROUP BY 1) t`,
+      FROM ${awardRows(scope)} x WHERE "check" IS DISTINCT FROM 'Not relevant' GROUP BY 1) t`,
     columns: [text("group", label), num("awards", "Awards", "int"), num("valueCr", "Value (Rs crore)"), num("reached", "Enquiry came", "int"), num("cover", "Cover %", "int"), num("quoted", "Fully quoted", "int"),
       num("notQuoted", "Came, not quoted", "int"), num("none", "No enquiry", "int"), num("noneCr", "No enquiry (Rs crore)")],
     defaultOrder: newest ? Prisma.sql`"group" DESC` : Prisma.sql`"noneCr" DESC`,

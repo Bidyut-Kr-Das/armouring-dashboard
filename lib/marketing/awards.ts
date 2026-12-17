@@ -1,8 +1,8 @@
 // Award watch (user, 17-Dec-26): the list of awards, kept as one JSON value in app_setting (no table of its own), its form's save,
-// pasted replies of any AI channel, and the daily search. Nothing here writes to a contractor. Matching: lib/tables/defs-marketing.ts.
+// and the daily backend search. Nothing here writes to a contractor. Matching: lib/tables/defs-marketing.ts.
 import type Anthropic from "@anthropic-ai/sdk";
 import { inTransaction, type Db } from "../tender/sql.ts";
-import { AWARD_SEED, AWARDS_KEY, isSegment, searchPrompt, SEGMENTS, type Award, type Segment } from "./awards-seed.ts";
+import { AWARD_SEED, AWARDS_KEY, searchPrompt, SEGMENTS, type Award, type Segment } from "./awards-seed.ts";
 import { coerceField, type Register, type Values } from "./registers.ts";
 import { daysBetween } from "./rules.ts";
 
@@ -54,12 +54,12 @@ export function sameAward(x: Award, y: Award): boolean {
 
 const str = (v: unknown, max = 300) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 export type Found = { awards: Omit<Award, "id">[]; left: string[] };
-/** An AI channel's reply (a JSON list, possibly inside other text) as awards to check. An entry without a company, a date or a web source is left out, with the reason. */
+/** The search's reply (a JSON list, possibly inside other text) as awards to check. An entry without a company, a date or a web source is left out, with the reason. */
 export function readReply(reply: string, segment: Segment, channel: string, today: string): Found {
   const from = reply.indexOf("["), to = reply.lastIndexOf("]");
   let list: unknown;
   try { list = JSON.parse(reply.slice(from, to + 1)); } catch { list = null; }
-  if (from < 0 || !Array.isArray(list)) throw new Error("No JSON list was found in the reply: paste the whole answer, from [ to ]");
+  if (from < 0 || !Array.isArray(list)) throw new Error("No JSON list was found in the reply");
   const out: Found = { awards: [], left: [] };
   for (const r of list as Record<string, unknown>[]) {
     const contractor = str(r?.contractor, 120), link = webLink(r?.link), date = str(r?.award_date, 10);
@@ -92,22 +92,29 @@ export async function addFound(db: Db, found: Omit<Award, "id">[], channel: stri
 }
 
 /** The clients of the tenders that the Tender Dashboard's AI marked relevant in the last year, most tenders first: the prompts name them. */
-export async function followedClients(db: Db, today: string, most = 25): Promise<string[]> {
+export async function followedClients(db: Db, today: string, railways: boolean, most = 25): Promise<string[]> {
   if (!(await db.query("SELECT to_regclass('public.flow_tenders') IS NOT NULL AS ok")).rows[0].ok) return [];
   return (await db.query(`SELECT name FROM (SELECT coalesce(nullif(btrim(utility), ''), nullif(btrim(customer), '')) AS name, upper(btrim(ai_relevance)) IN ('Y', 'YES', 'TRUE') AS fit FROM flow_tenders WHERE gone_at IS NULL AND vr_date >= $1 AND ai_relevance IS DISTINCT FROM 'N') x
-    WHERE name IS NOT NULL GROUP BY 1 ORDER BY count(*) FILTER (WHERE fit) DESC, count(*) DESC, 1 LIMIT $2::int`, [`${Number(today.slice(0, 4)) - 1}${today.slice(4)}`, most])).rows.map((r) => r.name as string);
+    WHERE name IS NOT NULL AND (name ~* '(railway|metro|rites|ircon|rvnl|locomotive|coach)') = $3::boolean GROUP BY 1 ORDER BY count(*) FILTER (WHERE fit) DESC, count(*) DESC, 1 LIMIT $2::int`, [`${Number(today.slice(0, 4)) - 1}${today.slice(4)}`, most, railways])).rows.map((r) => r.name as string);
 }
 
 type Client = Pick<Anthropic, "messages">;
-/** Distribution EPC every day; the other segments take turns, one a day. */
-export const segmentsOf = (today: string): Segment[] => [SEGMENTS[0], SEGMENTS[1 + (Math.floor(Date.parse(`${today}T00:00:00Z`) / 86_400_000) % (SEGMENTS.length - 2))]]; // dealers' buy-leads are behind a sign-in: by hand only
+/** Dealers' buy-leads (IndiaMART, TradeIndia) are behind a sign-in: not searched. */
+const SEARCHED = SEGMENTS.slice(0, -1);
+/** Distribution EPC every day; the other segments two a day, so each comes up every third day. The first run takes them all. */
+export function segmentsOf(today: string, first = false): Segment[] {
+  if (first) return SEARCHED;
+  const rest = SEARCHED.slice(1), day = Math.floor(Date.parse(`${today}T00:00:00Z`) / 86_400_000), at = (day * 2) % rest.length;
+  return [SEARCHED[0], rest[at], rest[(at + 1) % rest.length]];
+}
 
 /** One segment searched by Claude's own web search. Only a link that the search really returned is kept. */
-export async function searchSegment(client: Client, segment: Segment, today: string, clients: string[]): Promise<Found> {
-  const messages: Anthropic.MessageParam[] = [{ role: "user", content: searchPrompt(segment, today, segment === SEGMENTS[0] ? 7 : 14, clients) }];
+export async function searchSegment(client: Client, segment: Segment, today: string, clients: string[], days = 10): Promise<Found> {
+  const until = Date.now() + 230_000; // the job has 300 s
+  const messages: Anthropic.MessageParam[] = [{ role: "user", content: searchPrompt(segment, today, days, clients) }];
   const seen = new Set<string>();
   for (let turn = 0; turn < 3; turn++) {
-    const msg = await client.messages.create({ model: "claude-haiku-5-5", max_tokens: 6000, thinking: { type: "disabled" }, tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 6 }], messages }, { timeout: 110_000, maxRetries: 0 });
+    const msg = await client.messages.create({ model: "claude-haiku-5-5", max_tokens: 6000, thinking: { type: "disabled" }, tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 6 }], messages }, { timeout: Math.max(1_000, until - Date.now()), maxRetries: 0 });
     for (const b of msg.content) if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) { const u = webLink(r.url); if (u) seen.add(u); }
     if (msg.stop_reason === "pause_turn") { messages.push({ role: "assistant", content: msg.content as Anthropic.ContentBlockParam[] }); continue; }
     const last = msg.content.map((b) => b.type).lastIndexOf("web_search_tool_result");
@@ -123,14 +130,15 @@ export async function awardStep(db: Db, client: Client, today: string): Promise<
   const claimed = (await db.query(`INSERT INTO sync_state (job, last_success_at, detail) VALUES ($1, now(), '{}'::jsonb) ON CONFLICT (job) DO UPDATE SET last_success_at = now()
     WHERE sync_state.last_success_at IS NULL OR sync_state.last_success_at < now() - interval '19 hours' RETURNING job`, [JOB])).rows;
   if (!claimed.length) return { ran: false };
-  const out = { added: 0, known: 0, left: 0, errors: [] as string[] }, segments = segmentsOf(today);
-  const clients = await followedClients(db, today).catch(() => [] as string[]);
-  const found = await Promise.allSettled(segments.map(async (s) => searchSegment(client, s, today, s.endsWith("EPC") ? clients : [])));
+  const out = { added: 0, known: 0, left: 0, errors: [] as string[] }, first = !(await db.query("SELECT 1 FROM audit_log WHERE table_name = $1 AND action = 'SEARCHED' LIMIT 1", [AWARDS_KEY])).rows.length, segments = segmentsOf(today, first);
+  const [utilities, railways] = [await followedClients(db, today, false).catch(() => [] as string[]), await followedClients(db, today, true).catch(() => [] as string[])];
+  const found = await Promise.allSettled(segments.map(async (s) => searchSegment(client, s, today, s.endsWith("EPC") ? utilities : s.startsWith("Railway") ? railways : [], first ? 60 : 10)));
   for (const [i, f] of found.entries()) {
     if (f.status === "rejected") { out.errors.push(`${segments[i]}: ${f.reason instanceof Error ? f.reason.message.slice(0, 300) : f.reason}`); continue; }
     const r = await addFound(db, f.value.awards, "Claude", "award-watch");
     out.added += r.added; out.known += r.known; out.left += f.value.left.length;
   }
+  if (first && !out.errors.length) await db.query("INSERT INTO audit_log (actor, action, table_name, pk, changes) VALUES ('award-watch', 'SEARCHED', $1, '-', $2::jsonb)", [AWARDS_KEY, JSON.stringify({ segments })]);
   await db.query(`UPDATE sync_state SET detail = $2::jsonb${out.errors.length === segments.length ? ", last_success_at = now() - interval '18 hours 45 minutes'" : ""} WHERE job = $1`, [JOB, JSON.stringify({ ...out, segments, at: new Date().toISOString() })]);
   return { ran: true, added: out.added, known: out.known, errors: out.errors };
 }
@@ -139,6 +147,5 @@ export async function lastSearch(db: Db): Promise<{ text: string; failed: boolea
   const d = (await db.query("SELECT detail FROM sync_state WHERE job = $1", [JOB])).rows[0]?.detail as { at?: string; added: number; known: number; left: number; errors: string[]; segments: string[] } | undefined;
   if (!d?.at) return null;
   const at = new Date(d.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
-  return { text: `Last daily search ${at} (${d.segments.join(", ")}): ${d.added} new, ${d.known} already here, ${d.left} left out${d.errors.length ? `. Failed: ${d.errors.join("; ")}` : ""}.`, failed: d.errors.length > 0 };
+  return { text: `Last automatic search ${at} (${d.segments.join(", ")}): ${d.added} new, ${d.known} already here, ${d.left} left out${d.errors.length ? `. Failed: ${d.errors.join("; ")}` : ""}.`, failed: d.errors.length > 0 };
 }
-export const checkSegment = (s: unknown): Segment => { if (!isSegment(s)) throw new Error("Choose a segment"); return s; };
