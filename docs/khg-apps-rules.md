@@ -176,8 +176,13 @@ tile of each RFQ / legend colour. Every value must equal the source; mismatches 
   Requirements', 'App – Misses Log', 'App – Closed Cards' and 'App – Expected Price'.
 - MD-only writes (lib/khg/links-manager.ts): his answer on a manager row (col "MD answer / status"), a prompt run or
   cancelled, a new requirement row, a card closed or reopened. The manager acts on them at its next run; nothing is sent.
-- "Run search on the server" (/api/khg/ai-search, MD only): a search prompt the app holds (a ChatGPT command or a
-  Manager Runs prompt row, always the server's own copy) runs on Claude with web search (KHG_SEARCH_MODEL, default
-  claude-sonnet-5-5, never Fable; key KHG_ANTHROPIC_API_KEY, else ANTHROPIC_API_KEY). The answer shows on the page and is
-  saved as a 'App – Manager Runs' row (run "Website AI search") for the manager to merge; no vendor tab is written and
-  nothing is sent to any vendor.
+- Automatic vendor search (MD, 17-Dec-26: "in the backend, not in the app; keywords map it; I get only the result"):
+  app/api/jobs/khg-search, Vercel Cron every hour 9:45 AM – 5:45 PM IST (vercel.json, UTC "15 4-12 * * *"). It searches
+  every open new requirement whose vendor list is under 10 vendors (prompt built in lib/khg/search-plan.ts) and every
+  open "Prompt for any AI" row the manager wrote; the vendor tabs come from the tabs a prompt names, else the item
+  master's keywords, and their companies go with the prompt so the answer skips them. At most KHG_SEARCH_MAX_PER_RUN
+  (default 2) per call; each item once; the call list Stop switch stops it. Claude with web search (KHG_SEARCH_MODEL,
+  default claude-sonnet-5-5, never Fable; key KHG_ANTHROPIC_API_KEY, else CLAUDE_API_KEY, else ANTHROPIC_API_KEY). Each
+  answer is saved as a 'App – Manager Runs' row (run "Website AI search") and the prompt row is marked run. The app shows
+  only "Vendor search results"; no prompt text or search button is on any page. No vendor tab is written by the job and
+  nothing is sent to any vendor: the manager checks the sources and merges.

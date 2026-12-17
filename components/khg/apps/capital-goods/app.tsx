@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeft, Bell, Compass, ExternalLink, Construction, MessageSquareText, Phone } from "lucide-react";
+import { ArrowLeft, Bell, Compass, ExternalLink, Construction, Phone } from "lucide-react";
 
 import { useState, type ReactNode } from "react";
 import { waitingOf } from "@/lib/khg/apps/purchase-manager";
@@ -9,10 +9,10 @@ import { Items } from "./items";
 import { Manager } from "./manager";
 import { SiteProvider, cssVar } from "./parts";
 import { Pending } from "./pending";
-import { Base, Compare, Gpt } from "./screens";
+import { Base, Compare } from "./screens";
 import { VendorDialog, Vendors, type VendorFilter } from "./vendors";
 
-type View = "home" | "vendors" | "compare" | "items" | "base" | "pending" | "gpt" | "manager";
+type View = "home" | "vendors" | "compare" | "items" | "base" | "pending" | "manager";
 const NAV: [View, string][] = [
   ["home", "Home"],
   ["vendors", "Vendors"],
@@ -24,7 +24,7 @@ const NAV: [View, string][] = [
 
 /**
  * The Capital goods purchase app: the screens (Home, Vendors, Purchase / Service Items, Vendors all, Pending,
- * Compare offers, ChatGPT commands, Purchase manager), the vendor sheet and the bottom nav. All state is the view; the
+ * Compare offers, Purchase manager), the vendor sheet and the bottom nav. All state is the view; the
  * controls that write call the server actions of actions-*.ts.
  */
 export function CapitalApp({ data, compareTable }: { data: CapData; compareTable: ReactNode }) {
@@ -81,11 +81,6 @@ export function CapitalApp({ data, compareTable }: { data: CapData; compareTable
         {view === "home" && (
           <section>
             <div className="tiles">
-              <button type="button" className="tile it" style={cssVar("--tc", "#10a37f")} onClick={() => show("gpt")}>
-                <span className="ic"><MessageSquareText aria-hidden size={18} /></span>
-                <span className="tl">Search prompts</span>
-                <span className="tm">Run on the server, or copy into any AI</span>
-              </button>
               <button type="button" className="tile it" style={cssVar("--tc", "#ff4f00")} onClick={() => show("manager")}>
                 <span className="ic"><Compass aria-hidden size={18} /></span>
                 <span className="tl">Purchase manager</span>
@@ -164,12 +159,6 @@ export function CapitalApp({ data, compareTable }: { data: CapData; compareTable
           </section>
         )}
 
-        {view === "gpt" && (
-          <section>
-            {back}
-            <Gpt runs={data.mgr.runs} />
-          </section>
-        )}
 
         {view === "manager" && (
           <section>

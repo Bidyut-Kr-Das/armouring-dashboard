@@ -1,5 +1,6 @@
-// Capital goods purchase – a vendor-search prompt run on the server (MD's word, 17-Dec-26): the same prompt the MD used to
-// paste into ChatGPT / Gemini goes to Claude with web search, and the answer comes back to the app page. Server only.
+// Capital goods purchase – a vendor-search prompt run on the server (MD's word, 17-Dec-26): the prompts the MD used to
+// paste into ChatGPT / Gemini run here by themselves (app/api/jobs/khg-search, lib/khg/search-plan.ts) on Claude with web
+// search; the app shows only the results. Server only.
 // Rules kept from the prompts: real companies only, never an invented phone / e-mail / name, a source link per row.
 // The answer is shown and saved as a 'App – Manager Runs' row for the manager to merge; nothing is written into a vendor
 // tab and nothing is sent to anyone from here.
@@ -7,7 +8,8 @@ import Anthropic from "@anthropic-ai/sdk";
 
 /** The model (never Fable: MD's standing rule). Override with KHG_SEARCH_MODEL. */
 export const SEARCH_MODEL = process.env.KHG_SEARCH_MODEL || "claude-sonnet-5-5";
-const key = () => process.env.KHG_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY || "";
+/** KHG_ANTHROPIC_API_KEY, else the key the AI costing / market search use (CLAUDE_API_KEY), else ANTHROPIC_API_KEY. */
+const key = () => process.env.KHG_ANTHROPIC_API_KEY || process.env.CLAUDE_API_KEY || process.env.ANTHROPIC_API_KEY || "";
 export const searchConfigured = () => !!key();
 
 const SYSTEM = `You run vendor-search prompts for the purchase team of Laser Power & Infra Ltd (power cable and conductor maker, West Bengal, India), on their website.
@@ -52,5 +54,3 @@ export async function runVendorSearch(prompt: string, known: Record<string, stri
   }
 }
 
-/** The vendor tabs a prompt names (by its exact tab names), so their companies can be passed as "already in the sheet". */
-export const tabsNamed = (prompt: string, tabs: readonly string[]) => tabs.filter((t) => prompt.includes(`"${t}"`) || prompt.includes(`'${t}'`) || prompt.includes(`tab ${t}`));

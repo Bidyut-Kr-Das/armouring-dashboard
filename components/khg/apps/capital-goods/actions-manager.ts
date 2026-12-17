@@ -1,15 +1,14 @@
 "use server";
 
-// Capital goods purchase – the server actions of the Purchase manager page: the MD's word on a manager row, a prompt run
-// or cancelled, a new requirement, a card closed or reopened. MD only (lib/khg/guard.ts `khgWrite`), input checked, a
+// Capital goods purchase – the server actions of the Purchase manager page: the MD's word on a manager row, a new
+// requirement, a card closed or reopened. MD only (lib/khg/guard.ts `khgWrite`), input checked, a
 // fresh read where the plan needs one, then the write-set of lib/khg/links-manager.ts – all of it or nothing. Nothing
 // here sends a mail or a WhatsApp: the manager acts on these cells at its next run (9:30 AM / 3 PM IST).
 import { z } from "zod";
-import { MGR_TABS, MH, runOf } from "@/lib/khg/apps/purchase-manager";
+import { MGR_TABS, MH } from "@/lib/khg/apps/purchase-manager";
 import { col } from "@/lib/khg/apps/capital-goods";
 import { khgWrite } from "@/lib/khg/guard";
-import { AIS } from "@/lib/khg/apps/purchase-manager";
-import { cardStatus, mdAnswer, newRequirement, promptCancel, promptRan } from "@/lib/khg/links-manager";
+import { cardStatus, mdAnswer, newRequirement } from "@/lib/khg/links-manager";
 import { records, tabOf } from "@/lib/khg/live";
 import { clearLive, liveTabs } from "@/lib/khg/live-read";
 import type { WriteResult } from "@/lib/khg/write";
@@ -35,32 +34,6 @@ export async function saveMdAnswer(raw: MdAnswerInput): Promise<WriteResult> {
   const p = answerIn.safeParse(raw);
   if (!p.success) return bad;
   return khgWrite({ actionId: p.data.actionId, mdOnly: true, ops: () => mdAnswer({ key: p.data.key, kind: p.data.kind, text: p.data.text, shown: p.data.shown, now: new Date() }) });
-}
-
-const ranIn = z.object({ actionId, key, ai: z.enum(AIS), shown: text(4000) });
-export type PromptRanInput = z.infer<typeof ranIn>;
-/** "Run done – <AI>" on a prompt for any AI. */
-export async function markPromptRan(raw: PromptRanInput): Promise<WriteResult> {
-  const p = ranIn.safeParse(raw);
-  if (!p.success) return bad;
-  return khgWrite({ actionId: p.data.actionId, mdOnly: true, ops: () => promptRan({ key: p.data.key, ai: p.data.ai, shown: p.data.shown, now: new Date() }) });
-}
-
-const cancelIn = z.object({ actionId, key, undo: z.boolean() });
-export type PromptCancelInput = z.infer<typeof cancelIn>;
-/** Cancel a prompt, or undo the cancel. */
-export async function setPromptCancel(raw: PromptCancelInput): Promise<WriteResult> {
-  const p = cancelIn.safeParse(raw);
-  if (!p.success) return bad;
-  return khgWrite({
-    actionId: p.data.actionId,
-    mdOnly: true,
-    ops: async () => {
-      const rows = await freshTab(MGR_TABS.runs);
-      if (typeof rows === "string") return rows;
-      return promptCancel({ key: p.data.key, undo: p.data.undo, runs: rows.map(runOf), now: new Date() });
-    },
-  });
 }
 
 const nrIn = z.object({ actionId, item: text(300), spec: text(4000), qty: text(200), site: text(300), by: text(200) });

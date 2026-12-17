@@ -81,9 +81,9 @@ const CELL = 45_000;
  * A prompt run on the website: its answer as a new 'App – Manager Runs' row (for the manager to merge into the vendor
  * sheet), and – for a manager prompt – that prompt row marked as run, so it moves to Done.
  */
-export function resultRow(o: { title: string; text: string; model: string; searches: number; prompt: { key: RunKey; shown: string } | null; now: Date }): WriteOp[] {
+export function resultRow(o: { title: string; text: string; model: string; searches: number; prompt: { key: RunKey; shown: string } | null; tabs?: readonly string[]; now: Date }): WriteOp[] {
   const t = istStamp(o.now), h = MH.runs, step = resultStep(o.title);
-  const text = o.text.length > CELL ? o.text.slice(0, CELL) + "\n… (cut: the full answer was longer than one sheet cell)" : o.text;
+  const text = (o.tabs?.length ? `Vendor tabs: ${o.tabs.join(", ")}\n\n` : "") + (o.text.length > CELL ? o.text.slice(0, CELL) + "\n… (cut: the full answer was longer than one sheet cell)" : o.text);
   const ops: WriteOp[] = [
     {
       kind: "append",
@@ -91,10 +91,10 @@ export function resultRow(o: { title: string; text: string; model: string; searc
       tab: MGR_TABS.runs,
       key: { header: h.at, value: t },
       and: { [h.run]: RESULT_RUN, [h.step]: step },
-      row: { [h.at]: t, [h.run]: RESULT_RUN, [h.step]: step, [h.checked]: `Prompt run on the website (${o.model}, ${o.searches} web searches)`, [h.result]: "Answer below – manager to check the sources and merge new vendors into the vendor sheet", [h.action]: text, [h.needs]: "No", [h.md]: "Website ran it (MD) – manager to merge" },
+      row: { [h.at]: t, [h.run]: RESULT_RUN, [h.step]: step, [h.checked]: `Auto search on the website (${o.model}, ${o.searches} web searches)`, [h.result]: "Answer below – manager to check the sources and merge new vendors into the vendor sheet", [h.action]: text, [h.needs]: "No", [h.md]: "Website auto search – manager to merge" },
     },
   ];
   if (o.prompt)
-    ops.push({ kind: "set", ...runTarget(o.prompt.key), set: { [h.md]: `MD ran it in the website (Claude web search) · ${t} (app) – manager to check the result row` }, expect: { [h.md]: o.prompt.shown } });
+    ops.push({ kind: "set", ...runTarget(o.prompt.key), set: { [h.md]: `MD ran it in the website (auto search, MD's standing order 17-Dec) · ${t} – manager to check the result row` }, expect: { [h.md]: o.prompt.shown } });
   return ops;
 }

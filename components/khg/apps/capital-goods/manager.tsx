@@ -1,21 +1,22 @@
 "use client";
 
 // Capital goods purchase – the Purchase manager page (claude.ai app, version of 17-Dec-26): what the daily manager did
-// (n8n for fixed checks, Claude for judgment, 9:30 AM and 3 PM IST), what waits for the MD's Yes, the prompts for any AI,
+// (n8n for fixed checks, Claude for judgment, 9:30 AM and 3 PM IST), what waits for the MD's Yes, the results of the
+// automatic vendor search (its prompts stay in the backend: lib/khg/search-plan.ts, app/api/jobs/khg-search),
 // new vendors, a new requirement, the questions answered and every run. Shows the sheet's rows; the MD's buttons write
 // one cell or row each (actions-manager.ts) and send nothing.
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { AlertTriangle, Bot, CheckCircle2, ClipboardCopy, Compass, FilePlus2, Hand, MessageSquareReply, UserPlus } from "lucide-react";
-import { SITES } from "@/lib/khg/apps/capital-goods";
-import { AIS, MATCH, byOf, resultsFor, doneLine, missedOf, needsMd, plain, promptsOf, runsOf, waitingOf, type MgrData, type Match, type Prompt, type Run } from "@/lib/khg/apps/purchase-manager";
+import { AlertTriangle, CheckCircle2, Globe, ClipboardCopy, Compass, FilePlus2, Hand, MessageSquareReply, UserPlus } from "lucide-react";
+import { SITES, VENDOR_TABS } from "@/lib/khg/apps/capital-goods";
+import { MATCH, RESULT_RUN, byOf, isPrompt, missedOf, needsMd, plain, runsOf, waitingOf, type MgrData, type Match, type Run } from "@/lib/khg/apps/purchase-manager";
+import { searchQueue } from "@/lib/khg/search-plan";
 import type { WriteResult } from "@/lib/khg/write";
 import { offTitle, useKhgPerms } from "../perms";
-import { markPromptRan, saveMdAnswer, saveNewRequirement, setPromptCancel } from "./actions-manager";
+import { saveMdAnswer, saveNewRequirement } from "./actions-manager";
 import { cssVar } from "./parts";
-import { ServerSearch } from "./server-search";
 
-type Sec = "wait" | "miss" | "prompts" | "newv" | "nr" | "ans" | "runs";
+type Sec = "wait" | "miss" | "results" | "newv" | "nr" | "ans" | "runs";
 
 /** The 14 daily steps (the source's list). */
 const STEPS = [
@@ -147,109 +148,43 @@ function RunCard({ r }: { r: Run }) {
   );
 }
 
-/** A prompt for any AI: Copy, "Run done – <AI>", Cancel / Undo cancel. */
-function PromptRow({ p, runs }: { p: Prompt; runs: readonly Run[] }) {
-  const perms = useKhgPerms();
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [ask, setAsk] = useState(false);
-  const [busy, setBusy] = useState(false);
+/** One answer of the automatic search: what it was for, when, and the table (Copy for the sheet). */
+function ResultCard({ r, open }: { r: Run; open: boolean }) {
   const [msg, setMsg] = useState("");
-  const c = p.state === 2 ? "#94a3b8" : p.verdict ? { g: "#1f8a4c", o: "#e8870e", r: "#b3261e" }[p.verdict.k] : "#7c3aed";
-  const short = p.state === 2 ? (/^Old/i.test(p.md) ? "Old" : "Cancelled") : p.state === 1 ? (p.next && p.verdict?.k !== "g" ? `Next: ${p.next.length > 40 ? p.next.slice(0, 40) + "…" : p.next}` : "Done") : p.trialIn ? `Trial: ${p.trialIn}` : "Open";
-  const run = async (fn: (actionId: string) => Promise<WriteResult>) => {
-    setBusy(true);
-    setMsg("Saving…");
-    const res = await act(fn);
-    setBusy(false);
-    if (!res.ok) return setMsg(res.message);
-    setMsg("");
-    setAsk(false);
-    router.refresh();
-  };
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(p.action);
-      setMsg("Copied – now paste it in the AI");
-    } catch {
-      setMsg("Could not copy on this device – open “See the prompt” and copy it by hand.");
-    }
-  };
+  const title = r.step.replace(/^Result – /, "").replace(/^Requirement – /, "New requirement: ");
+  const tabs = (r.action.match(/^Vendor tabs: (.+)$/m) || [])[1];
+  const text = r.action.replace(/^Vendor tabs: .+\n\n/, "");
+  const found = (text.match(/Found:[^\n]*|(?:New|Checked):[^\n]*$/m) || [])[0];
   return (
-    <div className="pdef" style={{ borderLeft: `5px solid ${c}`, margin: "8px 0", opacity: p.state === 2 ? 0.75 : 1 }}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} style={{ all: "unset", cursor: "pointer", display: "block", width: "100%" }}>
-        <b>{p.title}</b>{" "}
-        <span className="chip" style={{ marginLeft: 6 }}>
-          {short}
-        </span>
-        {p.counts && (
-          <span className="m" style={{ marginLeft: 6 }}>
-            {p.counts[0]} new vendors · {p.counts[1]} with email
-          </span>
-        )}
-      </button>
-      {open && (
-        <div style={{ marginTop: 8 }}>
-          {doneLine(p) && <p style={{ fontWeight: 700, color: "#14532d", background: "#dcfce7", borderRadius: 8, padding: "6px 8px", margin: "0 0 4px" }}>{doneLine(p)}</p>}
-          {p.trialIn && <p style={{ fontWeight: 700, color: "#6d28d9", background: "#f3e8ff", borderRadius: 8, padding: "6px 8px", margin: "0 0 4px" }}>Trial: run in {p.trialIn} – we will compare its result with ChatGPT / Gemini</p>}
-          {p.verdict && <p className="m" style={{ fontWeight: 700, color: c, margin: "4px 0" }}>{p.verdict.t}</p>}
-          <p className="m">
-            {plain(p.checked)}
-            {p.checked ? " · " : ""}
-            {p.at.split(" ")[0]}
-          </p>
-          <p style={{ fontSize: 13 }}>
-            <b>Best run in:</b> {p.best}
-          </p>
-          <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-            <button className="btn" type="button" onClick={copy}>
-              <ClipboardCopy aria-hidden size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-              Copy prompt
-            </button>
-          </div>
-          {p.state !== 2 && <ServerSearch ask={{ key: keyOf(p) }} results={resultsFor(runs, p.title)} />}
-          <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-            <span className="m" style={{ alignSelf: "center" }}>
-              Already run it?
-            </span>
-            {AIS.map((ai) => (
-              <button key={ai} className="btn g" type="button" disabled={!perms.md || busy} title={offTitle(perms, true)} onClick={() => run((actionId) => markPromptRan({ actionId, key: keyOf(p), ai, shown: p.md }))}>
-                Run done – {ai}
-              </button>
-            ))}
-            {p.state === 2 ? (
-              <button className="btn g" type="button" disabled={!perms.md || busy} title={offTitle(perms, true)} onClick={() => run((actionId) => setPromptCancel({ actionId, key: keyOf(p), undo: true }))}>
-                Undo cancel
-              </button>
-            ) : ask ? (
-              <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                <b style={{ color: "#b3261e" }}>Confirm cancel?</b>
-                <button className="btn" type="button" style={{ background: "#b3261e" }} disabled={!perms.md || busy} onClick={() => run((actionId) => setPromptCancel({ actionId, key: keyOf(p), undo: false }))}>
-                  Yes
-                </button>
-                <button className="btn g" type="button" onClick={() => setAsk(false)}>
-                  No
-                </button>
-              </span>
-            ) : (
-              <button className="btn g" type="button" disabled={!perms.md} title={offTitle(perms, true)} style={{ color: "#b3261e", border: "2px solid #b3261e", fontWeight: 700 }} onClick={() => setAsk(true)}>
-                Cancel prompt
-              </button>
-            )}
-          </div>
-          {p.state === 2 && <p className="m" style={{ color: "#64748b", fontWeight: 600 }}>Cancelled – the manager will not offer it again. Tap Undo cancel to bring it back.</p>}
-          {msg && (
-            <p className="m" role="status">
-              {msg}
-            </p>
-          )}
-          <details open style={{ fontSize: 13, marginTop: 4 }}>
-            <summary>See the prompt</summary>
-            <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit" }}>{p.action}</pre>
-          </details>
-        </div>
-      )}
-    </div>
+    <details className="pdef" style={{ margin: "8px 0", borderLeft: "5px solid #1f8a4c" }} open={open}>
+      <summary>
+        <b>{title}</b> <span className="m">{r.at}</span>
+        {found && <span className="m"> · {found}</span>}
+      </summary>
+      <p className="m" style={{ margin: "6px 0" }}>
+        {plain(r.checked)}
+        {tabs ? ` · vendor tabs: ${tabs}` : ""} · the manager checks the sources and adds the new vendors to the vendor sheet.
+      </p>
+      <div className="row" style={{ gap: 8, alignItems: "center" }}>
+        <button
+          className="btn g"
+          type="button"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(text);
+              setMsg("Copied");
+            } catch {
+              setMsg("Select the text below and copy it");
+            }
+          }}
+        >
+          <ClipboardCopy aria-hidden size={14} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+          Copy result
+        </button>
+        {msg && <span className="m">{msg}</span>}
+      </div>
+      <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 13, maxHeight: 460, overflow: "auto", margin: "6px 0 0", userSelect: "text", WebkitUserSelect: "text" }}>{text}</pre>
+    </details>
   );
 }
 
@@ -259,7 +194,7 @@ function NewReqForm({ have }: { have: readonly string[] }) {
   const router = useRouter();
   const [f, setF] = useState({ item: "", spec: "", qty: "", sel: "", site2: "", by: "" });
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<[string, boolean]>(["It gets its own card on Home. The manager checks the vendor list first, then gives you an enquiry draft or a vendor-search prompt. Nothing is sent without your word.", false]);
+  const [msg, setMsg] = useState<[string, boolean]>(["It gets its own card on Home. If the vendor list is thin, the website searches for vendors by itself and the result shows under Vendor search results. Nothing is sent without your word.", false]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const save = async () => {
     const site = f.sel === "Other" ? f.site2.trim() : f.sel && f.site2.trim() ? `${f.sel} – ${f.site2.trim()}` : f.sel;
@@ -321,22 +256,19 @@ export function Manager({ mgr }: { mgr: MgrData }) {
   const [asel, setAsel] = useState<Match | "">("");
   const waiting = waitingOf(mgr.runs);
   const missed = missedOf(mgr.runs);
-  const prompts = promptsOf(mgr.runs);
-  const runs = runsOf(mgr.runs);
+  const results = mgr.runs.filter((r) => r.run === RESULT_RUN).reverse();
+  const queued = searchQueue(mgr, VENDOR_TABS).length;
+  // prompt texts and search answers stay out of the runs list (the answers are under Search results)
+  const runs = runsOf(mgr.runs.filter((r) => !isPrompt(r) && r.run !== RESULT_RUN));
   const last = runs[0];
   const S: [Sec, ReactNode, string, number | null, string][] = [
     ["wait", <Hand key="i" aria-hidden size={18} />, "Waiting for your Yes", waiting.length, "#ff4f00"],
     ["miss", <AlertTriangle key="i" aria-hidden size={18} />, "Missed + misses log", missed.length, "#b3261e"],
-    ["prompts", <Bot key="i" aria-hidden size={18} />, "Prompts for AI", prompts.filter((p) => !p.state).length, "#7c3aed"],
+    ["results", <Globe key="i" aria-hidden size={18} />, "Vendor search results", results.length, "#7c3aed"],
     ["newv", <UserPlus key="i" aria-hidden size={18} />, "New vendors added", mgr.newVendors.reduce((a, d) => a + d.tabs.reduce((b, t) => b + t.rows.length, 0), 0), "#1f8a4c"],
     ["nr", <FilePlus2 key="i" aria-hidden size={18} />, "New requirement", null, "#0e7490"],
     ["ans", <MessageSquareReply key="i" aria-hidden size={18} />, "Questions answered", mgr.ours.length, "#64748b"],
     ["runs", <Compass key="i" aria-hidden size={18} />, "What the manager did (runs)", runs.length, "#455a64"],
-  ];
-  const groups: [string, Prompt[]][] = [
-    ["Open", prompts.filter((p) => p.state === 0)],
-    ["Done", prompts.filter((p) => p.state === 1)],
-    ["Cancelled / Old", prompts.filter((p) => p.state === 2)],
   ];
   const ansOrder: Record<Match, number> = { red: 0, orange: 1, new: 2, green: 3 };
   const ours = [...mgr.ours].reverse().sort((a, b) => ansOrder[a.match] - ansOrder[b.match]);
@@ -443,26 +375,14 @@ export function Manager({ mgr }: { mgr: MgrData }) {
         </>
       )}
 
-      {sel === "prompts" &&
-        (prompts.length ? (
-          <div className="pdef" style={{ borderLeft: "5px solid #7c3aed" }}>
-            <b>Prompts for AI ({prompts.length})</b> <span className="m">run it on the server here, or tap Copy and paste into ChatGPT, Gemini, DeepSeek, Perplexity or Manus. Each one fills the same vendor sheet and signs its rows.</span>
-            {groups.map(([l, L]) =>
-              L.length ? (
-                <details key={l} className="psec" open={l === "Open"}>
-                  <summary>
-                    {l} ({L.length})
-                  </summary>
-                  {L.map((p) => (
-                    <PromptRow key={p.at + p.run + p.step} p={p} runs={mgr.runs} />
-                  ))}
-                </details>
-              ) : null,
-            )}
-          </div>
-        ) : (
-          <p className="empty">No prompts yet. The manager writes one when the vendor sheet has gaps.</p>
-        ))}
+      {sel === "results" && (
+        <div>
+          <p className="m" style={{ margin: "0 0 8px" }}>
+            The vendor searches run by themselves every hour from 9:45 AM to 5:45 PM: for each new requirement with a thin vendor list and each gap the manager finds, keywords pick the vendor tabs and the search runs on the web. Only the results come here. {queued ? `${queued} search${queued > 1 ? "es" : ""} waiting for the next run.` : "Nothing waiting."}
+          </p>
+          {results.length ? <More items={results} render={(r, i) => <ResultCard key={r.at + r.step} r={r} open={i === 0} />} /> : <p className="empty">No results yet. The first search runs at the next hour.</p>}
+        </div>
+      )}
 
       {sel === "newv" &&
         (mgr.newVendors.length ? (

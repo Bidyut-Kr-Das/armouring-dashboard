@@ -1,9 +1,7 @@
 "use client";
-import { resultsFor, type Run } from "@/lib/khg/apps/purchase-manager";
-import { ServerSearch } from "./server-search";
 
 import { useState, type ReactNode } from "react";
-import { BASE, GPTS, RFQ, compare, norm, rfqSent, type BaseRow, type Vendor } from "@/lib/khg/apps/capital-goods";
+import { BASE, RFQ, compare, norm, rfqSent, type BaseRow, type Vendor } from "@/lib/khg/apps/capital-goods";
 
 /** Vendors all: every company found in the vendor search, by sheet tab, with the RFQs that went to it. */
 export function Base({ base, vendors }: { base: Record<string, BaseRow[] | null>; vendors: Vendor[] }) {
@@ -95,48 +93,6 @@ export function Compare({ vendors, crfq, setCrfq, table }: { vendors: Vendor[]; 
         {compare(vendors, crfq).note}
       </p>
       <div className="scroll">{table}</div>
-    </>
-  );
-}
-
-/** ChatGPT commands: each command with its Copy button (copies on this device only). */
-export function Gpt({ runs }: { runs: readonly Run[] }) {
-  const [done, setDone] = useState<Record<number, string>>({});
-  const copy = async (i: number, pre: HTMLElement | null) => {
-    try {
-      await navigator.clipboard.writeText(GPTS[i].x);
-      setDone((d) => ({ ...d, [i]: "Copied – now paste in ChatGPT" }));
-    } catch {
-      if (pre) {
-        const r = document.createRange();
-        r.selectNodeContents(pre);
-        const s = window.getSelection();
-        s?.removeAllRanges();
-        s?.addRange(r);
-      }
-      setDone((d) => ({ ...d, [i]: "Selected – press Copy" }));
-    }
-  };
-  return (
-    <>
-      <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>ChatGPT commands</h2>
-      <p className="sub" style={{ marginBottom: 12 }}>
-        Run a command on the server here (Claude searches the web; the answer shows below it and is saved for the manager), or tap Copy and paste it into ChatGPT.
-      </p>
-      <div>
-        {GPTS.map((g, i) => (
-          <div key={i} className="pi" style={{ "--ic": "#10a37f" } as React.CSSProperties}>
-            <p className="t" style={{ fontSize: 16 }}>
-              {g.t}
-            </p>
-            <button className="btn" type="button" style={{ margin: "6px 0" }} onClick={(e) => copy(i, e.currentTarget.parentElement?.querySelector("pre") ?? null)}>
-              {done[i] ?? "Copy command"}
-            </button>
-            <ServerSearch ask={{ gpt: i }} results={resultsFor(runs, g.t)} />
-            <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 13, maxHeight: 260, overflow: "auto", background: "var(--ground)", borderRadius: 8, padding: 8, userSelect: "text", WebkitUserSelect: "text" }}>{g.x}</pre>
-          </div>
-        ))}
-      </div>
     </>
   );
 }

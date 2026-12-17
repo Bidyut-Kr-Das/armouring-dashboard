@@ -111,3 +111,29 @@ describe("purchase manager writes", () => {
     expect(ops[0]).toMatchObject({ and: { Run: RESULT_RUN, Step: "Result – Contacts" } });
   });
 });
+
+describe("automatic vendor search (backend)", async () => {
+  const { mapTabs, nrPrompt, searchQueue, NR_MIN } = await import("@/lib/khg/search-plan");
+  const { emptyData } = await import("@/lib/khg/apps/capital-goods");
+  const TABS = ["Geared Motors", "EOT Cranes", "Cable Machinery", "HV Test Lab Vendors"];
+  it("maps a text to vendor tabs: named tabs first, else keywords of the item master", () => {
+    expect(mapTabs('read tab "EOT Cranes" first', TABS)).toEqual(["EOT Cranes"]);
+    expect(mapTabs("15 HP helical geared motor, foot mounted", TABS)).toContain("Geared Motors");
+  });
+  it("queues thin new requirements and open manager prompts; skips answered, closed, enough vendors", () => {
+    const mgr = { ...emptyData("").mgr };
+    mgr.nr = [
+      { at: "", item: "Drum lifter", spec: "20 T", qty: "1", site: "Kharagpur", by: "", status: "New", note: "", saved: "", tab: "" },
+      { at: "", item: "HV lab", spec: "", qty: "", site: "", by: "", status: "Search in progress", note: "", saved: "", tab: "HV Test Lab Vendors" },
+      { at: "", item: "Old one", spec: "", qty: "", site: "", by: "", status: "Search done – no enquiry yet", note: "", saved: "", tab: "" },
+    ];
+    mgr.nrCounts = { "HV Test Lab Vendors": NR_MIN };
+    mgr.runs = [row("16-Dec-2026 9:30", "Run 1", "\u{1F916} Prompt for any AI – Crane makers", "", "", 'Search tab "EOT Cranes" ' + LONG, "No", "", "")];
+    const q = searchQueue(mgr, TABS);
+    expect(q.map((x) => x.title)).toEqual(["Requirement – Drum lifter", "Crane makers"]);
+    expect(q[1].tabs).toEqual(["EOT Cranes"]);
+    mgr.runs.push(row("17-Dec-2026 10:15", RESULT_RUN, resultStep("Crane makers"), "", "", "x", "No", "", ""));
+    expect(searchQueue(mgr, TABS).map((x) => x.title)).toEqual(["Requirement – Drum lifter"]);
+    expect(nrPrompt(mgr.nr[0])).toContain("NEW REQUIREMENT: Drum lifter");
+  });
+});
