@@ -27,20 +27,24 @@ const diWaits = (toIssue: string, diLessInvoice: string, of: string) => waits(`(
 const steps = (list: [string, string][]) => `array_remove(ARRAY[${list.map(([word, test]) => `CASE WHEN ${test} THEN '${word}' END`).join(", ")}]::text[], NULL)`;
 export const STEPS = { mc: "MC to issue", make: "To produce", offer: "To offer for inspection", inspect: "Inspection pending", di: "DI to issue", dispatch: "To dispatch", done: "Completed", closed: "Closed", cancelled: "Cancelled", old: "Not in the latest report" } as const;
 
-const SC_WORDS = ["contractNumber", "quotationNumber", "customerName", "partyOrderNo", "itemCode", "itemName", "priceBasis", "closedFlag", "itemScheduleName", "ourStaffName", "accountClass", "pvTerms"];
+/** Columns the earlier copy ("SalesContract") does not have. */
+const SC_ONLY = ["pvTerms", "pvDays", "customerCode", "brokerName", "costProject", "packingSpecs"];
+const SC_WORDS = ["contractNumber", "quotationNumber", "customerName", "partyOrderNo", "itemCode", "itemName", "priceBasis", "closedFlag", "itemScheduleName", "ourStaffName", "accountClass", ...SC_ONLY];
 const SC_NUMS = ["contractQty", "netContractQty", "rate", "mfgClrnQty", "balanceContractQty", "pendingOfferAgainstMC", "pendingDIAgainstInspection", "pendingDIAgainstContract", "balanceDispatchQty", "cancelledQty", "invoiceQty"];
 const SC_DAYS = ["contractDate", "partyOrderDate", "deliveryDate"];
 const SC = tab("SC REPORT", { contractNumber: "Contract Number", quotationNumber: "Quotation Number", contractDate: "Contract Date", customerName: "Customer Name", partyOrderNo: "Party Order No",
   partyOrderDate: "Party Order Date", itemCode: "Item Code", itemName: "Item Name", priceBasis: "Price Basis", deliveryDate: "Order Valid Upto", contractQty: "Contract Qty", netContractQty: "Net Contract Qty",
   rate: "Rate", mfgClrnQty: "Mfg Clrn Qty", balanceContractQty: "Balance Contract Qty", pendingOfferAgainstMC: "Pending Offer Against MC", pendingDIAgainstInspection: "Pending DI Against Inspection",
   pendingDIAgainstContract: "Pending DI Against Contract", balanceDispatchQty: "Balance Dispatch Qty(Contract)", cancelledQty: "Cancelled Qty", invoiceQty: "Invoice Qty", closedFlag: "Closed Flag",
-  itemScheduleName: "Item Schedule Name", ourStaffName: "Our Staff Name", accountClass: "Account Class", basicValue: "Basic Value", pvTerms: "PV Terms" });
+  itemScheduleName: "Item Schedule Name", ourStaffName: "Our Staff Name", accountClass: "Account Class", basicValue: "Basic Value", pvTerms: "PV Terms",
+  pvDays: "PV Days", customerCode: "Customer Code", brokerName: "Broker Name", costProject: "Cost/Project", packingSpecs: "Packing Specks" });
 
-const MC_NUMS = ["mcQty", "prodOrderQty", "producedQty", "offerQty", "inspQty", "balanceInsp", "diQty", "balanceDi", "invoiceQty", "balanceDispatch", "stock", "tolerance"];
+const MC_NUMS = ["mcQty", "prodOrderQty", "producedQty", "offerQty", "inspQty", "balanceInsp", "diQty", "balanceDi", "invoiceQty", "balanceDispatch", "stock", "tolerance", "asOnStock", "contractQty", "rate"];
 const MC = tab("MC REPORT", { mcNo: "Manufacturing Clearance No", mcDate: "Manufacturing Clearance Date", contractNo: "Contract No", customerName: "Customer Name", partyRefNo: "Party Ref No", prodOrders: "Production Order No",
   itemCode: "Item Code", itemName: "Item Name", itemSchedule: "Item schedule", project: "Project", offerNos: "OFFER NUMBER", offerDates: "OFFER DATE", proposedDates: "INSPECTION PROPOSED Date", diNos: "DI NO", diDates: "DI DATE",
   mcQty: "Manufacturing clearance Qty", prodOrderQty: "Production Orde Qty", producedQty: "Production Qty", offerQty: "Offer Qty", inspQty: "Insp Qty", balanceInsp: "Balance Insp Against Offer", diQty: "DI Qty",
-  balanceDi: "Balance DI Qty", invoiceQty: "Invoice Qty", balanceDispatch: "Balance Dispatch Qty(Against MC)", stock: "Balance Stock(Against MC)", tolerance: "Tolerance Qty" });
+  balanceDi: "Balance DI Qty", invoiceQty: "Invoice Qty", balanceDispatch: "Balance Dispatch Qty(Against MC)", stock: "Balance Stock(Against MC)", tolerance: "Tolerance Qty",
+  asOnStock: "AS On Stock", contractQty: "contract Qty", rate: "Rate", orderPlan: "Order Plan", packingLength: "Packing Length", outerColour: "Outter Color", packingTolerance: "Packing Tolerance" });
 
 const IC_NUMS = ["offerQty", "cancelQty", "balanceOffer", "rejectQty", "inspQty", "diQty", "diCancelled", "balanceDi", "packedQty", "invoiceQty", "diBalance"];
 const IC = tab("IC REPORT", { offerNo: "Insp Offer No", offerDate: "Insp Offer Date", customerName: "Customer Name", itemCode: "Item Code", itemName: "Item Name", contractNo: "Contract No", partyPoNo: "Party Po No", partyPoDate: "Party PO Date",
@@ -59,7 +63,7 @@ export const CONTRACT_TABLES = {
     source: () => Prisma.sql`(
       WITH sc AS MATERIALIZED (SELECT 'S' || "rowNo" AS id, ${words(SC_WORDS)}, ${days(SC_DAYS)}, ${nums([...SC_NUMS, "basicValue"])}, false AS old FROM ${SC} s),
       al AS (SELECT * FROM sc UNION ALL
-             SELECT id, ${words(SC_WORDS.filter((k) => k !== "pvTerms"))}, NULL AS "pvTerms", ${days(SC_DAYS)}, ${nums([...SC_NUMS, "basicValue"])}, true FROM "SalesContract" o
+             SELECT id, ${words(SC_WORDS.filter((k) => !SC_ONLY.includes(k)))}, ${Prisma.raw(SC_ONLY.map((k) => `NULL AS "${k}"`).join(", "))}, ${days(SC_DAYS)}, ${nums([...SC_NUMS, "basicValue"])}, true FROM "SalesContract" o
               WHERE NOT EXISTS (SELECT 1 FROM sc WHERE sc."contractNumber" = o."contractNumber" AND sc."itemCode" = o."itemCode")),
       mc AS (SELECT "contractNo", "itemCode", string_agg("mcNo", ', ' ORDER BY "mcNo") AS "mcNos", string_agg(nullif("prodOrders", '0'), ', ' ORDER BY "mcNo") AS "prodOrders", sum(${textNum("producedQty")}) AS "producedQty" FROM ${MC} m GROUP BY 1, 2),
       ic AS (SELECT "contractNo", "itemCode", count(DISTINCT "offerNo")::int AS "offers", max(${textDay("offerDate")}) AS "lastOffer", max(${textDay("inspDate")}) AS "lastInspection", sum(${textNum("rejectQty")}) AS "rejectedQty" FROM ${IC} i GROUP BY 1, 2),
@@ -83,7 +87,8 @@ export const CONTRACT_TABLES = {
       num("pendingDIAgainstContract", "Pending DI against contract"), num("balanceDispatchQty", "Balance Dispatch Qty"), text("percentBalContractQty", "% balance to dispatch"),
       text("mcNos", "MC No.", { wrap: true, width: 220 }), text("prodOrders", "Production orders", { wrap: true, width: 220 }), { key: "offers", label: "Inspection offers", kind: "number", format: "int" }, dayCol("lastOffer", "Last offer date"), dayCol("lastInspection", "Last inspection date"), num("rejectedQty", "Rejected Qty"),
       text("quotationNumber", "Quotation Number", { copy: true }), text("partyOrderNo", "Party Order No"), dayCol("partyOrderDate", "Party Order Date"), dayCol("deliveryDate", "Order valid up to"), text("itemCode", "Item Code", { copy: true }),
-      text("priceBasis", "Price Basis"), text("pvTerms", "PV Terms"), num("rate", "Rate"), num("basicValue", "Basic Value (Cr.)"), text("closedFlag", "Closed Flag"), text("itemScheduleName", "Item Schedule Name"), text("ourStaffName", "Our Staff Name"), text("accountClass", "Account Class"),
+      text("priceBasis", "Price Basis"), text("pvTerms", "PV Terms"), text("pvDays", "PV Days"), num("rate", "Rate"), num("basicValue", "Basic Value (Cr.)"), text("closedFlag", "Closed Flag"), text("itemScheduleName", "Item Schedule Name"), text("ourStaffName", "Our Staff Name"), text("accountClass", "Account Class"),
+      text("customerCode", "Customer Code"), text("brokerName", "Broker Name"), text("costProject", "Cost/Project"), text("packingSpecs", "Packing Specs"),
     ],
     defaultOrder: Prisma.sql`"contractDate" DESC NULLS LAST`,
     defaultSort: { key: "contractDate", dir: "desc" },
@@ -97,7 +102,7 @@ export const CONTRACT_TABLES = {
     name: "tq-mc-report",
     title: "Manufacturing clearance",
     source: () => Prisma.sql`(
-      WITH m AS (SELECT "rowNo", ${words(["mcNo", "contractNo", "customerName", "partyRefNo", "prodOrders", "itemCode", "itemName", "itemSchedule", "project", "offerNos", "offerDates", "proposedDates", "diNos", "diDates"])}, ${days(["mcDate"])}, ${nums(MC_NUMS)} FROM ${MC} r),
+      WITH m AS (SELECT "rowNo", ${words(["mcNo", "contractNo", "customerName", "partyRefNo", "prodOrders", "itemCode", "itemName", "itemSchedule", "project", "offerNos", "offerDates", "proposedDates", "diNos", "diDates", "orderPlan", "packingLength", "outerColour", "packingTolerance"])}, ${days(["mcDate"])}, ${nums(MC_NUMS)} FROM ${MC} r),
       p AS (SELECT m.*, ${Prisma.raw(steps([[STEPS.make, waits('"mcQty" - coalesce("producedQty", 0)', '"mcQty"')], [STEPS.offer, waits('"mcQty" - coalesce("offerQty", 0)', '"mcQty"')], [STEPS.inspect, waits('"balanceInsp"', '"mcQty"')],
         [STEPS.di, diWaits('"balanceDi"', '"diQty" - coalesce("invoiceQty", 0)', '"mcQty"')], [STEPS.dispatch, waits('"diQty" - coalesce("invoiceQty", 0)', '"mcQty"')]]))} AS pending FROM m)
       SELECT p.*, CASE WHEN pending = '{}' THEN ARRAY['${Prisma.raw(STEPS.done)}'] ELSE pending END AS "waitingArr", array_to_string(CASE WHEN pending = '{}' THEN ARRAY['${Prisma.raw(STEPS.done)}'] ELSE pending END, ', ') AS "waiting" FROM p) t`,
@@ -106,9 +111,10 @@ export const CONTRACT_TABLES = {
       text("mcNo", "MC No.", { copy: true }), dayCol("mcDate", "MC date"), text("contractNo", "Contract No", { copy: true }), text("customerName", "Customer Name", { copy: true }), text("itemName", "Item Name", { wrap: true, width: 280 }),
       text("waiting", "Waiting at", { array: true, wrap: true, width: 220, tones: TONES }),
       num("mcQty", "MC Qty"), num("prodOrderQty", "Production order Qty"), num("producedQty", "Produced Qty"), num("offerQty", "Offered Qty"), num("inspQty", "Inspected Qty"), num("balanceInsp", "To inspect"), num("diQty", "DI Qty"), num("balanceDi", "DI to issue"),
-      num("invoiceQty", "Invoice Qty"), num("balanceDispatch", "Balance Dispatch Qty"), num("stock", "Balance stock of this MC"), num("tolerance", "Tolerance Qty"),
+      num("invoiceQty", "Invoice Qty"), num("balanceDispatch", "Balance Dispatch Qty"), num("stock", "Balance stock of this MC"), num("asOnStock", "As on stock"), num("tolerance", "Tolerance Qty"), num("contractQty", "Contract Qty"), num("rate", "Rate"),
       text("prodOrders", "Production orders", { wrap: true, width: 220 }), text("offerNos", "Offer No.", { wrap: true, width: 200 }), text("offerDates", "Offer date", { wrap: true, width: 180 }), text("proposedDates", "Inspection proposed date", { wrap: true, width: 180 }),
       text("diNos", "DI No.", { wrap: true, width: 200 }), text("diDates", "DI date", { wrap: true, width: 180 }), text("partyRefNo", "Party Ref No"), text("itemCode", "Item Code", { copy: true }), text("itemSchedule", "Item Schedule"), text("project", "Project"),
+      text("orderPlan", "Order Plan"), text("packingLength", "Packing Length"), text("outerColour", "Outer Colour"), text("packingTolerance", "Packing Tolerance"),
     ],
     defaultOrder: Prisma.sql`"mcDate" DESC NULLS LAST`,
     defaultSort: { key: "mcDate", dir: "desc" },
