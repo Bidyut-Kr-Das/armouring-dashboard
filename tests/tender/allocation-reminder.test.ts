@@ -82,12 +82,12 @@ it("follow-up: one docket per person whose Status is empty, the latest first; si
   const asked = new Map([["PRITIKANA", "ENQ-1"]]);
   expect((await readFollowups(db, asked)).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-3", pending: 4 });
   expect((await readFollowups(db, asked, undefined, new Set(["PRITIKANA"]))).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-1", pending: 4 });
-  // The latest date first whatever the type; Purchase first only within a day.
+  // The latest date first whatever the type; on the same day the higher docket.
   await db.query(`UPDATE enquiry SET enquiry_date = '2026-12-02' WHERE docket_no = 'ENQ-1'`);
   expect((await readFollowups(db)).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-1" });
-  await db.query(`UPDATE enquiry SET enquiry_date = '2026-12-02' WHERE docket_no = 'ENQ-2'`);
+  await db.query(`UPDATE enquiry SET enquiry_date = '2026-12-02', enquiry_category = 'Tender' WHERE docket_no = 'ENQ-2'`);
   expect((await readFollowups(db)).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-2" });
-  await db.query(`UPDATE enquiry SET enquiry_date = CASE docket_no WHEN 'ENQ-1' THEN date '2026-11-01' ELSE date '2026-11-25' END WHERE docket_no IN ('ENQ-1', 'ENQ-2')`);
+  await db.query(`UPDATE enquiry SET enquiry_date = CASE docket_no WHEN 'ENQ-1' THEN date '2026-11-01' ELSE date '2026-11-25' END, enquiry_category = CASE docket_no WHEN 'ENQ-1' THEN 'Tender' ELSE 'Purchase' END WHERE docket_no IN ('ENQ-1', 'ENQ-2')`);
   expect(buildFollowupText(picks.find((p) => p.name === "PRITIKANA")!)).toBe(
     "*Follow-up needed: ENQ-3 (Purchase)*\nHi PRITIKANA, party: ABC Ltd, enquiry date: 01 Dec 2026.\n" +
       "Still to fill: Status, Reverse Auction.\nPlease reply to this WhatsApp with the current status of this enquiry " +

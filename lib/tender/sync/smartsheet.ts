@@ -318,8 +318,9 @@ export function refreshSummary(run: SmartsheetRun): { success: boolean; text: st
  * laser-tender lib/smartsheet-sync.ts:124 syncSmartsheetToDb. "SmartsheetTender" first (its counts decide the daily job), then the
  * enquiry tables and the late-duplicate check of mail enquiries, which never fail the run. Returns `tender` undefined when the
  * legacy sync could not finish (env missing, Smartsheet down, no docket at all), as laser returned nothing then.
+ * `changed`: "SmartsheetTender" too takes only the rows modified since the last run (seconds, not the whole sheet): the follow-up job, every 20 minutes.
  */
-export async function syncSmartsheet(db: Db, opts: { full?: boolean; dryRun?: boolean } = {}): Promise<SmartsheetRun> {
+export async function syncSmartsheet(db: Db, opts: { full?: boolean; dryRun?: boolean; changed?: boolean } = {}): Promise<SmartsheetRun> {
   if (globalForSync.tenderSmartsheetSync && !opts.dryRun) return globalForSync.tenderSmartsheetSync as Promise<SmartsheetRun>;
   const sheetId = env("SMARTSHEET_SHEET_ID");
   if (!env("SMARTSHEET_API_TOKEN") || !sheetId) {
@@ -329,12 +330,15 @@ export async function syncSmartsheet(db: Db, opts: { full?: boolean; dryRun?: bo
   const run = (async () => {
     const out: SmartsheetRun = {};
     try {
-      const records = tenderRecords(await fetchSheet(token(), sheetId));
-      if (!records.some((r) => r.docketNumber)) console.warn("[SmartsheetSync] No records with docket number found, nothing to sync");
+      const since = opts.changed ? (await db.query("SELECT last_modified_cursor FROM sync_state WHERE job = 'smartsheet:sales_enquiry'")).rows[0]?.last_modified_cursor?.toISOString?.() : undefined;
+      const records = tenderRecords(await fetchSheet(token(), sheetId, since));
+      if (!since && !records.some((r) => r.docketNumber)) console.warn("[SmartsheetSync] No records with docket number found, nothing to sync");
       else out.tender = await upsertSmartsheetTenders(db, records, opts.dryRun);
     } catch (err) {
       console.error("[SmartsheetSync] Sync failed:", err instanceof Error ? err.message : err);
     }
+    // The enquiry sheet's run moves the shared "modified since" mark on: not past rows that were not saved above.
+    if (opts.changed && (!out.tender || out.tender.failed)) return out;
     // laser-tender lib/smartsheet-sync.ts:94 syncEnquiryTables: never throws.
     try {
       out.enquiry = await runSmartsheetSync(db, "all", { full: !!opts.full, dryRun: opts.dryRun });
