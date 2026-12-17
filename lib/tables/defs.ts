@@ -22,6 +22,7 @@ import { MARKETING_TABLES } from "./defs-marketing.ts";
 import { DIST_TABLES } from "./defs-dist.ts";
 import { GTP_TABLES } from "./defs-gtp.ts";
 import { CONTACT_TABLES } from "./defs-contacts.ts";
+import { EMAILS_REVIEW_TABLES } from "./defs-emails-review.ts";
 import { LOGISTICS_TABLES } from "./defs-logistics.ts";
 import { FREIGHT_TABLES } from "./defs-freight.ts";
 
@@ -350,6 +351,7 @@ export const TABLES = {
   ...DIST_TABLES,
   ...GTP_TABLES,
   ...CONTACT_TABLES,
+  ...EMAILS_REVIEW_TABLES,
 } satisfies Record<string, TableDef>;
 
 export type TableName = keyof typeof TABLES;

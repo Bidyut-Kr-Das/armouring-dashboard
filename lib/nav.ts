@@ -138,6 +138,8 @@ export const SIDE_TABS: SubTab[] = [
   { label: "Distribution projects", path: "/dist", abs: true, side: DIST_SIDE },
   // WhatsApp contacts of every party, Laser, GMD and others (user, 16-Dec-26).
   { label: "Contacts", path: "/contacts", abs: true },
+  // The mail triage log and the documents saved from mails (Puja, 17-Dec-26): admins and developers only.
+  { label: "Emails review", path: "/emails-review", abs: true },
   { label: "Connectors", path: "/connectors" },
 ];
 
