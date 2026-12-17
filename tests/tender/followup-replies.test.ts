@@ -302,3 +302,37 @@ it("a newer enquiry with a quotation number goes at once, before an unanswered o
   expect(await run("2026-12-17T06:40:00Z")).toEqual(["ENQ-3"]);
   expect(await run("2026-12-17T07:00:00Z")).toEqual(["ENQ-3"]);
 });
+
+it("an enquiry allocated to two people goes to one of them; the other gets another one, and is not asked about it until the first has replied (user, 17-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932'), ('BINA', '919830600933')`);
+  await db.query(`INSERT INTO enquiry (docket_no, enquiry_date) VALUES ('ENQ-1', '2026-12-10'), ('ENQ-2', '2026-12-16'), ('ENQ-3', '2026-12-18')`);
+  // CHITRA has no phone: she must not keep ENQ-2 from the others
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "quotationNumber") VALUES
+    ('t1', now(), 'ENQ-1', 'ASMITA, BINA', 'Q1'), ('t2', now(), 'ENQ-2', 'CHITRA, ASMITA, BINA', 'Q2'), ('t3', now(), 'ENQ-3', 'ASMITA', NULL)`);
+  const sent: string[] = [];
+  const run = async (now: string) => {
+    sent.length = 0;
+    await runFollowups({ db, now: new Date(now), save: async () => ({ success: true }), publish: async (m) => (m.text.startsWith("*Follow-up needed") || m.text.startsWith("*ESCALATED") ? sent.push(`${m.text.match(/Hi (\w+)/)![1]} ${m.text.match(/ENQ-\d/)![0]}`) : 0, true) });
+    return [...sent].sort();
+  };
+  const one = await run("2026-12-17T05:00:00Z");
+  expect(one).toHaveLength(2);
+  expect(new Set(one.map((s) => s.split(" ")[1])).size).toBe(2); // never the same docket to both
+  const [a, b] = ["ENQ-2", "ENQ-1"].map((d) => one.find((s) => s.endsWith(d))!.split(" ")[0]);
+  for (const t of ["05:20", "05:40", "06:00"]) expect(await run(`2026-12-17T${t}:00Z`)).toEqual(one); // no reply: each is asked their own again, not the other's
+
+  // A newer one takes ASMITA's turn: the docket she has not answered still does not go to BINA.
+  await db.query(`UPDATE "SmartsheetTender" SET "quotationNumber" = 'Q3' WHERE "docketNumber" = 'ENQ-3'`);
+  const other = a === "ASMITA" ? "ENQ-1" : "ENQ-2";
+  expect(await run("2026-12-17T06:20:00Z")).toEqual(["ASMITA ENQ-3", `BINA ${other}`]);
+  await db.query(`UPDATE "SmartsheetTender" SET status = 'done' WHERE "docketNumber" = $1`, [other]); // BINA replied to hers
+  expect(await run("2026-12-17T06:40:00Z")).toEqual(["ASMITA ENQ-3"]); // nothing free for BINA
+  // Taken off ASMITA: it is BINA's to answer.
+  const hers = other === "ENQ-1" ? "ENQ-2" : "ENQ-1";
+  await db.query(`UPDATE "SmartsheetTender" SET "allocatedTo" = 'BINA' WHERE "docketNumber" = $1`, [hers]);
+  expect(await run("2026-12-17T07:00:00Z")).toEqual(["ASMITA ENQ-3", `BINA ${hers}`]);
+  expect([a, b].sort()).toEqual(["ASMITA", "BINA"]);
+});
