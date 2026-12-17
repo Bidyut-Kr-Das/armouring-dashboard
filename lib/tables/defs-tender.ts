@@ -216,20 +216,26 @@ const sameUtility = (pUtil: string, eUtil: string) => `(${UTIL_KEY(pUtil)} = ${U
 const PRE_NOTE = (p: string) => `concat_ws(', ', 'Pre-approved GTP', ${p}->>'Utility', nullif(${p}->>'Contract Number', ''), nullif(${p}->>'APPROVAL STATUS', ''), nullif(${p}->>'ITEM CODE', ''))`;
 /** Dockets whose item lines have a pre-approved GTP (the same match as tq-item-docs, read once for all dockets): its lines, whether or not a GTP is required (user, 17-Dec-26), those with a pre-approved one, of these the ones whose AI GTP is ready, and the files as links. */
 const ITEM_GTPS = `(
-  WITH p AS MATERIALIZED (SELECT upper(btrim(data->>'ITEM CODE')) AS code, upper(btrim(data->>'Item Name')) AS name, data->>'Utility' AS util,
-              row_no, btrim(data->>'GTP ATTACHMENT') AS link, ${PRE_NOTE("data")} AS note
+  WITH p AS MATERIALIZED (SELECT upper(btrim(data->>'ITEM CODE')) AS code, upper(btrim(data->>'Item Name')) AS name, coalesce(data->>'Utility', '') AS util, row_no
          FROM sheet_snapshot WHERE sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(data->>'GTP ATTACHMENT'), '') IS NOT NULL),
-       l AS MATERIALIZED (SELECT i.id, i.docket_no, e.utility, upper(btrim(split_part(i.propose_erp_item, '@', 2))) AS code, upper(btrim(split_part(i.propose_erp_item, '@', 1))) AS name
+       l AS MATERIALIZED (SELECT i.id, i.docket_no, coalesce(e.utility, '') AS utility, coalesce(upper(btrim(split_part(i.propose_erp_item, '@', 2))), '') AS code, coalesce(upper(btrim(split_part(i.propose_erp_item, '@', 1))), '') AS name
          FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL WHERE i.deleted_at IS NULL),
-       c AS MATERIALIZED (SELECT l.id, l.utility, p.util, p.row_no, p.link, p.note, 1 AS tier FROM l JOIN p ON p.code = l.code UNION ALL SELECT l.id, l.utility, p.util, p.row_no, p.link, p.note, 2 FROM l JOIN p ON p.name = l.name),
-       d AS MATERIALIZED (SELECT DISTINCT utility, util FROM c), -- each pair of names is matched once
-       u AS MATERIALIZED (SELECT * FROM d WHERE ${sameUtility("util", "utility")}),
-       m AS MATERIALIZED (SELECT DISTINCT ON (c.id) c.id, c.link, c.note FROM c JOIN u ON u.utility = c.utility AND u.util = c.util ORDER BY c.id, c.tier, c.row_no DESC),
+       -- each utility's name is read once, then the names meet as plain equality (sameUtility says the rule): a regular expression per pair took 2 s more
+       eu AS MATERIALIZED (SELECT utility, ${UTIL_KEY("utility")} AS key, upper(substring(utility FROM '\\(([^)]+)\\)')) AS short, upper(coalesce(substring(utility FROM '\\(([^)]+)\\)'), btrim(utility))) AS any_name FROM (SELECT DISTINCT utility FROM l) x),
+       pu AS MATERIALIZED (SELECT util, ${UTIL_KEY("util")} AS key, upper(btrim(util)) AS whole, upper(substring(util FROM '\\(([^)]+)\\)')) AS short FROM (SELECT DISTINCT util FROM p) x),
+       u AS MATERIALIZED (SELECT utility, util FROM eu JOIN pu ON pu.key = eu.key UNION SELECT utility, util FROM eu JOIN pu ON pu.whole = eu.short UNION SELECT utility, util FROM eu JOIN pu ON pu.short = eu.any_name),
+       k AS MATERIALIZED (SELECT DISTINCT utility, code, name FROM l),
+       m AS MATERIALIZED (SELECT DISTINCT ON (utility, code, name) * FROM (
+         SELECT k.*, p.row_no, 1 AS tier FROM k JOIN u ON u.utility = k.utility JOIN p ON p.code = k.code AND p.util = u.util WHERE k.code <> ''
+         UNION ALL SELECT k.*, p.row_no, 2 FROM k JOIN u ON u.utility = k.utility JOIN p ON p.name = k.name AND p.util = u.util WHERE k.name <> '') c ORDER BY utility, code, name, tier, row_no DESC),
        g AS (SELECT DISTINCT ON (x.item_id) x.item_id, (x.status = 'GENERATED' OR (x.status = 'GENERATING' AND r."status" = 'done')) AS ready
-         FROM item_document x LEFT JOIN gtp_auto_run r ON r."id" = x.gtp_run_id WHERE x.kind = 'GTP' ORDER BY x.item_id, x.id DESC)
-  SELECT l.docket_no, count(*)::int AS need, count(m.id)::int AS pre, (count(*) FILTER (WHERE m.id IS NOT NULL AND g.ready))::int AS ready,
-         json_agg(DISTINCT jsonb_build_object('href', m.link, 'name', m.note)) FILTER (WHERE m.id IS NOT NULL)::text AS files
-    FROM l LEFT JOIN m ON m.id = l.id LEFT JOIN g ON g.item_id = l.id GROUP BY 1 HAVING count(m.id) > 0)`;
+         FROM item_document x LEFT JOIN gtp_auto_run r ON r."id" = x.gtp_run_id WHERE x.kind = 'GTP' ORDER BY x.item_id, x.id DESC),
+       n AS MATERIALIZED (SELECT l.docket_no, count(*)::int AS need, count(m.row_no)::int AS pre, (count(*) FILTER (WHERE m.row_no IS NOT NULL AND g.ready))::int AS ready,
+                array_agg(DISTINCT m.row_no) FILTER (WHERE m.row_no IS NOT NULL) AS found
+           FROM l LEFT JOIN m ON m.utility = l.utility AND m.code = l.code AND m.name = l.name LEFT JOIN g ON g.item_id = l.id GROUP BY 1 HAVING count(m.row_no) > 0),
+       f AS MATERIALIZED (SELECT x.docket_no, json_agg(DISTINCT jsonb_build_object('href', btrim(p.data->>'GTP ATTACHMENT'), 'name', ${PRE_NOTE("p.data")}))::text AS files
+           FROM (SELECT docket_no, unnest(found) AS row_no FROM n) x JOIN sheet_snapshot p ON p.sheet_key = 'PRE_APPROVED_GTP' AND p.row_no = x.row_no GROUP BY 1)
+  SELECT n.docket_no, n.need, n.pre, n.ready, f.files FROM n LEFT JOIN f ON f.docket_no = n.docket_no)`;
 const OWN_GTP = `e.docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file) OR e.smartsheet_docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file)`;
 const realGtpWord = (onItems: string) => `(CASE WHEN ${OWN_GTP} THEN 'Available' WHEN ${onItems} THEN 'Pre-approved on items' ELSE 'Not available' END)`;
 /** The comparison's word (alias cc = costing_compare). Compared, but no line has a price on both sides: said, not left blank (user, 16-Dec-26). */
@@ -660,8 +666,8 @@ export const TENDER_TABLES = {
         LEFT JOIN LATERAL (SELECT p.data->>'GTP ATTACHMENT' AS link, ${Prisma.raw(PRE_NOTE("p.data"))} AS note
              FROM sheet_snapshot p
              CROSS JOIN LATERAL (SELECT CASE
-                 WHEN upper(btrim(p.data->>'ITEM CODE')) = upper(btrim(split_part(i.propose_erp_item, '@', 2))) THEN 1
-                 WHEN upper(btrim(p.data->>'Item Name')) = upper(btrim(split_part(i.propose_erp_item, '@', 1))) THEN 2
+                 WHEN upper(btrim(p.data->>'ITEM CODE')) = nullif(upper(btrim(split_part(i.propose_erp_item, '@', 2))), '') THEN 1
+                 WHEN upper(btrim(p.data->>'Item Name')) = nullif(upper(btrim(split_part(i.propose_erp_item, '@', 1))), '') THEN 2
                  END AS tier) m
             WHERE p.sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(p.data->>'GTP ATTACHMENT'), '') IS NOT NULL AND m.tier IS NOT NULL
               AND ${Prisma.raw(sameUtility("p.data->>'Utility'", "e.utility"))}
