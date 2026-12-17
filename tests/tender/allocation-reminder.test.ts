@@ -1,5 +1,5 @@
 // laser-tender lib/allocationReminder.test.ts, without the sending: the same dockets, the same texts.
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import type { Db } from "../../lib/tender/sql";
 import { buildReminderText, readPendingByPerson, toWhatsAppNumber } from "../../lib/tender/allocation-reminder";
@@ -97,4 +97,15 @@ it("follow-up: one docket per person whose Status is empty, Purchase first then 
   const msgs = await followupMessages(db);
   expect(msgs.map((m) => [m.name, m.docket, m.to])).toEqual(expect.arrayContaining([["PRITIKANA", "ENQ-3", "919830000000"], ["TASHMITA", "ENQ-1", null]]));
   expect(msgs.every((m) => !m.text.includes("http"))).toBe(true);
+});
+
+describe("follow-up call-back time", () => {
+  it("reads the judge's India date and hour, 10 am when no hour is given", async () => {
+    const { callBackTime } = await import("../../lib/tender/followup.ts");
+    expect(callBackTime("2026-12-28 15")?.toISOString()).toBe("2026-12-28T09:30:00.000Z");
+    expect(callBackTime("2026-12-28")?.toISOString()).toBe("2026-12-28T04:30:00.000Z");
+    expect(callBackTime(null)).toBeNull();
+    expect(callBackTime("monday")).toBeNull();
+    expect(callBackTime("2026-13-01 10")).toBeNull();
+  });
 });

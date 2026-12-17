@@ -20,7 +20,7 @@ it("readReplies: the reply after the ask is judged and saved once; older, own an
   const judged: string[] = [], saved: string[] = [];
   const client = (() => ({ messages: { parse: async (req: { messages: { content: string }[] }) => {
     judged.push(req.messages[0].content.split("\n").pop()!);
-    return { stop_reason: "end_turn", parsed_output: { verdict: "update", status: "Quotation sent", reverseAuction: null, lostStillScope: null, noContact: false, note: "clear" } };
+    return { stop_reason: "end_turn", parsed_output: { verdict: "update", status: "Quotation sent", reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: null, note: "clear" } };
   } } })) as unknown as () => MessagesClient;
   const d = {
     db, client, now: new Date("2026-12-15T10:20:00Z"),
@@ -56,7 +56,7 @@ it.each(["NR", "no answer"])("a 'no response' reply is saved to Status, the next
   await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName") VALUES ('t1', now(), 'ENQ-1', 'ASMITA', 'ACME'), ('t2', now(), 'ENQ-2', 'ASMITA', 'BETA')`);
   await db.query(`UPDATE "SmartsheetTender" SET "quotationNumber" = 'Q-' || "docketNumber"`); // only quoted dockets are asked
   const saved: string[] = [], published: Array<{ to: string; text: string }> = [];
-  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "no_response", status: "NR", reverseAuction: null, lostStillScope: null, noContact: false, note: "client not reached" } }) } })) as unknown as () => MessagesClient;
+  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "no_response", status: "NR", reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: null, note: "client not reached" } }) } })) as unknown as () => MessagesClient;
   const publish = async (m: { recipient: { to: string }; text: string }) => (published.push({ to: m.recipient.to, text: m.text }), true);
   const save = async (_a: string, docket: string, field: string, value: string) => {
     saved.push(`${docket} ${field}=${value}`);
@@ -112,7 +112,7 @@ it("a reply that comes just before a re-send of the same docket still answers it
   await pg.exec(schemaSql());
   const db = pg as unknown as Db;
   await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, sends, first_sent_at, last_sent_at) VALUES ('a1', 'ASMITA', '919830600932', 'ENQ-1', 2, $1, $2)`, [new Date("2026-12-15T06:41:00Z"), new Date("2026-12-15T06:59:59Z")]);
-  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "update", status: "Quoted", reverseAuction: null, lostStillScope: null, noContact: false, note: "clear" } }) } })) as unknown as () => MessagesClient;
+  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "update", status: "Quoted", reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: null, note: "clear" } }) } })) as unknown as () => MessagesClient;
   const d = { db, client, now: new Date("2026-12-15T07:20:00Z"), save: async () => ({ success: true }), notify: async <T,>() => ({}) as T };
   const out = await readReplies(d, queue([rec("m1", "919830600932@s.whatsapp.net", "Quoted on 10 Dec", "2026-12-15T06:59:30Z")]));
   expect(out.answered).toHaveLength(1);
@@ -144,7 +144,7 @@ it("no reply: the same docket again after 20 minutes, 20 minutes later Puja is t
   ]);
   expect(last).toMatch(/escalated to your manager because you did not respond[^]*\n\*Follow-up needed: ENQ-1\*\nHi ASMITA/);
   // a Reply to the escalated message still finds its docket, and the next docket goes at once, unmarked
-  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "update", status: "Quoted", reverseAuction: null, lostStillScope: null, noContact: false, note: "clear" } }) } })) as unknown as () => MessagesClient;
+  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "update", status: "Quoted", reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: null, note: "clear" } }) } })) as unknown as () => MessagesClient;
   const save = async (_a: string, docket: string, _f: string, value: string) => (await db.query(`UPDATE "SmartsheetTender" SET status = $2 WHERE "docketNumber" = $1`, [docket, value]), { success: true });
   const answer = rec("m1", "919830600932@s.whatsapp.net", "Quoted", "2026-12-15T11:25:00Z");
   Object.assign(answer.data, { contextInfo: { quotedMessage: { conversation: last } } });
@@ -161,7 +161,7 @@ it("no reply is missed: a late answer goes to the docket it quotes, the current 
     `INSERT INTO enquiry_followup (id, person, phone, docket, state, first_sent_at, last_sent_at) VALUES ($1, 'ASMITA', '919830600932', $2, $3, $4, $4)`, [id, docket, state, new Date(at)]);
   await ask("a1", "ENQ-1-25-26", "closed", "2026-12-16T05:00:00Z");
   await ask("a2", "ENQ-2-25-26", "waiting", "2026-12-16T05:40:00Z");
-  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "update", status: "x", reverseAuction: null, lostStillScope: null, noContact: false, note: "clear" } }) } })) as unknown as () => MessagesClient;
+  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "update", status: "x", reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: null, note: "clear" } }) } })) as unknown as () => MessagesClient;
   const saved: string[] = [];
   let down = true;
   const d = {
@@ -186,7 +186,7 @@ it("'ok' / 'will check' is a reply: saved to Status, told to Puja with the reply
   await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at) VALUES ('a1', 'ASMITA', '919830600932', 'ENQ-1-25-26', $1, $1)`, [new Date("2026-12-16T05:00:00Z")]);
   await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
   await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName", "quotationNumber", status) VALUES ('t1', now(), 'ENQ-1-25-26', 'ASMITA', 'ACME', 'Q-1', 'will check'), ('t2', now(), 'ENQ-2-25-26', 'ASMITA', 'BETA', 'Q-2', NULL)`);
-  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "no_reply", status: null, reverseAuction: null, lostStillScope: null, noContact: false, note: "acknowledged" } }) } })) as unknown as () => MessagesClient;
+  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "no_reply", status: null, reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: null, note: "acknowledged" } }) } })) as unknown as () => MessagesClient;
   const saved: string[] = [];
   const published: Array<{ to: string; text: string }> = [];
   const publish = async (m: { recipient: { to: string }; text: string }) => (published.push({ to: m.recipient.to, text: m.text }), true);
@@ -211,7 +211,7 @@ it("'contact no not available' is put to Puja as a question and never sent to th
   await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at) VALUES ('a1', 'ASMITA', '919830600932', 'ENQ-1-25-26', $1, $1)`, [new Date("2026-12-16T05:00:00Z")]);
   await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
   await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName", "quotationNumber") VALUES ('t1', now(), 'ENQ-1-25-26', 'ASMITA', 'ACME', 'Q-1')`);
-  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "no_response", status: "x", reverseAuction: null, lostStillScope: null, noContact: true, note: "no number" } }) } })) as unknown as () => MessagesClient;
+  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "no_response", status: "x", reverseAuction: null, lostStillScope: null, noContact: true, callBackAt: null, note: "no number" } }) } })) as unknown as () => MessagesClient;
   const published: Array<{ to: string; text: string }> = [];
   const publish = async (m: { recipient: { to: string }; text: string }) => (published.push({ to: m.recipient.to, text: m.text }), true);
   const save = async (_a: string, docket: string, _f: string, value: string) => (await db.query(`UPDATE "SmartsheetTender" SET status = $2 WHERE "docketNumber" = $1`, [docket, value]), { success: true });
@@ -232,4 +232,40 @@ it("the WhatsApp log keeps each message sent, and never stops a send", async () 
   expect((await db.query(`SELECT person, docket, ok FROM whatsapp_log ORDER BY id`)).rows).toEqual([{ person: "ASMITA", docket: "ENQ-21945-25-26", ok: true }, { person: "Manager", docket: null, ok: false }]);
   await db.query("DROP TABLE whatsapp_log");
   await expect(logSent(db, m("s3", "1", "x"), true, "2")).resolves.toBeUndefined();
+});
+
+it("a reply naming a day and time parks the docket till that hour; then it is asked before the others; a reply with no new time clears it (user, 17-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
+  await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at) VALUES ('a1', 'ASMITA', '919830600932', 'ENQ-1', $1, $1)`, [new Date("2026-12-17T05:00:00Z")]);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "quotationNumber") VALUES
+    ('t1', now(), 'ENQ-1', 'ASMITA', 'Q1'), ('t2', now(), 'ENQ-2', 'ASMITA', 'Q2'), ('t3', now(), 'ENQ-3', 'ASMITA', 'Q3')`);
+  const published: string[] = [];
+  const client = (() => ({ messages: { parse: async (req: { messages: { content: string }[] }) => {
+    const call = /call back/i.test(req.messages[0].content);
+    return { stop_reason: "end_turn", parsed_output: { verdict: call ? "no_response" : "update", status: "x", reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: call ? "2026-12-21 15" : null, note: "" } };
+  } } })) as unknown as () => MessagesClient;
+  const publish = async (m: { text: string }) => (published.push(m.text.split("\n")[0]), true);
+  const save = async (_a: string, docket: string, _f: string, value: string) => (await db.query(`UPDATE "SmartsheetTender" SET status = $2 WHERE "docketNumber" = $1`, [docket, value]), { success: true });
+  const d = (now: string) => ({ db, client, now: new Date(now), save, notify: async <T,>(fn: (p: typeof publish) => Promise<T>) => fn(publish) });
+  const say = (id: string, text: string, at: string) => async (each: (b: unknown) => Promise<void>) => (await each({ event: "messages.upsert", data: { key: { id, remoteJid: "919830600932@s.whatsapp.net" }, message: { conversation: text }, messageTimestamp: Math.floor(Date.parse(at) / 1000) } }), 1);
+  const row = async (docket: string) => (await db.query(`SELECT state, call_back_at, no_response_count FROM enquiry_followup WHERE docket = $1 ORDER BY first_sent_at DESC LIMIT 1`, [docket])).rows[0] as { state: string; call_back_at: Date | null; no_response_count: number };
+
+  // "call back monday 21st dec 3 pm": Status = their words, parked till 3 pm India time, not a "no response"; the next docket goes now.
+  await readReplies(d("2026-12-17T05:10:00Z") as never, say("r1", "call back monday 21st dec 3 pm", "2026-12-17T05:09:00Z"));
+  expect(await row("ENQ-1")).toEqual({ state: "closed", call_back_at: new Date("2026-12-21T09:30:00Z"), no_response_count: 0 });
+  expect(published).toEqual(["*Follow-up needed: ENQ-3*"]);
+  // ENQ-3 answered before the hour: the next is ENQ-2, not ENQ-1.
+  await readReplies(d("2026-12-21T09:00:00Z") as never, say("r2", "quoted", "2026-12-21T08:59:00Z"));
+  expect(published.slice(1)).toEqual(["*Follow-up needed: ENQ-2*"]);
+  await db.query(`UPDATE "SmartsheetTender" SET status = NULL WHERE "docketNumber" = 'ENQ-3'`); // pending again, so ENQ-1 has a rival
+  // ENQ-2 answered after 3 pm: ENQ-1's call-back is due and goes first, ahead of ENQ-3 (higher in the usual order).
+  await readReplies(d("2026-12-21T09:40:00Z") as never, say("r3", "order received", "2026-12-21T09:39:00Z"));
+  expect(published.slice(2)).toEqual(["*Follow-up needed: ENQ-1*"]);
+  // A reply naming no new time: saved, the call-back cleared; ENQ-3 next.
+  await readReplies(d("2026-12-21T09:50:00Z") as never, say("r4", "client reviewing the offer", "2026-12-21T09:49:00Z"));
+  expect(await row("ENQ-1")).toMatchObject({ state: "answered", call_back_at: null });
+  expect(published.slice(3)).toEqual(["*Follow-up needed: ENQ-3*"]);
 });

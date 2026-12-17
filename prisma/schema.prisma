@@ -2655,6 +2655,7 @@ model EnquiryFollowup {
   test             Boolean   @default(false)
   no_response_count Int      @default(0)
   resend_after     DateTime?
+  call_back_at     DateTime? // asked again at this hour (a reply named it); cleared by a reply naming no new time
 
   @@index([state, person])
   @@map("enquiry_followup")

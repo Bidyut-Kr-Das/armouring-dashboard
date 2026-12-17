@@ -19,7 +19,7 @@ import { logReply } from "./whatsapp-log.ts";
 export type Publish = (payload: WhatsAppNotification) => Promise<boolean>;
 export type Save = (actor: string, docket: string, field: "status" | "reverseAuction" | "lostStillScope", value: string) => Promise<{ success: boolean; error?: string }>;
 export interface Deps { db: Db; publish: Publish; save: Save; now?: Date }
-export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; first_sent_at: Date; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null; state: string; reply_text: string | null };
+export type Ask = { id: string; person: string; phone: string; docket: string; sends: number; first_sent_at: Date; last_sent_at: Date; reply_at: Date | null; escalated_at: Date | null; test: boolean; no_response_count: number; resend_after: Date | null; state: string; reply_text: string | null; call_back_at?: Date | null };
 
 const RESEND_MS = 18 * 60_000; // every 20-minute run: a run seconds early must not skip to the next one (8 of 21 re-sends went after 40 minutes)
 const FIRST_HOUR = 10; // India time: nothing is sent to anyone before 10 am (user, 16-Dec-26)
@@ -29,6 +29,23 @@ export function nextDayMorning(now: Date): Date {
   return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1, 9, 0) - 330 * 60_000);
 }
 /** Puja Agarwal, the manager told about unanswered and negative follow-ups (user, 15-Dec-26). */
+/**
+ * The call-back moment a reply named, read by the judge as "YYYY-MM-DD HH" (India time, 24-hour), to the hour (user, 17-Dec-26):
+ * no hour given = 10 am, the first send of the day. null when there is none or it cannot be read.
+ */
+export function callBackTime(v: string | null | undefined): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}))?/.exec(v?.trim() ?? "");
+  if (!m) return null;
+  const [y, mo, day, h] = [+m[1], +m[2], +m[3], m[4] === undefined ? FIRST_HOUR : +m[4]];
+  if (mo < 1 || mo > 12 || day < 1 || day > 31 || h > 23) return null;
+  return new Date(Date.UTC(y, mo - 1, day, h) - 330 * 60_000);
+}
+/** "Wed 17 Dec 2026, 14:00" India time: the judge's today, so "monday" or "tomorrow 3 pm" can be dated. */
+const istNow = (now: Date) => {
+  const t = new Date(now.getTime() + 330 * 60_000);
+  return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][t.getUTCDay()]} ${t.toISOString().slice(0, 10)}, ${String(t.getUTCHours()).padStart(2, "0")}:00`;
+};
+
 export const escalateTo = () => process.env.FOLLOWUP_ESCALATE_TO?.trim() || "918820044755";
 
 const whatsapp = (to: string, text: string): WhatsAppNotification => ({ id: randomUUID(), version: 1, notification_platform: "whatsapp", type: "whatsapp_text", recipient: { to }, text });
@@ -71,10 +88,12 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   // A docket parked by a "no response" reply comes back from the next morning as the person's next one: never in place of a docket
   // they have not answered yet (user, 16-Dec-26). Not when its Status was changed from that reply, nor after a second "no response"
   // or two unanswered messages.
+  // A call-back whose hour has come (user, 17-Dec-26) goes before any other: first in the person's next turn.
   const back = (await d.db.query(`SELECT DISTINCT ON (f.person) f.* FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
-                                    WHERE f.state = 'closed' AND f.test = $1 AND f.verdict = 'no_response' AND f.no_response_count = 1
-                                      AND f.resend_after <= $2 AND btrim(t.status) = btrim(f.reply_text) AND f.escalation_note IS DISTINCT FROM $3
-                                    ORDER BY f.person, f.resend_after, f.first_sent_at`, [test, now, NO_REPLY])).rows as Ask[];
+                                    WHERE f.state = 'closed' AND f.test = $1 AND btrim(t.status) = btrim(f.reply_text) AND f.escalation_note IS DISTINCT FROM $3
+                                      AND ((f.call_back_at IS NOT NULL AND f.call_back_at <= $2)
+                                        OR (f.verdict = 'no_response' AND f.no_response_count = 1 AND f.resend_after <= $2))
+                                    ORDER BY f.person, f.call_back_at IS NULL, COALESCE(f.call_back_at, f.resend_after), f.first_sent_at`, [test, now, NO_REPLY])).rows as Ask[];
   for (const b of back) {
     if (asks.has(b.person) || (opt.only && b.person !== opt.only)) continue;
     await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0, escalated_at = NULL WHERE id = $1`, [b.id]); // a new round: escalated afresh if unanswered
@@ -177,6 +196,7 @@ export const Verdict = z.object({
   reverseAuction: z.enum(["yes", "no"]).nullable(),
   lostStillScope: z.enum(["Lost", "Still Scope"]).nullable(),
   noContact: z.boolean(),
+  callBackAt: z.string().nullable(),
   note: z.string(),
 });
 export type Verdict = z.infer<typeof Verdict>;
@@ -195,19 +215,22 @@ Return JSON only:
 - reverseAuction: "yes" or "no" only when the reply says whether a reverse auction applies; else null.
 - lostStillScope: "Lost" when the reply says the enquiry is lost, "Still Scope" when it says it is still in scope; else null.
 - noContact: true only when the reply says they do not have the client's contact details (phone number, email, contact person's details): "contact no not available", "no contact number", "number not given"; the verdict is then "issue". False when there is a number but no one answered it ("not reachable", "switched off", "contact person not available": "no_response").
+- callBackAt: when the reply asks to follow up or call back at a given day or time ("call back monday 28th dec", "check on 20th", "tomorrow 3 pm",
+  "after 2 days"), that moment in India time as "YYYY-MM-DD HH" (24-hour, hour only; no hour said = "10"), dated from today as given; else null.
+  "call back later" with no day or time is null.
 - note: one line on why you chose the verdict.`;
 
 export const followupClient = (): MessagesClient => new Anthropic(gtpEnv("ANTHROPIC_API_KEY") ? { apiKey: gtpEnv("ANTHROPIC_API_KEY") } : undefined); // as lib/gtp/auto
 
 /** The judge (client made on use). Any failure (no key, API error, refusal, bad JSON) = "issue", the raw reply kept as the status, so a person looks at it. */
-export async function judgeReply(client: () => MessagesClient, reply: string, ctx: { docket: string; party: string | null }): Promise<Verdict> {
+export async function judgeReply(client: () => MessagesClient, reply: string, ctx: { docket: string; party: string | null; now?: Date }): Promise<Verdict> {
   try {
     const res = await client().messages.parse({
       model: JUDGE_MODEL,
       max_tokens: 500,
       thinking: { type: "disabled" },
       system: JUDGE_SYSTEM,
-      messages: [{ role: "user", content: `Docket ${ctx.docket}${ctx.party ? `, party ${ctx.party}` : ""}.\nTheir reply:\n${reply}` }],
+      messages: [{ role: "user", content: `Today in India: ${istNow(ctx.now ?? new Date())}.\nDocket ${ctx.docket}${ctx.party ? `, party ${ctx.party}` : ""}.\nTheir reply:\n${reply}` }],
       output_config: { format: zodOutputFormat(Verdict) },
     });
     const v = Verdict.safeParse(res.parsed_output);
@@ -215,7 +238,7 @@ export async function judgeReply(client: () => MessagesClient, reply: string, ct
   } catch (e) {
     console.error("[EnquiryFollowup] judge", e);
   }
-  return { verdict: "issue", status: reply, reverseAuction: null, lostStillScope: null, noContact: false, note: COULD_NOT_JUDGE };
+  return { verdict: "issue", status: reply, reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: null, note: COULD_NOT_JUDGE };
 }
 
 /**
@@ -250,7 +273,7 @@ async function answerAsk(d: ReplyDeps, msg: Inbound, judged: (ask: Ask, v: Verdi
   const now = d.now ?? new Date();
   const party = ((await d.db.query(`SELECT "partyName" AS party FROM "SmartsheetTender" WHERE "docketNumber" = $1`, [ask.docket])).rows[0]?.party as string | null) ?? null;
   const reply = msg.text.slice(0, MAX_TEXT);
-  const v = await judgeReply(d.client, reply, { docket: ask.docket, party });
+  const v = await judgeReply(d.client, reply, { docket: ask.docket, party, now });
   judged(ask, v);
   if (v.verdict === "no_reply" && ask.state !== "waiting" && ask.reply_text) {
     // An "ok" / "thanks" after the real answer does not replace that answer in Status.
@@ -258,10 +281,26 @@ async function answerAsk(d: ReplyDeps, msg: Inbound, judged: (ask: Ask, v: Verdi
     return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note, kept: true };
   }
   // Marked as read only once its Status is saved: when the save fails, the message is sent here again and must not look read.
-  const read = () => d.db.query(`UPDATE enquiry_followup SET reply_text = $2, reply_at = $3, reply_message_id = $4, verdict = $5, verdict_note = $6 WHERE id = $1`,
+  // A reply that names no new time clears an earlier call-back, so the docket does not come back for it (user, 17-Dec-26).
+  const read = () => d.db.query(`UPDATE enquiry_followup SET reply_text = $2, reply_at = $3, reply_message_id = $4, verdict = $5, verdict_note = $6, call_back_at = NULL WHERE id = $1`,
     [ask.id, reply, msg.at ?? now, msg.messageId, v.verdict, v.note]);
 
   const actor = `${ask.person} (WhatsApp reply)`;
+  const callBack = callBackTime(v.callBackAt);
+  if (callBack) {
+    // A day and time named (user, 17-Dec-26): the reply is the Status, the docket waits till that hour and is then asked first;
+    // the person gets their next docket now. Not counted as "no response", not told to the manager.
+    const saves = [["status", reply], ["reverseAuction", v.reverseAuction], ["lostStillScope", v.lostStillScope]] as const;
+    for (const [field, value] of saves) {
+      if (!value) continue;
+      const r = await d.save(actor, ask.docket, field, value);
+      if (!r.success) return { matched: true, docket: ask.docket, verdict: v.verdict, error: `${field} not saved: ${r.error}` };
+    }
+    await read();
+    await d.db.query(`UPDATE enquiry_followup SET state = 'closed', call_back_at = $2, resend_after = $2, escalated_at = NULL WHERE id = $1`, [ask.id, callBack]);
+    const next = await d.notify((publish) => runFollowups({ ...d, publish, now }, { only: ask.person, to: ask.test ? ask.phone : null }));
+    return { matched: true, docket: ask.docket, verdict: v.verdict, note: v.note, callBack, next };
+  }
   if (v.verdict === "no_response") {
     // Saved as the latest update; asked again tomorrow; the second time the manager is told and the person moves on (user, 15-Dec-26).
     const r = await d.save(actor, ask.docket, "status", reply);
