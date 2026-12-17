@@ -108,9 +108,7 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
        FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no
       WHERE i.id::text = $1 AND i.deleted_at IS NULL AND e.deleted_at IS NULL`, [String(itemId)])).rows[0];
   if (!line) return { ok: false, status: 404, error: 'Item line not found' };
-  // a GTP can be made on any line: required or not is a separate decision (user, 17-Dec-26)
-  if (kind !== 'GTP' && !isRequiredKind(kind, { line: line.line_req, docket: line.docket_req }, { line: line.gtp_line, docket: line.gtp_docket }))
-    return { ok: false, status: 409, error: `${c.label} is not required for this line. Set "${c.label} required" on the line (or the docket) first.` };
+  // every document can be made on any line: required or not is a separate decision (user, 17-Dec-26: the GTP, then the CSD and drum drawing too)
 
   const record = (status: string, note: string) => db.query(
     `INSERT INTO item_document (item_id, docket_no, kind, status, note, requested_by) VALUES ($1::bigint,$2,$3,$4,$5,$6) RETURNING id::text`,
@@ -177,6 +175,26 @@ export async function requestDocketGtp(db: Db, user: GtpUser, docket: unknown): 
   if (!lines.length) return { ok: false, status: 409, error: 'No ERP item proposed on this docket yet: the GTP needs the ERP item' };
   const started = await startGtp(db, user, need[0], lines);
   return started.ok && lines.length < need.length ? { ...started, note: `${started.note}; ${need.length - lines.length} lines have no ERP item yet` } : started;
+}
+
+export type DrawnLine = { itemId: string; status: string; documentId: string; note: string };
+/** The CSD or drum drawing of a docket's lines on one click (user, 17-Dec-26): of the lines that need one, of every line where none is marked. */
+export async function requestDocketDrawings(db: Db, user: GtpUser, docket: unknown, kind: 'CSD' | 'DD'): Promise<{ ok: true; lines: DrawnLine[]; savedIds: string[]; note: string } | Fail> {
+  if (!user?.email) return { ok: false, status: 401, error: 'Sign in first' };
+  const c = COLS[kind];
+  const rows = (await db.query(
+    `SELECT i.id::text, i.${c.line} AS line_req, e.${c.docket} AS docket_req, i.gtp_required AS gtp_line, e.gtp_requirement AS gtp_docket
+       FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no WHERE i.docket_no = $1 AND i.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY i.id`, [String(docket ?? '')])).rows;
+  const required = rows.filter(r => isRequiredKind(kind, { line: r.line_req, docket: r.docket_req }, { line: r.gtp_line, docket: r.gtp_docket })), need = required.length ? required : rows;
+  if (!need.length) return { ok: false, status: 409, error: 'This docket has no item lines' };
+  const lines: DrawnLine[] = [], savedIds: string[] = [];
+  for (const r of need) {
+    const x = await requestItemDocument(db, user, r.id, kind).catch((e): Fail => { console.error('[ItemDoc] docket line', r.id, e); return { ok: false, status: 500, error: 'could not be drawn' }; });
+    lines.push(x.ok ? { itemId: r.id, status: x.status, documentId: x.documentId, note: x.note } : { itemId: r.id, status: 'FAILED', documentId: '', note: x.error });
+    if (x.ok && x.savedId) savedIds.push(String(x.savedId));
+  }
+  const made = lines.filter(l => l.status === 'GENERATED').length, why = [...new Set(lines.filter(l => l.status !== 'GENERATED').map(l => l.note))];
+  return { ok: true, lines, savedIds, note: `Drawn for ${made} of ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}${why.length ? `. Not drawn: ${why.slice(0, 2).join('; ')}` : ''}` };
 }
 
 async function startGtp(db: Db, user: GtpUser, line: GtpDocket, lines: { id: string; code: string }[]): Promise<GtpStarted | Fail> {

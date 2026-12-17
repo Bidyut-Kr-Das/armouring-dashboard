@@ -6,7 +6,7 @@ import { PGlite } from '@electric-sql/pglite';
 import type { Db } from '../../lib/tender/sql.ts';
 import { schemaSql } from './_schema.ts';
 import { addItem, createEnquiry } from '../../lib/tender/enquiry-write.ts';
-import { isRequired, requestDocketGtp, requestItemDocument } from '../../lib/tender/item-docs.ts';
+import { isRequired, requestDocketDrawings, requestDocketGtp, requestItemDocument } from '../../lib/tender/item-docs.ts';
 
 let pglite: PGlite | undefined;
 async function freshDb() {
@@ -25,17 +25,21 @@ test('required: the line wins, a blank line follows the docket', () => {
   assert.equal(isRequired(null, 'NA'), false);
 });
 
-test('a document that is not required is not made; a required CSD is drawn in the app (built-in generator, 15-Dec-26)', async () => {
+test('a CSD or drum drawing is made whether or not it is required, on a line or for the whole docket (user, 17-Dec-26)', async () => {
   const db = await freshDb();
   const { docketNo } = await createEnquiry(db, { party_name: 'Alpha EPC', csd_requirement: 'Required' }, 'mail-ingest');
   const { id } = await addItem(db, docketNo, { party_item_name: '1.1kV 4C x 240 AL XLPE', qty: 3, unit: 'KM' }, 'mail-ingest');
-  const dd = await requestItemDocument(db, ME, id, 'DD');
-  assert.equal(dd.ok, false);
-  assert.equal(!dd.ok && dd.status, 409);
   const csd = await requestItemDocument(db, ME, id, 'CSD');
   assert.equal(csd.ok && csd.status, 'GENERATED');
   const rows = (await db.query(`SELECT kind, status, requested_by FROM item_document`)).rows;
   assert.deepEqual(rows, [{ kind: 'CSD', status: 'GENERATED', requested_by: 'puja@example.com' }]);
+  const dd = await requestItemDocument(db, ME, id, 'DD');
+  assert.equal(dd.ok, true); // not marked required
+  const b = await addItem(db, docketNo, { party_item_name: '1.1kV 2C x 25 AL XLPE', qty: 1, unit: 'KM' }, 'mail-ingest');
+  const all = await requestDocketDrawings(db, ME, docketNo, 'CSD');
+  assert.deepEqual(all.ok && all.lines.map((l) => [l.itemId, l.status]), [[String(id), 'GENERATED'], [String(b.id), 'GENERATED']]);
+  assert.equal((await requestDocketDrawings(db, ME, 'ENQ-0', 'DD')).ok, false);
+  assert.equal((await requestDocketDrawings(db, null, docketNo, 'DD')).ok, false);
   const gtp = await requestItemDocument(db, ME, id, 'GTP');
   assert.equal(!gtp.ok && gtp.error, 'No ERP item proposed on this line yet: the GTP needs the ERP item'); // not refused for "not required"
   assert.equal((await requestItemDocument(db, null, id, 'CSD')).ok, false);

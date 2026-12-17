@@ -2,11 +2,11 @@ import { after, connection } from "next/server";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { runAuto } from "@/lib/gtp/desk";
-import { requestDocketGtp, requestItemDocument, savedForDocket } from "@/lib/tender/item-docs";
+import { requestDocketDrawings, requestDocketGtp, requestItemDocument, savedForDocket } from "@/lib/tender/item-docs";
 import { prismaDb } from "@/lib/tender/sql";
 
-// POST /api/enquiry/item-doc { itemId, kind: "GTP" | "CSD" | "DD" }: make one item line's document, on a click; a CSD or drum drawing only when the
-// line needs it (Puja, 15-Dec-26), a GTP on any line (user, 17-Dec-26). { docket } in place of itemId: the GTP of every line of the docket that needs one, or of every line where none is marked required (user, 16 and 17-Dec-26). A GTP runs AUTO GTP for that ERP item after the response, as /api/gtp/auto does.
+// POST /api/enquiry/item-doc { itemId, kind: "GTP" | "CSD" | "DD" }: make one item line's document, on a click; on any
+// line, required or not (user, 17-Dec-26). With kind CSD or DD, { docket } draws the docket's lines. { docket } in place of itemId: the GTP of every line of the docket that needs one, or of every line where none is marked required (user, 16 and 17-Dec-26). A GTP runs AUTO GTP for that ERP item after the response, as /api/gtp/auto does.
 export const maxDuration = 300;
 
 /** GET ?docket=: the saved CSD and drum drawing that fit each line of the docket (user, 16-Dec-26). Read only. */
@@ -16,10 +16,22 @@ export async function GET(request: Request) {
   return Response.json(await savedForDocket(prismaDb(db), new URL(request.url).searchParams.get("docket") ?? ""));
 }
 
+/** The drawing's PDFs go to Drive after the answer, so the click does not wait for them (user, 16-Dec-26). */
+async function toDrive(savedIds: (string | number)[]) {
+  const [{ htmlPdf }, { drawingsFolder, putInDrive }, { uploadSaved }] = await Promise.all([import("@/lib/cards/pdf"), import("@/lib/tender/costing-files"), import("@/lib/tender/drawing-library")]);
+  for (const id of savedIds) await uploadSaved(prismaDb(db), id as never, htmlPdf, async (name, bytes) => putInDrive(name, bytes, "Made by the Laser dashboard", await drawingsFolder()));
+}
+
 export async function POST(request: Request) {
   await connection();
   const body = await request.json().catch(() => ({}));
   try {
+    if (body?.docket && (body.kind === "CSD" || body.kind === "DD")) {
+      const r = await requestDocketDrawings(prismaDb(db), (await auth())?.user, body.docket, body.kind);
+      if (!r.ok) return Response.json({ error: r.error }, { status: r.status });
+      if (r.savedIds.length) after(() => toDrive([...new Set(r.savedIds)]));
+      return Response.json({ lines: r.lines, note: r.note });
+    }
     if (body?.docket) {
       const r = await requestDocketGtp(prismaDb(db), (await auth())?.user, body.docket);
       if (!r.ok) return Response.json({ error: r.error }, { status: r.status });
@@ -32,12 +44,7 @@ export async function POST(request: Request) {
     const r = await requestItemDocument(prismaDb(db), (await auth())?.user, body?.itemId, body?.kind, body?.inputs);
     if (!r.ok) return Response.json({ error: r.error }, { status: r.status });
     const { job, savedId } = r;
-    // the drawing's PDFs go to Drive after the answer, so the click does not wait for them (user, 16-Dec-26)
-    if (savedId)
-      after(async () => {
-        const [{ htmlPdf }, { drawingsFolder, putInDrive }, { uploadSaved }] = await Promise.all([import("@/lib/cards/pdf"), import("@/lib/tender/costing-files"), import("@/lib/tender/drawing-library")]);
-        await uploadSaved(prismaDb(db), savedId, htmlPdf, async (name, bytes) => putInDrive(name, bytes, "Made by the Laser dashboard", await drawingsFolder()));
-      });
+    if (savedId) after(() => toDrive([savedId]));
     if (job)
       after(async () => {
         const { buildDraft } = await import("@/lib/gtp/auto/run");

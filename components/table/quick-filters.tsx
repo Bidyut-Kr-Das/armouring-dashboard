@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { getJson, tableUrl } from "@/lib/tables/client";
-import { BLANK, type TableParams } from "@/lib/tables/params";
-import type { FacetOption } from "@/lib/tables/shared";
+import type { TableParams } from "@/lib/tables/params";
+import { BLANK, type FacetOption } from "@/lib/tables/shared";
 
 /** The table's filters always in sight above it (user, 17-Dec-26): one dropdown per column of the definition's `quick`. They cascade: each
  *  offers only what the other filters leave, with how many rows it would give. The same filters as in the column headers. */
