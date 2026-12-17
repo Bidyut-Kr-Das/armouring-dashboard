@@ -2,7 +2,7 @@ import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
 import { followupMessages, toWhatsAppNumber } from "@/lib/tender/allocation-reminder";
 import { updateField } from "@/lib/tender/enquiry-edit";
-import { escalateTo, followupClient, readReplies, runFollowups } from "@/lib/tender/followup";
+import { escalateTo, followupClient, heldAsk, readReplies, runFollowups } from "@/lib/tender/followup";
 import { readReplyQueue, withNotifier } from "@/lib/tender/notify";
 import { prismaDb } from "@/lib/tender/sql";
 import { runTargetOffers } from "@/lib/tender/target-offer";
@@ -10,7 +10,7 @@ import { jobAuthorized as authorized } from "@/lib/tender/sync/job-auth";
 
 // Enquiry follow-up on WhatsApp (user, 15-Dec-26; replaces laser-tender app/api/scheduler/allocation-reminder), for the office
 // scheduler with Authorization: Bearer JOB_SECRET, every 20 minutes 10 am to 7 pm. Each allocated person is asked about ONE enquiry
-// whose Status is empty, Purchase first, and replies on WhatsApp: each run first reads the replies from Evolution's RabbitMQ queue (readReplies). The same docket goes again 20 minutes
+// whose Status is empty and which has a quotation number, always the latest first (user, 17-Dec-26), and replies on WhatsApp: each run first reads the replies from Evolution's RabbitMQ queue (readReplies). The same docket goes again 20 minutes
 // after the first send if no answer came; 20 minutes after that second send with no answer the manager is told once,
 // and the same message goes on every 20 minutes marked "escalated to your manager" until answered (lib/tender/followup.ts).
 //   GET  /api/jobs/enquiry-followup   the asks as they stand – nothing is sent or written.
@@ -32,8 +32,8 @@ export async function GET(req: Request) {
   try {
     const { only, to } = options(req);
     const sql = prismaDb(db);
-    const { rows } = await sql.query(`SELECT person, docket FROM enquiry_followup WHERE state = 'waiting' AND test = $1`, [!!to]);
-    const all = await followupMessages(sql, new Map(rows.map((r) => [r.person, r.docket])));
+    const { rows } = await sql.query(`SELECT person, docket, resend_after, escalated_at FROM enquiry_followup WHERE state = 'waiting' AND test = $1`, [!!to]);
+    const all = await followupMessages(sql, new Map(rows.map((r) => [r.person, r.docket])), undefined, new Set(rows.filter((r) => heldAsk(r as never)).map((r) => r.person)));
     return Response.json({ ok: true, sent: 0, preview: all.filter((m) => !only || m.name === only).map((m) => (to ? { ...m, to: toWhatsAppNumber(to) } : m)) });
   } catch (e) {
     return failed(e);

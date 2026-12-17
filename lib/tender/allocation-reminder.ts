@@ -2,7 +2,7 @@
 // is still empty, one week (by enquiry date) per run. laser-tender sent it hourly on WhatsApp through the notification queue on the
 // office LAN (its lib/tenderQueue.ts, app/api/scheduler/allocation-reminder). That weekly list is not sent from here: nothing counts
 // runs or is scheduled (sendAllocationReminders and nextRun are not ported).
-// Below it, the follow-up that replaces it here (user, 15-Dec-26): one enquiry per person at a time, Purchase first, answered by a
+// Below it, the follow-up that replaces it here (user, 15-Dec-26): one enquiry per person at a time, the latest first, answered by a
 // WhatsApp reply; sent through the same queue (lib/tender/notify.ts) by /api/jobs/enquiry-followup (asks and replies: ./followup.ts).
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { classifyTenderPurchase } from "./allocation.ts";
@@ -86,10 +86,11 @@ export interface Followup { name: string; docket: string; category: string | nul
 
 /**
  * Per allocated person, the one enquiry to ask about now: of those whose Status is empty (user, 15-Dec-26: only those are due),
- * Purchase first, then the latest enquiry date (no date last; user, 15-Dec-26), then the higher docket. `missing` names what the message asks for.
- * `keep` (person -> docket): the docket already asked of that person, picked again while still pending (one at a time, user, 15-Dec-26).
+ * always the latest enquiry date first (no date last), Purchase first only within a day, then the higher docket (user, 17-Dec-26; before: every Purchase first).
+ * `missing` names what the message asks for. `keep` (person -> docket): the docket already asked of that person: due also when its Status is
+ * filled (asked again). A newer enquiry goes before it, unless the person is in `hold` (a call-back or next-morning ask; see heldAsk).
  */
-export async function readFollowups(db: Db, keep = new Map<string, string>(), skip = new Map<string, Set<string>>()): Promise<Followup[]> {
+export async function readFollowups(db: Db, keep = new Map<string, string>(), skip = new Map<string, Set<string>>(), hold = new Set<string>()): Promise<Followup[]> {
   type Row = Omit<Followup, "name" | "pending" | "lastStatus"> & { allocated: string; date: string | null; status: string | null; no_status: boolean; quotation: string | null };
   const byPerson = new Map<string, Row[]>();
   const pending = new Map<string, number>();
@@ -105,8 +106,8 @@ export async function readFollowups(db: Db, keep = new Map<string, string>(), sk
   }
   const purchase = (r: Row) => (classifyTenderPurchase(r.category) === "purchase" ? 0 : 1);
   return [...byPerson].map(([name, rows]) => {
-    rows.sort((a, b) => purchase(a) - purchase(b) || (b.date ?? "").localeCompare(a.date ?? "") || b.docket.localeCompare(a.docket, undefined, { numeric: true }));
-    const top = rows.find((r) => r.docket === keep.get(name)) ?? rows[0];
+    rows.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || purchase(a) - purchase(b) || b.docket.localeCompare(a.docket, undefined, { numeric: true }));
+    const top = (hold.has(name) && rows.find((r) => r.docket === keep.get(name))) || rows[0];
     return { name, docket: top.docket, category: top.category, party: top.party, dateLabel: top.dateLabel, missing: top.missing, pending: pending.get(name) ?? 0, ...(top.no_status ? {} : { lastStatus: top.status }) };
   });
 }
@@ -149,9 +150,9 @@ export function verifyFollowup(token: string, secret: string | undefined, now = 
 export type WhatsAppNotification = { id: string; version: 1; notification_platform: "whatsapp"; type: "whatsapp_text"; recipient: { to: string }; text: string };
 export interface FollowupMessage extends Followup { to: string | null; text: string }
 
-/** The messages due now; `to` is null when the person has no usable phone in tender_assignee. `keep` as in readFollowups. */
-export async function followupMessages(db: Db, keep?: Map<string, string>, skip?: Map<string, Set<string>>): Promise<FollowupMessage[]> {
+/** The messages due now; `to` is null when the person has no usable phone in tender_assignee. `keep`, `skip` and `hold` as in readFollowups. */
+export async function followupMessages(db: Db, keep?: Map<string, string>, skip?: Map<string, Set<string>>, hold?: Set<string>): Promise<FollowupMessage[]> {
   const { rows } = await db.query(`SELECT name, phone FROM tender_assignee`);
   const phones = new Map((rows as Array<{ name: string; phone: string | null }>).map((r) => [r.name.trim().toUpperCase(), toWhatsAppNumber(r.phone)]));
-  return (await readFollowups(db, keep, skip)).map((f) => ({ ...f, to: phones.get(f.name) ?? null, text: buildFollowupText(f) }));
+  return (await readFollowups(db, keep, skip, hold)).map((f) => ({ ...f, to: phones.get(f.name) ?? null, text: buildFollowupText(f) }));
 }

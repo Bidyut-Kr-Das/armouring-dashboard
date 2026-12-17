@@ -1,5 +1,6 @@
 // Enquiry follow-up asks and WhatsApp replies (user, 15-Dec-26). Each person is asked about ONE docket (readFollowups) and the next
-// is asked only after a reply that a small model judges a real answer. Every ask is a row of enquiry_followup (the record). Each
+// is asked after a reply that a small model judges a real answer, or at once when a newer enquiry gets its quotation number: the
+// latest always goes first, the unanswered older one comes back in its turn (user, 17-Dec-26). Every ask is a row of enquiry_followup (the record). Each
 // job run re-sends a waiting ask once 20 minutes have passed with no reply; when that second message also has no reply for 20
 // minutes the manager is told once, and the same message keeps going to the person every 20 minutes, headed "escalated to your
 // manager", until they reply or the Status is filled (user, 16-Dec-26; before: dropped for the next docket).
@@ -50,6 +51,9 @@ export const escalateTo = () => process.env.FOLLOWUP_ESCALATE_TO?.trim() || "918
 
 const whatsapp = (to: string, text: string): WhatsAppNotification => ({ id: randomUUID(), version: 1, notification_platform: "whatsapp", type: "whatsapp_text", recipient: { to }, text });
 
+/** An ask brought back by a call-back time or a "no response" reply: no newer enquiry goes before it until it went twice unanswered and the manager was told. */
+export const heldAsk = (a: Pick<Ask, "resend_after" | "escalated_at">) => !!a.resend_after && !a.escalated_at;
+
 /** One WhatsApp to the manager about an ask; a test ask's goes to its own test phone, so the manager is not messaged in tests. */
 async function escalate(d: Deps, now: Date, ask: Ask, why: string, party: string | null, reply?: string, note?: string) {
   const text = `*Enquiry follow-up: please check*\nWhy: ${why}\nDocket: ${ask.docket}\nParty: ${party ?? "-"}\nPerson: ${ask.person}` +
@@ -99,15 +103,17 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
     await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0, escalated_at = NULL WHERE id = $1`, [b.id]); // a new round: escalated afresh if unanswered
     asks.set(b.person, { ...b, state: "waiting", sends: 0, escalated_at: null });
   }
+  const hold = new Set([...asks].filter(([, a]) => heldAsk(a)).map(([p]) => p));
   const skip = new Map<string, Set<string>>();
   for (const r of (await d.db.query(`SELECT person, docket FROM enquiry_followup WHERE state = 'closed' AND test = $1 AND escalation_note = $2`, [test, NO_REPLY])).rows as { person: string; docket: string }[])
     skip.set(r.person, (skip.get(r.person) ?? new Set()).add(r.docket));
-  const due = (await followupMessages(d.db, new Map([...asks].map(([p, a]) => [p, a.docket])), skip)).filter((m) => !opt.only || m.name === opt.only);
+  const due = (await followupMessages(d.db, new Map([...asks].map(([p, a]) => [p, a.docket])), skip, hold)).filter((m) => !opt.only || m.name === opt.only);
   const run = { people: due.length, sent: [] as string[], waiting: [] as string[], escalated, failed: [] as string[], noPhone: [] as string[], noQuotation: [] as string[] };
   for (const m of due) {
     let ask = asks.get(m.name);
     if (ask && ask.docket !== m.docket) {
-      await d.db.query(`UPDATE enquiry_followup SET state = 'closed' WHERE id = $1`, [ask.id]); // no longer pending for them
+      // No longer pending for them, or a newer enquiry goes first. One asked again (call-back, next morning) is done: the manager was told.
+      await d.db.query(`UPDATE enquiry_followup SET state = 'closed', escalation_note = CASE WHEN resend_after IS NULL THEN escalation_note ELSE $2 END WHERE id = $1`, [ask.id, NO_REPLY]);
       ask = undefined;
     }
     const to = opt.to ? toWhatsAppNumber(opt.to) : m.to;
@@ -129,7 +135,7 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
 const NO_QUOTE = "no quotation number for 2 days";
 /** Dockets dropped under the rule before 16-Dec-26: still not asked again. */
 const NO_REPLY = "no reply after 2 messages";
-const STILL_ASKED = "no reply after 2 messages; they are still being asked every 20 minutes";
+const STILL_ASKED = "no reply after 2 messages; they are still being asked every 20 minutes, newer enquiries first";
 /** Above the same message once the manager is told (user, 16-Dec-26). */
 const ESCALATED = "*ESCALATED TO YOUR MANAGER*\n*This enquiry has been escalated to your manager because you did not respond. You will get this message every 20 minutes until you reply.*\n\n";
 /** Asked of the manager; the docket is not sent to the person again (user, 16-Dec-26). */
