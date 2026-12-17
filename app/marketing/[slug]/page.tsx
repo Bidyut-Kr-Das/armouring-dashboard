@@ -1,12 +1,13 @@
 import { connection } from "next/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { FlowPage } from "@/components/flow/page";
+import { FlowPage, InnerTabs } from "@/components/flow/page";
 import { buttonClass } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { NotConnected } from "@/components/ui/not-connected";
 import { db } from "@/lib/db";
 import { marketingPage } from "@/lib/marketing/pages";
+import { TABLES, type TableName } from "@/lib/tables/defs";
 import { NOT_READY, ready } from "@/lib/marketing/read";
 import { prismaDb } from "@/lib/tender/sql";
 import { requireFlowUser } from "../../flow/_auth";
@@ -26,6 +27,9 @@ export default async function MarketingListPage({ params, searchParams }: { para
   await requireFlowUser(`/marketing/${slug}`);
   const sp = await searchParams;
   const there = await ready(prismaDb(db), page.needs);
+  // One table per page: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = page.panels.map((p) => ({ id: p.table, label: TABLES[p.table as TableName].title }));
+  const panel = page.panels.find((p) => p.table === one(sp.tab)) ?? page.panels[0];
   return (
     <FlowFrame>
       <FlowPage title={page.label} subtitle={page.summary}>
@@ -39,7 +43,8 @@ export default async function MarketingListPage({ params, searchParams }: { para
         {!there ? (
           <NotConnected message={NOT_READY(page.migration)}>The page shows its lists once the migration is applied. Nothing is shown as 0 until then.</NotConnected>
         ) : (
-          page.panels.map((panel) => (
+          <>
+            {tabs.length > 1 && <InnerTabs label="Tables" tabs={tabs} current={panel.table} href={(t) => `?tab=${t.id}`} />}
             <MarketingTable key={panel.table} panel={panel}>
               {panel.table === "mkt-cert-requests" && (
                 <form action={createCertRequestsAction} className="mb-3 flex flex-wrap items-end gap-3">
@@ -48,7 +53,7 @@ export default async function MarketingListPage({ params, searchParams }: { para
                 </form>
               )}
             </MarketingTable>
-          ))
+          </>
         )}
       </FlowPage>
     </FlowFrame>
