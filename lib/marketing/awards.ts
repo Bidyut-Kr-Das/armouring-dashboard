@@ -118,20 +118,20 @@ export async function searchSegment(client: Client, segment: Segment, today: str
   throw new Error("The search did not finish");
 }
 
-/** The daily search, at most once in 20 hours; after a failure, again an hour later at the earliest. */
-export async function awardStep(db: Db, client: () => Client, today: string): Promise<{ ran: boolean; added?: number; known?: number; errors?: string[] }> {
+/** The daily search, at most once in 19 hours; after a failure, again 15 minutes later at the earliest. */
+export async function awardStep(db: Db, client: Client, today: string): Promise<{ ran: boolean; added?: number; known?: number; errors?: string[] }> {
   const claimed = (await db.query(`INSERT INTO sync_state (job, last_success_at, detail) VALUES ($1, now(), '{}'::jsonb) ON CONFLICT (job) DO UPDATE SET last_success_at = now()
-    WHERE sync_state.last_success_at IS NULL OR sync_state.last_success_at < now() - interval '20 hours' RETURNING job`, [JOB])).rows;
+    WHERE sync_state.last_success_at IS NULL OR sync_state.last_success_at < now() - interval '19 hours' RETURNING job`, [JOB])).rows;
   if (!claimed.length) return { ran: false };
   const out = { added: 0, known: 0, left: 0, errors: [] as string[] }, segments = segmentsOf(today);
   const clients = await followedClients(db, today).catch(() => [] as string[]);
-  const found = await Promise.allSettled(segments.map(async (s) => searchSegment(client(), s, today, s.endsWith("EPC") ? clients : [])));
+  const found = await Promise.allSettled(segments.map(async (s) => searchSegment(client, s, today, s.endsWith("EPC") ? clients : [])));
   for (const [i, f] of found.entries()) {
     if (f.status === "rejected") { out.errors.push(`${segments[i]}: ${f.reason instanceof Error ? f.reason.message.slice(0, 300) : f.reason}`); continue; }
     const r = await addFound(db, f.value.awards, "Claude", "award-watch");
     out.added += r.added; out.known += r.known; out.left += f.value.left.length;
   }
-  await db.query(`UPDATE sync_state SET detail = $2::jsonb${out.errors.length === segments.length ? ", last_success_at = now() - interval '19 hours'" : ""} WHERE job = $1`, [JOB, JSON.stringify({ ...out, segments, at: new Date().toISOString() })]);
+  await db.query(`UPDATE sync_state SET detail = $2::jsonb${out.errors.length === segments.length ? ", last_success_at = now() - interval '18 hours 45 minutes'" : ""} WHERE job = $1`, [JOB, JSON.stringify({ ...out, segments, at: new Date().toISOString() })]);
   return { ran: true, added: out.added, known: out.known, errors: out.errors };
 }
 /** When the daily search last ended and how, in words. */

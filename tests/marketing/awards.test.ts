@@ -64,8 +64,8 @@ describe("award watch", () => {
     const answer = (link: string) => ({ stop_reason: "end_turn", content: [{ type: "web_search_tool_result", content: [{ type: "web_search_result", url: "https://example.com/nova" }] }, { type: "text", text: reply({ link }) }] });
     const client = (link: string) => ({ messages: { create: vi.fn(async () => answer(link)) } }) as never;
     expect((await searchSegment(client("https://made-up.com/x"), SEGMENTS[0], DAY, [])).awards).toEqual([]);
-    expect(await awardStep(db, () => client("https://example.com/nova"), DAY)).toMatchObject({ ran: true, added: 1, known: 1, errors: [] });
-    expect(await awardStep(db, () => client("https://example.com/nova"), DAY)).toEqual({ ran: false });
+    expect(await awardStep(db, client("https://example.com/nova"), DAY)).toMatchObject({ ran: true, added: 1, known: 1, errors: [] });
+    expect(await awardStep(db, client("https://example.com/nova"), DAY)).toEqual({ ran: false });
     expect((await lastSearch(db))?.text).toMatch(/1 new, 1 already here/);
     expect(new Set(Array.from({ length: 10 }, (_, i) => segmentsOf(`2026-12-${10 + i}`)[1])).size).toBe(6);
   });
