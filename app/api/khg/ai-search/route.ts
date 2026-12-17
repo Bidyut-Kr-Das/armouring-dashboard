@@ -14,7 +14,6 @@ import { clearLive, liveTabs } from "@/lib/khg/live-read";
 import { RESULT_RUN, resultRow } from "@/lib/khg/links-manager";
 
 export const maxDuration = 300;
-export const dynamic = "force-dynamic";
 
 const body = z.object({
   actionId: z.string().uuid(),
