@@ -31,7 +31,7 @@ const LEFTOVER = 0.01;
 const EPS = 1e-6;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** SFG stages the plan runs; CONDUCTING TAPE is done with the conductor (C12) and is not taken. */
+/** SFG stages the plan runs; CONDUCTING TAPE is no stage of its own (C12): on the conductor it is done with the conductor; on the insulated core its tapes go into the taping job (P15). */
 const SFG_STAGE: Record<string, HtStage> = { CONDUCTOR: "CONDUCTOR", INSULATION: "INSULATION", TAPING: "TAPING", LAYING: "LAYING", INNER: "INNER", ARMOURING: "ARMOURING", FINISH: "FINISH" };
 
 /**
@@ -46,8 +46,13 @@ export function htInputFromClone(c: Clone): HtInput {
   for (const [prodOrder, rs] of Map.groupBy(rows, (r) => text(r.PORD_NO))) {
     if (rs.some((x) => L4_MC.test(text(x.MC_NO)))) continue; // A1: L4 series MCs are never taken
     const lines = new Map<string, HtLine & { codes: Set<string> }>();
+    /** P15 (MD 17-Dec-26): tapes of a CONDUCTING TAPE stage laid on the insulated core go on the taping machine together
+     *  with the taping-stage tapes (one pass), so they belong to the taping job's BOM. */
+    const coreTapes: string[] = [];
     for (const r of rs) {
-      const stage = SFG_STAGE[stageOf(text(r.SFG_LEVEL_3_NAME), text(r.SFG_LEVEL_4_NAME))];
+      const raw = stageOf(text(r.SFG_LEVEL_3_NAME), text(r.SFG_LEVEL_4_NAME));
+      if (/CONDUCT.*TAPE/i.test(raw) && /\bCORE\b/i.test(text(r.SFG_NAME))) coreTapes.push(...(bom.get(text(r.SFG_BOM)) ?? []).map((b) => text(b.RM_NAME)).filter(Boolean));
+      const stage = SFG_STAGE[raw];
       if (!stage) continue;
       const net = num(r.SFG_NET_ORD_QTY);
       let done = doneOf(r, c, inputs);
@@ -66,6 +71,8 @@ export function htInputFromClone(c: Clone): HtInput {
         l.hod ??= hod;
       }
     }
+    const tap = lines.get("TAPING");
+    if (tap && coreTapes.length) tap.bom = [...new Set([...tap.bom, ...coreTapes])];
     const r = rs[0];
     // O4 (MD 16-Dec-26): covered conductor is cured on Boiler 2 between insulation and rewinding. SFG has no curing
     // line, so the curing step is the insulation quantity; what is rewound (finish done) has been cured.
