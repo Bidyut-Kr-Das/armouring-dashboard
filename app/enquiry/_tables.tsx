@@ -48,7 +48,7 @@ export function EnquiriesTable({ props, assignees, clear, mayCost, belowStats, c
         key: "docketNumber",
         options: { allocatedTo: assignees },
         locked: (r, c) => (c === "allocatedTo" ? !!str(r.allocatedTo).trim() : c === "tenderPurchase" ? r.createdIn !== "App" && !["auto", "manual"].includes(str(r.typeSource)) && !!str(r.tenderPurchase).trim() : c === "lostStillScope" && r.lostStillScope === "Awarded"),
-        refresh: ["allocatedTo", "reverseAuction", "lostStillScope", "tenderPurchase", "status"],
+        refresh: ["allocatedTo", "reverseAuction", "lostStillScope", "tenderPurchase", "status", "contactNo"],
         save: async (docket, field, value) => {
           const r = await editEnquiry(docket, field, value === clear || value === "" ? null : value);
           return r.success ? null : (r.error ?? "Could not save the change.");

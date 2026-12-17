@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Copy, Download } from "lucide-react";
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ClientColumn } from "@/lib/tables/defs";
 import type { TableParams } from "@/lib/tables/params";
 import { clampPage, createLatest, createSync, tableUrl } from "@/lib/tables/client";
@@ -68,17 +68,35 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
   const cell = <Cell column={column} value={value} />;
   if (value === null || value === undefined || value === "") return cell;
   // Phone numbers stand out as badges (user, 15-Dec-26); a tap dials. Several numbers in one cell: split on , ; / or a new line.
-  // "Name: number" dials the number only, and may wrap so a long name never hides it.
-  if (column.format === "phone" && typeof value === "string")
+  // A line "Name: number, number" is one person: one badge, each number dials by itself (user, 17-Dec-26).
+  if (column.format === "phone" && typeof value === "string") {
+    const badge = "rounded-md bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent-ink";
+    const numbers = (s: string) => s.split(/[,;/]+/).map((n) => n.trim()).filter(Boolean);
+    const dial = (n: string, className?: string) => (
+      <a key={n} href={`tel:${n.replace(/[^\d+]/g, "")}`} className={cn("whitespace-nowrap hover:underline", className)}>
+        {n}
+      </a>
+    );
     return (
       <span className="inline-flex flex-wrap gap-1">
-        {value.split(/[,;/\n]+/).map((n) => n.trim()).filter(Boolean).map((n) => (
-          <a key={n} href={`tel:${n.slice(n.lastIndexOf(":") + 1).replace(/[^\d+]/g, "")}`} className={cn("rounded-md bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent-ink hover:underline", !n.includes(":") && "whitespace-nowrap")}>
-            {n}
-          </a>
-        ))}
+        {value.split("\n").map((line) => {
+          const at = line.indexOf(":");
+          if (at < 0) return numbers(line).map((n) => dial(n, badge));
+          return (
+            <span key={line} className={badge}>
+              {line.slice(0, at)}:{" "}
+              {numbers(line.slice(at + 1)).map((n, i) => (
+                <Fragment key={n}>
+                  {i > 0 && ", "}
+                  {dial(n)}
+                </Fragment>
+              ))}
+            </span>
+          );
+        })}
       </span>
     );
+  }
   // laser-tender app/reports/page.tsx:95-99: a cell that is only a web link opens in a new tab.
   // also the app's own file links ("/api/costing-run/12/xlsx")
   if (column.link && (isWebLink(value) || /^\/[\w-]/.test(String(value ?? ""))))
@@ -193,7 +211,8 @@ const str = (v: Row[string] | undefined) => (v === null || v === undefined ? "" 
  * Ctrl/Cmd+Enter or leaving it. Escape gives up. On failure the stored value comes back and it says why.
  */
 function EditCell({ column, row, plant, options, save }: { column: ClientColumn; row: Row; plant: string; options?: readonly string[]; save: (value: string) => Promise<string | null> }) {
-  const [value, setValue] = useState(row[column.key]);
+  const editKey = column.editKey ?? column.key;
+  const [value, setValue] = useState(row[editKey]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -244,7 +263,7 @@ function EditCell({ column, row, plant, options, save }: { column: ClientColumn;
   return (
     <span className="inline-flex items-start gap-1">
       <span className="min-w-0">
-        <LinkedCell column={column} row={{ ...row, [column.key]: value }} plant={plant} />
+        <LinkedCell column={column} row={{ ...row, [editKey]: value }} plant={plant} />
       </span>
       <EditPencil label={column.label} disabled={busy} onClick={() => setOpen(true)} />
       {busy && <Spinner className="mt-1 size-3" />}
@@ -404,7 +423,7 @@ export function ServerDataTable({
               return why;
             };
             // Keyed by row id and value, so a new page or a reload shows the stored value.
-            const key = `${String(r[edit.key])}:${String(r[c.key])}`;
+            const key = `${String(r[edit.key])}:${String(r[c.key])}:${String(r[c.editKey ?? c.key])}`;
             return <EditCell key={key} column={c} row={r} plant={linkPlant} options={options} save={save} />;
           })))),
       })),
