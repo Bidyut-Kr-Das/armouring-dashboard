@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { runTenderDaily } from "@/lib/tender/sync/daily";
 import { jobAuthorized, probe, unauthorized } from "@/lib/tender/sync/job-auth";
 
-// The tender daily job (laser-tender app/api/scheduler/daily-refresh-allocate): Smartsheet refresh, allocation, Google Sheets,
+// /api/sync/daily-refresh-allocate = laser-tender app/api/scheduler/daily-refresh-allocate: Smartsheet refresh, allocation, Google Sheets,
 // supply history, logistics, recost. POST with Authorization: Bearer JOB_SECRET; body {"allocate": false} = no allocation,
 // {"dryRun": true} = read every source and write nothing. A failed job is HTTP 200 with "success": false (laser's contract).
 // Supply history and logistics read LAN-only sources: from Vercel they fail on their own; run npm run sync:tender in the office.

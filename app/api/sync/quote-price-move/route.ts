@@ -3,7 +3,7 @@ import { runPriceMove } from "@/lib/tender/price-move";
 import { istDate } from "@/lib/tender/sync/daily";
 import { jobAuthorized, probe, unauthorized } from "@/lib/tender/sync/job-auth";
 
-// Quotation price move (laser-tender app/api/scheduler/quote-price-move): aluminium price from DAILY RM RATES, close quotations
+// /api/sync/quote-price-move = laser-tender app/api/scheduler/quote-price-move: aluminium price from DAILY RM RATES, close quotations
 // with an ERP contract, run the price-move rules on covered Firm quotations. POST with Authorization: Bearer JOB_SECRET.
 export const maxDuration = 300;
 

@@ -6,7 +6,8 @@ const hash = (s: string) => createHash("sha256").update(s).digest();
 export const sameSecret = (given: string | null | undefined, secret: string | undefined) => !!secret && !!given && timingSafeEqual(hash(given), hash(secret));
 
 /** Bearer JOB_SECRET (as app/api/jobs/master-sheets). */
-export const jobAuthorized = (req: Request) => sameSecret(req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1], process.env.JOB_SECRET);
+// Bearer, or the x-api-key header as laser-tender's scheduler routes take it.
+export const jobAuthorized = (req: Request) => sameSecret(req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1] ?? req.headers.get("x-api-key")?.trim(), process.env.JOB_SECRET);
 
 export const unauthorized = () => Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
 
