@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { db } from "../db.ts";
 import { requisitions, type Requisition } from "../tender/logistics.ts";
 import { audit, inTx, lockLoad } from "./core.ts";
-import { COMPANY_CODES } from "./rules.ts";
+import { COMPANY_CODES, FO_DAYS } from "./rules.ts";
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 const codeOf = (reqNo: string) => reqNo.toUpperCase().split("-")[0];
@@ -29,7 +29,11 @@ export function openLoads(reqs: Requisition[]): SheetLoad[] {
   return [...out.values()];
 }
 
-export async function applyLoads(rows: SheetLoad[]) {
+/** Pending requisitions needed from `since` (YYYY-MM-DD) on whose FO is already made: listed, never auctioned (user, 17-Dec-26). */
+export const withFo = (reqs: Requisition[], since: string): SheetLoad[] =>
+  openLoads(reqs.filter((r) => r.fo && r.reqDate && r.reqDate >= since).map((r) => ({ ...r, fo: "" })));
+
+export async function applyLoads(rows: SheetLoad[], made: SheetLoad[] = []) {
   const known = new Map((await db.fdLoad.findMany({ select: { id: true, reqNo: true, sheetHash: true, stage: true, closedInSheet: true } })).map((l) => [l.reqNo, l]));
   let added = 0;
   for (const row of rows) {
@@ -46,6 +50,8 @@ export async function applyLoads(rows: SheetLoad[]) {
         else if (now.sheetHash !== sheetHash) await tx.fdLoad.update({ where: { id: old.id }, data: { sheetHash, sheetChanged: true } });
       });
   }
+  const listed = made.filter((r) => !known.has(r.reqNo) && !rows.some((x) => x.reqNo === r.reqNo));
+  if (listed.length) await db.fdLoad.createMany({ data: listed.map((r) => ({ ...r, sheetHash: "", closedInSheet: true })), skipDuplicates: true });
   const present = new Set(rows.map((r) => r.reqNo));
   const gone = [...known.values()].filter((l) => l.stage === "NEW" && !l.closedInSheet && !present.has(l.reqNo)).map((l) => l.id);
   if (gone.length) await db.fdLoad.updateMany({ where: { id: { in: gone }, stage: "NEW" }, data: { closedInSheet: true } });
@@ -64,5 +70,7 @@ export async function syncLoads() {
   const fo = await db.$queryRaw<{ data: Record<string, string> }[]>`
     SELECT data FROM sheet_snapshot WHERE sheet_key = 'TRUCK_REQ' AND tab_name = 'REQ VS FREIGHT ORDER'
       AND btrim(data->>'b') = ANY(${reqNos}) ORDER BY row_no`;
-  return applyLoads(openLoads(requisitions(merge.map((r) => r.data), fo.map((r) => r.data))));
+  const reqs = requisitions(merge.map((r) => r.data), fo.map((r) => r.data));
+  const since = new Date(Date.now() + 5.5 * 3600_000 - FO_DAYS * 86400_000).toISOString().slice(0, 10); // India's date
+  return applyLoads(openLoads(reqs), withFo(reqs, since));
 }

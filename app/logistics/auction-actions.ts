@@ -5,17 +5,19 @@ import { after } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { canWrite } from "@/lib/access/pages";
+import { FULL_ACCESS } from "@/lib/access/roles";
 import { addTruck, allot, cancelLoad, clearSheetNotice, removeTruck, saveFo, undoAllot } from "@/lib/freight/allot";
 import { addTime, cancelAuction, closeNow, startAuctions, voidBid } from "@/lib/freight/auction";
 import { FreightError } from "@/lib/freight/rules";
 import { issueCode, saveTransporter } from "@/lib/freight/transporters";
-import { sendMessages, type Message } from "@/lib/freight/whatsapp";
+import { MODES, saveWhatsapp, sendMessages, sendTest, type Message } from "@/lib/freight/whatsapp";
 
 // Every change on /logistics/auction: whoever may change the Logistics pages (the admin, the developers and the Logistics role).
 export type Result<T = null> = { ok: true; data: T } | { ok: false; error: string };
 
-async function act<S extends z.ZodType, T>(schema: S, raw: unknown, run: (input: z.output<S>, actor: string) => Promise<T>): Promise<Result<T>> {
+async function act<S extends z.ZodType, T>(schema: S, raw: unknown, run: (input: z.output<S>, actor: string) => Promise<T>, fullOnly = false): Promise<Result<T>> {
   const user = (await auth())?.user;
+  if (fullOnly && !FULL_ACCESS.includes(user?.role ?? "")) return { ok: false, error: "Only the admin and the developers may change WhatsApp." };
   if (!canWrite(user, "/logistics")) return { ok: false, error: "View only: you can open this page but not change it." };
   const p = schema.safeParse(raw);
   if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "Check what you wrote." };
@@ -87,6 +89,13 @@ export async function saveTransporterAction(raw: unknown) {
     routes: z.string().max(500), truckTypes: z.string().max(300), remarks: z.string().max(500), contacts: z.array(z.object({ name: z.string().max(80), mobile: z.string().max(20) })).max(10),
   });
   return act(schema, raw, saveTransporter);
+}
+/** The WhatsApp switch: the admin and the developers only. */
+export async function saveWhatsappAction(raw: unknown) {
+  return act(z.object({ mode: z.enum(MODES), test: z.string().max(20) }), raw, async (b, actor) => { await saveWhatsapp(b, actor); return null; }, true);
+}
+export async function sendTestAction() {
+  return act(z.null(), null, (_, actor) => sendTest(actor), true);
 }
 export async function issueLoginCode(contactId: number) {
   return act(id, contactId, issueCode);

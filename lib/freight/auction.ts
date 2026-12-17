@@ -1,7 +1,7 @@
 import { db } from "../db.ts";
 import { audit, inTx, lockLoad, type Tx } from "./core.ts";
 import { AUCTION, extendedEnd, FreightError, ranking, rupees } from "./rules.ts";
-import { bidLink, sendMessages, type Message } from "./whatsapp.ts";
+import { bidLink, sendMessages, TEST_TRANSPORTER, whatsapp, type Message } from "./whatsapp.ts";
 
 /** The auction, with its load row locked. */
 async function lockAuction(tx: Tx, auctionId: number) {
@@ -18,9 +18,10 @@ export interface StartInput { loadIds: number[]; transporterIds: number[]; start
 export async function startAuctions(input: StartInput, actor: string) {
   const { startInMin = AUCTION.startInMin, gapMin = AUCTION.gapMin, durationMin = AUCTION.durationMin } = input;
   const loadIds = [...new Set(input.loadIds)].sort((a, b) => a - b); // one lock order, so two starts cannot block each other
+  const test = (await whatsapp()).mode === "test"; // in test mode only our own number takes part, outside it never
   return inTx(async (tx) => {
     const transporters = await tx.fdTransporter.findMany({
-      where: { id: { in: input.transporterIds }, active: true, contacts: { some: { active: true } } },
+      where: { id: { in: input.transporterIds }, name: test ? TEST_TRANSPORTER : { not: TEST_TRANSPORTER }, active: true, contacts: { some: { active: true } } },
       include: { contacts: { where: { active: true } } },
     });
     if (!transporters.length) throw new FreightError(400, "Choose at least one transporter with a mobile number.");

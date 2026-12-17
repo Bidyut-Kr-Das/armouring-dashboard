@@ -68,7 +68,8 @@ export function LoadWindow({ id, mayEdit, onStart }: { id: string; mayEdit: bool
         </dl>
       </section>
 
-      {l.stage === "NEW" && mayEdit && <Button variant="primary" onClick={() => onStart(l.id)}>Start auction</Button>}
+      {l.foInSheet && <p className="rounded-sm bg-hover px-3 py-2 text-md text-ink-2">Not open for auction: the truck requirement sheet already has an FO for this load, or it is no longer pending there.</p>}
+      {l.stage === "NEW" && !l.foInSheet && mayEdit && <Button variant="primary" onClick={() => onStart(l.id)}>Start auction</Button>}
 
       {a && (
         <section>
@@ -96,7 +97,7 @@ export function LoadWindow({ id, mayEdit, onStart }: { id: string; mayEdit: bool
       )}
       <Alert>{refused}</Alert>
 
-      {open && a && !l.whatsapp && mayEdit && <Invite l={l} invited={a.invited} />}
+      {open && a && l.whatsapp === "off" && mayEdit && <Invite l={l} invited={a.invited} />}
 
       {l.allotments.map((x) => (
         <section key={x.id}>
@@ -112,7 +113,7 @@ export function LoadWindow({ id, mayEdit, onStart }: { id: string; mayEdit: bool
         ? <Allot key={`${waiting[0].transporterId}:${waiting[0].rate}:${left}`} l={l} bids={waiting} left={left} then={then} />
         : <p className="rounded-sm bg-warn-soft px-3 py-2 text-md text-warn">{left} truck still to allot, but no other transporter has bid. Cancel the load, or arrange it outside the auction.</p>)}
 
-      {mayEdit && !["DONE", "CANCELLED"].includes(l.stage) && <div className="border-t border-line pt-4"><Ask label="Cancel load" danger run={(reason) => then(cancelLoadAction({ loadId: l.id, reason }))} /></div>}
+      {mayEdit && !l.foInSheet && !["DONE", "CANCELLED"].includes(l.stage) && <div className="border-t border-line pt-4"><Ask label="Cancel load" danger run={(reason) => then(cancelLoadAction({ loadId: l.id, reason }))} /></div>}
     </>
   );
 }

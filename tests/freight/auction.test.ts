@@ -25,13 +25,13 @@ describe("rules", () => {
 const URL_ = process.env.FREIGHT_TEST_DATABASE_URL ?? "";
 const local = /@(localhost|127\.0\.0\.1)[:/]/.test(URL_);
 if (local) process.env.DATABASE_URL = URL_;
-process.env.FREIGHT_WHATSAPP = "";
+delete process.env.RABBITMQ_URL; // no test may send a message
 
 describe.skipIf(!local)("journey", async () => {
   if (!local) return;
   const { db } = await import("../../lib/db.ts");
   const A = await import("../../lib/freight/auction.ts"), L = await import("../../lib/freight/allot.ts"), T = await import("../../lib/freight/transporters.ts"), V = await import("../../lib/freight/views.ts");
-  const { applyLoads, openLoads } = await import("../../lib/freight/loads.ts");
+  const { applyLoads, openLoads, withFo } = await import("../../lib/freight/loads.ts");
 
   const req = (o: Partial<Requisition> = {}): Requisition => ({
     company: "LASER MFG SALE", reqNo: "LP_S-1", loading: "DHULAGARH", unloading: "MATI", trucks: "1", truckType: "Trailer", urgency: "", status: "PENDING", reqDate: "2026-12-17", reqDateText: "17-Dec-2026", requisitionBy: "",
@@ -61,6 +61,18 @@ describe.skipIf(!local)("journey", async () => {
     expect(await applyLoads(rows)).toEqual({ added: 0, closed: 0 });
     await applyLoads(openLoads([req({ unloading: "KANPUR" })]));
     expect(await db.fdLoad.findMany({ orderBy: { id: "asc" }, select: { unloading: true, closedInSheet: true } })).toEqual([{ unloading: "KANPUR", closedInSheet: false }, { unloading: "MATI", closedInSheet: true }]);
+  });
+
+  test("a load with its FO made is listed, never auctioned, and opens if the FO is taken out", async () => {
+    const reqs = [req({ fo: "FO1" }), req({ reqNo: "LP_S-2", fo: "FO2", reqDate: "2026-12-01" })];
+    expect(withFo(reqs, "2026-12-14").map((r) => r.reqNo)).toEqual(["LP_S-1"]);
+    await applyLoads(openLoads(reqs), withFo(reqs, "2026-12-14"));
+    const l = await db.fdLoad.findFirstOrThrow(), a = await tp("ALPHA", "9000000001");
+    expect(l.closedInSheet).toBe(true);
+    await expect(A.startAuctions({ loadIds: [l.id], transporterIds: [a.transporterId] }, "t")).rejects.toThrow("closed in the truck");
+    expect((await V.startView()).loads).toEqual([]);
+    await applyLoads(openLoads([req()]));
+    expect((await V.startView()).loads.length).toBe(1);
   });
 
   test("auction to truck number: lower bids only, L1 needs no reason, FO per company, then done", async () => {
@@ -120,6 +132,28 @@ describe.skipIf(!local)("journey", async () => {
     await A.startAuctions({ loadIds: [loadId], transporterIds: [a.transporterId] }, "t");
     await L.cancelLoad(loadId, "not needed", "t");
     expect([await stage(), await db.fdAuction.count({ where: { status: "OPEN" } })]).toEqual(["CANCELLED", 0]);
+  });
+
+  test("WhatsApp switch: off by default, test mode reaches and invites only the test number", async () => {
+    const W = await import("../../lib/freight/whatsapp.ts");
+    await db.appSetting.deleteMany({ where: { key: "freight_whatsapp" } });
+    const all = async () => { const w = await W.whatsapp(); return ["9123835780", "9000000001"].map((m) => W.allowed(w, m)); };
+    expect(await all()).toEqual([false, false]);
+    await expect(W.sendTest("t")).rejects.toThrow("is off");
+    const a = await tp("ALPHA", "9000000001");
+    await expect(W.saveWhatsapp({ mode: "test", test: "" }, "t")).rejects.toThrow("test number");
+    await expect(W.saveWhatsapp({ mode: "test", test: "9000000001" }, "t")).rejects.toThrow("belongs to ALPHA");
+    await W.saveWhatsapp({ mode: "test", test: "91238 35780" }, "t");
+    expect(await all()).toEqual([true, false]);
+    expect((await V.startView()).transporters.map((t) => t.name)).toEqual([W.TEST_TRANSPORTER]);
+    await applyLoads(openLoads([req()]));
+    const l = await db.fdLoad.findFirstOrThrow();
+    await expect(A.startAuctions({ loadIds: [l.id], transporterIds: [a.transporterId] }, "t")).rejects.toThrow("at least one transporter");
+    await expect(W.sendTest("t")).rejects.toThrow("Nothing went out");
+    await W.saveWhatsapp({ mode: "on", test: "9123835780" }, "t");
+    expect(await all()).toEqual([true, true]);
+    expect((await V.startView()).transporters.map((t) => t.name)).toEqual(["ALPHA"]);
+    await db.appSetting.deleteMany({ where: { key: "freight_whatsapp" } });
   });
 
   test("transporter sign-in: one use, 5 tries, and a closed number is signed out", async () => {

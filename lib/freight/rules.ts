@@ -45,3 +45,6 @@ export function cleanTruckNo(s: string): string | null {
 }
 
 export const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+
+/** How long a load whose FO is already made stays on the list, counted from its requirement date. */
+export const FO_DAYS = 3;

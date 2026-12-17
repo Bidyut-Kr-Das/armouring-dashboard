@@ -32,6 +32,8 @@ export async function LogisticsGate({ children }: { children: ReactNode }) {
   const [synced, truck] = [await lastLogisticsSync(db), await lastTruckSync(prismaDb(db))];
   if (!truck || Date.now() - truck.getTime() > AUTO_MS)
     after(async () => {
+      const last = await lastTruckSync(prismaDb(db));
+      if (last && Date.now() - last.getTime() < AUTO_MS) return; // the Freight auction page has just copied it
       try { await syncTruckSheet(prismaDb(db, 120_000)); } catch (e) { console.error("[truck sheet auto]", e); }
     });
   return (

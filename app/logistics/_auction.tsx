@@ -2,9 +2,14 @@ import { auth } from "@/auth";
 import { InnerTabs } from "@/components/flow/page";
 import { tableProps } from "@/components/table/server-table";
 import { canWrite } from "@/lib/access/pages";
+import { FULL_ACCESS } from "@/lib/access/roles";
+import { db } from "@/lib/db";
 import { closeDue } from "@/lib/freight/auction";
 import { syncLoads } from "@/lib/freight/loads";
+import { whatsapp } from "@/lib/freight/whatsapp";
 import { FREIGHT_TABLES } from "@/lib/tables/defs-freight";
+import { prismaDb } from "@/lib/tender/sql";
+import { lastTruckSync, syncTruckSheet } from "@/lib/tender/sync/truck";
 import { HistoryTable, LoadsTable, TransportersTable } from "./_auction-tables";
 
 const TABS = [
@@ -13,16 +18,29 @@ const TABS = [
   { id: "history", label: "History", table: "tq-log-auction-history" },
 ] as const;
 
+const FRESH_MS = 10 * 60_000;
+let copying: Promise<unknown> | null = null; // readers who open the page together share one copy
+
+/** A sheet copy older than 10 minutes is taken again before the list is shown (about 10 s); if that fails or is slow, the last copy stands. */
+async function freshSheet() {
+  const last = await lastTruckSync(prismaDb(db));
+  if (last && Date.now() - last.getTime() < FRESH_MS) return;
+  copying ??= syncTruckSheet(prismaDb(db, 120_000)).catch((e) => console.error("[truck sheet auto]", e)).finally(() => { copying = null; });
+  await Promise.race([copying, new Promise((r) => setTimeout(r, 30_000))]);
+}
+
 /**
  * Freight auction (user, 16-Dec-26; replaces SuperProcure): the pending requisitions, auctioned to transporters, then allotted,
  * given their FO and truck numbers. Everyone who opens the Logistics pages sees it; those who may change them run it.
  */
 export async function AuctionDesk({ tab }: { tab: unknown }) {
   const at = TABS.find((t) => t.id === tab) ?? TABS[0];
-  const mayEdit = canWrite((await auth())?.user, "/logistics");
+  const user = (await auth())?.user;
+  const mayEdit = canWrite(user, "/logistics");
+  const wa = at.id === "loads" && FULL_ACCESS.includes(user?.role ?? "") ? await whatsapp() : null; // the switch: admin and developers only
   try {
     await closeDue();
-    if (at.id === "loads") await syncLoads();
+    if (at.id === "loads") { await freshSheet(); await syncLoads(); }
   } catch (e) {
     console.error("[freight auction]", e); // the page still shows what is stored
   }
@@ -30,7 +48,7 @@ export async function AuctionDesk({ tab }: { tab: unknown }) {
   return (
     <>
       <InnerTabs label="Freight auction" tabs={[...TABS]} current={at.id} href={(t) => `?tab=${t.id}`} />
-      {at.id === "loads" ? <LoadsTable key={at.id} props={props} mayEdit={mayEdit} /> : at.id === "transporters" ? <TransportersTable key={at.id} props={props} mayEdit={mayEdit} /> : <HistoryTable key={at.id} props={props} />}
+      {at.id === "loads" ? <LoadsTable key={at.id} props={props} mayEdit={mayEdit} wa={wa} /> : at.id === "transporters" ? <TransportersTable key={at.id} props={props} mayEdit={mayEdit} /> : <HistoryTable key={at.id} props={props} />}
     </>
   );
 }

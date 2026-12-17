@@ -1,6 +1,6 @@
 "use client";
 
-import { Gavel, Plus } from "lucide-react";
+import { Gavel, MessageCircle, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import { Button, Input } from "@/components/table/ui";
@@ -9,8 +9,9 @@ import { Empty, ErrorNote, Skeleton } from "@/components/ui/feedback";
 import { Sheet } from "@/components/ui/sheet";
 import { AUCTION } from "@/lib/freight/rules";
 import type { StartView, TransporterDetail } from "@/lib/freight/views";
+import type { WhatsApp } from "@/lib/freight/whatsapp";
 import type { Row } from "@/lib/tables/shared";
-import { issueLoginCode, saveTransporterAction, startAuction, type Result } from "./auction-actions";
+import { issueLoginCode, saveTransporterAction, saveWhatsappAction, sendTestAction, startAuction, type Result } from "./auction-actions";
 import { LoadWindow } from "./_auction-load";
 
 /** Reads one window's data and, with `every`, reads it again while the window is open. */
@@ -67,9 +68,9 @@ function useRowEvent(name: string, open: (row: Row) => void) {
   }, [name, open]);
 }
 
-export function LoadsTable({ props, mayEdit }: { props: ServerDataTableProps; mayEdit: boolean }) {
+export function LoadsTable({ props, mayEdit, wa }: { props: ServerDataTableProps; mayEdit: boolean; wa: WhatsApp | null }) {
   const [load, setLoad] = useState<{ id: string; reqNo: string } | null>(null), [open, setOpen] = useState(false);
-  const [start, setStart] = useState<number[] | null>(null), [starting, setStarting] = useState(false), [done, setDone] = useState("");
+  const [start, setStart] = useState<number[] | null>(null), [starting, setStarting] = useState(false), [done, setDone] = useState(""), [waOpen, setWaOpen] = useState(false);
   const show = useCallback((r: Row) => { setLoad({ id: String(r.id), reqNo: String(r.reqNo) }); setOpen(true); }, []);
   useRowEvent("freight-loads", show);
   const begin = (ids: number[]) => { setOpen(false); setDone(""); setStart(ids); setStarting(true); };
@@ -81,6 +82,7 @@ export function LoadsTable({ props, mayEdit }: { props: ServerDataTableProps; ma
         belowStats={mayEdit ? (
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="primary" icon={<Gavel className="size-3.5" aria-hidden />} onClick={() => begin([])}>Start auction</Button>
+            {wa && <Button icon={<MessageCircle className="size-3.5" aria-hidden />} onClick={() => setWaOpen(true)}>WhatsApp: {WA[wa.mode].label}</Button>}
             {done && <p role="status" className="text-md text-good">{done}</p>}
           </div>
         ) : undefined}
@@ -88,10 +90,43 @@ export function LoadsTable({ props, mayEdit }: { props: ServerDataTableProps; ma
       <Sheet open={open} onClose={() => setOpen(false)} title={load?.reqNo ?? "Load"} width="46rem">
         {open && load && <LoadWindow key={load.id} id={load.id} mayEdit={mayEdit} onStart={(id) => begin([id])} />}
       </Sheet>
+      <Sheet open={waOpen} onClose={() => setWaOpen(false)} title="WhatsApp to transporters" width="32rem">
+        {waOpen && wa && <WhatsAppForm wa={wa} />}
+      </Sheet>
       <Sheet open={starting} onClose={() => setStarting(false)} title="Start auction" width="46rem">
         {starting && start && <StartForm chosen={start} onDone={(m) => { setStarting(false); setDone(m); }} />}
       </Sheet>
     </>
+  );
+}
+
+const WA: Record<WhatsApp["mode"], { label: string; hint: string }> = {
+  off: { label: "Off", hint: "No WhatsApp message is sent. Staff send the link and read out the login code themselves." },
+  test: { label: "Test number only", hint: "Only the test number gets messages, and only it can be invited to an auction. No real transporter is told anything." },
+  on: { label: "On", hint: "Every invited transporter gets the invitation, its login code and the result on WhatsApp." },
+};
+
+function WhatsAppForm({ wa }: { wa: WhatsApp }) {
+  const [mode, setMode] = useState(wa.mode), [test, setTest] = useState(wa.test), [said, setSaid] = useState("");
+  const { busy, error, run } = useAct();
+  const changed = mode !== wa.mode || test !== wa.test;
+  return (
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setSaid(""); void run(() => saveWhatsappAction({ mode, test }), () => setSaid("Saved.")); }}>
+      <div role="radiogroup" aria-label="WhatsApp messages" className="flex flex-wrap gap-1.5">
+        {(Object.keys(WA) as WhatsApp["mode"][]).map((m) => (
+          <button key={m} type="button" role="radio" aria-checked={m === mode} onClick={() => setMode(m)}
+            className={`press ease-move inline-flex h-8 items-center rounded-full border px-4 text-label ${m === mode ? "border-accent bg-accent-soft font-semibold text-accent-ink" : "border-line bg-surface text-ink-2 hover:border-accent hover:text-accent-ink"}`}>{WA[m].label}</button>
+        ))}
+      </div>
+      <p className="text-md text-ink-2">{WA[mode].hint}</p>
+      <Field label="Test number"><Input type="tel" inputMode="numeric" placeholder="10-digit mobile" value={test} onChange={(e) => setTest(e.target.value)} required={mode === "test"} /></Field>
+      <Alert>{error}</Alert>
+      {said && <p role="status" className="rounded-sm bg-good-soft px-3 py-2 text-md text-good">{said}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="primary" disabled={busy || !changed}>Save</Button>
+        <Button disabled={busy || changed || wa.mode === "off" || !wa.test} onClick={() => { setSaid(""); void run(() => sendTestAction(), (n) => setSaid(`Test message given to WhatsApp for ${n}.`)); }}>Send test message</Button>
+      </div>
+    </form>
   );
 }
 
@@ -111,7 +146,7 @@ function StartForm({ chosen, onDone }: { chosen: number[]; onDone: (message: str
       onSubmit={(e) => {
         e.preventDefault();
         void run(() => startAuction({ loadIds: loads, transporterIds: invited, startInMin: whole(startIn), gapMin: whole(gap), durationMin: whole(mins) }),
-          (r) => onDone(`${r.started} auction${r.started > 1 ? "s" : ""} started, ${r.invited} transporters invited.${data.whatsapp ? "" : " Open the load to send them the link."}`));
+          (r) => onDone(`${r.started} auction${r.started > 1 ? "s" : ""} started, ${r.invited} transporters invited.${data.whatsapp === "off" ? " Open the load to send them the link." : " WhatsApp messages are going out."}`));
       }}
     >
       <fieldset>
@@ -143,7 +178,7 @@ function StartForm({ chosen, onDone }: { chosen: number[]; onDone: (message: str
         )}
         {data.withoutMobile > 0 && <p className="mt-2 text-xs text-ink-2">{data.withoutMobile} transporters are not listed: they have no mobile number. Add it in the Transporters tab.</p>}
       </fieldset>
-      {!data.whatsapp && <p className="rounded-sm bg-warn-soft px-3 py-2 text-md text-warn">WhatsApp to transporters is off: after starting, open the load and send the link yourself.</p>}
+      {data.whatsapp !== "on" && <p className="rounded-sm bg-warn-soft px-3 py-2 text-md text-warn">{data.whatsapp === "test" ? "Test mode: only the test number is invited. Cancel the auction after your test, so the load is free again." : "WhatsApp to transporters is off: after starting, open the load and send the link yourself."}</p>}
       <Alert>{refused}</Alert>
       <Button type="submit" variant="primary" disabled={busy || !loads.length || !invited.length}>{busy ? "Starting" : "Start auction"}</Button>
     </form>

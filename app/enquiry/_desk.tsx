@@ -1,7 +1,8 @@
 import { after, connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
 import { Plus } from "lucide-react";
-import type { CSSProperties } from "react";
+import { Suspense, type CSSProperties } from "react";
+import { Skeleton } from "@/components/ui/feedback";
 import Link from "next/link";
 import { FlowPage } from "@/components/flow/page";
 import { SettingsSheet } from "@/components/ui/sheet";
@@ -84,7 +85,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   const draft = GTP_TABLES["gtp-auto-values"];
   const costDiff = TENDER_TABLES["tq-costing-diff"];
   const compare = { openDocket, costing: { mayRun: mayEdit, table: { table: costDiff.name, machine: "FLOW", title: costDiff.title, columns: clientColumns(costDiff), defaultSort: costDiff.defaultSort, defaultSize: costDiff.defaultSize } }, auto: { table: draft.name, machine: "FLOW", title: draft.title, columns: clientColumns(draft), defaultSort: draft.defaultSort, defaultSize: draft.defaultSize }, mayWrite: mayWriteGtp(user), table: { table: diff.name, machine: "FLOW", title: diff.title, columns: clientColumns(diff), defaultSort: diff.defaultSort, defaultSize: diff.defaultSize } };
-  const table = page.table === "tq-log-auction" ? <AuctionDesk tab={sp.tab} /> : mayEditRows ? <EnquiriesTable compare={compare} props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} belowStats={below} /> : enquiries ? <EnquiriesReadTable compare={compare} props={await tableProps(options)} belowStats={below} /> : <ServerTable {...options} />;
+  const table = page.table === "tq-log-auction" ? <Suspense fallback={<Skeleton rows={8} />}><AuctionDesk tab={sp.tab} /></Suspense> : mayEditRows ? <EnquiriesTable compare={compare} props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} belowStats={below} /> : enquiries ? <EnquiriesReadTable compare={compare} props={await tableProps(options)} belowStats={below} /> : <ServerTable {...options} />;
   return (
     <FlowFrame>
       {/* the rows' highlight colour on Enquiries (user, 16-Dec-26); contents: no box of its own */}

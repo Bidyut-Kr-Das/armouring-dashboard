@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { db } from "../db.ts";
 import { audit, inTx } from "./core.ts";
 import { cleanMobile, FreightError } from "./rules.ts";
-import { maySend, sendMessages } from "./whatsapp.ts";
+import { allowed, sendMessages, whatsapp } from "./whatsapp.ts";
 
 export const TP_COOKIE = "arm.transporter";
 export const SESSION_DAYS = 7;
@@ -54,7 +54,7 @@ export async function requestCode(rawMobile: string) {
   const mobile = cleanMobile(rawMobile);
   if (!mobile) throw new FreightError(400, "Write your 10-digit mobile number.");
   // While WhatsApp is closed a new code would only cancel the one staff have just read out.
-  if (!maySend(mobile)) return;
+  if (!allowed(await whatsapp(), mobile)) return;
   const c = await bidder(mobile);
   if (!c) return;
   const recent = await db.fdLoginCode.count({ where: { contactId: c.id, createdAt: { gt: new Date(Date.now() - 15 * 60_000) } } });

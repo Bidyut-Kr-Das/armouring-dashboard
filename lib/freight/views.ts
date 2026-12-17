@@ -1,7 +1,7 @@
 import { db } from "../db.ts";
 import { ranking } from "./rules.ts";
 import type { Tp } from "./transporters.ts";
-import { bidLink, whatsappLive } from "./whatsapp.ts";
+import { bidLink, TEST_TRANSPORTER, whatsapp } from "./whatsapp.ts";
 
 /** One load with its latest auction, bids in rank order, allotments and trucks: the load's side window. */
 export async function loadView(id: number) {
@@ -15,10 +15,10 @@ export async function loadView(id: number) {
   if (!l) return null;
   const a = l.auctions[0];
   return {
-    now: new Date(), whatsapp: whatsappLive(), bidLink: bidLink(),
+    now: new Date(), whatsapp: (await whatsapp()).mode, bidLink: bidLink(),
     id: l.id, reqNo: l.reqNo, company: l.company, party: l.party, loading: l.loading, unloading: l.unloading, unloadingAddress: l.unloadingAddress, item: l.item, truckType: l.truckType,
     trucksNeeded: l.trucksNeeded, weightMt: l.weightMt, drums: l.drums, drumType: l.drumType, dalaLength: l.dalaLength, requiredDate: l.requiredDate, diNos: l.diNos,
-    stage: l.stage, stageReason: l.stageReason, sheetChanged: l.sheetChanged,
+    stage: l.stage, foInSheet: l.stage === "NEW" && l.closedInSheet, stageReason: l.stageReason, sheetChanged: l.sheetChanged,
     auction: a && l.stage !== "NEW" ? {
       id: a.id, startsAt: a.startsAt, endsAt: a.endsAt, status: a.status,
       invited: a.invites.map((i) => ({ name: i.transporter.name, mobiles: i.transporter.contacts.map((c) => c.mobile) })),
@@ -33,12 +33,13 @@ export async function loadView(id: number) {
 
 /** What "Start auction" offers: the new loads and the transporters that can be invited. */
 export async function startView() {
+  const { mode } = await whatsapp();
   const [loads, all] = await Promise.all([
     db.fdLoad.findMany({ where: { stage: "NEW", closedInSheet: false }, orderBy: { id: "asc" }, select: { id: true, reqNo: true, loading: true, unloading: true, truckType: true, trucksNeeded: true, requiredDate: true } }),
-    db.fdTransporter.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, trusted: true, routes: true, contacts: { where: { active: true }, select: { id: true } } } }),
+    db.fdTransporter.findMany({ where: { active: true, name: mode === "test" ? TEST_TRANSPORTER : { not: TEST_TRANSPORTER } }, orderBy: { name: "asc" }, select: { id: true, name: true, trusted: true, routes: true, contacts: { where: { active: true }, select: { id: true } } } }),
   ]);
   const ready = all.filter((t) => t.contacts.length > 0);
-  return { whatsapp: whatsappLive(), loads, transporters: ready.map((t) => ({ id: t.id, name: t.name, trusted: t.trusted, routes: t.routes })), withoutMobile: all.length - ready.length };
+  return { whatsapp: mode, loads, transporters: ready.map((t) => ({ id: t.id, name: t.name, trusted: t.trusted, routes: t.routes })), withoutMobile: all.length - ready.length };
 }
 
 export const transporterDetail = (id: number) =>
