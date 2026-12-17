@@ -57,7 +57,7 @@ export function Sheet({ open, onClose, title, header, bare, wide, width = "32rem
                   <X className="size-4" />
                 </IconButton>
               </header>
-              <div className={bare ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 space-y-6 overflow-y-auto p-5"}>{children}</div>
+              <div data-sheet-body={bare ? undefined : ""} className={bare ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 space-y-6 overflow-y-auto p-5"}>{children}</div>
             </motion.section>
           </>
         )}

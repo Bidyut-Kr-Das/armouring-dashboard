@@ -585,7 +585,9 @@ export function DataTable<Row>({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    const main = el.closest("main");
+    // In a side window (components/ui/sheet.tsx) the room is the window's own body, not the page behind it; beside another block (data-fit-pane), its own column.
+    const sheet = el.closest("[data-sheet-body]");
+    const main = el.closest("[data-fit-pane]") ?? sheet ?? el.closest("main");
     const fit = () => {
       const box = el.getBoundingClientRect();
       // What really comes under the rows (footer, later blocks, padding): not main's own bottom, which flex-1 stretches to the window.
@@ -593,12 +595,13 @@ export function DataTable<Row>({
       const inFlow = ([...(main?.children ?? [])] as HTMLElement[]).filter((c) => c.offsetParent);
       const last = Math.max(box.bottom, ...inFlow.map((c) => c.getBoundingClientRect().bottom + parseFloat(getComputedStyle(c).marginBottom)));
       const below = main ? last - box.bottom + parseFloat(getComputedStyle(main).paddingBottom) : 24;
-      const room = Math.floor(window.innerHeight - (box.top + window.scrollY) - below);
+      const room = Math.floor(window.innerHeight - (box.top + (sheet?.scrollTop ?? window.scrollY)) - below);
       setFitHeight(Math.max(room, MIN_HEIGHT));
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(main ?? document.body);
+    if (sheet) for (const c of main?.children ?? []) observer.observe(c); // its body has a fixed size: only its blocks tell of a change
     window.addEventListener("resize", fit);
     return () => (observer.disconnect(), window.removeEventListener("resize", fit));
   }, []);

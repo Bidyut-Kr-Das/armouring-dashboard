@@ -19,7 +19,7 @@ type Shown = { id: string; html?: string; url?: string; image?: boolean; error?:
 const pane = "flex min-w-0 flex-col gap-2";
 const heading = "text-label font-semibold text-ink";
 const plain = "text-sm text-ink-2";
-const frame = "h-[72vh] w-full rounded-control border border-line bg-white";
+const frame = "h-[calc(100dvh-11rem)] min-h-80 w-full rounded-control border border-line bg-white";
 const Loading = ({ what }: { what: string }) => (
   <p role="status" className={cn(plain, "flex items-center gap-2")}>
     <Spinner className="size-3.5" /> Reading {what}...
@@ -88,7 +88,7 @@ function RealPane({ files }: { files: FileRef[] }) {
             <iframe sandbox="" srcDoc={now.html} title={`Real GTP: ${file.name}`} className={frame} />
           ) : now.image ? (
             // eslint-disable-next-line @next/next/no-img-element -- a private file held in the browser's memory, not a site image
-            <img src={now.url} alt={`Real GTP: ${file.name}`} className="max-h-[72vh] w-full rounded-control border border-line bg-white object-contain" />
+            <img src={now.url} alt={`Real GTP: ${file.name}`} className="max-h-[calc(100dvh-11rem)] w-full rounded-control border border-line bg-white object-contain" />
           ) : (
             <iframe src={now.url} title={`Real GTP: ${file.name}`} className={frame} />
           )}
@@ -110,7 +110,7 @@ function AutoPane({ recordId, hasDraft, auto }: { recordId: string; hasDraft: bo
     return () => stop.abort();
   }, [first, hasDraft]);
   return (
-    <section aria-label="AUTO GTP" className={pane}>
+    <section aria-label="AUTO GTP" data-fit-pane className={cn(pane, "pb-5")}>
       <h3 className={heading}>AUTO GTP</h3>
       {!hasDraft ? (
         <p className={plain}>This docket has no finished AUTO GTP draft yet.</p>
@@ -134,7 +134,7 @@ function AutoPane({ recordId, hasDraft, auto }: { recordId: string; hasDraft: bo
 export function PreviewSheet({ recordId, docket, files, hasDraft, auto }: { recordId: string; docket: string; files: FileRef[]; hasDraft: boolean; auto: AutoTable }) {
   return (
     <SettingsSheet wide size="sm" icon={<Eye className="size-3.5" aria-hidden />} label="Preview" title={`GTP preview – ${docket}`}>
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="-mb-5 grid gap-6 xl:grid-cols-2">
         <RealPane files={files} />
         <AutoPane recordId={recordId} hasDraft={hasDraft} auto={auto} />
       </div>

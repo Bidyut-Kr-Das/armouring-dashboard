@@ -308,7 +308,7 @@ function DocketCompare({ r }: { r: Row }) {
   const onItems = Number(r.gtpItemsPre ?? 0), ready = Number(r.gtpItemsReady ?? 0);
   return (
     <div className={cellBox}>
-      {status === "GENERATED" && recordId && compare && files.length > 0 && <CompareSheet recordId={recordId} docket={docket} files={files} mayWrite={compare.mayWrite} table={compare.table} onCompared={(s) => setCompared(docket, compareWords(s))} />}
+      {status === "GENERATED" && recordId && compare && files.length > 0 && <CompareSheet recordId={recordId} docket={docket} files={files} mayWrite={compare.mayWrite} table={compare.table} auto={compare.auto} onCompared={(s) => setCompared(docket, compareWords(s))} />}
       {onItems > 0 && word === "Not compared"
         ? <span className={muted}>{ready ? `${ready} of ${onItems} ${onItems === 1 ? "item" : "items"} ready to compare` : status === "GENERATED" ? "Open the docket to compare its items" : "Generate the AI GTP of the items to compare"}</span>
         : <DocWord word={word} />}
@@ -392,7 +392,7 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
     return (
       <div className={cellBox}>
         {k === "GTP" && status === "GENERATED" && recordId && compare && realFile &&
-          <CompareSheet recordId={recordId} docket={d.docket ?? ""} files={[realFile]} mayWrite={compare.mayWrite} table={compare.table} onCompared={(s) => setCompared(d.docket ?? "", compareWords(s))} />}
+          <CompareSheet recordId={recordId} docket={d.docket ?? ""} files={[realFile]} mayWrite={compare.mayWrite} table={compare.table} auto={compare.auto} onCompared={(s) => setCompared(d.docket ?? "", compareWords(s))} />}
         <span className={`${muted} whitespace-pre-line wrap-break-word`}>{diff}</span>
       </div>
     );
