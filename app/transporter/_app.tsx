@@ -86,7 +86,7 @@ function SignIn({ onDone }: { onDone: () => Promise<void> }) {
 const Route = ({ from, to }: { from: string; to: string }) => <p className="flex flex-wrap items-center gap-x-2 text-base font-semibold">{from}<ArrowRight className="size-4 text-ink-3" aria-label="to" />{to}</p>;
 
 function Loads({ view, reload }: { view: TransporterView; reload: () => Promise<void> }) {
-  const open = view.auctions.filter((a) => a.open), over = view.auctions.filter((a) => !a.open && a.myRank);
+  const open = view.auctions.filter((a) => a.open), over = view.auctions.filter((a) => !a.open && (a.myRank || a.rejected));
   return (
     <>
       {view.won.length > 0 && <section><h2 className="mb-2 text-lg font-semibold">Your loads</h2><ul className="space-y-3">{view.won.map((w) => <Won key={w.id} w={w} reload={reload} />)}</ul></section>}
@@ -97,7 +97,7 @@ function Loads({ view, reload }: { view: TransporterView; reload: () => Promise<
       {over.length > 0 && (
         <section>
           <h2 className="mb-2 text-lg font-semibold">Finished</h2>
-          <ul className="space-y-3">{over.map((a) => <Card key={a.id}><Route from={a.loading} to={a.unloading} /><p className="text-md text-ink-2">Your rate {rupees(a.myRate!)}, rank {a.myRank}. Laser confirms the load separately.</p></Card>)}</ul>
+          <ul className="space-y-3">{over.map((a) => <Card key={a.id}><Route from={a.loading} to={a.unloading} /><p className="text-md text-ink-2">{a.rejected ? "Laser did not accept your rate for this load." : `Your rate ${rupees(a.myRate!)}, rank ${a.myRank}. Laser now decides; if your rate is accepted, the load shows under Your loads.`}</p></Card>)}</ul>
         </section>
       )}
     </>
@@ -105,12 +105,12 @@ function Loads({ view, reload }: { view: TransporterView; reload: () => Promise<
 }
 
 function Auction({ a, now, reload }: { a: TransporterView["auctions"][number]; now: string; reload: () => Promise<void> }) {
-  const [rate, setRate] = useState(""), [trucks, setTrucks] = useState(String(a.myTrucks ?? a.trucksNeeded)), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [rate, setRate] = useState(""), [trucks, setTrucks] = useState(String(a.myTrucks ?? a.trucksNeeded)), [busy, setBusy] = useState(false), [error, setError] = useState(""), [saved, setSaved] = useState(false);
   const started = Date.parse(a.startsAt) <= Date.parse(now);
   const bid = async () => {
     setBusy(true);
     setError("");
-    try { await call("bid", { auctionId: a.id, rate: Number(rate), trucks: Number(trucks) }); setRate(""); } catch (e) { setError(why(e)); } finally { await reload(); setBusy(false); }
+    try { await call("bid", { auctionId: a.id, rate: Number(rate), trucks: Number(trucks) }); setRate(""); setSaved(true); } catch (e) { setError(why(e)); } finally { await reload(); setBusy(false); }
   };
   return (
     <Card>
@@ -120,13 +120,14 @@ function Auction({ a, now, reload }: { a: TransporterView["auctions"][number]; n
       </div>
       <p className="text-md text-ink-2">{[a.truckType, `${a.trucksNeeded} truck`, a.weightMt && `${a.weightMt} MT`, a.drums && `${a.drums} ${a.drumType} drums`, a.dalaLength && `dala ${a.dalaLength} ft`, a.item, a.requiredDate && `needed ${a.requiredDate}`].filter(Boolean).join(", ")}</p>
       {a.myRank && <p role="status" className={`rounded-sm px-3 py-2 text-md font-semibold ${a.myRank === 1 ? "bg-good-soft text-good" : "bg-warn-soft text-warn"}`}>{a.myRank === 1 ? "You are the lowest" : `Your rank is ${a.myRank}`}: {rupees(a.myRate!)} per truck</p>}
+      {saved && !error && <p role="status" className="text-md text-good">Saved. Laser can see your rate. You can lower it until the time ends.</p>}
       {started && (
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void bid(); }}>
           <div className="flex gap-3">
             <div className="min-w-0 flex-1"><Field label={a.myRate ? `New rate per truck, below ${rupees(a.myRate)}` : "Your rate per truck (rupees)"}><Input className={BIG} inputMode="numeric" value={rate} onChange={(e) => setRate(e.target.value.replace(/\D/g, ""))} required /></Field></div>
             {a.trucksNeeded > 1 && <div className="w-24"><Field label="Trucks"><Input className={BIG} inputMode="numeric" value={trucks} onChange={(e) => setTrucks(e.target.value.replace(/\D/g, ""))} required /></Field></div>}
           </div>
-          <Button type="submit" variant="primary" className="h-11 w-full text-base" disabled={busy || !rate}>{rate ? `Give rate ${rupees(Number(rate))}` : "Give rate"}</Button>
+          <Button type="submit" variant="primary" className="h-11 w-full text-base" disabled={busy || !rate}>{rate ? `Save rate ${rupees(Number(rate))}` : "Save rate"}</Button>
         </form>
       )}
       <Wrong>{error}</Wrong>
