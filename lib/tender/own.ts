@@ -1,0 +1,34 @@
+// Is this docket, item line or file one of the person's own (lib/access/own-dockets.ts)?
+import { isCostingFile, ownNameOf } from "../access/own-dockets.ts";
+import type { Db } from "./sql.ts";
+
+type User = { email?: string | null } | null | undefined;
+/** True for everyone who is not kept to his own dockets; for one who is, only when the docket is allocated to him. */
+export async function mayOpenDocket(db: Db, user: User, docket: unknown): Promise<boolean> {
+  const name = ownNameOf(user?.email);
+  if (!name) return true;
+  return (await db.query(`SELECT EXISTS (SELECT 1 FROM "SmartsheetTender" s, unnest(string_to_array(coalesce(s."allocatedTo", ''), ',')) a WHERE btrim(s."docketNumber") = btrim($1) AND upper(btrim(a)) = $2) AS ok`, [String(docket ?? ""), name])).rows[0].ok === true;
+}
+export async function mayOpenItem(db: Db, user: User, itemId: unknown): Promise<boolean> {
+  if (!ownNameOf(user?.email)) return true;
+  const r = (await db.query(`SELECT docket_no FROM enquiry_item WHERE id::text = $1`, [String(itemId ?? "")])).rows[0];
+  return !!r && mayOpenDocket(db, user, r.docket_no);
+}
+export async function mayOpenAttachment(db: Db, user: User, id: string): Promise<boolean> {
+  if (!ownNameOf(user?.email)) return true;
+  const r = (await db.query(`SELECT docket_no, filename FROM attachment WHERE id::text = $1`, [id])).rows[0];
+  return !!r && !isCostingFile(r.filename) && mayOpenDocket(db, user, r.docket_no);
+}
+export const NOT_YOURS = "This enquiry is not allocated to you.";
+
+/** For a route: the refusal when what it is asked for belongs to a docket not allocated to this person, else null. */
+export async function ownRefusal(db: Db, user: User, what: { docket?: unknown; item?: unknown; record?: unknown; doc?: unknown }): Promise<Response | null> {
+  if (!ownNameOf(user?.email)) return null;
+  const docketOf = async (sql: string, id: unknown) => (await db.query(sql, [String(id)])).rows[0]?.docket;
+  const ok = what.docket != null ? await mayOpenDocket(db, user, what.docket)
+    : what.item != null ? await mayOpenItem(db, user, what.item)
+    : what.record != null ? await mayOpenDocket(db, user, await docketOf(`SELECT "docketNumber" AS docket FROM gtp_docket WHERE "id" = $1`, what.record))
+    : what.doc != null ? await mayOpenDocket(db, user, await docketOf(`SELECT docket_no AS docket FROM item_document WHERE id::text = $1`, what.doc))
+    : false;
+  return ok ? null : Response.json({ error: NOT_YOURS }, { status: 403 });
+}

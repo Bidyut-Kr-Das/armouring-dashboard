@@ -7,6 +7,7 @@ import { verifyPassword } from "@/lib/password";
 import { apiPageOf, canRead, canWrite, firstPage, isOpenPath, pageKeyOf, type Grants } from "@/lib/access/pages";
 import { logUsage } from "@/lib/access/usage-log";
 import { domainAllowed } from "@/lib/access/domain";
+import { OWN_PAGES, ownMayCall, ownMayOpen, ownNameOf } from "@/lib/access/own-dockets";
 
 const credentialsSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
@@ -72,11 +73,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       // The role lives only in the users table and is read on every request, so a change there applies at once.
       if (token.sub) {
-        const u = await db.user.findUnique({ where: { id: token.sub }, select: { role: true, factoryRights: true, factoryCustom: true, image: true, pages: { select: { page: true, write: true } } } });
+        const u = await db.user.findUnique({ where: { id: token.sub }, select: { email: true, role: true, factoryRights: true, factoryCustom: true, image: true, pages: { select: { page: true, write: true } } } });
         token.role = u?.role ?? "viewer";
         token.factoryRights = u?.factoryCustom ? u.factoryRights : null;
         // Page grants (lib/access/pages.ts) ride on the token, read fresh like the role: a change on /dev/access applies at once.
         token.pages = Object.fromEntries((u?.pages ?? []).map((p) => [p.page, p.write ? "write" : "read"])) as Grants;
+        // Kept to the dockets allocated to him (user, 17-Dec-26; lib/access/own-dockets.ts): the Enquiry desk is his only page, whatever is granted.
+        token.own = ownNameOf(u?.email);
+        if (token.own) token.pages = { ...OWN_PAGES };
         token.picture = u?.image ?? token.picture;
       }
       return token;
@@ -86,6 +90,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       session.user.role = token.role ?? "viewer";
       session.user.factoryRights = token.factoryRights ?? null;
       session.user.pages = token.pages ?? {};
+      session.user.own = token.own ?? null;
       session.user.image = token.picture ?? null;
       return session;
     },
@@ -95,11 +100,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const { pathname, search } = request.nextUrl;
       const api = pathname.startsWith("/api/");
       const key = api ? apiPageOf(pathname) : pageKeyOf(pathname);
+      if (api && auth?.user?.own && !ownMayCall(pathname)) return Response.json({ error: "Not authorized." }, { status: 403 });
       if (api && key === undefined) return true; // tables, jobs, assistant: the route checks its caller
       if (!api && isOpenPath(pathname)) return true;
       const user = auth?.user;
       if (!user) return api ? Response.json({ error: "Sign in first." }, { status: 401 }) : Response.redirect(new URL(`/login?callbackUrl=${encodeURIComponent(pathname + search)}`, request.nextUrl));
       if (pathname === "/") return Response.redirect(new URL(firstPage(user) ?? "/not-authorized", request.nextUrl));
+      if (!api && user.own && !ownMayOpen(pathname)) return request.headers.has("next-action") ? Response.json({ error: "Not authorized." }, { status: 403 }) : Response.redirect(new URL("/not-authorized", request.nextUrl));
       const change = request.method !== "GET" && request.method !== "HEAD";
       if (change ? canWrite(user, key ?? null) : canRead(user, key ?? null)) return true;
       // A server action (JS) gets a plain 403: its form shows the error; the top bar already says "View only" on such a page.

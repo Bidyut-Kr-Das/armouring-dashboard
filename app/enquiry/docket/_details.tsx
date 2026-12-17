@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Panel } from "@/components/ui/panel";
+import { isCostingField } from "@/lib/access/own-dockets";
 import { isWebLink } from "@/lib/tables/shared";
 import { shownAttachment } from "@/lib/tender/attachment";
 import { activeRates, type EnquiryDetail, type LabelValue, type TenderRow } from "@/lib/tender/enquiry-detail";
@@ -29,11 +30,13 @@ const pairs = (fields: LabelValue[]): [string, ReactNode][] => fields.map((f) =>
 /**
  * Everything held for one enquiry (laser-tender components/TenderDetailSheet.tsx:278-344): the details with raw-material rates,
  * every Smartsheet column of the enquiry, and its items. On the docket page and on the WhatsApp follow-up form (app/enquiry/followup).
- * `actions`: buttons under the details (the docket page's links), none on the follow-up form.
+ * `costing` false: without raw-material rates, CVA, the stored costing sheet and every cost or rate field of the sheets (user, 17-Dec-26: the people
+ * enquiries are allocated to see their data without costing). `actions`: buttons under the details (the docket page's links), none on the follow-up form.
  */
-export function EnquiryDetails({ t, detail, actions }: { t: TenderRow; detail: EnquiryDetail; actions?: ReactNode }) {
-  const rates = activeRates(t);
+export function EnquiryDetails({ t, detail, actions, costing = true }: { t: TenderRow; detail: EnquiryDetail; actions?: ReactNode; costing?: boolean }) {
+  const rates = costing ? activeRates(t) : [];
   const attachment = shownAttachment(t.attachmentUrl);
+  const shown = (fields: LabelValue[]) => pairs(costing ? fields : fields.filter((f) => !isCostingField(f.label)));
   return (
     <>
       {/* TenderDetailSheet.tsx:278-311 */}
@@ -52,11 +55,11 @@ export function EnquiryDetails({ t, detail, actions }: { t: TenderRow; detail: E
             ["Email Id", t.emailId],
             ["Email Subject Line", t.emailSubjectLine],
             ["Tender / Purchase / Budgetary / Laser Tender", t.tenderPurchase],
-            ["CVA Value", t.cvaValue],
+            ...(costing ? [["CVA Value", t.cvaValue] as [string, ReactNode]] : []),
             ["Item Name", t.proposedErpItemName],
             ["Tender Qty", t.proposedQty],
             ["Price Basis", t.priceBasis],
-            [
+            ...(costing ? [[
               "Attachment",
               // laser-tender app/api/costing/download/route.ts:32: a plain link opens; an office-server file is only named (lib/tender/attachment.ts)
               isWebLink(attachment) ? (
@@ -67,7 +70,7 @@ export function EnquiryDetails({ t, detail, actions }: { t: TenderRow; detail: E
               ) : (
                 attachment
               ),
-            ],
+            ] as [string, ReactNode]] : []),
           ]}
         />
         {rates.length > 0 && (
@@ -88,7 +91,7 @@ export function EnquiryDetails({ t, detail, actions }: { t: TenderRow; detail: E
       {/* TenderDetailSheet.tsx:319-344 */}
       {detail.enquiry.length > 0 && (
         <Panel id="full" title={`Full enquiry details (${detail.enquiry.length})`}>
-          <Facts items={pairs(detail.enquiry)} />
+          <Facts items={shown(detail.enquiry)} />
         </Panel>
       )}
       {detail.items.length > 0 && (
@@ -97,7 +100,7 @@ export function EnquiryDetails({ t, detail, actions }: { t: TenderRow; detail: E
             {detail.items.map((item, i) => (
               <section key={i}>
                 <h3 className="mb-2 text-label font-medium">Item {i + 1}</h3>
-                <Facts items={pairs(item)} />
+                <Facts items={shown(item)} />
               </section>
             ))}
           </div>

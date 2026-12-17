@@ -7,6 +7,7 @@ import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
 import { allocateTenders, type TenderAllocationPlan } from "@/lib/tender/allocation";
 import { batchUpdateAllocatedTo, isEditField, updateAllocatedTo, updateField, type EditResult } from "@/lib/tender/enquiry-edit";
+import { mayOpenDocket, NOT_YOURS } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 import { refreshSummary, syncSmartsheet } from "@/lib/tender/sync/smartsheet";
 
@@ -32,6 +33,7 @@ const fail = (err: unknown): EditResult => ({ success: false, error: err instanc
 export async function editEnquiry(docketNumber: string, field: string, value: string | null): Promise<EditResult> {
   const actor = await rowEditor();
   if (!actor) return DENIED;
+  if (!(await mayOpenDocket(prismaDb(db), (await auth())?.user, docketNumber))) return { success: false, error: NOT_YOURS };
   if (field === "tenderPurchase") return editEnquiryType(actor, docketNumber, value);
   if (typeof docketNumber !== "string" || !docketNumber.trim() || !isEditField(field)) return { success: false, error: "Invalid request" };
   try {

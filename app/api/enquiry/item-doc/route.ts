@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { runAuto } from "@/lib/gtp/desk";
 import { requestDocketDrawings, requestDocketGtp, requestItemDocument, savedForDocket } from "@/lib/tender/item-docs";
+import { ownRefusal } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 
 // POST /api/enquiry/item-doc { itemId, kind: "GTP" | "CSD" | "DD" }: make one item line's document, on a click; on any
@@ -12,8 +13,10 @@ export const maxDuration = 300;
 /** GET ?docket=: the saved CSD and drum drawing that fit each line of the docket (user, 16-Dec-26). Read only. */
 export async function GET(request: Request) {
   await connection();
-  if (!(await auth())?.user) return Response.json({ error: "Sign in first" }, { status: 401 });
-  return Response.json(await savedForDocket(prismaDb(db), new URL(request.url).searchParams.get("docket") ?? ""));
+  const user = (await auth())?.user;
+  if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
+  const docket = new URL(request.url).searchParams.get("docket") ?? "";
+  return (await ownRefusal(prismaDb(db), user, { docket })) ?? Response.json(await savedForDocket(prismaDb(db), docket));
 }
 
 /** The drawing's PDFs go to Drive after the answer, so the click does not wait for them (user, 16-Dec-26). */
@@ -26,6 +29,8 @@ export async function POST(request: Request) {
   await connection();
   const body = await request.json().catch(() => ({}));
   try {
+    const refused = await ownRefusal(prismaDb(db), (await auth())?.user, body?.docket ? { docket: body.docket } : { item: body?.itemId });
+    if (refused) return refused;
     if (body?.docket && (body.kind === "CSD" || body.kind === "DD")) {
       const r = await requestDocketDrawings(prismaDb(db), (await auth())?.user, body.docket, body.kind);
       if (!r.ok) return Response.json({ error: r.error }, { status: r.status });

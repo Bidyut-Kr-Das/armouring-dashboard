@@ -89,7 +89,7 @@ function Switch({ on, onChange, label, hideLabel = false }: { on: boolean; onCha
 function Widget() {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"ask" | "report">("ask");
-  const [menu, setMenu] = useState<{ signedIn: boolean; questions: Question[]; ai?: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ signedIn: boolean; questions: Question[]; ai?: boolean; closed?: boolean } | null>(null);
   // AI mode (MD only) is off at every new page load: concept §3.2 "resets to off at every new session".
   const [aiOn, setAiOn] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -116,7 +116,7 @@ function Widget() {
 
   const toggle = async () => {
     setOpen(!open);
-    if (!open && !menu) setMenu(await fetch("/api/assistant").then((r) => r.json()).catch(() => ({ signedIn: false, questions: [] })));
+    if (!open && !menu) setMenu(await fetch("/api/assistant").then((r) => (r.status === 403 ? { signedIn: false, questions: [], closed: true } : r.json())).catch(() => ({ signedIn: false, questions: [] })));
   };
   const loadReports = async () => setReports((await fetch("/api/assistant/feedback").then((r) => r.json()).catch(() => ({ items: [] }))).items);
   const add = (m: { from: "you"; text: string; spoken: boolean } | { from: "bot"; result: Result }) => setMsgs((list) => [...list, { ...m, id: nextId.current++ } as Msg]);
@@ -316,6 +316,8 @@ function Widget() {
 
           {!menu ? (
             <p className="p-4 text-label text-ink-2">Loading…</p>
+          ) : menu.closed ? (
+            <p className="p-6 text-body">The assistant is not open to your login.</p>
           ) : !menu.signedIn ? (
             <div className="flex flex-1 flex-col items-start justify-center gap-3 p-6">
               <p className="text-body">Sign in to ask about the plan, the cards and the rules.</p>

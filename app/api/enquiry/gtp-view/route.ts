@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { auth } from "@/auth";
 import { attachment, htmlPdf } from "@/lib/cards/pdf";
 import { db } from "@/lib/db";
+import { ownRefusal } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 
 // GET /api/enquiry/gtp-view?record=<gtp_docket id>[&item=<ERP code>]: the newest AUTO GTP draft as a readable page (Puja, 16-Dec-26:
@@ -12,8 +13,11 @@ const esc = (t: unknown) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&
 
 export async function GET(request: Request) {
   await connection();
-  if (!(await auth())?.user) return Response.json({ error: "Sign in first" }, { status: 401 });
+  const user = (await auth())?.user;
+  if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
   const sp = new URL(request.url).searchParams, record = sp.get("record") ?? "", item = (sp.get("item") ?? "").trim().toUpperCase(), pdf = sp.get("format") === "pdf";
+  const refused = await ownRefusal(prismaDb(db), user, { record });
+  if (refused) return refused;
   const r = (await prismaDb(db).query(
     `SELECT d."docketNumber" AS docket, d."utility", d."partyName" AS party, r."result", to_char(r."createdAt", 'DD Mon YYYY HH24:MI') AS at
        FROM gtp_auto_run r JOIN gtp_docket d ON d."id" = r."recordId" WHERE r."recordId" = $1 AND r."status" = 'done' ORDER BY r."createdAt" DESC LIMIT 1`, [record])).rows[0];

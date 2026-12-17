@@ -4,6 +4,9 @@ import { Badge, Panel } from "@/components/ui/panel";
 import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
 import { deskLinks } from "@/lib/flow/types";
+import { mayOpenDocket } from "@/lib/tender/own";
+import { prismaDb } from "@/lib/tender/sql";
+import { ownNameOf } from "@/lib/access/own-dockets";
 import { allocatedToOptions, readEnquiryDetail, readTenderRow } from "@/lib/tender/enquiry-detail";
 import { editHref } from "../_access";
 import { DocketHistory } from "../_tables";
@@ -11,7 +14,9 @@ import { EnquiryDetails, formatDate } from "./_details";
 import { EditableFields } from "./_edit";
 
 /** One docket's title, badges and panels: on its own page and in the enquiry list's side window (user, 16-Dec-26). Null: no such docket. */
-export async function readDocket(docket: string, user: Parameters<typeof can>[0]) {
+export async function readDocket(docket: string, user: Parameters<typeof can>[0] & { email?: string | null }) {
+  if (!(await mayOpenDocket(prismaDb(db), user, docket))) return null;
+  const own = !!ownNameOf(user?.email); // his own dockets, without costing (user, 17-Dec-26)
   const [t, detail, options] = await Promise.all([readTenderRow(db, docket), readEnquiryDetail(db, docket), allocatedToOptions(db)]);
   if (!t) return null;
   const canEdit = can(user, "edit.enquiry") || can(user, "edit.tender");
@@ -49,9 +54,10 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
       <EnquiryDetails
         t={t}
         detail={detail}
+        costing={!own}
         actions={
           // TenderDetailSheet.tsx:313-317: shown when the enquiry sheet holds the docket (the edit page reads that row); the page itself says who may change what
-          (detail.enquiry.length > 0 || mayCost) && (
+          !own && (detail.enquiry.length > 0 || mayCost) && (
             <>
               {detail.enquiry.length > 0 && (
                 <Link href={editHref(t.docketNumber)} className={buttonClass("secondary")}>

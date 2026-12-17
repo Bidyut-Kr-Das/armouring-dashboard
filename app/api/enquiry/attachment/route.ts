@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { gtpFileStream } from "@/lib/gtp/files";
 import { isMailFile } from "@/lib/tender/mail-feed";
 import { attachmentTarget } from "@/lib/tender/smartsheet-attachments";
+import { mayOpenAttachment, NOT_YOURS } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 
 /** A PDF or a picture opens in the browser; anything else, sent by someone outside, is only downloaded. */
@@ -23,8 +24,10 @@ async function mailFile(name: string, path: string) {
 // link from Smartsheet on each click (its links expire); a stored link is opened as it is; an enquiry mail's file comes from the private store.
 export async function GET(request: Request) {
   await connection();
-  if (!(await auth())?.user) return new Response("Sign in first", { status: 401 });
+  const user = (await auth())?.user;
+  if (!user) return new Response("Sign in first", { status: 401 });
   const id = new URL(request.url).searchParams.get("id") ?? "";
+  if (!(await mayOpenAttachment(prismaDb(db), user, id))) return new Response(NOT_YOURS, { status: 403 });
   try {
     const held = /^\d+$/.test(id) ? (await prismaDb(db).query(`SELECT filename, storage_path FROM attachment WHERE id::text = $1`, [id])).rows[0] : null;
     if (held && isMailFile(held.storage_path)) return await mailFile(held.filename, held.storage_path);
