@@ -269,3 +269,36 @@ it("a reply naming a day and time parks the docket till that hour; then it is as
   expect(await row("ENQ-1")).toMatchObject({ state: "answered", call_back_at: null });
   expect(published.slice(3)).toEqual(["*Follow-up needed: ENQ-3*"]);
 });
+
+it("a newer enquiry with a quotation number goes at once, before an unanswered older one, which comes back after it; a call-back keeps its turn until the manager is told (user, 17-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
+  await db.query(`INSERT INTO enquiry (docket_no, enquiry_date) VALUES ('ENQ-1', '2026-12-10'), ('ENQ-2', '2026-12-16'), ('ENQ-3', '2026-12-18')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "quotationNumber") VALUES
+    ('t1', now(), 'ENQ-1', 'ASMITA', 'Q1'), ('t2', now(), 'ENQ-2', 'ASMITA', NULL), ('t3', now(), 'ENQ-3', 'ASMITA', NULL)`);
+  const sent: string[] = [];
+  const run = async (now: string) => {
+    sent.length = 0;
+    await runFollowups({ db, now: new Date(now), save: async () => ({ success: true }), publish: async (m) => (m.recipient.to === "919830600932" && sent.push(m.text.match(/ENQ-\d/)![0]), true) });
+    return [...sent];
+  };
+  const quote = (docket: string) => db.query(`UPDATE "SmartsheetTender" SET "quotationNumber" = 'Q' WHERE "docketNumber" = $1`, [docket]);
+  const status = (docket: string, v: string) => db.query(`UPDATE "SmartsheetTender" SET status = $2 WHERE "docketNumber" = $1`, [docket, v]);
+
+  expect(await run("2026-12-17T05:00:00Z")).toEqual(["ENQ-1"]); // ENQ-2 is newer but has no quotation number yet
+  await quote("ENQ-2");
+  expect(await run("2026-12-17T05:20:00Z")).toEqual(["ENQ-2"]);
+  await status("ENQ-2", "done");
+  expect(await run("2026-12-17T05:40:00Z")).toEqual(["ENQ-1"]); // back in its turn
+
+  // ENQ-1 is a call-back due now: the newer ENQ-3 waits while it goes twice; then the manager is told, ENQ-3 goes and ENQ-1 is not brought back.
+  await db.query(`UPDATE enquiry_followup SET state = 'closed', reply_text = 'call back', call_back_at = $1, resend_after = $1 WHERE docket = 'ENQ-1' AND state = 'waiting'`, [new Date("2026-12-17T06:00:00Z")]);
+  await status("ENQ-1", "call back");
+  await quote("ENQ-3");
+  expect(await run("2026-12-17T06:00:00Z")).toEqual(["ENQ-1"]);
+  expect(await run("2026-12-17T06:20:00Z")).toEqual(["ENQ-1"]);
+  expect(await run("2026-12-17T06:40:00Z")).toEqual(["ENQ-3"]);
+  expect(await run("2026-12-17T07:00:00Z")).toEqual(["ENQ-3"]);
+});

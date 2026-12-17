@@ -19,6 +19,8 @@ import { addMonths, parseSheetDate } from "./pv.ts";
 export type Db = Prisma.TransactionClient;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const query = <T = any>(db: Db, sql: string, ...p: unknown[]) => db.$queryRawUnsafe<T[]>(sql, ...p);
+/** The same raw read for the other price-move files. */
+export const rowsOf = query;
 const TX = { maxWait: 10_000, timeout: 120_000 }; // a run sends mails inside the row lock when auto-send is on
 
 export interface Rules { trigger: number; discountShare: number; lifeMonths: number; autoSend: boolean; cc: string }
@@ -111,6 +113,30 @@ export function mailsFor(q: Quote, d: Decision, today: string, cc = ""): Mail[] 
   return [];
 }
 
+type Acting = Exclude<Decision, { kind: "NONE" }>;
+/**
+ * The mails of one quotation: its items in one mail, not a mail per item (user, 17-Dec-26). One item reads as before. `items` share the
+ * decision's kind and the quotation; the items of the quotation that are not listed (no aluminium) keep their offer.
+ */
+export function mailsForItems(items: { q: Quote; d: Acting }[], today: string, cc = ""): Mail[] {
+  const { q, d } = items[0];
+  if (items.length === 1) return mailsFor(q, d, today, cc);
+  const base = { to: q.party_email, cc: [q.account_email, cc].filter(Boolean).join(", ") };
+  const list = (line: (x: { q: Quote; d: Acting }) => string) => items.map((x, i) => `${i + 1}. ${x.q.item}, ${x.q.quantity} ${x.q.unit ?? ""}`.trimEnd() + `\n   ${line(x)}`).join("\n");
+  const open = `Dear Sir/Madam,\n\nRef: ${ref(q)}.`, net = (x: Quote) => round2(x.quoted_rate - x.discount_offered);
+  if (d.kind === "RISE") return [
+    { ...base, ref: `quote-${q.id}-${q.rev}-withdraw`, subject: `Withdrawal of our quotation no. ${q.quotation_no}`,
+      body: `${open}\n\nThe aluminium price has risen ${pct(d.move)} since this firm price quotation. We therefore withdraw our rates for the items below with immediate effect:\n\n${list((x) => `Rate withdrawn: ${rs(net(x.q))} ${per(x.q)}`)}\n\nOur revised quotation follows in a separate mail.${sign(q)}` },
+    { ...base, ref: `quote-${q.id}-${q.rev + 1}-new`, subject: `Revised quotation against our quotation no. ${q.quotation_no}`,
+      body: `Dear Sir/Madam,\n\nFurther to the withdrawal of our rates in ${ref(q)}, we are pleased to quote as below:\n\n${list((x) => `Rate: ${rs((x.d as Extract<Acting, { kind: "RISE" }>).newRate)} ${per(x.q)}`)}\n\nFirm price, GST extra\nQuotation date: ${dmy(today)}\nValid till: ${dmy(d.newValidity)}\n\nAll other terms remain as in our earlier quotation.${sign(q)}` },
+  ];
+  const fall = (x: Acting) => x as Extract<Acting, { kind: "FALL" }>;
+  return [
+    { ...base, ref: `quote-${q.id}-${q.rev}-discount-${d.discountTotal}`, subject: `Price benefit on our quotation no. ${q.quotation_no}`,
+      body: `${open}\n\nThe aluminium price has come down. We are glad to pass on a${q.discount_offered ? " further" : ""} discount on this quotation as below:\n\n${list((x) => `Quoted rate: ${rs(x.q.quoted_rate)} ${per(x.q)}; total discount: ${rs(fall(x.d).discountTotal)}; net rate: ${rs(round2(x.q.quoted_rate - fall(x.d).discountTotal))} ${per(x.q)}`)}\n\nGST extra\nValid till: ${dmy(q.validity_date)}\n\nAll other terms remain unchanged.${sign(q)}` },
+  ];
+}
+
 /** POST one mail to the n8n workflow. Throws unless n8n says it was sent. laser lib/priceMove.ts:113 */
 export async function sendMail(m: Mail): Promise<string> {
   const url = process.env.N8N_QUOTE_MAIL_URL, key = process.env.N8N_QUOTE_MAIL_KEY;
@@ -184,19 +210,25 @@ export const RATE_TAB = "DAILY MKT CP";
 export const DESIGN_RATE_TAB = "DAILY RM RATES";
 const PRICE_LIST_META = /^(Item Level 3 Name|Item Code|Item Name|NO\.OF CORE|SQMM|VOLTAGE|ALU\/CU|WIRE\/STRIP\/UN-ARD|Insu\. - type|PRICE LIST.*|price for purchase.*|LEVEL 3 NAME|proposed|MOQ \(KM\)|below moq VA %|STD .*|DRUM .*)$/i;
 
+/** The layer weights (kg/km) in one row of the Circulars "price list" tab. */
+function layersFrom(data: Record<string, string>): { rm_name: string; kg: number }[] {
+  const kg = new Map<string, number>();
+  for (const [k, v] of Object.entries(data)) {
+    const name = k.replace(/_\d+$/, "").trim(), n = Number(String(v).replace(/,/g, ""));
+    if (PRICE_LIST_META.test(name) || !(n > 0)) continue;
+    kg.set(name, Math.round(((kg.get(name) ?? 0) + n) * 1e6) / 1e6);
+  }
+  return [...kg].map(([rm_name, w]) => ({ rm_name, kg: w }));
+}
+
 /** An item's layer weights (kg/km) from the Circulars "price list" tab: every column with a weight that is not item data. */
 export async function priceListLayers(db: Db, itemCode: string): Promise<{ rm_name: string; kg: number }[]> {
   if (!itemCode) return [];
   const rows = await query<{ data: Record<string, string> }>(db,
     "SELECT data FROM sheet_snapshot WHERE sheet_key = 'CIRCULARS' AND tab_name = 'price list' AND upper(btrim(data->>'Item Code')) = upper($1) ORDER BY row_no", itemCode);
   for (const r of rows) {
-    const kg = new Map<string, number>();
-    for (const [k, v] of Object.entries(r.data)) {
-      const name = k.replace(/_\d+$/, "").trim(), n = Number(String(v).replace(/,/g, ""));
-      if (PRICE_LIST_META.test(name) || !(n > 0)) continue;
-      kg.set(name, Math.round(((kg.get(name) ?? 0) + n) * 1e6) / 1e6);
-    }
-    if (kg.size) return [...kg].map(([rm_name, w]) => ({ rm_name, kg: w }));
+    const layers = layersFrom(r.data);
+    if (layers.length) return layers;
   }
   return [];
 }
@@ -204,10 +236,16 @@ export async function priceListLayers(db: Db, itemCode: string): Promise<{ rm_na
 // Aluminium materials of the Circulars price list (conductor and aluminium armour). laser lib/priceMove.ts:171
 export const AL_COLUMNS = ["Alumimium", "Alumimium Alloy", "AL-59", "AL-7", "AL-4", "Aluminium Round Wire", "Aluminium Flat Strip"];
 
+const alLayers = (layers: { rm_name: string; kg: number }[]) => layers.filter((l) => AL_COLUMNS.some((c) => c.toLowerCase() === l.rm_name.toLowerCase()));
+const sumKg = (layers: { kg: number }[]) => Math.round(layers.reduce((a, l) => a + l.kg, 0) * 1e6) / 1e6;
+/** The price-list row states the item's materials (an item without weights there is not known, rather than without aluminium). */
+export const priceListHasLayers = (data: Record<string, string>) => layersFrom(data).length > 0;
+/** Aluminium kg per km in one price-list row. */
+export const aluminiumOf = (data: Record<string, string>) => ({ kg: sumKg(alLayers(layersFrom(data))) });
+
 /** Aluminium kg per km of an item from the price list, as the costing reads it; null when it has none. laser lib/priceMove.ts:174 */
 export async function priceListAluminium(db: Db, itemCode: string): Promise<{ kg: number; erpCode: string; columns: string[] } | null> {
-  const al = (await priceListLayers(db, itemCode)).filter((l) => AL_COLUMNS.some((c) => c.toLowerCase() === l.rm_name.toLowerCase()));
-  const kg = Math.round(al.reduce((a, l) => a + l.kg, 0) * 1e6) / 1e6;
+  const al = alLayers(await priceListLayers(db, itemCode)), kg = sumKg(al);
   return kg > 0 ? { kg, erpCode: itemCode.trim().toUpperCase(), columns: al.map((l) => l.rm_name) } : null;
 }
 
@@ -250,7 +288,7 @@ export async function readRules(db: Db): Promise<Rules> {
 // ---- the scheduled run. laser lib/priceMove.ts:216-276 ----
 export interface RunResult { alPrice: number; priceDate: string; closed: number; checked: number; drafts: number; rises: number; falls: number; errors: string[] }
 /** What a draft stores so that approval applies exactly what was drafted. */
-type Stored = Exclude<Decision, { kind: "NONE" }> & { day: string };
+type Stored = Acting & { day: string; /** The event that holds the mail of this quotation, when another item has it. */ lead?: number };
 
 /** Sends the mails in order. Throws if the first fails (nothing went); a later failure is returned, since the withdrawal already went. */
 async function sendAll(mails: Mail[], send: (m: Mail) => Promise<string>): Promise<{ sent: string[]; mailError: string | null }> {
@@ -269,42 +307,60 @@ export async function applyDecision(db: Db, id: number, d: Stored, al: number) {
   else await db.$executeRawUnsafe("UPDATE price_quote SET base_al = $2, discount_offered = $3, fall_total = $4, updated_at = now() WHERE id = $1", id, al, d.discountTotal, d.fallTotal);
 }
 
-/** Check every covered quotation once. Drafts by default; sends only when auto-send is on. laser lib/priceMove.ts:238 */
+const byQuotation = (rows: { id: number; quotation_no: string }[]) => [...rows.reduce((m, x) => m.set(x.quotation_no || `#${x.id}`, [...(m.get(x.quotation_no || `#${x.id}`) ?? []), x]), new Map<string, typeof rows>()).values()];
+
+/** Check every covered quotation once, its items together. Drafts by default; sends only when auto-send is on. laser lib/priceMove.ts:238 */
 export async function runPriceMove(db: PrismaClient, today: string, alNow?: { price: number; date: string }, send = sendMail, rules?: Rules): Promise<RunResult> {
   const r = rules ?? await readRules(db);
   const { price: al, date: priceDate } = alNow ?? await readAlPrice(db, today);
   const closed = await closeOrdered(db);
-  const ids = await query<{ id: number }>(db, `SELECT id FROM price_quote q WHERE closed_at IS NULL AND price_basis = 'FIRM' AND validity_date >= $1::date
+  const ids = await query<{ id: number; quotation_no: string }>(db, `SELECT id, upper(btrim(quotation_no)) AS quotation_no FROM price_quote q WHERE closed_at IS NULL AND price_basis = 'FIRM' AND validity_date >= $1::date
     AND first_quote_date >= ($1::date - make_interval(months => $2::int))
-    AND NOT EXISTS (SELECT 1 FROM price_quote_event e WHERE e.quote_id = q.id AND e.status = 'DRAFT')`, today, r.lifeMonths);
+    AND NOT EXISTS (SELECT 1 FROM price_quote_event e WHERE e.quote_id = q.id AND e.status = 'DRAFT') ORDER BY id`, today, r.lifeMonths);
   const res: RunResult = { alPrice: al, priceDate, closed, checked: ids.length, drafts: 0, rises: 0, falls: 0, errors: [] };
-  for (const { id } of ids) {
+  for (const group of byQuotation(ids)) {
     try {
       await db.$transaction(async (tx) => {
         // the row lock keeps two overlapping runs from acting on the same move twice
-        const q = (await query<Quote>(tx, `${selectQuotes("id = $1")} FOR UPDATE`, id))[0];
-        if (!q) return;
-        const d = decide(q, al, today, r);
-        if (d.kind === "NONE") return;
-        const rejected = (await query<{ al_now: number }>(tx, `SELECT al_now::float8 AS al_now FROM price_quote_event WHERE quote_id = $1 AND rev = $2 AND base_al = $3 AND status = 'REJECTED'
-          ORDER BY id DESC LIMIT 1`, q.id, q.rev, q.base_al))[0];
-        if (rejected && Math.abs(al - rejected.al_now) / rejected.al_now < r.trigger - EPS) return;
-        const mails = mailsFor(q, d, today, r.cc), stored: Stored = { ...d, day: today };
-        let sent: string[] = [], mailError: string | null = null;
-        if (r.autoSend) ({ sent, mailError } = await sendAll(mails, send));
-        await tx.$executeRawUnsafe(`INSERT INTO price_quote_event (quote_id, rev, kind, base_al, al_now, move_pct, rate_before, new_rate, discount_now, discount_total, message_ids, mail_error,
-            status, mails, decision, approved_by, approved_at)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, CASE WHEN $16::text IS NULL THEN NULL ELSE now() END)`,
-          q.id, q.rev, d.kind, q.base_al, al, round2(d.move * 100), q.quoted_rate, d.kind === "RISE" ? d.newRate : null,
-          d.kind === "FALL" ? d.discountNow : null, d.kind === "FALL" ? d.discountTotal : q.discount_offered, sent.join(","), mailError,
-          r.autoSend ? "SENT" : "DRAFT", JSON.stringify(mails), JSON.stringify(stored), r.autoSend ? "auto" : null);
-        if (!r.autoSend) { res.drafts++; return; }
-        await applyDecision(tx, q.id, stored, al);
-        if (d.kind === "RISE") res.rises++; else res.falls++;
-        if (mailError) res.errors.push(`quotation ${q.id}: ${mailError}`);
+        const quotes = await query<Quote>(tx, `SELECT * FROM (${selectQuotes("id = ANY($1::int[])")} FOR UPDATE) q ORDER BY id`, group.map((g) => g.id));
+        const waiting = await query(tx, "SELECT 1 FROM price_quote_event WHERE quote_id = ANY($1::int[]) AND status = 'DRAFT' LIMIT 1", group.map((g) => g.id));
+        if (waiting.length) return;
+        const act: { q: Quote; d: Acting }[] = [];
+        for (const q of quotes) {
+          const d = decide(q, al, today, r);
+          if (d.kind === "NONE") continue;
+          const rejected = (await query<{ al_now: number }>(tx, `SELECT al_now::float8 AS al_now FROM price_quote_event WHERE quote_id = $1 AND rev = $2 AND base_al = $3 AND status = 'REJECTED'
+            ORDER BY id DESC LIMIT 1`, q.id, q.rev, q.base_al))[0];
+          if (rejected && Math.abs(al - rejected.al_now) / rejected.al_now < r.trigger - EPS) continue;
+          act.push({ q, d });
+        }
+        // items typed with different dates can move apart: one mail per kind, revision date and validity
+        const parts = new Map<string, typeof act>();
+        for (const a of act) { const k = [a.d.kind, a.q.quote_date, a.q.validity_date, a.q.party_email].join("|"); parts.set(k, [...(parts.get(k) ?? []), a]); }
+        for (const items of parts.values()) {
+          const mails = mailsForItems(items, today, r.cc);
+          const auto = r.autoSend && !!items[0].q.party_email && !!items[0].q.account_email; // an address is missing: a draft, never half sent
+          let sent: string[] = [], mailError: string | null = null, lead: number | undefined;
+          if (auto) ({ sent, mailError } = await sendAll(mails, send));
+          for (const { q, d } of items) {
+            const stored: Stored = { ...d, day: today, ...(lead ? { lead } : {}) };
+            const [row] = await query<{ id: number }>(tx, `INSERT INTO price_quote_event (quote_id, rev, kind, base_al, al_now, move_pct, rate_before, new_rate, discount_now, discount_total, message_ids, mail_error,
+                status, mails, decision, approved_by, approved_at)
+              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, CASE WHEN $16::text IS NULL THEN NULL ELSE now() END) RETURNING id`,
+              q.id, q.rev, d.kind, q.base_al, al, round2(d.move * 100), q.quoted_rate, d.kind === "RISE" ? d.newRate : null,
+              d.kind === "FALL" ? d.discountNow : null, d.kind === "FALL" ? d.discountTotal : q.discount_offered, sent.join(","), mailError,
+              auto ? "SENT" : "DRAFT", JSON.stringify(lead ? [] : mails), JSON.stringify(stored), auto ? "auto" : null);
+            lead ??= row.id;
+            if (auto) await applyDecision(tx, q.id, stored, al);
+          }
+          if (!auto) res.drafts++;
+          else if (items[0].d.kind === "RISE") res.rises++;
+          else res.falls++;
+          if (mailError) res.errors.push(`quotation ${items[0].q.quotation_no}: ${mailError}`);
+        }
       }, TX);
     } catch (e) {
-      res.errors.push(`quotation ${id}: ${e instanceof Error ? e.message : e}`);
+      res.errors.push(`quotation ${group[0].quotation_no}: ${e instanceof Error ? e.message : e}`);
     }
   }
   return res;
@@ -315,23 +371,33 @@ export async function runPriceMove(db: PrismaClient, today: string, alNow?: { pr
 export async function approveDraft(db: PrismaClient, eventId: number, by: string, today: string, send = sendMail): Promise<string | null> {
   const r = await readRules(db);
   return db.$transaction(async (tx) => {
-    const e = (await query<{ quote_id: number; rev: number; al_now: number; mails: Mail[]; decision: Stored }>(tx,
-      `SELECT quote_id, rev, al_now::float8 AS al_now, mails, decision FROM price_quote_event WHERE id = $1 AND status = 'DRAFT' FOR UPDATE`, eventId))[0];
-    if (!e) throw new Error("This draft is no longer waiting for approval");
-    const q = (await query<Quote>(tx, `${selectQuotes("id = $1")} FOR UPDATE`, e.quote_id))[0];
-    if (q.closed_reason) throw new Error(`Quotation ${q.quotation_no} is closed (${q.closed_reason}): reject this draft`);
-    if (q.rev !== e.rev) throw new Error(`Quotation ${q.quotation_no} has changed since this draft: reject it`);
-    if (today > q.validity_date || today > lifeCycleEnd(q, r.lifeMonths)) throw new Error(`Quotation ${q.quotation_no} is past its validity or life cycle: reject this draft`);
-    const { sent, mailError } = await sendAll(e.mails, send);
-    await tx.$executeRawUnsafe(`UPDATE price_quote_event SET status = 'SENT', message_ids = $2, mail_error = $3, approved_by = $4, approved_at = now() WHERE id = $1`,
-      eventId, sent.join(","), mailError, by);
-    await applyDecision(tx, q.id, e.decision, e.al_now);
+    // the draft holds the mail; the other items of the quotation point to it (decision.lead)
+    const all = await query<{ id: number; quote_id: number; rev: number; al_now: number; mails: Mail[]; decision: Stored }>(tx,
+      `SELECT id, quote_id, rev, al_now::float8 AS al_now, mails, decision FROM price_quote_event WHERE (id = $1 OR decision->>'lead' = $1::int::text) AND status = 'DRAFT' ORDER BY id FOR UPDATE`, eventId);
+    const e = all.find((x) => x.id === eventId);
+    if (!e || e.decision.lead) throw new Error("This draft is no longer waiting for approval");
+    let q!: Quote;
+    for (const x of all) {
+      const own = (await query<Quote>(tx, `${selectQuotes("id = $1")} FOR UPDATE`, x.quote_id))[0];
+      if (own.closed_reason) throw new Error(`Quotation ${own.quotation_no} is closed (${own.closed_reason}): reject this draft`);
+      if (own.rev !== x.rev) throw new Error(`Quotation ${own.quotation_no} has changed since this draft: reject it`);
+      if (today > own.validity_date || today > lifeCycleEnd(own, r.lifeMonths)) throw new Error(`Quotation ${own.quotation_no} is past its validity or life cycle: reject this draft`);
+      if (x === e) q = own;
+    }
+    // the addresses as they are now: one may have been added after the draft was made
+    if (!q.party_email) throw new Error("The party's email is not known: add it to the enquiry first");
+    if (!q.account_email) throw new Error(`The mail address of the account holder (${q.account_name || "not given"}) is not known: add it in the settings of the Price-move page first`);
+    const to = { to: q.party_email, cc: [q.account_email, r.cc].filter(Boolean).join(", ") };
+    const { sent, mailError } = await sendAll(e.mails.map((m) => ({ ...m, ...to })), send);
+    await tx.$executeRawUnsafe(`UPDATE price_quote_event SET status = 'SENT', message_ids = $2, mail_error = $3, approved_by = $4, approved_at = now() WHERE id = ANY($1::int[])`,
+      all.map((x) => x.id), sent.join(","), mailError, by);
+    for (const x of all) await applyDecision(tx, x.quote_id, x.decision, x.al_now);
     return mailError;
   }, TX);
 }
 
 export async function rejectDraft(db: Db, eventId: number, by: string): Promise<void> {
-  const rows = await query(db, `UPDATE price_quote_event SET status = 'REJECTED', approved_by = $2, approved_at = now() WHERE id = $1 AND status = 'DRAFT' RETURNING id`, eventId, by);
+  const rows = await query(db, `UPDATE price_quote_event SET status = 'REJECTED', approved_by = $2, approved_at = now() WHERE (id = $1 OR decision->>'lead' = $1::int::text) AND status = 'DRAFT' RETURNING id`, eventId, by);
   if (!rows.length) throw new Error("This draft is no longer waiting for approval");
 }
 

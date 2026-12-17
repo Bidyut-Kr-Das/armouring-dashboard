@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/field";
 import { SettingsSheet, Sheet } from "@/components/ui/sheet";
 import { ServerDataTable, ToneBadge, type ServerDataTableProps } from "@/components/table/server-data-table";
 import { Button as SmallButton, cn, FIELD } from "@/components/table/ui";
+import { PriceMoveSheet } from "./_price-move";
 import { isWebLink, type Row } from "@/lib/tables/shared";
 import { deskLinks } from "@/lib/flow/types";
 import { checkMailNowAction, createFromMailAction, ignoreMailAction, linkMailAction, type MailActionResponse } from "./actions";
@@ -47,7 +48,7 @@ export function EnquiriesTable({ props, assignees, clear, mayCost, belowStats, c
         key: "docketNumber",
         options: { allocatedTo: assignees },
         locked: (r, c) => (c === "allocatedTo" ? !!str(r.allocatedTo).trim() : c === "tenderPurchase" ? r.createdIn !== "App" && !["auto", "manual"].includes(str(r.typeSource)) && !!str(r.tenderPurchase).trim() : c === "lostStillScope" && r.lostStillScope === "Awarded"),
-        refresh: ["allocatedTo", "reverseAuction", "lostStillScope", "tenderPurchase", "status"],
+        refresh: ["allocatedTo", "reverseAuction", "lostStillScope", "tenderPurchase", "status", "contactNo"],
         save: async (docket, field, value) => {
           const r = await editEnquiry(docket, field, value === clear || value === "" ? null : value);
           return r.success ? null : (r.error ?? "Could not save the change.");
@@ -766,7 +767,20 @@ function CostingCompare({ r }: { r: Row }) {
     </div>
   );
 }
-const costingCell = (mayCost: boolean) => ({ costingGap: (r: Row) => (r.__child ? null : <CostingCompare r={r} />), aiCosting: (r: Row) => (r.__child ? null : <AutoCosting r={r} mayCost={mayCost} />) });
+/** What the MD's price-move rule asks on this docket, with its calculation, mails and approval (user, 17-Dec-26). */
+function PriceMoveCell({ r }: { r: Row }) {
+  const docket = str(r.docketNumber), key = `${docket}:price-move`;
+  const now = useSyncExternalStore(onMade, () => madeDocs.get(key), () => undefined);
+  const step = str(r.priceMoveStep);
+  if (!step) return null;
+  return (
+    <div className={cellBox}>
+      <ToneBadge tone={now ? "good" : /approve$/.test(step) ? "warning" : /sent|again$/.test(step) ? "good" : "neutral"}>{now?.status ?? step}</ToneBadge>
+      <PriceMoveSheet docket={docket} onChange={(status) => setMade(key, { id: "", status })} />
+    </div>
+  );
+}
+const costingCell = (mayCost: boolean) => ({ priceMoveStep: (r: Row) => (r.__child ? null : <PriceMoveCell r={r} />), costingGap: (r: Row) => (r.__child ? null : <CostingCompare r={r} />), aiCosting: (r: Row) => (r.__child ? null : <AutoCosting r={r} mayCost={mayCost} />) });
 
 /** The docket's attachment, its annexed files and its factory GTP. */
 function attachedFiles(r: Row): AttachedFile[] {

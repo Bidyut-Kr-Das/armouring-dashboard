@@ -97,26 +97,30 @@ describe("master_contact", () => {
   });
 });
 
-describe("Enquiries: the party's phone numbers", () => {
-  it("lists the contacts of the same party as Name: number, without the Verify ones, one row per enquiry, and leaves Contact No as it is", async () => {
+describe("Enquiries: contact numbers", () => {
+  it("shows the enquiry's own number first, then the party's contacts as Name: numbers, one entry per person; no group, party name, Verify or nameless contact", async () => {
     const pg = new PGlite();
     await pg.exec(schemaSql());
     await pg.exec(`INSERT INTO enquiry (docket_no, party_name, enquiry_contact_no, enquiry_date, master) VALUES
-        ('ENQ-1', 'ALPHA & SONS PVT. LTD.', '90000 00009', '2026-12-04', 'smartsheet'), ('ENQ-2', 'Alpha & Sons Limited', NULL, '2026-12-03', 'smartsheet'),
+        ('ENQ-1', 'ALPHA & SONS PVT. LTD.', '90000 00009 / 9000000002', '2026-12-04', 'smartsheet'), ('ENQ-2', 'Alpha & Sons Limited', 'NA', '2026-12-03', 'smartsheet'),
         ('ENQ-3', 'Beta Works', NULL, '2026-12-02', 'smartsheet'), ('ENQ-4', 'Pvt. Ltd.', NULL, '2026-12-01', 'smartsheet');
       INSERT INTO master_contact (whatsapp_no, party_company, contact_name, relation, match_status) VALUES
-        ('919000000001', 'Alpha & Sons', 'A One, Head: 2/3', 'LASER', 'Confirmed'), ('919000000002', 'Alpha & Sons Ltd', 'B Two', 'GMD', NULL),
+        ('919000000001', 'Alpha & Sons', 'DOM - Asha Rao ( Sr. Manager ) - Alpha & Sons', 'LASER', 'Confirmed'), ('919000000002', 'Alpha & Sons Ltd', 'DEPTT alpha BINA ji purchase', 'GMD', NULL),
+        ('919000000007', 'Alpha & Sons', 'DOM - asha rao alpha', 'LASER', NULL), ('919000000008', 'Alpha & Sons', 'DOM - ALPHA & SONS PVT LTD-EPC Contractor-Manager-Purchase - AASPL', 'LASER', NULL),
+        ('919000000010', 'Alpha & Sons', 'INT-South Africa - ALPHA AND SONS - Chetan Das', 'OTHER', NULL),
         ('919000000003', 'Alpha & Sons', 'C Three', 'LASER', 'Verify'), ('919000000004', 'Beta Works', 'D Four', 'LASER', 'Verify'),
         ('919000000005', NULL, 'E Five', 'OTHER', NULL), ('919000000006', 'Limited', 'F Six', 'OTHER', NULL);`);
     const def = TENDER_TABLES["tq-enquiries"];
     const client = { $queryRaw: <T>(q: Prisma.Sql) => pg.query(q.text, q.values as unknown[]).then((r) => r.rows as T) };
     const env = { client, since: new Date(0) } as Parameters<typeof fetchRows>[2];
     const start = defaultParams(def, "FLOW", "");
-    const alpha = "A One Head 2 3: +919000000001, B Two: +919000000002";
+    const people = ["Asha Rao: +919000000001, +919000000007", "Bina Ji: +919000000002", "Chetan Das: +919000000010"];
     const { rows, total } = await fetchRows(def, start, env);
     expect(total).toBe(4);
-    expect(rows.map((r) => [r.docketNumber, r.contactNo, r.partyPhones])).toEqual([["ENQ-1", "90000 00009", alpha], ["ENQ-2", null, alpha], ["ENQ-3", null, null], ["ENQ-4", null, null]]);
-    expect((await fetchRows(def, { ...start, text: { partyPhones: "0000002" } }, env)).rows.map((r) => r.docketNumber)).toEqual(["ENQ-1", "ENQ-2"]);
-    expect((await fetchFacet(def, "partyPhones", start, "", 0, env)).options).toEqual([{ value: "", count: 2 }, { value: "A One Head 2 3: +919000000001", count: 2 }, { value: "B Two: +919000000002", count: 2 }]);
+    expect(rows.map((r) => [r.docketNumber, r.contactNoOwn, r.contactNo])).toEqual([
+      ["ENQ-1", "90000 00009 / 9000000002", ["90000 00009", people[1], people[0], people[2]].join("\n")], ["ENQ-2", "NA", people.join("\n")], ["ENQ-3", null, null], ["ENQ-4", null, null],
+    ]);
+    expect((await fetchRows(def, { ...start, text: { contactNo: "0000002" } }, env)).rows.map((r) => r.docketNumber)).toEqual(["ENQ-1", "ENQ-2"]);
+    expect((await fetchFacet(def, "contactNo", start, "", 0, env)).options).toEqual([{ value: "", count: 2 }, ...people.map((value) => ({ value, count: 2 })), { value: "90000 00009", count: 1 }]);
   }, 60_000);
 });

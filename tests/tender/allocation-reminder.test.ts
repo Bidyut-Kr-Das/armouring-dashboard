@@ -48,7 +48,7 @@ it("phone number normalisation", () => {
   expect(toWhatsAppNumber(null)).toBeNull();
 });
 
-it("follow-up: one docket per person whose Status is empty, Purchase first then latest; signed link; send run", async () => {
+it("follow-up: one docket per person whose Status is empty, the latest first; signed link; send run", async () => {
   const pg = new PGlite();
   await pg.exec(schemaSql());
   const db = pg as unknown as Db;
@@ -59,7 +59,7 @@ it("follow-up: one docket per person whose Status is empty, Purchase first then 
     ('b', now(), 'ENQ-2', 'PRITIKANA', NULL, 'New Buyer', NULL),
     ('c', now(), 'ENQ-3', 'Pritikana', '', 'ABC Ltd', NULL),
     ('d', now(), 'ENQ-4', 'PRITIKANA', 'quoted', 'Done Co', NULL)`);
-  // ENQ-3 is the latest Purchase with no Status (ENQ-2 is older, ENQ-1 is a Tender). ENQ-4 has a Status: not due, whatever else is empty. ENQ-3: Lost / Still Scope is not asked once a contract exists.
+  // ENQ-3 is the latest with no Status. ENQ-4 has a Status: not due, whatever else is empty. ENQ-3: Lost / Still Scope is not asked once a contract exists.
   await db.query(`UPDATE "SmartsheetTender" SET "contractNo" = 'C-1' WHERE "docketNumber" = 'ENQ-3'`);
   // Only dockets with a quotation number are asked (user, 15-Dec-26): ENQ-5 has none, so it is left out and, 2 days after its
   // enquiry date, listed for the manager (noQuotation).
@@ -78,8 +78,16 @@ it("follow-up: one docket per person whose Status is empty, Purchase first then 
   // pending = every docket of theirs with no Status, the one without a quotation number and the ones dropped (skip) too: the dashboard's number.
   expect((await readFollowups(db, undefined, new Map([["PRITIKANA", new Set(["ENQ-2"])]]))).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-3", pending: 4 });
   expect((await readPendingByPerson(db)).get("PRITIKANA")).toHaveLength(4);
-  // The docket already asked stays the pick while it is pending (one at a time).
-  expect((await readFollowups(db, new Map([["PRITIKANA", "ENQ-1"]]))).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-1", pending: 4 });
+  // A newer enquiry goes before the docket already asked, unless that one is held (call-back, next morning) (user, 17-Dec-26).
+  const asked = new Map([["PRITIKANA", "ENQ-1"]]);
+  expect((await readFollowups(db, asked)).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-3", pending: 4 });
+  expect((await readFollowups(db, asked, undefined, new Set(["PRITIKANA"]))).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-1", pending: 4 });
+  // The latest date first whatever the type; Purchase first only within a day.
+  await db.query(`UPDATE enquiry SET enquiry_date = '2026-12-02' WHERE docket_no = 'ENQ-1'`);
+  expect((await readFollowups(db)).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-1" });
+  await db.query(`UPDATE enquiry SET enquiry_date = '2026-12-02' WHERE docket_no = 'ENQ-2'`);
+  expect((await readFollowups(db)).find((p) => p.name === "PRITIKANA")).toMatchObject({ docket: "ENQ-2" });
+  await db.query(`UPDATE enquiry SET enquiry_date = CASE docket_no WHEN 'ENQ-1' THEN date '2026-11-01' ELSE date '2026-11-25' END WHERE docket_no IN ('ENQ-1', 'ENQ-2')`);
   expect(buildFollowupText(picks.find((p) => p.name === "PRITIKANA")!)).toBe(
     "*Follow-up needed: ENQ-3 (Purchase)*\nHi PRITIKANA, party: ABC Ltd, enquiry date: 01 Dec 2026.\n" +
       "Still to fill: Status, Reverse Auction.\nPlease reply to this WhatsApp with the current status of this enquiry " +

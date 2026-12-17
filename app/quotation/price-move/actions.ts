@@ -8,6 +8,7 @@ import { changed } from "@/lib/cached";
 import { plantToday } from "@/lib/club/load";
 import { db } from "@/lib/db";
 import { RULE_KEYS, SETTING_COLUMN, SETTING_SHEET, SETTING_TAB, alPriceOn, approveDraft, bomAluminium, markupFactor, priceListAluminium, rejectDraft, sheetId } from "@/lib/tender/price-move";
+import { readHolders, SETTINGS as ENQUIRY_SETTINGS } from "@/lib/tender/price-move-enquiries";
 import { PATH } from "./shared";
 import { fullAccess } from "@/lib/access/roles";
 
@@ -84,6 +85,18 @@ export async function saveRulesAction(f: FormData) {
   for (const [k, val] of values) await setSetting(k, val);
   changed();
   back("Rules saved", true);
+}
+
+/** The validity of an enquiry's quotation and the account holders' mail addresses. Admins only (user, 17-Dec-26). */
+export async function saveEnquiryRulesAction(f: FormData) {
+  if (!fullAccess((await user()).role)) back("Only an admin can change the rules");
+  const days = Number(String(f.get("validity_days") ?? "").trim()), holders = String(f.get("holders") ?? "").trim(), { bad } = readHolders(holders);
+  if (!Number.isInteger(days) || days < 1 || days > 365) back("Validity is whole days, 1 to 365");
+  if (bad.length) back(`Write each account holder as NAME = address. Not read: ${bad.join("; ")}`);
+  await setSetting(ENQUIRY_SETTINGS.validityDays, String(days));
+  await setSetting(ENQUIRY_SETTINGS.holders, holders);
+  changed();
+  back("Saved: used from the next hourly run", true);
 }
 
 /** Approve (send) or reject a drafted party mail. Admins only (Puja). laser actions/priceMove.ts:300 */

@@ -10,10 +10,11 @@ import { db } from "@/lib/db";
 import { addDays } from "@/lib/tender/pv";
 import { calculation, decide, itemMix, mixMove, type Quote, type Rules } from "@/lib/tender/price-move";
 import { priceMoveView } from "@/lib/tender/price-move-data";
+import { readEnquirySettings } from "@/lib/tender/price-move-enquiries";
 import { tenderPage } from "@/lib/tender/pages";
 import { requireFlowUser } from "../../flow/_auth";
 import { FlowFrame } from "../../flow/_frame";
-import { addQuoteAction, decideDraftAction, saveRulesAction, saveSettingsAction } from "./actions";
+import { addQuoteAction, decideDraftAction, saveEnquiryRulesAction, saveRulesAction, saveSettingsAction } from "./actions";
 import { QuotesTable } from "./_quotes-table";
 import { PATH } from "./shared";
 import { fullAccess } from "@/lib/access/roles";
@@ -37,6 +38,7 @@ export default async function PriceMovePage({ searchParams }: { searchParams: Pr
   const page = tenderPage("quotation", "price-move");
   const today = plantToday();
   const { settings, rules, quotes, drafts, al, alDate, alError } = await priceMoveView(today);
+  const enquiry = admin ? await readEnquirySettings(db) : null;
   const picked = quotes.find((q) => String(q.id) === sp.id);
   const table = await tableProps({ name: "tq-price-move", machineCode: "FLOW", plant: "kgp" });
 
@@ -81,6 +83,11 @@ export default async function PriceMovePage({ searchParams }: { searchParams: Pr
                 <Field label="Always CC"><Input name="cc" defaultValue={rules.cc} placeholder="name@laserpowerinfra.com" className="sm:w-64" /></Field>
                 <Checkbox name="auto_send" defaultChecked={rules.autoSend} label="Auto-send (no approval)" />
                 <button type="submit" className={buttonClass()}>Save rules</button>
+              </form>
+              <form action={saveEnquiryRulesAction} className={row}>
+                <Field label="Validity of a firm quotation (days)"><Input name="validity_days" type="number" step="1" min="1" max="365" defaultValue={enquiry!.validityDays} required className="w-24" /></Field>
+                <Field label="Account holders' mail addresses (NAME = address, one per line)"><textarea name="holders" rows={4} defaultValue={enquiry!.holders} className="w-full rounded-control border border-line bg-transparent p-2 text-label sm:w-[460px]" /></Field>
+                <button type="submit" className={buttonClass()}>Save for the enquiries</button>
               </form>
             </div>
           </Panel>
