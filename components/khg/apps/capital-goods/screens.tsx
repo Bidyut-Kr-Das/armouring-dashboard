@@ -1,4 +1,6 @@
 "use client";
+import { resultsFor, type Run } from "@/lib/khg/apps/purchase-manager";
+import { ServerSearch } from "./server-search";
 
 import { useState, type ReactNode } from "react";
 import { BASE, GPTS, RFQ, compare, norm, rfqSent, type BaseRow, type Vendor } from "@/lib/khg/apps/capital-goods";
@@ -98,7 +100,7 @@ export function Compare({ vendors, crfq, setCrfq, table }: { vendors: Vendor[]; 
 }
 
 /** ChatGPT commands: each command with its Copy button (copies on this device only). */
-export function Gpt() {
+export function Gpt({ runs }: { runs: readonly Run[] }) {
   const [done, setDone] = useState<Record<number, string>>({});
   const copy = async (i: number, pre: HTMLElement | null) => {
     try {
@@ -119,7 +121,7 @@ export function Gpt() {
     <>
       <h2 style={{ margin: "0 0 4px", fontSize: 22 }}>ChatGPT commands</h2>
       <p className="sub" style={{ marginBottom: 12 }}>
-        Tap Copy, open ChatGPT, paste and send. Bring ChatGPT&apos;s table back to Claude to merge into the sheet.
+        Run a command on the server here (Claude searches the web; the answer shows below it and is saved for the manager), or tap Copy and paste it into ChatGPT.
       </p>
       <div>
         {GPTS.map((g, i) => (
@@ -130,6 +132,7 @@ export function Gpt() {
             <button className="btn" type="button" style={{ margin: "6px 0" }} onClick={(e) => copy(i, e.currentTarget.parentElement?.querySelector("pre") ?? null)}>
               {done[i] ?? "Copy command"}
             </button>
+            <ServerSearch ask={{ gpt: i }} results={resultsFor(runs, g.t)} />
             <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 13, maxHeight: 260, overflow: "auto", background: "var(--ground)", borderRadius: 8, padding: 8, userSelect: "text", WebkitUserSelect: "text" }}>{g.x}</pre>
           </div>
         ))}

@@ -10,7 +10,7 @@ import { KHG_SHEETS, type KhgSheet } from "./live.ts";
 
 /** The tabs the apps may write (docs/khg-sheet-map.md names, en dash kept). Anything else is refused. */
 export const WRITE_TABS: Record<KhgSheet, readonly string[]> = {
-  CAPGOODS: ["App – RFQ Vendors", "App – Pending Items", "App – MD Checklist", "App – Requirement Site", "App – Alerts", "App – Change Log"],
+  CAPGOODS: ["App – RFQ Vendors", "App – Pending Items", "App – MD Checklist", "App – Requirement Site", "App – Alerts", "App – Change Log", "App – Manager Runs", "App – New Requirements", "App – Closed Cards"],
   CALLLIST: ["Call Log", "Control"],
   MASTER: ["Tracker", "Meeting Updates"],
   CCVBLDG: [],

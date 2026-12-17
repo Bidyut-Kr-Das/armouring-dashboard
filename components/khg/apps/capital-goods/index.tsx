@@ -8,7 +8,8 @@ import "./style.css";
 
 // Capital goods purchase (Cable mfg unit new): the claude.ai app of the same name, inside the dashboard in the dashboard's
 // design system (user, 15-Dec-26; docs/khg-apps-rules.md section 7). Its decision, status, vendor, site and switch controls write the sheet
-// (actions-pending.ts, actions-vendor.ts); the send controls are still switched off and the AI vendor search is hidden.
+// (actions-pending.ts, actions-vendor.ts, actions-manager.ts); the send controls are still switched off. The Purchase
+// manager page (17-Dec-26 version) and "Run search on the server" (/api/khg/ai-search) are MD only.
 
 export default async function App() {
   await connection(); // live sheet data: read at request time, never prerendered

@@ -166,3 +166,18 @@ tile of each RFQ / legend colour. Every value must equal the source; mismatches 
 7. Tables inside the apps (compare heat map, saved calls, all blocks …) vs the project rule "every data table is the
    shared table" (CLAUDE.md). Proposed: the shared table, styled with the app's exact colours and fonts under the
    wrapper class, so the look matches and search / filters / export stay; or an exception for these 8 pages.
+
+## Purchase manager and server search (MD, 17-Dec-26)
+
+- The Capital goods app follows the claude.ai app of 17-Dec-26: Purchase manager page (Waiting for your Yes, Missed +
+  misses log, Prompts for AI, New vendors added, New requirement, Questions answered, runs), cards Geared Motor 15 HP,
+  Precast Boundary Wall and PEB Shed (lean-to), card aliases, expected price, the China item-wise split, Close card /
+  Reopen and new-requirement cards. It reads CAPGOODS 'App – Manager Runs', 'App – Our Replies', 'App – New
+  Requirements', 'App – Misses Log', 'App – Closed Cards' and 'App – Expected Price'.
+- MD-only writes (lib/khg/links-manager.ts): his answer on a manager row (col "MD answer / status"), a prompt run or
+  cancelled, a new requirement row, a card closed or reopened. The manager acts on them at its next run; nothing is sent.
+- "Run search on the server" (/api/khg/ai-search, MD only): a search prompt the app holds (a ChatGPT command or a
+  Manager Runs prompt row, always the server's own copy) runs on Claude with web search (KHG_SEARCH_MODEL, default
+  claude-sonnet-5-5, never Fable; key KHG_ANTHROPIC_API_KEY, else ANTHROPIC_API_KEY). The answer shows on the page and is
+  saved as a 'App – Manager Runs' row (run "Website AI search") for the manager to merge; no vendor tab is written and
+  nothing is sent to any vendor.

@@ -25,6 +25,8 @@ import { offTitle, useKhgPerms } from "../perms";
 import { dropPendingQuery, undoDropPendingQuery } from "./actions-pending";
 import { setCallListSwitch } from "./actions-vendor";
 import { MailLink, SiteLine, cssVar } from "./parts";
+import { ChinaSplit, CloseCard, ExpectedPrice, NrCards, isClosedCard } from "./home-extra";
+import { CHINA_CARD } from "@/lib/khg/apps/purchase-manager";
 
 const Bar = ({ label, pct, n, color, o }: { label: string; pct: number; n: number; color?: string; o?: boolean }) => (
   <div className="bar">
@@ -193,7 +195,7 @@ type Props = {
 export function Home({ data, hfil, setHfil, onVendors, onCompare, onOpen, onItem }: Props) {
   const { vendors, pending, intro, tabs } = data;
   const { g, remd, tot, open } = homeStats(vendors, pending);
-  const keys = Object.keys(g);
+  const keys = Object.keys(g).filter((k) => !isClosedCard(data.mgr, k));
   const filters: [string, string][] = [["", "All items"], ...keys.map((k): [string, string] => [k, k]), ["_q", "Queries due"], ["_o", "With offers"]];
   const of = (k: string, st: string) => vendors.filter((v) => v.rfq === k && v.st === st);
   return (
@@ -239,6 +241,8 @@ export function Home({ data, hfil, setHfil, onVendors, onCompare, onOpen, onItem
                   {k}
                 </h2>
                 <SiteLine k={k} />
+                <ExpectedPrice mgr={data.mgr} k={k} />
+                {k === CHINA_CARD && <ChinaSplit s={data.mgr.split} />}
                 {x.ns > 0 && (
                   <p className="m" style={{ color: "var(--bad)", fontWeight: 600 }}>
                     RFQ not sent yet / not to be sent: {x.ns} vendors
@@ -294,6 +298,7 @@ export function Home({ data, hfil, setHfil, onVendors, onCompare, onOpen, onItem
                       {x.q} queries to answer – open list
                     </button>
                   )}
+                  <CloseCard mgr={data.mgr} k={k} />
                 </div>
                 {x.q > 0 && (
                   <details className="pdef" style={{ marginTop: 8 }}>
@@ -389,6 +394,7 @@ export function Home({ data, hfil, setHfil, onVendors, onCompare, onOpen, onItem
               </div>
             );
           })}
+        {!hfil && <NrCards mgr={data.mgr} />}
       </div>
     </>
   );

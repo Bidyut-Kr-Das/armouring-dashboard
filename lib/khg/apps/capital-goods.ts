@@ -2,10 +2,15 @@
 // ported from reference/khg-apps/capital-goods.html (docs/khg-apps-rules.md sections 6 and 7). Pure: no network, no
 // sheet, no server-only import, so the app's client components and the tests can import it. The live read itself is in
 // components/khg/apps/capital-goods/load.ts (lib/khg/live-read.ts). Read only: nothing here writes, sends or calls AI.
+import type { MgrData } from "./purchase-manager.ts";
 
 // ---- Hard-coded in the source app (reference/khg-apps/capital-goods.html), text unchanged ----
 /** Mail Log "Mail type" → the RFQ name shown in the app. */
-export const RFQ: Record<string, string> = { "RFQ – China: Caterpillar / Portal / Spooler": "China – Caterpillar / Portal / Spooler", "RFQ – EOT Cranes": "EOT Cranes (CCV building)", "Intro – Extruder installers": "Extruder installers (intro)", "RFQ – Geared Motor 25 HP": "Geared Motor 25 HP", "RFQ – Spooler DIN 500 (6 Nos.)": "Spooler DIN 500", "RFQ – Caterpillar + Portal Pay-off/Take-up (2+2+2)": "Caterpillar + Portal", "HV:AC": "HV test set – AC resonant", "HV:VLF": "HV test set – VLF 0.1 Hz" };
+export const RFQ: Record<string, string> = { "RFQ – China: Caterpillar / Portal / Spooler": "China – Caterpillar / Portal / Spooler", "RFQ – EOT Cranes": "EOT Cranes (CCV building)", "Intro – Extruder installers": "Extruder installers (intro)", "RFQ – Geared Motor 25 HP": "Geared Motor 25 HP", "RFQ – Geared Motor 15 HP (ratio 6.28, 1 No.)": "Geared Motor 15 HP", "RFQ – Spooler DIN 500 (6 Nos.)": "Spooler DIN 500", "RFQ – Caterpillar + Portal Pay-off/Take-up (2+2+2)": "Caterpillar + Portal", "HV:AC": "HV test set – AC resonant", "HV:VLF": "HV test set – VLF 0.1 Hz", "RFQ – Precast Boundary Wall": "Precast Boundary Wall", "RFQ – PEB Shed (lean-to)": "PEB Shed (lean-to)" };
+/** Other names a card goes by (in the manager's runs, Pending subjects and older mail types) → the card itself. */
+export const CALIAS: Record<string, string> = { "China: Caterpillar / Portal / Spooler": "China – Caterpillar / Portal / Spooler", "EOT Cranes": "EOT Cranes (CCV building)", "Intro – Extruder installers": "Extruder installers (intro)", "Extruder installers": "Extruder installers (intro)" };
+/** The card a name belongs to: a card name itself, or one of its aliases; "" when it is no card. */
+export const cardOf = (b: string): string => { const x = String(b || "").trim(); return Object.values(RFQ).includes(x) ? x : CALIAS[x] ?? ""; };
 export const HVN: ReadonlySet<string> = new Set([ "HV test set – AC resonant", "HV test set – VLF 0.1 Hz" ]);
 export type Spec = { subj: string; sent: string; items: string[]; note: string };
 export const SPEC: Record<string, Spec> = {
@@ -17,6 +22,9 @@ export const SPEC: Record<string, Spec> = {
   "Geared Motor 25 HP": { "subj": "Enquiry – 25 HP Inline Helical Geared Motor", "sent": "20–21 Oct 2026", "items": [ "Inline helical geared motor, 25 HP (18.5 kW), 4-pole, 415 V, 3-phase, IE3", "Motor mounting: IEC B5 flange on gearbox input", "Output speed: about 83 rpm", "Quantity: 40–50 units a year", "Quote with model, ratio, service factor, price, GST, freight to Dhulagarh, delivery, payment terms, warranty" ], "note": "Spec as given in the process brief and the vendors' replies; the purchase3 copy of this mail is not readable from here." },
   "Spooler DIN 500": { "subj": "Enquiry – Standalone Spooler for DIN 500 Spools, Qty 6 Nos.", "sent": "21 Oct 2026, 5:38 PM", "items": [ "Type: standalone pintle-type spooler, for rewinding (not inline)", "Spool: DIN 500 (500 mm flange), load up to about 200 kg", "Material: steel wire, steel strip and aluminium wire", "Line speed: vendor's standard, to be stated", "Quantity: 6 Nos.", "Quote with model, motor kW, max speed, traverse type, tension control, price, GST, freight to Dhulagarh, delivery, payment terms, warranty, installations in India, catalogue" ], "note": "From the RFQ text quoted in a vendor reply." },
   "Caterpillar + Portal": { "subj": "Enquiry – Caterpillar Haul-offs with Portal Pay-offs & Take-ups for Sheathing Line", "sent": "21 Oct 2026, 5:44 PM", "items": [ "Caterpillar haul-off, 2 Nos. (one on pay-off side, one on take-up side): cable dia 20–120 mm, pull about 2,500–3,000 kgf, belt contact about 3 m, max 30 m/min, pneumatic clamping with even pressure, AC motor + VFD synced with extruder", "Portal (shaftless) pay-off, 2 Nos.: drum flange up to 2,600 mm, drum weight up to 5 t", "Portal (shaftless) take-up with motorised traverse, 2 Nos.: drum flange up to 3,000 mm, drum weight up to 6 t", "For inner and outer sheath extrusion line", "Quote item-wise with model, motor kW, pulling force, speed, price, GST, freight to Dhulagarh, delivery, payment terms, warranty, installations in India, catalogue and GA drawings" ], "note": "From the RFQ text quoted in a vendor reply." },
+  "Geared Motor 15 HP": {"subj": "Enquiry – 15 HP Helical Geared Motor, ratio 6.28:1, 1 No.", "sent": "14 Dec 2026, 11:08 PM", "items": ["Helical geared motor, 15 HP, ratio 6.28:1 (about 230 rpm), 1 No.", "Foot mounted (B3)", "Motor 415 V, IE3, inverter duty (VFD), no brake", "Duty: cable machine drive, continuous, service factor 1.5 minimum", "Freight to Dhulagarh; offers due 21-Dec-2026"], "note": "Sent to 47 geared motor vendors from purchase3. Not on the call list."},
+  "Precast Boundary Wall": {"subj": "Enquiry – Precast boundary wall, about 170 m, Kharagpur", "sent": "13 Dec 2026, 3:22 PM", "items": ["Precast (PSC) panel + post boundary wall, about 170 running metres, 8 ft high", "Quote supply and erection separately; state transport, tie beam and barbed wire scope", "Delivery: Kharagpur plant", "Offers due 23-Dec-2026"], "note": "Mailed to 14 precast vendors with email; 45 without email not contacted."},
+  "PEB Shed (lean-to)": {"subj": "Enquiry – Lean-to PEB shed beside Shed-D, about 250 m x 9.5 m", "sent": "13 Dec 2026, 4:32 PM", "items": ["Lean-to pre-engineered steel shed, about 250 m x 9.5 m, beside Shed-D", "Design basis + BOQ shared on request", "Supply and erection rates per item", "Offers due 26-Dec-2026"], "note": "Mailed to 26 PEB vendors."},
 };
 export const RFQD: Record<string, string> = {
   "HV test set – AC resonant": "AC series resonant HV test system for HT XLPE cable (up to about 50 kV), Kharagpur",
@@ -27,6 +35,9 @@ export const RFQD: Record<string, string> = {
   "Geared Motor 25 HP": "25 HP inline helical, IEC B5, IE3, about 83 rpm, 40–50 a year",
   "Spooler DIN 500": "DIN 500 spooler, 6 Nos.",
   "Caterpillar + Portal": "Caterpillar haul-off + portal pay-off / take-up (2+2+2)",
+  "Geared Motor 15 HP": "15 HP helical, ratio 6.28:1, foot mounted, IE3 VFD duty, 1 No. – due 21-Dec",
+  "Precast Boundary Wall": "Precast PSC boundary wall, about 170 m, Kharagpur – due 23-Dec",
+  "PEB Shed (lean-to)": "Lean-to PEB shed beside Shed-D, about 250 m x 9.5 m – due 26-Dec",
 };
 export const ST: readonly string[] = [ "Awaiting reply", "Query – our reply due", "Replied – no offer", "Offer received", "Under evaluation", "Shortlisted", "Negotiation", "PO placed", "Regret", "Not suitable", "Mail failed", "Query dropped", "Answered – reply sent", "RFQ not sent yet", "Not sent – MD said no" ];
 export const NS: ReadonlySet<string> = new Set([ "RFQ not sent yet", "Not sent – MD said no" ]);
@@ -51,9 +62,9 @@ export const ITEMS: readonly Item[] = [
   { "n": "PEB shed (lean-to)", "t": "PEB Shed Vendors – Lean-to", "g": "plant", "ic": "PEB", "c": "#d2601a" },
   { "n": "Civil contractors, Kharagpur", "t": "Civil Contractors – Kharagpur", "g": "plant", "ic": "", "c": "#a0522d" },
   { "n": "Electrical construction contractors", "t": "Electrical Construction Contractors", "g": "plant", "ic": "", "c": "#c9a100" },
-  { "n": "Extruder service engineers", "t": "Extruder Service Engineers", "g": "svc", "ic": "", "c": "#9c2f6b", "cs": 1 },
-  { "n": "Extruder assembly vendors", "t": "Extruder Repair Vendors", "g": "svc", "ic": "", "c": "#455a64", "cs": 1 },
-  { "n": "Precast boundary wall vendors", "t": "Precast Boundary Wall Vendors", "g": "plant", "ic": "", "c": "#6d4c41", "cs": 1, "dist": 1, "d": "Precast RCC compound wall makers – Kharagpur, West Bengal, Odisha, Jharkhand first · RFQ mailed 13-Dec, reply by 23-Dec" },
+  { "n": "Extruder service engineers", "t": "Extruder Service Engineers", "g": "svc", "rfq": "Extruder installers (intro)", "ic": "", "c": "#9c2f6b", "cs": 1 },
+  { "n": "Extruder assembly vendors", "t": "Extruder Repair Vendors", "g": "svc", "rfq": "Extruder installers (intro)", "ic": "", "c": "#455a64", "cs": 1 },
+  { "n": "Precast boundary wall vendors", "t": "Precast Boundary Wall Vendors", "g": "plant", "rfq": "Precast Boundary Wall", "ic": "", "c": "#6d4c41", "cs": 1, "dist": 1, "d": "Precast RCC compound wall makers – Kharagpur, West Bengal, Odisha, Jharkhand first · RFQ mailed 13-Dec, reply by 23-Dec" },
   { "n": "Drum twisters", "t": "Drum Twisters", "ic": "", "c": "#3949ab", "g": "cable" },
   { "n": "Cable stranding machines", "t": "Cable Stranding Machines", "ic": "", "c": "#00838f", "g": "cable" },
   { "n": "Cable taping machines", "t": "Cable Taping Machines", "ic": "", "c": "#6a1b9a", "g": "cable" },
@@ -389,11 +400,14 @@ export const RFQ_ICON: Record<string, readonly [string, string]> = {
   "China – Caterpillar / Portal / Spooler": ["", "#c62828"],
   "EOT Cranes (CCV building)": ["", "#e37400"],
   "Extruder installers (intro)": ["", "#455a64"],
+  "Geared Motor 15 HP": ["", "#0e7490"],
   "Geared Motor 25 HP": ["", "#2f6fd6"],
   "Spooler DIN 500": ["", "#8a3ffc"],
   "Caterpillar + Portal": ["", "#0f9d8a"],
   "HV test set – AC resonant": ["", "#b71c1c"],
   "HV test set – VLF 0.1 Hz": ["", "#880e4f"],
+  "Precast Boundary Wall": ["", "#8d6e63"],
+  "PEB Shed (lean-to)": ["", "#546e7a"],
 };
 export const rfqIcon = (k: string): readonly [string, string] => RFQ_ICON[k] ?? ["", "#5b6b7a"];
 /** Vendors of an RFQ who replied on or after the day its reminder went (null: no reminder date to compare with). */
@@ -735,9 +749,11 @@ export type CapData = {
   intro: { n: number; r: number };
   /** null when the call list sheet could not be read. */
   cl: CallList | null;
+  /** The Purchase manager (lib/khg/apps/purchase-manager.ts). */
+  mgr: MgrData;
 };
 /** The app with nothing read: every list empty, never an invented row. */
-export const emptyData = (error: string): CapData => ({ error, at: "", vendors: [], pending: [], checklist: [], sites: {}, tabs: {}, base: {}, intro: { n: 0, r: 0 }, cl: null });
+export const emptyData = (error: string): CapData => ({ error, at: "", vendors: [], pending: [], checklist: [], sites: {}, tabs: {}, base: {}, intro: { n: 0, r: 0 }, cl: null, mgr: { runs: [], ours: [], nr: [], misses: [], closed: {}, exp: {}, newVendors: [], split: null, nrCounts: {} } });
 
 export type RawRead = {
   at: string;
@@ -752,6 +768,8 @@ export type RawRead = {
   vendorTabs: Record<string, string[][]>;
   /** null when the call list sheet could not be read. */
   call: { how: string[][]; control: string[][] } | null;
+  /** The Purchase manager, already assembled. */
+  mgr: MgrData;
 };
 /** The app's data from the rows read (pure). */
 export function assemble(x: RawRead): CapData {
@@ -781,5 +799,6 @@ export function assemble(x: RawRead): CapData {
     base,
     intro: { n: intro.length, r: intro.filter((r) => col(r, H.log.reply).startsWith("Replied")).length },
     cl: x.call ? callList(x.call.how, x.call.control, x.alerts) : null,
+    mgr: x.mgr,
   };
 }

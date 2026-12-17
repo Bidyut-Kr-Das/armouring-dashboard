@@ -1,0 +1,113 @@
+// Purchase manager (lib/khg/apps/purchase-manager.ts) and its writes (lib/khg/links-manager.ts): pure, no sheet.
+import { describe, expect, it } from "vitest";
+import { cardOf } from "@/lib/khg/apps/capital-goods";
+import { RESULT_RUN, assembleMgr, chinaSplit, doneLine, missedOf, newVendorsOf, plain, promptsOf, resultStep, resultsFor, runOf, runsOf, waitingOf, type Run } from "@/lib/khg/apps/purchase-manager";
+import { cardStatus, mdAnswer, newRequirement, promptCancel, promptRan, resultRow } from "@/lib/khg/links-manager";
+
+const H = ["Run at (IST)", "Run", "Step", "What was checked", "Result", "Action taken", "Needs MD", "Link", "MD answer / status"];
+const row = (...c: string[]): Run => runOf(Object.fromEntries(H.map((h, i) => [h, c[i] ?? ""])));
+const LONG = "x".repeat(120);
+const now = new Date("2026-12-17T13:30:00Z");
+
+describe("purchase manager", () => {
+  const runs = [
+    row("15-Dec-2026 9:30", "Trial 1 (morning)", "\u2699\uFE0F n8n · 1. New vendor mails", "All RFQ mails", "37 mailed", "Counts updated", "No", "", "TRIAL – nothing sent"),
+    row("16-Dec-2026 9:30", "Run 1 (morning)", "\u{1F9E0} Claude · 5. Vendor questions", "Open questions", "13 found", "Drafts ready", "Yes", "", ""),
+    row("16-Dec-2026 9:30", "Run 1 (morning)", "\u{1F916} Prompt for any AI – Crane makers China", "Gaps", "best run in: ChatGPT agent mode", LONG, "No", "", ""),
+    row("16-Dec-2026 15:00", "Run 2", "\u{1F916} Prompt for any AI – Contacts", "Gaps", "", LONG, "No", "", "MD ran it in Gemini · 16-Dec – verdict: \u2705 good – result: 12 new, 9 with email"),
+    row("16-Dec-2026 15:00", "Run 2", "\u{1F916} Prompt for any AI – Old one", "Gaps", "", LONG, "No", "", "MD not running this · cancelled"),
+    row("16-Dec-2026 15:00", "Run 2", "\u2757 Missed: EOT crane quotes", "Self-check", "3 quotes not in Compare", "Entered", "No", "", ""),
+    row("16-Dec-2026 15:00", "Run 2", "\u{1F9E0} Claude · 13. Draft", "x", "y", "z", "Yes", "", "MD: YES – go ahead · 16-Dec"),
+  ];
+  it("drops emoji from sheet text", () => {
+    expect(plain("\u{1F916} Prompt \u2699\uFE0F n8n")).toBe("Prompt n8n");
+  });
+  it("waiting = needs the MD, not answered, not a trial / n8n check / prompt", () => {
+    expect(waitingOf(runs).map((r) => r.step)).toEqual(["\u{1F9E0} Claude · 5. Vendor questions"]);
+  });
+  it("missed = the manager's own misses not yet fixed", () => {
+    expect(missedOf(runs)).toHaveLength(1);
+  });
+  it("prompts: open first, then done, then cancelled; done line and counts", () => {
+    const p = promptsOf(runs);
+    expect(p.map((x) => [x.title, x.state])).toEqual([
+      ["Crane makers China", 0],
+      ["Contacts", 1],
+      ["Old one", 2],
+    ]);
+    expect(p[0].best).toBe("ChatGPT agent mode");
+    expect(p[1].counts).toEqual(["12", "9"]);
+    expect(doneLine(p[1])).toBe("Done – nothing more needed");
+  });
+  it("runs newest first, trial marked", () => {
+    const r = runsOf(runs);
+    expect(r.map((x) => x.run)).toEqual(["Run 2", "Run 1 (morning)", "Trial 1 (morning)"]);
+    expect(r[2].trial).toBe(true);
+  });
+  it("card aliases", () => {
+    expect(cardOf("EOT Cranes")).toBe("EOT Cranes (CCV building)");
+    expect(cardOf("Geared Motor 15 HP")).toBe("Geared Motor 15 HP");
+    expect(cardOf("Nothing")).toBe("");
+  });
+  it("new vendors of the last 14 days, by day and tab", () => {
+    const d = newVendorsOf({ "EOT Cranes": [["Company", "City", "State", "Added on", "Added by"], ["A Cranes", "Wuxi", "China", "15-Dec-2026", "Claude"], ["B Cranes", "Pune", "Maharashtra", "01-Nov-2026", "ChatGPT"]] }, now);
+    expect(d).toHaveLength(1);
+    expect(d[0].tabs[0].rows.map((x) => [x.n, x.cn])).toEqual([["A Cranes", "China"]]);
+  });
+  it("China split counts makers per item", () => {
+    const cable = [["S", "Company", "City", "State", "Machines", "Phone", "Email", "W", "Src", "Spooler", "Take-up", "Pay-off"], ["1", "Wuxi Co", "Wuxi", "Jiangsu", "Caterpillar haul-off", "", "a@w.cn", "", "", "Yes", "No", "No"], ["2", "Kol Co", "Kolkata", "West Bengal", "Caterpillar", "", "", "", "", "Yes", "", ""]];
+    const log = [{ "Mail type": "RFQ – China: Caterpillar / Portal / Spooler", "Sent to": "a@w.cn", Company: "Wuxi Co", "Reply status": "Replied 14-Dec" }];
+    const s = chinaSplit(cable, log)!;
+    expect([s.total, s.mailed, s.replied]).toEqual([1, 1, 1]);
+    expect(s.cat).toEqual([1, 1, 1, 1]);
+    expect(s.spo).toEqual([1, 1, 1, 1]);
+    expect(s.por).toEqual([0, 0, 0, 0]);
+  });
+  it("assembles closed cards and expected price by card (aliases too)", () => {
+    const m = assembleMgr({ runs: [], ours: [], nr: [], misses: [], closed: [{ "Card (item / RFQ name)": "Geared Motor 25 HP", "Status (Closed / Open)": "Closed", "Changed at (IST)": "16-Dec" }], exp: [{ "RFQ (card name)": "EOT Cranes", "Expected price (manager's estimate, ex-GST)": "Rs 10 L" }], vendorTabs: {}, nrTabs: { T: [["Company"], ["A"], [""]] }, log: [], now });
+    expect(m.closed["Geared Motor 25 HP"].s).toBe("Closed");
+    expect(m.exp["EOT Cranes (CCV building)"].price).toBe("Rs 10 L");
+    expect(m.nrCounts.T).toBe(1);
+  });
+  it("website results are found by title", () => {
+    const r = [row("17-Dec-2026 19:00", RESULT_RUN, resultStep("Contacts"), "", "", "answer")];
+    expect(resultsFor(r, "Contacts")).toHaveLength(1);
+  });
+});
+
+describe("purchase manager writes", () => {
+  const key = { at: "16-Dec-2026 9:30", run: "Run 1 (morning)", step: "5. Vendor questions" };
+  it("MD answer: yes / no / own text, keyed by time + run + step, stale-checked", () => {
+    const ops = mdAnswer({ key, kind: "yes", text: "ok", shown: "", now }) as Exclude<ReturnType<typeof mdAnswer>, string>;
+    const op = ops[0];
+    expect(op.kind).toBe("set");
+    if (op.kind !== "set") return;
+    expect(op.key).toEqual({ header: "Run at (IST)", value: key.at });
+    expect(op.and).toEqual({ Run: key.run, Step: key.step });
+    expect(op.set["MD answer / status"]).toMatch(/^MD: YES – go ahead – note: ok · 17-Dec-2026 19:00 \(app\)$/);
+    expect(op.expect).toEqual({ "MD answer / status": "" });
+    expect(mdAnswer({ key, kind: "save", text: " ", shown: "", now })).toBe("Type your answer first, then tap Save.");
+  });
+  it("prompt ran / cancelled / undo", () => {
+    expect(promptRan({ key, ai: "Gemini", shown: "", now })[0]).toMatchObject({ set: { "MD answer / status": expect.stringMatching(/^MD ran it in Gemini/) } });
+    const r = [row(key.at, key.run, key.step, "", "", "", "", "", "")];
+    expect(promptCancel({ key, undo: false, runs: r, now })).toHaveLength(1);
+    const c = [row(key.at, key.run, key.step, "", "", "", "", "", "MD not running this"), row("x", "y", key.step, "", "", "", "", "", "MD not running this")];
+    expect(promptCancel({ key, undo: true, runs: c, now })).toHaveLength(2);
+  });
+  it("new requirement: item and site needed, no duplicate", () => {
+    expect(newRequirement({ item: "", spec: "", qty: "", site: "Kharagpur", by: "", have: [], now })).toBe("Please fill Item and Delivery site.");
+    expect(newRequirement({ item: "HV lab", spec: "", qty: "", site: "Kharagpur", by: "", have: ["hv lab"], now })).toBe("This item is already saved.");
+    expect(newRequirement({ item: "Drum lifter", spec: "", qty: "1", site: "Kharagpur", by: "", have: [], now })).toHaveLength(1);
+  });
+  it("close / reopen a card", () => {
+    expect(cardStatus({ card: "X", close: true, shown: "", have: false, user: "md", now })).toMatchObject([{ kind: "append" }]);
+    expect(cardStatus({ card: "X", close: false, shown: "Closed", have: true, user: "md", now })).toMatchObject([{ kind: "set", set: { "Status (Closed / Open)": "Open" } }]);
+    expect(cardStatus({ card: "X", close: true, shown: "Closed", have: true, user: "md", now })).toEqual([]);
+  });
+  it("a website search result: one new row, and the prompt row marked run", () => {
+    const ops = resultRow({ title: "Contacts", text: "| a |", model: "m", searches: 3, prompt: { key, shown: "" }, now });
+    expect(ops.map((o) => o.kind)).toEqual(["append", "set"]);
+    expect(ops[0]).toMatchObject({ and: { Run: RESULT_RUN, Step: "Result – Contacts" } });
+  });
+});

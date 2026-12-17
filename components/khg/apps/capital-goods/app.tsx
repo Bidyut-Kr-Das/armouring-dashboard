@@ -1,27 +1,31 @@
 "use client";
-import { ArrowLeft, Bell, ExternalLink, Construction, MessageSquareText, Phone } from "lucide-react";
+import { ArrowLeft, Bell, Compass, ExternalLink, Construction, MessageSquareText, Phone } from "lucide-react";
 
 import { useState, type ReactNode } from "react";
+import { waitingOf } from "@/lib/khg/apps/purchase-manager";
 import { CALL_LIST_HREF, SHEET_URL, callsDue, decOf, isAppr, isStopped, type CapData, type PType, type Vendor } from "@/lib/khg/apps/capital-goods";
 import { CallListBox, Home } from "./home";
 import { Items } from "./items";
+import { Manager } from "./manager";
 import { SiteProvider, cssVar } from "./parts";
 import { Pending } from "./pending";
 import { Base, Compare, Gpt } from "./screens";
 import { VendorDialog, Vendors, type VendorFilter } from "./vendors";
 
-type View = "home" | "vendors" | "compare" | "items" | "base" | "pending" | "gpt";
+type View = "home" | "vendors" | "compare" | "items" | "base" | "pending" | "gpt" | "manager";
 const NAV: [View, string][] = [
   ["home", "Home"],
   ["vendors", "Vendors"],
   ["items", "Purchase / Service Items"],
   ["base", "Vendors all"],
   ["pending", "Pending"],
+  ["manager", "Purchase manager"],
 ];
 
 /**
  * The Capital goods purchase app: the screens (Home, Vendors, Purchase / Service Items, Vendors all, Pending,
- * Compare offers, ChatGPT commands), the vendor sheet and the bottom nav. All state is the view; nothing is written.
+ * Compare offers, ChatGPT commands, Purchase manager), the vendor sheet and the bottom nav. All state is the view; the
+ * controls that write call the server actions of actions-*.ts.
  */
 export function CapitalApp({ data, compareTable }: { data: CapData; compareTable: ReactNode }) {
   const [view, setView] = useState<View>("home");
@@ -58,6 +62,8 @@ export function CapitalApp({ data, compareTable }: { data: CapData; compareTable
   const loaded = !data.error;
   const craneText = !loaded ? "Tap to approve / redraft / hold" : crane >= 0 ? decOf(pending[crane]) || "Waiting for your decision – tap to open" : "Tap to open";
   const due = cl ? callsDue(cl.info) : "";
+  const waitN = waitingOf(data.mgr.runs).length;
+  const mgrLine = !loaded ? "Daily manager" : waitN ? `${waitN} waiting for your Yes` : data.mgr.runs.length ? "Nothing waiting for you" : "No runs yet";
   const openCrane = () => {
     setPtype("");
     show("pending");
@@ -77,8 +83,13 @@ export function CapitalApp({ data, compareTable }: { data: CapData; compareTable
             <div className="tiles">
               <button type="button" className="tile it" style={cssVar("--tc", "#10a37f")} onClick={() => show("gpt")}>
                 <span className="ic"><MessageSquareText aria-hidden size={18} /></span>
-                <span className="tl">ChatGPT commands</span>
-                <span className="tm">Copy and paste in ChatGPT</span>
+                <span className="tl">Search prompts</span>
+                <span className="tm">Run on the server, or copy into any AI</span>
+              </button>
+              <button type="button" className="tile it" style={cssVar("--tc", "#ff4f00")} onClick={() => show("manager")}>
+                <span className="ic"><Compass aria-hidden size={18} /></span>
+                <span className="tl">Purchase manager</span>
+                <span className="tm">{mgrLine}</span>
               </button>
               <button type="button" className="tile it" style={cssVar("--tc", "#c2410c")} onClick={openCrane}>
                 <span className="ic"><Construction aria-hidden size={18} /></span>
@@ -156,7 +167,14 @@ export function CapitalApp({ data, compareTable }: { data: CapData; compareTable
         {view === "gpt" && (
           <section>
             {back}
-            <Gpt />
+            <Gpt runs={data.mgr.runs} />
+          </section>
+        )}
+
+        {view === "manager" && (
+          <section>
+            {back}
+            <Manager mgr={data.mgr} />
           </section>
         )}
 
