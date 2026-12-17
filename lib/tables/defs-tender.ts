@@ -13,6 +13,7 @@ import { LEDGER_TILL, validity } from "../tender/standard/type-test-validity.ts"
 import { STANDING_TONES, standingCells } from "./defs-standard.ts";
 import { ON_OFFICE_SERVER } from "../tender/attachment.ts";
 import { requiredSql } from "../tender/item-docs-rules.ts";
+import { DEFAULT_RULES, DEFAULT_SOURCE } from "../tender/price-move.ts";
 
 // Tables of the enquiry → quotation pages merged from laser-tender (LASERPOWER ENQUIRY), 11-Dec-26. Registered in TABLES
 // (defs.ts) by one spread. Same columns as laser-tender's pages (app/page.tsx, lib/reports.ts, app/enquiries/mails,
@@ -176,6 +177,22 @@ const RM_RATES: [string, string][] = [
 const rmRates = Prisma.raw(
   `nullif(concat_ws(' | ', ${RM_RATES.map(([l, c]) => `CASE WHEN t."${c}" IS NOT NULL THEN '${l}: ' || t."${c}" END`).join(", ")}), '')`,
 );
+// Aluminium since the quotation (user, 17-Dec-26; the MD's price-move rule, lib/tender/price-move.ts): the rate on the quotation's day against
+// the newest rate, for a quoted docket of the last month with Al or Al Alloy in its raw materials, that is not variable, lost or awarded. One row per day, read once and joined.
+// shortcut: the rule's defaults and the synced rate copy (rm_rate), not the Price-move page's settings or the live sheet; read them here if the settings are ever changed.
+const PM_PCT = DEFAULT_RULES.trigger * 100;
+export const PM_RISE = `Rise ${PM_PCT}% or more`, PM_FALL = `Fall ${PM_PCT}% or more`, PM_WITHIN = `Within ${PM_PCT}%`;
+const pmRate = (upTo = "") => `(SELECT r.rate::numeric FROM rm_rate r WHERE r.rm_name = '${DEFAULT_SOURCE.column}' AND r.source_tab = '${DEFAULT_SOURCE.tab}'${upTo} ORDER BY r.rate_date DESC LIMIT 1)`;
+const PM_TODAY = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
+const PM_DAYS = `(SELECT d::date AS day, ${pmRate(" AND r.rate_date <= d")} AS was, ${pmRate()} AS now
+  FROM generate_series(${PM_TODAY} - interval '${DEFAULT_RULES.lifeMonths} month', ${PM_TODAY}, interval '1 day') d)`;
+const PM_MOVE = "(pm.now - pm.was) / pm.was";
+// Aluminium as a raw material (user, 17-Dec-26): the list's own "Raw materials / rate" column names Al or Al Alloy (RM_RATES above).
+const PM_HAS_AL = `(t."aluminiumPrice" IS NOT NULL OR t."aluminiumAlloyPrice" IS NOT NULL)`;
+const PM_COVERED = `${PM_HAS_AL} AND pm.was > 0 AND nullif(btrim(e.quotation_no), '') IS NOT NULL AND nullif(btrim(t."contractNo"), '') IS NULL AND t."LostStillScope" IS DISTINCT FROM 'Lost' AND NOT ('VARIABLE' = ANY(coalesce(il.offer_bases, '{}')))`;
+const PM_WORD = `CASE WHEN NOT coalesce(${PM_COVERED}, false) THEN NULL WHEN ${PM_MOVE} >= ${DEFAULT_RULES.trigger} THEN '${PM_RISE}' WHEN ${PM_MOVE} <= -${DEFAULT_RULES.trigger} THEN '${PM_FALL}' ELSE '${PM_WITHIN}' END`;
+const PM_NOTE = `CASE WHEN coalesce(${PM_COVERED}, false) THEN 'Rs ' || pm.was || ' to Rs ' || pm.now || ' (' || CASE WHEN pm.now > pm.was THEN '+' ELSE '' END || round(${PM_MOVE} * 100, 2) || '%)' END`;
+
 /** App-edited fields (SmartsheetTender) win over the synced enquiry (laser-tender lib/enquiryRead.ts). */
 const edited = (tCol: string, eCol: string) => Prisma.raw(`coalesce(nullif(btrim(t."${tCol}"), ''), nullif(btrim(e.${eCol}), ''))`);
 
@@ -195,20 +212,30 @@ const PARTY_PHONES = `(SELECT ${UTIL_KEY("party_company")} AS key, array_agg(btr
 const sameUtility = (pUtil: string, eUtil: string) => `(${UTIL_KEY(pUtil)} = ${UTIL_KEY(eUtil)}
                    OR upper(btrim(${pUtil})) = upper(substring(${eUtil} FROM '\\(([^)]+)\\)'))
                    OR upper(substring(${pUtil} FROM '\\(([^)]+)\\)')) = upper(coalesce(substring(${eUtil} FROM '\\(([^)]+)\\)'), btrim(${eUtil}))))`;
-/** Dockets whose item lines have a pre-approved GTP (the same match as tq-item-docs, read once for all dockets): lines that need a GTP, those with a pre-approved one, and of these the ones whose AI GTP is ready. */
+/** What a pre-approved GTP is called on the page: utility, contract, approval status and item code of its row in the sheet. */
+const PRE_NOTE = (p: string) => `concat_ws(', ', 'Pre-approved GTP', ${p}->>'Utility', nullif(${p}->>'Contract Number', ''), nullif(${p}->>'APPROVAL STATUS', ''), nullif(${p}->>'ITEM CODE', ''))`;
+/** Dockets whose item lines have a pre-approved GTP (the same match as tq-item-docs, read once for all dockets): its lines, whether or not a GTP is required (user, 17-Dec-26), those with a pre-approved one, of these the ones whose AI GTP is ready, and the files as links. */
 const ITEM_GTPS = `(
-  WITH p AS MATERIALIZED (SELECT upper(btrim(data->>'ITEM CODE')) AS code, upper(btrim(data->>'Item Name')) AS name, data->>'Utility' AS util
+  WITH p AS MATERIALIZED (SELECT upper(btrim(data->>'ITEM CODE')) AS code, upper(btrim(data->>'Item Name')) AS name, coalesce(data->>'Utility', '') AS util, row_no
          FROM sheet_snapshot WHERE sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(data->>'GTP ATTACHMENT'), '') IS NOT NULL),
-       l AS MATERIALIZED (SELECT i.id, i.docket_no, e.utility, upper(btrim(split_part(i.propose_erp_item, '@', 2))) AS code, upper(btrim(split_part(i.propose_erp_item, '@', 1))) AS name
-         FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL WHERE i.deleted_at IS NULL AND ${requiredSql("GTP")}),
-       c AS MATERIALIZED (SELECT l.id, l.utility, p.util FROM l JOIN p ON p.code = l.code UNION SELECT l.id, l.utility, p.util FROM l JOIN p ON p.name = l.name),
-       d AS MATERIALIZED (SELECT DISTINCT utility, util FROM c), -- each pair of names is matched once
-       u AS MATERIALIZED (SELECT * FROM d WHERE ${sameUtility("util", "utility")}),
-       m AS MATERIALIZED (SELECT DISTINCT c.id FROM c JOIN u ON u.utility = c.utility AND u.util = c.util),
+       l AS MATERIALIZED (SELECT i.id, i.docket_no, coalesce(e.utility, '') AS utility, coalesce(upper(btrim(split_part(i.propose_erp_item, '@', 2))), '') AS code, coalesce(upper(btrim(split_part(i.propose_erp_item, '@', 1))), '') AS name
+         FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL WHERE i.deleted_at IS NULL),
+       -- each utility's name is read once, then the names meet as plain equality (sameUtility says the rule): a regular expression per pair took 2 s more
+       eu AS MATERIALIZED (SELECT utility, ${UTIL_KEY("utility")} AS key, upper(substring(utility FROM '\\(([^)]+)\\)')) AS short, upper(coalesce(substring(utility FROM '\\(([^)]+)\\)'), btrim(utility))) AS any_name FROM (SELECT DISTINCT utility FROM l) x),
+       pu AS MATERIALIZED (SELECT util, ${UTIL_KEY("util")} AS key, upper(btrim(util)) AS whole, upper(substring(util FROM '\\(([^)]+)\\)')) AS short FROM (SELECT DISTINCT util FROM p) x),
+       u AS MATERIALIZED (SELECT utility, util FROM eu JOIN pu ON pu.key = eu.key UNION SELECT utility, util FROM eu JOIN pu ON pu.whole = eu.short UNION SELECT utility, util FROM eu JOIN pu ON pu.short = eu.any_name),
+       k AS MATERIALIZED (SELECT DISTINCT utility, code, name FROM l),
+       m AS MATERIALIZED (SELECT DISTINCT ON (utility, code, name) * FROM (
+         SELECT k.*, p.row_no, 1 AS tier FROM k JOIN u ON u.utility = k.utility JOIN p ON p.code = k.code AND p.util = u.util WHERE k.code <> ''
+         UNION ALL SELECT k.*, p.row_no, 2 FROM k JOIN u ON u.utility = k.utility JOIN p ON p.name = k.name AND p.util = u.util WHERE k.name <> '') c ORDER BY utility, code, name, tier, row_no DESC),
        g AS (SELECT DISTINCT ON (x.item_id) x.item_id, (x.status = 'GENERATED' OR (x.status = 'GENERATING' AND r."status" = 'done')) AS ready
-         FROM item_document x LEFT JOIN gtp_auto_run r ON r."id" = x.gtp_run_id WHERE x.kind = 'GTP' ORDER BY x.item_id, x.id DESC)
-  SELECT l.docket_no, count(*)::int AS need, count(m.id)::int AS pre, (count(*) FILTER (WHERE m.id IS NOT NULL AND g.ready))::int AS ready
-    FROM l LEFT JOIN m ON m.id = l.id LEFT JOIN g ON g.item_id = l.id GROUP BY 1 HAVING count(m.id) > 0)`;
+         FROM item_document x LEFT JOIN gtp_auto_run r ON r."id" = x.gtp_run_id WHERE x.kind = 'GTP' ORDER BY x.item_id, x.id DESC),
+       n AS MATERIALIZED (SELECT l.docket_no, count(*)::int AS need, count(m.row_no)::int AS pre, (count(*) FILTER (WHERE m.row_no IS NOT NULL AND g.ready))::int AS ready,
+                array_agg(DISTINCT m.row_no) FILTER (WHERE m.row_no IS NOT NULL) AS found
+           FROM l LEFT JOIN m ON m.utility = l.utility AND m.code = l.code AND m.name = l.name LEFT JOIN g ON g.item_id = l.id GROUP BY 1 HAVING count(m.row_no) > 0),
+       f AS MATERIALIZED (SELECT x.docket_no, json_agg(DISTINCT jsonb_build_object('href', btrim(p.data->>'GTP ATTACHMENT'), 'name', ${PRE_NOTE("p.data")}))::text AS files
+           FROM (SELECT docket_no, unnest(found) AS row_no FROM n) x JOIN sheet_snapshot p ON p.sheet_key = 'PRE_APPROVED_GTP' AND p.row_no = x.row_no GROUP BY 1)
+  SELECT n.docket_no, n.need, n.pre, n.ready, f.files FROM n LEFT JOIN f ON f.docket_no = n.docket_no)`;
 const OWN_GTP = `e.docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file) OR e.smartsheet_docket_no IN (SELECT "docketNumber" FROM gtp_smartsheet_file)`;
 const realGtpWord = (onItems: string) => `(CASE WHEN ${OWN_GTP} THEN 'Available' WHEN ${onItems} THEN 'Pre-approved on items' ELSE 'Not available' END)`;
 /** The comparison's word (alias cc = costing_compare). Compared, but no line has a price on both sides: said, not left blank (user, 16-Dec-26). */
@@ -289,7 +316,7 @@ export const TENDER_TABLES = {
              array_to_string(coalesce(il.csd_req, ARRAY[]::text[]), '; ') AS "lineCsd", coalesce(il.csd_req, ARRAY[]::text[]) AS "lineCsdArr",
              array_to_string(coalesce(il.dd_req, ARRAY[]::text[]), '; ') AS "lineDd", coalesce(il.dd_req, ARRAY[]::text[]) AS "lineDdArr",
              -- beside each AI document (user, 16-Dec-26): whether the docket has the real one, and the comparison
-             ${Prisma.raw(realGtpWord("ig.docket_no IS NOT NULL"))} AS "realGtp", ig.need AS "gtpItems", ig.pre AS "gtpItemsPre", ig.ready AS "gtpItemsReady", ${Prisma.raw(DOC_STATES.compareGtp)} AS "compareGtp",
+             ${Prisma.raw(realGtpWord("ig.docket_no IS NOT NULL"))} AS "realGtp", ig.need AS "gtpItems", ig.pre AS "gtpItemsPre", ig.ready AS "gtpItemsReady", ig.files AS "preGtpFiles", ${Prisma.raw(DOC_STATES.compareGtp)} AS "compareGtp",
              CASE WHEN il.type_tested > 0 THEN 'Available' ELSE 'Not available' END AS "typeTest", il.type_tested AS "typeTestItems", il.std_csd AS "stdCsdItems", il.lines AS "lineCount",
              ${Prisma.raw(DOC_STATES.csdDims)} AS "csdDims", ${Prisma.raw(DOC_STATES.csdDims)} AS "csdPlain", ${Prisma.raw(DOC_STATES.realCsd)} AS "realCsd", ${Prisma.raw(DOC_STATES.compareCsd)} AS "compareCsd",
              ${Prisma.raw(DOC_STATES.realDd)} AS "realDd", ${Prisma.raw(DOC_STATES.compareDd)} AS "compareDd",
@@ -302,8 +329,9 @@ export const TENDER_TABLES = {
              (SELECT 'Rev ' || r.revision || ', ' || to_char(r.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY') FROM costing_run r WHERE r.docket_no = e.docket_no ORDER BY r.revision DESC LIMIT 1) AS "aiCostingNote",
              tc.link AS "teamCosting", tc.at AS "teamCostingNote",
              cc.summary AS "costingDiff",
-             ${Prisma.raw(GAP_WORD)} AS "costingGap"
+             ${Prisma.raw(GAP_WORD)} AS "costingGap", ${Prisma.raw(PM_WORD)} AS "priceMove", ${Prisma.raw(PM_NOTE)} AS "priceMoveNote"
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
+      LEFT JOIN ${Prisma.raw(PM_DAYS)} pm ON pm.day = e.quotation_date
       LEFT JOIN ${Prisma.raw(PARTY_PHONES)} pc ON pc.key = ${Prisma.raw(UTIL_KEY("e.party_name"))} AND pc.key <> ''
       LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
       -- each read once and joined: looked up per docket, their filters took 30 to 60 s (user, 16-Dec-26)
@@ -347,6 +375,7 @@ export const TENDER_TABLES = {
       text("docketNumber", "Docket Number / Enquiry Date", { copy: true, wrap: true, width: 200, note: "enquiryDateShort", rangeOf: "enquiryDate" }),
       // beside the docket (user, 16-Dec-26)
       text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
+      text("priceMove", "Aluminium since quotation", { note: "priceMoveNote", tones: { [PM_RISE]: "warning", [PM_FALL]: "good", [PM_WITHIN]: "neutral" } }), { key: "priceMoveNote", label: "Aluminium rate then and now", kind: "text", hidden: true },
       text("contactNo", "Contact No", { editText: true }),
       // the party's contacts saved in WhatsApp, beside the enquiry's own number (user, 16-Dec-26); not editable here: they come from the sheet
       text("partyPhones", "Party phone numbers", { format: "phone", array: true, width: 300 }),
@@ -379,7 +408,7 @@ export const TENDER_TABLES = {
       text("linePrice", "Draft price ex GST"),
       // Each document is one column; its header's dropdown opens Auto, Real and Compare (user, 16-Dec-26).
       { key: "realGtpFiles", label: "Real GTP files", kind: "text", hidden: true }, { key: "realCsdFiles", label: "Real CSD files", kind: "text", hidden: true }, { key: "realDdFiles", label: "Real drum drawing files", kind: "text", hidden: true }, { key: "attachmentFiles", label: "Attached files", kind: "text", hidden: true },
-      { key: "gtpItems", label: "Items that need a GTP", kind: "number", hidden: true }, { key: "gtpItemsPre", label: "Items with a pre-approved GTP", kind: "number", hidden: true }, { key: "gtpItemsReady", label: "Items ready to compare", kind: "number", hidden: true },
+      { key: "gtpItems", label: "Items of the docket", kind: "number", hidden: true }, { key: "preGtpFiles", label: "Pre-approved GTP files", kind: "text", hidden: true }, { key: "gtpItemsPre", label: "Items with a pre-approved GTP", kind: "number", hidden: true }, { key: "gtpItemsReady", label: "Items ready to compare", kind: "number", hidden: true },
       { key: "autoGtpRecord", label: "AUTO GTP record", kind: "text", hidden: true }, { key: "autoGtpStatus", label: "AUTO GTP status", kind: "text", hidden: true }, { key: "autoGtpMessage", label: "AUTO GTP message", kind: "text", hidden: true },
       text("lineGtp", "Auto GTP", { array: true, wrap: true, group: "GTP" }), text("realGtp", "Real GTP", { wrap: true, group: "GTP" }), text("compareGtp", "Compare GTP", { wrap: true, group: "GTP" }),
       // one valid type test per item, after the GTP (user, 17-Dec-26)
@@ -411,6 +440,8 @@ export const TENDER_TABLES = {
       { label: "Purchases", sql: Prisma.sql`count(*) FILTER (WHERE "tenderPurchase" ILIKE '%purchase%')`, filter: { key: "tenderPurchase", values: ["Purchase"] } },
       { label: "Unclassified", note: "Budgetary or blank type", sql: Prisma.sql`count(*) - count(*) FILTER (WHERE "tenderPurchase" ILIKE '%tender%') - count(*) FILTER (WHERE "tenderPurchase" ILIKE '%purchase%')`, filter: { key: "tenderPurchase", values: ["Budgetary", "Bugetary", ""] } },
       { label: "With Quotation", sql: Prisma.sql`count(*) FILTER (WHERE "quotationNumber" <> '')`, filter: { key: "stage", values: ["Quoted"] } },
+      // the MD's price-move rule on the list itself (user, 17-Dec-26): a click shows only those dockets
+      { label: `Aluminium moved ${PM_PCT}% or more`, note: "Firm aluminium quotations of the last month", sql: Prisma.raw(`count(*) FILTER (WHERE "priceMove" IN ('${PM_RISE}', '${PM_FALL}'))`), filter: { key: "priceMove", values: [PM_RISE, PM_FALL] } },
     ],
   }),
   // app/enquiries/mails: one list, the page's views are the Status filter.
@@ -632,12 +663,11 @@ export const TENDER_TABLES = {
         -- none: "Never approved for <utility>" (16-Dec-26: no similar-item stand-in). The utility is matched loosely ("TP Western Odisha
         -- Distribution Ltd" vs "...Ltd. (TPWODL)"): case, punctuation, Ltd / Limited / Pvt and the bracketed short name are ignored, and the
         -- short name alone also matches.
-        LEFT JOIN LATERAL (SELECT p.data->>'GTP ATTACHMENT' AS link, concat_ws(', ', 'Pre-approved GTP', p.data->>'Utility', nullif(p.data->>'Contract Number', ''),
-                                  nullif(p.data->>'APPROVAL STATUS', ''), nullif(p.data->>'ITEM CODE', '')) AS note
+        LEFT JOIN LATERAL (SELECT p.data->>'GTP ATTACHMENT' AS link, ${Prisma.raw(PRE_NOTE("p.data"))} AS note
              FROM sheet_snapshot p
              CROSS JOIN LATERAL (SELECT CASE
-                 WHEN upper(btrim(p.data->>'ITEM CODE')) = upper(btrim(split_part(i.propose_erp_item, '@', 2))) THEN 1
-                 WHEN upper(btrim(p.data->>'Item Name')) = upper(btrim(split_part(i.propose_erp_item, '@', 1))) THEN 2
+                 WHEN upper(btrim(p.data->>'ITEM CODE')) = nullif(upper(btrim(split_part(i.propose_erp_item, '@', 2))), '') THEN 1
+                 WHEN upper(btrim(p.data->>'Item Name')) = nullif(upper(btrim(split_part(i.propose_erp_item, '@', 1))), '') THEN 2
                  END AS tier) m
             WHERE p.sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(p.data->>'GTP ATTACHMENT'), '') IS NOT NULL AND m.tier IS NOT NULL
               AND ${Prisma.raw(sameUtility("p.data->>'Utility'", "e.utility"))}

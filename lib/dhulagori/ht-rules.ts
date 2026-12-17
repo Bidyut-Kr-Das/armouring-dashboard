@@ -13,13 +13,14 @@ export const HT_RULESET = `${rules.ruleset} v${rules.version} (${rules.approvedB
  * The HT stages the plan runs (A6). SFG's CONDUCTING TAPE stage is done with the conductor on the conductor machine,
  * no separate time and never on a taping machine (C12), so it is no stage of its own here.
  */
-export const HT_STAGES = ["CONDUCTOR", "INSULATION", "TAPING", "LAYING", "INNER", "ARMOURING", "FINISH"] as const;
+/** CURING (MD 16-Dec-26, O4): covered conductor only, on Boiler 2; no HT order has a curing step (MD 14-Dec-26). */
+export const HT_STAGES = ["CONDUCTOR", "INSULATION", "CURING", "TAPING", "LAYING", "INNER", "ARMOURING", "FINISH"] as const;
 export type HtStage = (typeof HT_STAGES)[number];
 export const STAGE_LABEL: Record<HtStage, string> = {
-  CONDUCTOR: "Conductor", INSULATION: "Insulation", TAPING: "Taping", LAYING: "Laying", INNER: "Inner sheath", ARMOURING: "Armouring", FINISH: "Outer sheath",
+  CONDUCTOR: "Conductor", INSULATION: "Insulation", CURING: "Curing", TAPING: "Taping", LAYING: "Laying", INNER: "Inner sheath", ARMOURING: "Armouring", FINISH: "Outer sheath",
 };
 /** J3: core km up to taping; cable km from laying. */
-export const CORE_STAGES = new Set<HtStage>(["CONDUCTOR", "INSULATION", "TAPING"]);
+export const CORE_STAGES = new Set<HtStage>(["CONDUCTOR", "INSULATION", "CURING", "TAPING"]);
 export const unitOf = (s: HtStage) => (CORE_STAGES.has(s) ? "core km" : "cable km");
 
 /** Codes of what cannot be planned. K… = the MD's own to-confirm points; Q… = a value the rules or SFG do not give. */

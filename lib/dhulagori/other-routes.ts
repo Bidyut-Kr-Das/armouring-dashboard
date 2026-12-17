@@ -3,7 +3,7 @@
 // rate the rules do not give is held with its code (K6 rates, K8 Skip 3 / 4 names, K9 LT inner / laying, Q3 not in
 // SFG), never filled from records. HT power cable is not routed here.
 import rules from "../../prisma/data/polypark_ht_rules.json" with { type: "json" };
-import { armouringRoute, HOLD_TEXT, rateOf, rcTapeOf, laserExt36, type HtItem, type HtStage, type Route } from "./ht-rules.ts";
+import { armouringRoute, HOLD_TEXT, htRoutes, rateOf, rcTapeOf, laserExt36, type HtItem, type HtStage, type Route } from "./ht-rules.ts";
 
 /** The product of a Poly Park order, from the SFG FG category (FG_LEVEL_4_NAME) and, for AB cable, the kV. */
 export type Product = "HT" | "LT" | "AB_SMALL" | "AB_HT" | "COVERED";
@@ -86,6 +86,28 @@ function ltOuter(it: HtItem): Route {
   return pick("FINISH", rc ? "M6 (RC tape)" : laserExt36(it) ? "M6 (H8)" : "M6", machines, rules.outer, classes, "Q1");
 }
 
+/** AB cable: number of cores ("3 CORE X 70 + 1 CORE X 16 + 1 CORE X 50" = 5) and the phase size (the first sq mm). */
+export function abCoresOf(cable: string | null | undefined): { cores: number | null; sqmm: number | null } {
+  const s = cable ?? "";
+  const cores = [...s.matchAll(/(\d+)\s*CORE/gi)].reduce((a, m) => a + Number(m[1]), 0) || null;
+  const sq = /X\s*(\d+(?:\.\d+)?)\s*SQ/i.exec(s);
+  return { cores, sqmm: sq ? Number(sq[1]) : null };
+}
+
+/**
+ * N3 (MD 16-Dec-26): small AB laying. Up to 5 cores and up to 120 sq mm → Skip 1600 (laid and rewound there); above 5
+ * cores up to 95 sq mm → DT-7, then Rewinding 15 (then 17); above 5 cores above 95 sq mm → DT-3, then Rewinding 2 (final
+ * drum up to 2000) or Rewinding 20 (above 2000). The laid and finished AB cable is the SFG finish line.
+ */
+function abLaying(it: HtItem): Route {
+  const { cores, sqmm } = abCoresOf(it.cable);
+  if (cores === null || sqmm === null) return hold("FINISH", "N3", "Q3", "Cores or size not in the item name.");
+  if (cores <= 5 && sqmm <= 120) return pick("FINISH", "N3 (laid and rewound on Skip 1600)", ["Skip 1600"], null, [], "K6");
+  if (cores > 5 && sqmm <= 95) return pick("FINISH", "N3 (DT-7, then Rewinding 15, then 17)", ["DT-7"], null, [], "K6");
+  if (cores > 5) return pick("FINISH", "N3 (DT-3, then Rewinding 2 or 20 by final drum, K12)", ["DT-3"], null, [], "K6");
+  return hold("FINISH", "N3", "Q2", `${cores} cores, ${sqmm} sq mm: N3 gives no machine for up to 5 cores above 120 sq mm – MD to give.`);
+}
+
 /**
  * The routes of a covered conductor, LT or AB order for the stages it has in SFG. `condItem` = the SFG name of the
  * conductor stage. Stages the rules do not give a machine for are held with their code.
@@ -96,8 +118,8 @@ export function otherRoutes(product: Exclude<Product, "HT">, it: HtItem, stages:
   if (product === "COVERED") {
     if (has("CONDUCTOR")) out.push(coveredConductor(it, condItem));
     if (has("INSULATION")) out.push(pick("INSULATION", "O3", ["Sioplass Line 2"], rules.insulation, ["COVERED"]));
-    // O4 curing on Boiler 2, then O5 rewinding (finish) on Rewinding 24.
-    if (has("FINISH")) out.push(pick("FINISH", "O4 + O5 (Boiler 2, Rewinding 24)", ["Rewinding 24"], null, [], "K6"));
+    if (has("CURING")) out.push(pick("CURING", "O4", ["Boiler 2"], null, [], "K6"));
+    if (has("FINISH")) out.push(pick("FINISH", "O5", ["Rewinding 24"], null, [], "K6"));
     return out;
   }
   if (product === "LT") {
@@ -115,6 +137,15 @@ export function otherRoutes(product: Exclude<Product, "HT">, it: HtItem, stages:
     out.push(product === "AB_HT"
       ? pick("INSULATION", "N4 (5+2 = Sioplas Line 2)", ["Sioplass Line 2"], null, [], "K6")
       : pick("INSULATION", "N2", ["Extruder 24", "Extruder 40", "Extruder 23", "Extruder 41"], null, [], "K6"));
-  if (has("FINISH")) out.push(hold("FINISH", product === "AB_HT" ? "N4" : "N3", "Q3", "AB laying / rewinding (Skip 1600, DT-7, DT-3, Rewinding 15 / 17 / 2 / 20): which SFG stage is which is to confirm."));
+  if (product === "AB_HT") {
+    // N4: taping by the HT taping rules (F), laying on DT-3, rewinding on Rewinding 2 / 20 (by final drum, K12), outer
+    // sheath by the HT rules (H).
+    const ht = htRoutes(it, new Set<HtStage>(["TAPING", "FINISH"].filter((x) => has(x as HtStage)) as HtStage[]));
+    out.push(...ht.filter((r) => r.stage === "TAPING").map((r) => ({ ...r, rule: `N4 (${r.rule})` })));
+    if (has("LAYING")) out.push(pick("LAYING", "N4 (then Rewinding 2 or 20 by final drum, K12)", ["DT-3"], null, [], "K6"));
+    out.push(...ht.filter((r) => r.stage === "FINISH").map((r) => ({ ...r, rule: `N4 (${r.rule})` })));
+    return out;
+  }
+  if (has("FINISH")) out.push(abLaying(it));
   return out;
 }

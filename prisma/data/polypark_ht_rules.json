@@ -534,7 +534,7 @@
     ],
     [
       "K6",
-      "LT / AB / covered conductor: routing now given (M, N, O, MD 16-Dec-26). Still to give: rates (km/day) for every LT / AB / covered machine, incl. Skip 6 for 7-strand covered conductor; the planner does not plan these products yet."
+      "LT / AB / covered conductor: routing given (M, N, O, MD 16-Dec-26). Still to give: the rate (km/day) of every LT / AB / covered conductor machine, incl. Skip 6 for 7-strand covered conductor, Extruder 24 / 40 / 23 / 41, Skip 1600, DT-7, Boiler 2 and the Rewinding machines."
     ],
     [
       "K7",

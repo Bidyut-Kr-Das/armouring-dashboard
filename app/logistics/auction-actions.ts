@@ -7,7 +7,7 @@ import { auth } from "@/auth";
 import { canWrite } from "@/lib/access/pages";
 import { FULL_ACCESS } from "@/lib/access/roles";
 import { addTruck, allot, cancelLoad, clearSheetNotice, removeTruck, saveFo, undoAllot } from "@/lib/freight/allot";
-import { addTime, cancelAuction, closeNow, rejectOffer, startAuctions, voidBid } from "@/lib/freight/auction";
+import { addTime, cancelAuction, closeNow, editLoad, rejectOffer, setRate, startAuctions, voidBid } from "@/lib/freight/auction";
 import { FreightError } from "@/lib/freight/rules";
 import { issueCode, saveTransporter } from "@/lib/freight/transporters";
 import { MODES, saveWhatsapp, sendMessages, sendTest, type Message } from "@/lib/freight/whatsapp";
@@ -60,6 +60,18 @@ export async function cancelAuctionAction(raw: unknown) {
 }
 export async function removeBid(raw: unknown) {
   return act(z.object({ auctionId: id, transporterId: id, reason }), raw, async (b, actor) => { await voidBid(b.auctionId, b.transporterId, b.reason, actor); return null; });
+}
+const text = (max: number) => z.string().trim().max(max);
+export async function editLoadAction(raw: unknown) {
+  const schema = z.object({
+    loadId: id, requiredDate: text(40), urgency: text(60), loading: text(200).min(1, "Write the loading place."), loadingAddress: text(1000), unloading: text(200), unloadingAddress: text(1000),
+    trucksNeeded: z.number("Write the number of trucks.").int().min(1, "At least 1 truck.").max(99), truckType: text(120), dalaLength: text(60), weightMt: text(60), item: text(1000), drums: text(60), drumType: text(120), drumSize: text(200), weightPerDrum: text(120),
+  });
+  return act(schema, raw, async ({ loadId, ...b }, actor) => { await editLoad(loadId, b, actor); return null; });
+}
+export async function setRateAction(raw: unknown) {
+  const schema = z.object({ auctionId: id, transporterId: id, rate: z.number("Write the price.").int("Write the price in whole rupees.").min(1, "Write the price.").max(10_000_000), trucks: z.number("Write the number of trucks.").int().min(1).max(99), reason });
+  return act(schema, raw, async (b, actor) => { await setRate(b, actor); return null; });
 }
 export async function rejectOfferAction(raw: unknown) {
   return act(z.object({ auctionId: id, transporterId: id, reason }), raw, async (b, actor) => { await rejectOffer(b.auctionId, b.transporterId, b.reason, actor); return null; });

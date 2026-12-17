@@ -5,8 +5,8 @@ import { runAuto } from "@/lib/gtp/desk";
 import { requestDocketGtp, requestItemDocument, savedForDocket } from "@/lib/tender/item-docs";
 import { prismaDb } from "@/lib/tender/sql";
 
-// POST /api/enquiry/item-doc { itemId, kind: "GTP" | "CSD" | "DD" }: make one item line's document, on a click and only when the line
-// needs it (Puja, 15-Dec-26). { docket } in place of itemId: the GTP of every line of the docket that needs one (user, 16-Dec-26). A GTP runs AUTO GTP for that ERP item after the response, as /api/gtp/auto does.
+// POST /api/enquiry/item-doc { itemId, kind: "GTP" | "CSD" | "DD" }: make one item line's document, on a click; a CSD or drum drawing only when the
+// line needs it (Puja, 15-Dec-26), a GTP on any line (user, 17-Dec-26). { docket } in place of itemId: the GTP of every line of the docket that needs one, or of every line where none is marked required (user, 16 and 17-Dec-26). A GTP runs AUTO GTP for that ERP item after the response, as /api/gtp/auto does.
 export const maxDuration = 300;
 
 /** GET ?docket=: the saved CSD and drum drawing that fit each line of the docket (user, 16-Dec-26). Read only. */

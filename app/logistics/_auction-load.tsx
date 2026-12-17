@@ -2,13 +2,13 @@
 
 import { ArrowRight, Check, Copy } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, Input } from "@/components/table/ui";
+import { Button, FIELD, Input } from "@/components/table/ui";
 import { Field } from "@/components/ui/field";
 import { ErrorNote, Skeleton } from "@/components/ui/feedback";
-import { rupees } from "@/lib/freight/rules";
+import { DETAILS, detailsOf, rupees, type DetailKey } from "@/lib/freight/rules";
 import type { LoadView } from "@/lib/freight/views";
 import {
-  addAuctionTime, addTruckAction, allotLoad, cancelAuctionAction, cancelLoadAction, closeAuctionNow, rejectOfferAction, removeBid, removeTruckAction, saveFoAction, sheetNoticeSeen, undoAllotment, type Result,
+  addAuctionTime, addTruckAction, allotLoad, cancelAuctionAction, cancelLoadAction, closeAuctionNow, editLoadAction, rejectOfferAction, removeBid, removeTruckAction, saveFoAction, setRateAction, sheetNoticeSeen, undoAllotment, type Result,
 } from "./auction-actions";
 import { Alert, useAct, useView } from "./_auction-tables";
 
@@ -50,7 +50,7 @@ function Ask({ label, minutes, danger, run }: { label: string; minutes?: boolean
 export function LoadWindow({ id, mayEdit, onStart }: { id: string; mayEdit: boolean; onStart: (id: number) => void }) {
   const { data: l, error, reload } = useView<LoadView>(`load?id=${id}`, 5000);
   const { busy, error: refused, run } = useAct(reload);
-  const [other, setOther] = useState(false);
+  const [other, setOther] = useState(false), [edit, setEdit] = useState(false);
   if (!l) return error ? <ErrorNote message={error} onRetry={reload} /> : <Skeleton rows={6} />;
   const then = async (r: Promise<Result>) => { const x = await r; if (x.ok) await reload(); return x; };
   const a = l.auction, open = a?.status === "OPEN", started = !!a && Date.parse(a.startsAt) <= Date.parse(l.now);
@@ -63,12 +63,15 @@ export function LoadWindow({ id, mayEdit, onStart }: { id: string; mayEdit: bool
       {l.stageReason && <p className="rounded-sm bg-hover px-3 py-2 text-md text-ink-2">{l.stageReason}</p>}
       <section>
         <p className="mb-3 flex flex-wrap items-center gap-2 text-lg font-semibold text-ink">{l.loading}<ArrowRight className="size-4 text-ink-3" aria-label="to" />{l.unloading || "(see address)"}</p>
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
-          <Fact label="Truck">{l.truckType}, {l.trucksNeeded} needed</Fact><Fact label="Requirement date">{l.requiredDate}</Fact><Fact label="Weight (MT)">{l.weightMt}</Fact>
-          <Fact label="Drums">{[l.drums, l.drumType].filter(Boolean).join(" ")}</Fact><Fact label="Dala length (ft)">{l.dalaLength}</Fact><Fact label="Items">{l.item}</Fact>
-          <Fact label="Party">{l.party}</Fact><Fact label="ERP DI no">{l.diNos}</Fact><Fact label="Company">{l.company}</Fact>
-          <div className="col-span-full"><dl><Fact label="Unloading address">{l.unloadingAddress}</Fact></dl></div>
-        </dl>
+        {edit ? <EditLoad l={l} then={then} onDone={() => setEdit(false)} /> : (
+          <>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
+              {DETAILS.map(([k, label]) => (k.endsWith("Address") ? <div key={k} className="col-span-full"><dl><Fact label={label}>{l[k]}</Fact></dl></div> : <Fact key={k} label={label}>{l[k]}</Fact>))}
+              <Fact label="Party">{l.party}</Fact><Fact label="ERP DI no">{l.diNos}</Fact><Fact label="Company">{l.company}</Fact>
+            </dl>
+            {mayEdit && !l.foInSheet && ["NEW", "LIVE", "ALLOTMENT"].includes(l.stage) && <Button size="sm" className="mt-3" onClick={() => setEdit(true)}>Edit details</Button>}
+          </>
+        )}
       </section>
 
       {l.foInSheet && <p className="rounded-sm bg-hover px-3 py-2 text-md text-ink-2">Not open for auction: the truck requirement sheet already has an FO for this load, or it is no longer pending there.</p>}
@@ -83,7 +86,8 @@ export function LoadWindow({ id, mayEdit, onStart }: { id: string; mayEdit: bool
                 <li key={b.transporterId} className={`flex flex-wrap items-center gap-x-3 gap-y-2 py-2 text-md ${i ? "text-ink-2" : "font-semibold text-ink"}`}>
                   <span className="num w-8">L{i + 1}</span>
                   <span className="min-w-0 flex-1"><span>{b.name}</span>{b.trusted && <span className="ml-2 rounded-full bg-good-soft px-2 py-0.5 text-xs font-medium text-good">Trusted</span>}
-                    <span className="block text-xs font-normal text-ink-2">{[...b.earlier, { id: 0, rate: b.rate, at: b.at }].map((x) => `${rupees(x.rate)} at ${clock(x.at)}`).join(", ")}</span>
+                    <span className="block text-xs font-normal text-ink-2">{[...b.earlier, { id: 0, rate: b.rate, at: b.at, enteredBy: b.enteredBy }].map((x) => `${rupees(x.rate)} at ${clock(x.at)}${x.enteredBy && ` by ${x.enteredBy}`}`).join(", ")}</span>
+                    {b.remark && <span className="block text-xs font-normal text-ink [overflow-wrap:anywhere]">Remark: {b.remark}</span>}
                   </span>
                   <span>{b.trucks} truck</span><span className="num w-24 text-right">{rupees(b.rate)}</span>
                   {mayEdit && open && <Ask label="Remove bid" run={(reason) => then(removeBid({ auctionId: a.id, transporterId: b.transporterId, reason }))} />}
@@ -92,6 +96,7 @@ export function LoadWindow({ id, mayEdit, onStart }: { id: string; mayEdit: bool
             </ol>
           ) : <p className="py-2 text-md text-ink-3">No rate yet.</p>}
           {a.out.length > 0 && <ul className="mt-1 space-y-1 border-t border-line pt-2 text-xs text-ink-2">{a.out.map((b) => <li key={b.id}>{b.name}, <s>{rupees(b.rate)}</s> at {clock(b.at)}. {b.reason}</li>)}</ul>}
+          {mayEdit && (open || l.stage === "ALLOTMENT") && <RateForm l={l} auction={a} then={then} />}
           {open && mayEdit && (
             <div className="mt-3 flex flex-wrap gap-2">
               <Button size="sm" variant="primary" disabled={busy || !started} onClick={() => run(() => closeAuctionNow(a.id))}>Close now</Button>
@@ -141,6 +146,44 @@ function Invite({ l, invited }: { l: LoadView; invited: { name: string; mobiles:
         {invited.flatMap((t) => t.mobiles.map((m) => <a key={m} href={`https://wa.me/91${m}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" title={m} className="press rounded-full border border-line bg-surface px-3 py-1 text-xs text-ink-2 hover:border-accent hover:text-accent-ink">{t.name}</a>))}
       </div>
     </section>
+  );
+}
+
+/** What transporters read about the load, changed by hand; they see it at once, also while the auction runs. */
+function EditLoad({ l, then, onDone }: { l: LoadView; then: Then; onDone: () => void }) {
+  const [f, setF] = useState(() => Object.fromEntries(Object.entries(detailsOf(l)).map(([k, v]) => [k, String(v)])) as Record<DetailKey, string>);
+  const { busy, error, run } = useAct();
+  return (
+    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void run(() => then(editLoadAction({ ...f, trucksNeeded: Number(f.trucksNeeded), loadId: l.id })), onDone); }}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {DETAILS.map(([k, label]) => <div key={k} className={k.endsWith("Address") || k === "item" ? "sm:col-span-2" : ""}><Field label={label}><Input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></Field></div>)}
+      </div>
+      <p className="text-xs text-ink-2">Changed here only; the truck requirement sheet stays as it is.</p>
+      <Alert>{error}</Alert>
+      <div className="flex gap-2"><Button type="submit" size="sm" variant="primary" disabled={busy}>Save details</Button><Button size="sm" onClick={onDone}>Keep as it is</Button></div>
+    </form>
+  );
+}
+
+/** A price written by Laser for an invited transporter: told on the phone, or changed in talks. */
+function RateForm({ l, auction, then }: { l: LoadView; auction: NonNullable<LoadView["auction"]>; then: Then }) {
+  const free = auction.invited.filter((t) => !l.allotments.some((x) => x.transporterId === t.id));
+  const [open, setOpen] = useState(false), [tp, setTp] = useState(0), [rate, setRate] = useState(""), [trucks, setTrucks] = useState(""), [reason, setReason] = useState("");
+  const { busy, error, run } = useAct();
+  const pick = (id: number) => { const b = auction.bids.find((x) => x.transporterId === id); setTp(id); setRate(b ? String(b.rate) : ""); setTrucks(String(b?.trucks ?? l.trucksNeeded)); };
+  if (!free.length) return null;
+  if (!open) return <div className="mt-3"><Button size="sm" onClick={() => { pick(auction.bids.find((b) => free.some((t) => t.id === b.transporterId))?.transporterId ?? free[0].id); setReason(""); setOpen(true); }}>Change or add a price</Button></div>;
+  return (
+    <form className="edge mt-3 space-y-3 rounded-lg p-3" onSubmit={(e) => { e.preventDefault(); void run(() => then(setRateAction({ auctionId: auction.id, transporterId: tp, rate: Number(rate), trucks: Number(trucks), reason })), () => setOpen(false)); }}>
+      <Field label="Transporter"><select className={`${FIELD} h-8 w-full px-2`} value={tp} onChange={(e) => pick(Number(e.target.value))}>{free.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Price per truck"><Input inputMode="numeric" value={rate} onChange={(e) => setRate(e.target.value)} required /></Field>
+        <Field label="Quantity (trucks)"><Input inputMode="numeric" value={trucks} onChange={(e) => setTrucks(e.target.value)} required /></Field>
+      </div>
+      <Field label="Reason for the change"><Input value={reason} onChange={(e) => setReason(e.target.value)} required minLength={3} /></Field>
+      <Alert>{error}</Alert>
+      <div className="flex gap-2"><Button type="submit" size="sm" variant="primary" disabled={busy}>Save price</Button><Button size="sm" onClick={() => setOpen(false)}>Keep as it is</Button></div>
+    </form>
   );
 }
 

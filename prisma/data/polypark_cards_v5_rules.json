@@ -56,7 +56,8 @@
       "seq": 5,
       "section": "Laying",
       "groups": [
-        "Laying"
+        "Laying",
+        "Rewinding"
       ],
       "cardNo": 7,
       "fileKey": "Laying",
@@ -179,6 +180,42 @@
     },
     {
       "seq": 12,
+      "machine": "Extruder 24",
+      "group": "Extruder",
+      "section": "Insulation & Sheath",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Insulation"
+    },
+    {
+      "seq": 13,
+      "machine": "Extruder 40",
+      "group": "Extruder",
+      "section": "Insulation & Sheath",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Insulation"
+    },
+    {
+      "seq": 14,
+      "machine": "Extruder 23",
+      "group": "Extruder",
+      "section": "Insulation & Sheath",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Insulation"
+    },
+    {
+      "seq": 15,
+      "machine": "Extruder 41",
+      "group": "Extruder",
+      "section": "Insulation & Sheath",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Insulation"
+    },
+    {
+      "seq": 16,
       "machine": "CCV Line",
       "group": "Sioplas",
       "section": "Sioplas",
@@ -187,7 +224,7 @@
       "inspection": "Sioplas (HT insulation)"
     },
     {
-      "seq": 13,
+      "seq": 17,
       "machine": "Sioplass-01",
       "group": "Sioplas",
       "section": "Sioplas",
@@ -196,7 +233,7 @@
       "inspection": "Sioplas (HT insulation)"
     },
     {
-      "seq": 14,
+      "seq": 18,
       "machine": "Sioplass Line 2",
       "group": "Sioplas",
       "section": "Sioplas",
@@ -205,7 +242,16 @@
       "inspection": "Sioplas (HT insulation)"
     },
     {
-      "seq": 15,
+      "seq": 19,
+      "machine": "Boiler 2",
+      "group": "Sioplas",
+      "section": "Sioplas",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Curing"
+    },
+    {
+      "seq": 20,
       "machine": "Taping No-1",
       "group": "Taping",
       "section": "Taping",
@@ -214,7 +260,7 @@
       "inspection": null
     },
     {
-      "seq": 16,
+      "seq": 21,
       "machine": "Taping No-2",
       "group": "Taping",
       "section": "Taping",
@@ -223,7 +269,7 @@
       "inspection": null
     },
     {
-      "seq": 17,
+      "seq": 22,
       "machine": "Taping No-3",
       "group": "Taping",
       "section": "Taping",
@@ -232,7 +278,7 @@
       "inspection": null
     },
     {
-      "seq": 18,
+      "seq": 23,
       "machine": "DT-3",
       "group": "Laying",
       "section": "Laying",
@@ -241,7 +287,7 @@
       "inspection": "Laying"
     },
     {
-      "seq": 19,
+      "seq": 24,
       "machine": "DT-4",
       "group": "Laying",
       "section": "Laying",
@@ -250,7 +296,70 @@
       "inspection": "Laying"
     },
     {
-      "seq": 20,
+      "seq": 25,
+      "machine": "Skip 1600",
+      "group": "Laying",
+      "section": "Laying",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Laying"
+    },
+    {
+      "seq": 26,
+      "machine": "DT-7",
+      "group": "Laying",
+      "section": "Laying",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Laying"
+    },
+    {
+      "seq": 27,
+      "machine": "Rewinding 24",
+      "group": "Rewinding",
+      "section": "Laying",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Rewinding"
+    },
+    {
+      "seq": 28,
+      "machine": "Rewinding 15",
+      "group": "Rewinding",
+      "section": "Laying",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Rewinding"
+    },
+    {
+      "seq": 29,
+      "machine": "Rewinding 17",
+      "group": "Rewinding",
+      "section": "Laying",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Rewinding"
+    },
+    {
+      "seq": 30,
+      "machine": "Rewinding 2",
+      "group": "Rewinding",
+      "section": "Laying",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Rewinding"
+    },
+    {
+      "seq": 31,
+      "machine": "Rewinding 20",
+      "group": "Rewinding",
+      "section": "Laying",
+      "shift": "to confirm",
+      "feedFromIfNoJobs": [],
+      "inspection": "Rewinding"
+    },
+    {
+      "seq": 32,
       "machine": "Armouring No-1",
       "group": "Armouring",
       "section": "Armouring",
@@ -259,7 +368,7 @@
       "inspection": "Armouring"
     },
     {
-      "seq": 21,
+      "seq": 33,
       "machine": "Armouring No-4",
       "group": "Armouring",
       "section": "Armouring",
@@ -268,7 +377,7 @@
       "inspection": "Armouring"
     },
     {
-      "seq": 22,
+      "seq": 34,
       "machine": "Armouring No-6",
       "group": "Armouring",
       "section": "Armouring",
@@ -277,7 +386,7 @@
       "inspection": "Armouring"
     },
     {
-      "seq": 23,
+      "seq": 35,
       "machine": "Multistrand 6",
       "group": "Armouring",
       "section": "Armouring",
@@ -914,7 +1023,7 @@
     },
     {
       "code": "K6",
-      "label": "K6 – LT / AB rules parked by the MD"
+      "label": "K6 – rate not given yet (LT / AB / covered conductor machine)"
     },
     {
       "code": "A5",
@@ -923,6 +1032,22 @@
     {
       "code": "A1",
       "label": "Not approved in ERP"
+    },
+    {
+      "code": "K8",
+      "label": "K8 – Skip 3 / Skip 4 names to confirm"
+    },
+    {
+      "code": "K9",
+      "label": "K9 – LT inner sheath / laying machine not given"
+    },
+    {
+      "code": "K10",
+      "label": "K10 – LT conductor of 8 to 11 strands not covered"
+    },
+    {
+      "code": "K12",
+      "label": "K12 – HT AB rewinding / drum to confirm"
     }
   ],
   "orderDecisionReasonCodes": [],
@@ -963,7 +1088,7 @@
       "seq": 5,
       "machine": "–",
       "orderRef": "K6",
-      "field": "LT / AB / covered conductor: routing now given (M, N, O, MD 16-Dec-26). Still to give: rates (km/day) for every LT / AB / covered machine, incl. Skip 6 for 7-strand covered conductor; the planner does not plan these products yet.",
+      "field": "LT / AB / covered conductor: routing given (M, N, O, MD 16-Dec-26). Still to give: the rate (km/day) of every LT / AB / covered conductor machine, incl. Skip 6 for 7-strand covered conductor, Extruder 24 / 40 / 23 / 41, Skip 1600, DT-7, Boiler 2 and the Rewinding machines.",
       "valueUsed": "to confirm",
       "who": "MD"
     },

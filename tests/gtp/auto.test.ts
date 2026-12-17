@@ -4,7 +4,7 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 import { parseItem, splitNameCode } from "../../lib/gtp/auto/parse-item.ts";
 import { buildItem, isVerified, MANUFACTURER, toTables, type ItemData, type Requirement } from "../../lib/gtp/auto/draft.ts";
-import { tenderFor, isTenderInput, type Extracted } from "../../lib/gtp/auto/run.ts";
+import { GTP_RULES, studyAgain, tenderFor, isTenderInput, type Extracted } from "../../lib/gtp/auto/run.ts";
 
 // --- item parser ---
 test("item parser, on ERP item names", () => {
@@ -175,4 +175,16 @@ for (const partyItemName of ["Power Cable - 18/30 (36) kV, 1C x 240 sq.mm. Coppe
     assert.deepEqual(bare.values.map((v) => [v.particulars, v.value, v.sourceType ?? ""]), [["Nominal voltage", "19/33 (36)", "TENDER"], ["4 hour test voltage", "54", "TENDER"], ["Manufacturer", MANUFACTURER, "CONSTANT"]], "the client form's specified value is the tender spec value (rule step 1)");
   }
 }
+});
+
+test("Generate again studies the docket again only when a document came since the last run", () => {
+  const f = (name: string, sha?: string) => ({ name, sha, pages: ["text"] });
+  const last = { items: "A", files: { a: {} }, docs: ["a", "b"], rules: GTP_RULES, complete: true };
+  assert.equal(studyAgain([f("TS.pdf", "a")], "A").kind, "first");
+  assert.deepEqual(studyAgain([f("TS.pdf", "a"), f("photo.jpg", "b")], "A", last), { kind: "unchanged", names: [] });
+  assert.deepEqual(studyAgain([f("TS.pdf", "a"), f("Corrigendum-1.pdf", "c")], "A", last), { kind: "new", names: ["Corrigendum-1.pdf"] });
+  assert.deepEqual(studyAgain([f("TS.pdf", "a"), f("slow.pdf")], "A", last), { kind: "unchanged", names: ["slow.pdf"] }, "a file that did not download is named, not taken as new");
+  assert.equal(studyAgain([f("TS.pdf", "a")], "A", { ...last, complete: false }).kind, "continue", "the last run left a document unread");
+  assert.equal(studyAgain([f("TS.pdf", "a")], "A", { ...last, rules: "older" }).kind, "continue", "older value rules: made again from what was read");
+  assert.equal(studyAgain([f("TS.pdf", "a")], "A\nB", last).kind, "continue", "other items");
 });

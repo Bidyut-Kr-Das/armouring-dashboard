@@ -75,6 +75,12 @@ describe("AUTO GTP run", () => {
     expect(await latestRun(db, "d1")).toMatchObject({ status: "done", step: null, hasDraft: true, counts: { items: 1, filled: 4 } });
     expect(await one(`SELECT "startedBy", "result"->'items'->0->>'name' AS item, "pages"->'spec.pdf'->>0 AS page, "finishedAt" IS NOT NULL AS finished FROM gtp_auto_run`)).toEqual({ startedBy: "tech@example.com", item: "ENQ-00001-25-26", page: "page one", finished: true });
 
+    // no new document: the same draft is kept, and the run says so (Puja, 17-Dec-26)
+    const same = await startAutoRun(db, tech, "d1");
+    if (!same.ok || !same.job) throw new Error("not started");
+    await runAuto(db, same.job, async () => ({ unchanged: "No new document since the last run: the same GTP is kept" }));
+    expect(await latestRun(db, "d1")).toMatchObject({ status: "done", hasDraft: true, message: "No new document since the last run: the same GTP is kept", counts: { items: 1, filled: 4 } });
+
     const second = await startAutoRun(db, tech, "d1");
     if (!second.ok || !second.job) throw new Error("not started");
     await runAuto(db, second.job, async (r, s, previous) => {

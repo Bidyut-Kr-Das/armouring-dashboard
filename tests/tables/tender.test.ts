@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clientColumns, TABLES, withColumns } from "../../lib/tables/defs.ts";
-import { CLEAR_EDIT, keyOf, TENDER_TABLES } from "../../lib/tables/defs-tender.ts";
+import { CLEAR_EDIT, keyOf, PM_FALL, PM_RISE, PM_WITHIN, TENDER_TABLES } from "../../lib/tables/defs-tender.ts";
 import { TENDER_PAGES, TENDER_STAGES, tenderSide } from "../../lib/tender/pages.ts";
 import { cleanSummary } from "../../lib/tender/page-summary.ts";
 import { rolesWith } from "../../lib/access/roles.ts";
@@ -138,10 +138,39 @@ describe("enquiry list against the database (PGlite)", () => {
       [JSON.stringify({ "ITEM CODE": "FA1", "Item Name": "Cable A", Utility: "Power Utility Limited", "GTP ATTACHMENT": "https://drive.example/g" })]);
     const env = { client: { $queryRaw: async <T,>(q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows as T }, since: new Date() };
     const read = async (t: "tq-enquiries" | "tq-item-docs") => (await fetchRows(TENDER_TABLES[t], defaultParams(TENDER_TABLES[t], "FLOW"), env)).rows;
-    const dockets = Object.fromEntries((await read("tq-enquiries")).map((r) => [r.docketNumber, [r.realGtp, r.gtpItems, r.gtpItemsPre, r.gtpItemsReady]]));
-    expect(dockets).toEqual({ "ENQ-1": ["Pre-approved on items", 2, 1, 1], "ENQ-2": ["Not available", null, null, null], "ENQ-3": ["Available", 1, 1, 0] });
+    const dockets = Object.fromEntries((await read("tq-enquiries")).map((r) => [r.docketNumber, [r.realGtp, r.gtpItems, r.gtpItemsPre, r.gtpItemsReady, r.realGtpFiles ? "own file" : null, r.preGtpFiles && JSON.parse(String(r.preGtpFiles)).map((f: { href: string }) => f.href)]]));
+    expect(dockets).toEqual({
+      "ENQ-1": ["Pre-approved on items", 3, 2, 1, null, ["https://drive.example/g"]], // a line that needs no GTP counts too; one file is one link (user, 17-Dec-26)
+      "ENQ-2": ["Not available", null, null, null, null, null],
+      "ENQ-3": ["Available", 1, 1, 0, "own file", ["https://drive.example/g"]], // both: its own and the pre-approved one
+    });
     const lines = (await read("tq-item-docs")).filter((r) => r.gtpRequired === "Required" && r.preGtp).map((r) => r.docket).sort();
     expect(lines).toEqual(["ENQ-1", "ENQ-3"]);
+  });
+
+  it("aluminium since the quotation: 2% or more either way, for a quoted docket of the last month that is not variable, awarded or lost; the tile counts them", { timeout: 60_000 }, async () => {
+    const pg = new PGlite();
+    await pg.exec(schemaSql());
+    const day = (n: number) => `(now() AT TIME ZONE 'Asia/Kolkata')::date - ${n}`;
+    await pg.exec(`
+      INSERT INTO rm_rate (rate_date, rm_name, rate, source_tab) VALUES (${day(10)}, 'Alumimium', 100, 'DAILY RM RATES'), (${day(6)}, 'Alumimium', 110, 'DAILY RM RATES'),
+        (${day(3)}, 'Alumimium', 101, 'DAILY RM RATES'), (${day(0)}, 'Alumimium', 102, 'DAILY RM RATES'), (${day(0)}, 'Copper', 900, 'DAILY RM RATES');
+      INSERT INTO enquiry (docket_no, quotation_no, quotation_date) VALUES ('RISE', 'Q1', ${day(10)}), ('FALL', 'Q2', ${day(5)}), ('WITHIN', 'Q3', ${day(3)}),
+        ('AWARDED', 'Q4', ${day(5)}), ('LOST', 'Q5', ${day(5)}), ('VARIABLE', 'Q6', ${day(5)}), ('OLD', 'Q7', ${day(60)}), ('UNQUOTED', NULL, NULL), ('COPPER', 'Q8', ${day(5)}), ('NORM', 'Q9', ${day(5)});
+      -- only a docket whose Raw materials column names Al or Al Alloy (COPPER names Cu, NORM has no row)
+      INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "contractNo", "LostStillScope", "aluminiumPrice", "aluminiumAlloyPrice", "copperTapePrice") VALUES
+        ('1', now(), 'AWARDED', 'C1', NULL, 100, NULL, NULL), ('2', now(), 'LOST', NULL, 'Lost', 100, NULL, NULL), ('3', now(), 'RISE', NULL, NULL, 100, NULL, 900), ('4', now(), 'FALL', NULL, 'Still Scope', NULL, 300, NULL),
+        ('5', now(), 'WITHIN', NULL, NULL, 100, 300, NULL), ('6', now(), 'VARIABLE', NULL, NULL, 100, NULL, NULL), ('7', now(), 'OLD', NULL, NULL, 100, NULL, NULL), ('8', now(), 'COPPER', NULL, NULL, NULL, NULL, 900);
+      INSERT INTO enquiry_item (id, docket_no, offer_basis) VALUES (1, 'VARIABLE', 'VARIABLE'), (2, 'FALL', 'FIRM');`);
+    const env = { client: { $queryRaw: async <T,>(q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows as T }, since: new Date() };
+    const def = TENDER_TABLES["tq-enquiries"];
+    const page = await fetchRows(def, defaultParams(def, "FLOW"), env);
+    // exactly 2% counts; the rate of a day without one is the last before it (day 5 reads day 6)
+    expect(Object.fromEntries(page.rows.filter((r) => r.priceMove).map((r) => [r.docketNumber, [r.priceMove, r.priceMoveNote]]))).toEqual({
+      RISE: [PM_RISE, "Rs 100 to Rs 102 (+2.00%)"], FALL: [PM_FALL, "Rs 110 to Rs 102 (-7.27%)"], WITHIN: [PM_WITHIN, "Rs 101 to Rs 102 (+0.99%)"] });
+    expect(page.stats?.at(-1)?.value).toBe(2);
+    const tile = def.stats!.at(-1)!.filter!;
+    expect((await fetchRows(def, { ...defaultParams(def, "FLOW"), filters: { [tile.key]: [...tile.values] } }, env)).rows.map((r) => r.docketNumber).sort()).toEqual(["FALL", "RISE"]);
   });
 
   it("attachment: a plain link stays, an encrypted office-server path is never sent (page, filter values and export read the same rows); the count tiles", { timeout: 60_000 }, async () => {
@@ -174,9 +203,10 @@ describe("enquiry list against the database (PGlite)", () => {
       { label: "Purchases", value: 1, filter: { key: "tenderPurchase", values: ["Purchase"] } },
       { label: "Unclassified", value: 2, note: "Budgetary or blank type", filter: { key: "tenderPurchase", values: ["Budgetary", "Bugetary", ""] } },
       { label: "With Quotation", value: 2, filter: { key: "stage", values: ["Quoted"] } },
+      { label: "Aluminium moved 2% or more", value: 0, note: "Firm aluminium quotations of the last month", filter: { key: "priceMove", values: [PM_RISE, PM_FALL] } },
     ]);
     const tenders = await fetchRows(def, { ...defaultParams(def, "FLOW"), filters: { tenderPurchase: ["Tender"] } }, { client, since: new Date() });
-    expect(tenders.stats?.map((s) => s.value)).toEqual([1, 1, 0, 0, 1]);
+    expect(tenders.stats?.map((s) => s.value)).toEqual([1, 1, 0, 0, 1, 0]);
 
     // laser-tender app/page.tsx:37,846-875: "A, B" counts for both people; no name (no row, NULL, blank) = unallocated; a deleted enquiry is not counted
     await pg.exec(`

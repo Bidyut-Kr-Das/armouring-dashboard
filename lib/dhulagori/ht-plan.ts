@@ -67,6 +67,11 @@ export function htInputFromClone(c: Clone): HtInput {
       }
     }
     const r = rs[0];
+    // O4 (MD 16-Dec-26): covered conductor is cured on Boiler 2 between insulation and rewinding. SFG has no curing
+    // line, so the curing step is the insulation quantity; what is rewound (finish done) has been cured.
+    const ins = lines.get("INSULATION");
+    if (productOf(text(r.FG_LEVEL_4_NAME), text(r.FG_ITEM_NAME)) === "COVERED" && ins && !lines.has("CURING"))
+      lines.set("CURING", { stage: "CURING", item: `Curing · ${ins.item}`, net: ins.net, done: Math.min(ins.done, lines.get("FINISH")?.done ?? 0), unit: ins.unit, bom: [], hod: ins.hod, codes: new Set(["CURING"]) });
     orders.push({
       prodOrder, mcNo: text(r.MC_NO) || null, party: text(r.ACC_NAME) || null, partyRef: text(r.PARTYREFNO ?? r.PARTY_REF_NO) || null, cable: text(r.FG_ITEM_NAME) || null, approved: text(r.APPROVE_STATUS) === "APPROVED",
       category: text(r.FG_LEVEL_4_NAME) || null,
@@ -107,7 +112,7 @@ export type HtOrderView = {
   /** E2: "Kharagpur (HOD …)" when the core is made at Kharagpur and not planned here. */
   core: string; routes: Route[]; outerEnd: string | null;
 };
-/** An order of a planned lot that is not planned at all: not an HT power cable order in SFG (LT / AB rules parked, K7), or not approved in ERP. */
+/** An order of a planned lot that is not planned at all: not an open order in SFG of a product the rules cover, or not approved in ERP. */
 export type NotPlanned = PlanMeta & { code: string; text: string };
 export type HtPlan = { d0: string; days: number; pulledAt: string; lots: string[]; rows: HtRow[]; held: HtHeld[]; orders: HtOrderView[]; notPlanned: NotPlanned[] };
 
@@ -186,7 +191,8 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     // B7: "Aluminium Wire Rod" = aluminium wire armour (no size); aluminium strip; steel wire / strip with size as written.
     const material = armBom.find((b) => /STRIP|WIRE/i.test(b) && !/ROD/i.test(b)) ?? armBom.find((b) => /ALUMIN.*ROD/i.test(b)) ?? null;
     const armour = material && /ALUMIN.*ROD/i.test(material) ? { kind: "wire" as const, aluminium: true, size: null } : parseArmour(material);
-    const cores = coresOf(inp.cable);
+    // Covered conductor is single core; its item name says no "CORE" (MD rules O, 16-Dec-26).
+    const cores = coresOf(inp.cable) ?? (productOf(inp.category ?? "HT POWER CABLE", inp.cable) === "COVERED" ? 1 : null);
     const item: HtItem = {
       cable: inp.cable, kv: kvOf(inp.cable), sqmm: sqmmOf(inp.cable), cores,
       bom: Object.fromEntries(inp.lines.map((l) => [l.stage, l.bom])), armour, armourMaterial: material, count: countOf(p.counts, inp.cable), party: inp.party, project: projectOf(inp.partyRef),

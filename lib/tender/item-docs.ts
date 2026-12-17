@@ -108,7 +108,8 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
        FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no
       WHERE i.id::text = $1 AND i.deleted_at IS NULL AND e.deleted_at IS NULL`, [String(itemId)])).rows[0];
   if (!line) return { ok: false, status: 404, error: 'Item line not found' };
-  if (!isRequiredKind(kind, { line: line.line_req, docket: line.docket_req }, { line: line.gtp_line, docket: line.gtp_docket }))
+  // a GTP can be made on any line: required or not is a separate decision (user, 17-Dec-26)
+  if (kind !== 'GTP' && !isRequiredKind(kind, { line: line.line_req, docket: line.docket_req }, { line: line.gtp_line, docket: line.gtp_docket }))
     return { ok: false, status: 409, error: `${c.label} is not required for this line. Set "${c.label} required" on the line (or the docket) first.` };
 
   const record = (status: string, note: string) => db.query(
@@ -162,15 +163,16 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
 type GtpDocket = { docket_no: string; utility: string | null; party_name: string | null; master: string };
 type GtpStarted = { ok: true; note: string; job: AutoJob; documentIds: string[]; itemIds: string[] };
 
-/** The GTP of every line of a docket that needs one, in one run (user, 16-Dec-26: Generate on the docket's own row). */
+/** The GTP of every line of a docket that needs one, in one run (user, 16-Dec-26: Generate on the docket's own row); where none is
+ *  marked required, of every line (user, 17-Dec-26). */
 export async function requestDocketGtp(db: Db, user: GtpUser, docket: unknown): Promise<GtpStarted | Fail> {
   if (!user?.email) return { ok: false, status: 401, error: 'Sign in first' };
   const rows = (await db.query(
     `SELECT i.id::text, i.docket_no, i.propose_erp_item, i.gtp_required AS line_req, e.gtp_requirement AS docket_req, e.master, e.utility, e.party_name
        FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no
       WHERE i.docket_no = $1 AND i.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY i.id`, [String(docket ?? '')])).rows;
-  const need = rows.filter(r => isRequired(r.line_req, r.docket_req));
-  if (!need.length) return { ok: false, status: 409, error: 'No line of this docket needs a GTP' };
+  const required = rows.filter(r => isRequired(r.line_req, r.docket_req)), need = required.length ? required : rows;
+  if (!need.length) return { ok: false, status: 409, error: 'This docket has no item lines' };
   const lines = need.map(r => ({ id: String(r.id), code: splitNameCode(String(r.propose_erp_item ?? '')).code })).filter(l => l.code);
   if (!lines.length) return { ok: false, status: 409, error: 'No ERP item proposed on this docket yet: the GTP needs the ERP item' };
   const started = await startGtp(db, user, need[0], lines);

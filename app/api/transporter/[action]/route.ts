@@ -58,10 +58,23 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
         jar.delete(TP_COOKIE);
         return;
       }
-      case "bid": {
+      case "bids": {
+        // every load on the page in one go; each is answered on its own, so one refusal does not lose the others
         const tp = await me();
-        const b = z.object({ auctionId: id, rate: z.number("Write the rate.").int("Write the rate in whole rupees.").min(100, "The rate is too low.").max(10_000_000, "The rate is too high."), trucks: z.number("Write the number of trucks.").int().min(1).max(99) }).parse(raw);
-        return placeBid({ ...b, transporterId: tp.transporterId, contactId: tp.contactId });
+        const { bids } = z.object({ bids: z.array(z.object({
+          auctionId: id, rate: z.number("Write the price.").int("Write the price in whole rupees.").min(100, "The price is too low.").max(10_000_000, "The price is too high."),
+          trucks: z.number("Write the quantity.").int().min(1, "Write the quantity.").max(99), remark: z.string().trim().max(300, "The remark is too long."),
+        })).min(1, "Write at least one price.").max(50) }).parse(raw);
+        const results: { auctionId: number; error: string }[] = [];
+        for (const b of bids)
+          try {
+            await placeBid({ ...b, transporterId: tp.transporterId, contactId: tp.contactId });
+            results.push({ auctionId: b.auctionId, error: "" });
+          } catch (e) {
+            if (!(e instanceof FreightError)) console.error("[transporter]", e);
+            results.push({ auctionId: b.auctionId, error: e instanceof FreightError ? e.message : "Could not save. Try again." });
+          }
+        return { results };
       }
       case "truck": {
         const tp = await me();

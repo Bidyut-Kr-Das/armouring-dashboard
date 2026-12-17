@@ -1,5 +1,5 @@
 import { db } from "../db.ts";
-import { ranking, REJECTED } from "./rules.ts";
+import { detailsOf, ranking, REJECTED } from "./rules.ts";
 import type { Tp } from "./transporters.ts";
 import { bidLink, TEST_TRANSPORTER, whatsapp } from "./whatsapp.ts";
 
@@ -16,15 +16,14 @@ export async function loadView(id: number) {
   const a = l.auctions[0];
   return {
     now: new Date(), whatsapp: (await whatsapp()).mode, bidLink: bidLink(),
-    id: l.id, reqNo: l.reqNo, company: l.company, party: l.party, loading: l.loading, unloading: l.unloading, unloadingAddress: l.unloadingAddress, item: l.item, truckType: l.truckType,
-    trucksNeeded: l.trucksNeeded, weightMt: l.weightMt, drums: l.drums, drumType: l.drumType, dalaLength: l.dalaLength, requiredDate: l.requiredDate, diNos: l.diNos,
+    id: l.id, reqNo: l.reqNo, company: l.company, party: l.party, diNos: l.diNos, ...detailsOf(l),
     stage: l.stage, foInSheet: l.stage === "NEW" && l.closedInSheet, stageReason: l.stageReason, sheetChanged: l.sheetChanged,
     auction: a && l.stage !== "NEW" ? {
       id: a.id, startsAt: a.startsAt, endsAt: a.endsAt, status: a.status,
-      invited: a.invites.map((i) => ({ name: i.transporter.name, mobiles: i.transporter.contacts.map((c) => c.mobile) })),
+      invited: a.invites.map((i) => ({ id: i.transporterId, name: i.transporter.name, mobiles: i.transporter.contacts.map((c) => c.mobile) })),
       bids: ranking(a.bids).map((b) => ({
-        transporterId: b.transporterId, name: b.transporter.name, trusted: b.transporter.trusted, trucks: b.trucks, rate: b.rate, at: b.createdAt,
-        earlier: a.bids.filter((x) => x.transporterId === b.transporterId && !x.voidedAt && x.id < b.id).sort((x, y) => x.id - y.id).map((x) => ({ id: x.id, rate: x.rate, at: x.createdAt })),
+        transporterId: b.transporterId, name: b.transporter.name, trusted: b.transporter.trusted, trucks: b.trucks, rate: b.rate, at: b.createdAt, remark: b.remark, enteredBy: b.enteredBy,
+        earlier: a.bids.filter((x) => x.transporterId === b.transporterId && !x.voidedAt && x.id < b.id).sort((x, y) => x.id - y.id).map((x) => ({ id: x.id, rate: x.rate, at: x.createdAt, enteredBy: x.enteredBy })),
       })),
       out: a.bids.filter((b) => b.voidedAt).sort((x, y) => x.id - y.id).map((b) => ({ id: b.id, name: b.transporter.name, rate: b.rate, at: b.createdAt, reason: b.voidReason })),
     } : null,
@@ -50,8 +49,8 @@ export const transporterDetail = (id: number) =>
   db.fdTransporter.findUnique({ where: { id }, include: { contacts: { where: { active: true }, orderBy: { id: "asc" }, select: { id: true, name: true, mobile: true } } } });
 
 /**
- * What one transporter may see. Built field by field: no other transporter's name, rate or count, no party, and the
- * unloading address (it carries the consignee's phone) only after winning.
+ * What one transporter may see. Built field by field: no other transporter's name, rate or count, and no party. The full
+ * addresses with their contacts are shown to everyone invited (user, 17-Dec-26).
  */
 export async function transporterView(tp: Tp) {
   const [auctions, won] = await Promise.all([
@@ -73,13 +72,13 @@ export async function transporterView(tp: Tp) {
       const l = a.load;
       return {
         id: a.id, startsAt: a.startsAt, endsAt: a.endsAt, open: a.status === "OPEN" && a.endsAt > now,
-        loading: l.loading, unloading: l.unloading, item: l.item, truckType: l.truckType, trucksNeeded: l.trucksNeeded, weightMt: l.weightMt, drums: l.drums, drumType: l.drumType, dalaLength: l.dalaLength, requiredDate: l.requiredDate,
-        myRank: i < 0 ? null : i + 1, myRate: i < 0 ? null : ranked[i].rate, myTrucks: i < 0 ? null : ranked[i].trucks,
+        reqNo: l.reqNo, ...detailsOf(l),
+        myRank: i < 0 ? null : i + 1, myRate: i < 0 ? null : ranked[i].rate, myTrucks: i < 0 ? null : ranked[i].trucks, myRemark: i < 0 ? "" : ranked[i].remark, byLaser: i >= 0 && ranked[i].enteredBy !== "",
         rejected: i < 0 && a.bids.some((b) => b.transporterId === tp.transporterId && b.voidReason.startsWith(REJECTED)), // only that it was, not why
       };
     }),
     won: won.map((w) => ({
-      id: w.id, loading: w.load.loading, unloading: w.load.unloading, unloadingAddress: w.load.unloadingAddress, truckType: w.load.truckType, requiredDate: w.load.requiredDate,
+      id: w.id, reqNo: w.load.reqNo, ...detailsOf(w.load),
       trucks: w.trucks, fo: w.fo?.foNo ?? null, placements: w.placements.map((p) => ({ truckNo: p.truckNo, driverMobile: p.driverMobile })),
     })),
   };

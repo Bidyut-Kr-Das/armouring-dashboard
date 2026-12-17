@@ -7,7 +7,7 @@ import { Button, cn, FIELD, Spinner } from "@/components/table/ui";
 import { NotConnected } from "@/components/ui/not-connected";
 import { SettingsSheet } from "@/components/ui/sheet";
 import { tableUrl } from "@/lib/tables/client";
-import type { AutoTable } from "./_gtp-preview";
+import { PreviewSheet, type AutoTable } from "./_gtp-preview";
 
 // The Compare window of a docket on the Enquiry desk (user, 14-Dec-26): the Real GTP file against the AUTO GTP draft, item by
 // item. The comparison is made and kept by POST /api/gtp/compare (lib/gtp/desk.ts runCompare, lib/gtp/compare.ts) on a
@@ -29,7 +29,7 @@ const answer = async (res: Response): Promise<State> => {
   return res.ok ? { compare: body?.compare ?? null } : { error: body?.error || `The comparison could not be read (${res.status}).`, noTable: res.status === 503 };
 };
 
-function Compare({ recordId, files, mayWrite, table, onCompared }: { recordId: string; files: FileRef[]; mayWrite: boolean; table: AutoTable; onCompared?: (summary: Summary) => void }) {
+function Compare({ recordId, docket, files, mayWrite, table, auto: draft, onCompared }: { recordId: string; docket: string; files: FileRef[]; mayWrite: boolean; table: AutoTable; auto: AutoTable; onCompared?: (summary: Summary) => void }) {
   const [state, setState] = useState<State | null>(null);
   const [fileId, setFileId] = useState((files.find(isWord) ?? files[0])?.id ?? "");
   const [busy, setBusy] = useState(false);
@@ -148,6 +148,8 @@ function Compare({ recordId, files, mayWrite, table, onCompared }: { recordId: s
               {busy ? "Comparing..." : stored ? "Compare again" : "Compare"}
             </Button>
           )}
+          {/* both GTPs side by side; the file chosen here is the one shown first */}
+          <PreviewSheet recordId={recordId} docket={docket} files={[...files].sort((a, b) => Number(b.id === fileId) - Number(a.id === fileId))} hasDraft auto={draft} />
         </div>
         {file && !isWord(file) && mayWrite && <p className={plain}>This file is read by the AI, which takes up to a few minutes.</p>}
         {!mayWrite && <p className={plain}>You can read a comparison, but not run one: that needs the GTP right (ask the admin).</p>}
@@ -219,10 +221,10 @@ function Compare({ recordId, files, mayWrite, table, onCompared }: { recordId: s
 }
 
 /** The row's Compare button and its window. `onCompared`: the window has a comparison to show, so the row behind it can show it too. */
-export function CompareSheet({ recordId, docket, files, mayWrite, table, onCompared }: { recordId: string; docket: string; files: FileRef[]; mayWrite: boolean; table: AutoTable; onCompared?: (summary: Summary) => void }) {
+export function CompareSheet({ recordId, docket, files, mayWrite, table, auto, onCompared }: { recordId: string; docket: string; files: FileRef[]; mayWrite: boolean; table: AutoTable; /** The AUTO GTP's table, for the Preview button. */ auto: AutoTable; onCompared?: (summary: Summary) => void }) {
   return (
     <SettingsSheet wide size="sm" icon={<GitCompareArrows className="size-3.5" aria-hidden />} label="Compare" title={`Real GTP against AUTO GTP – ${docket}`}>
-      <Compare recordId={recordId} files={files} mayWrite={mayWrite} table={table} onCompared={onCompared} />
+      <Compare recordId={recordId} docket={docket} files={files} mayWrite={mayWrite} table={table} auto={auto} onCompared={onCompared} />
     </SettingsSheet>
   );
 }
