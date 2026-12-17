@@ -310,7 +310,7 @@ Rule `award_missed_days` (Marketing rules): after how many days without an enqui
 
 ### 15.1 Competitors' buyers (user, 17-Dec-26)
 
-`GET /api/jobs/maker-supplies` (Vercel Cron, hourly, at most 80 documents a day) reads the public websites of the makers in `lib/marketing/makers.ts`; the whole process is
+`GET /api/jobs/maker-supplies` (Vercel Cron, every 15 minutes, at most 600 documents a day, twelve sites opened and eight documents read at a time, the makers in turn) reads the public websites of the makers in `lib/marketing/makers.ts`; the whole process is
 described at the top of `lib/marketing/supplies.ts`. Walk the site (robots.txt, 30 pages, 2 links deep), queue supply lists, client pages and certificates, read each (text, or scanned
 pages as pictures) with Claude Haiku into buyer, product, km, year, project, order no. and the buyer's office contact. Kept in `app_setting`: `maker_supplies` (rows) and
 `maker_supplies_state` (queue, what was read). Tabs "By competitor" (one row per maker), "Competitors' buyers" (one row per buyer, matched with enquiries) and "Their supplies". To add a maker: one line in `makers.ts`.

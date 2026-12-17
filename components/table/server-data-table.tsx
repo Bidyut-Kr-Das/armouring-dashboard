@@ -7,7 +7,7 @@ import { Check, Copy, Download } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ClientColumn } from "@/lib/tables/defs";
 import type { TableParams } from "@/lib/tables/params";
-import { clampPage, createLatest, createSync, tableUrl } from "@/lib/tables/client";
+import { clampPage, createLatest, createSync, tableUrl, getJson } from "@/lib/tables/client";
 import { BLANK, FACET_PAGE, isWebLink, PAGE_SIZES, type FacetOption, type Row, type Tone } from "@/lib/tables/shared";
 import { int, km, shortDay, time } from "@/lib/format";
 import { Stat } from "@/components/ui/panel";
@@ -33,11 +33,6 @@ export type EditSpec = {
   refresh?: readonly string[];
 };
 
-const getJson = async <T,>(url: string, signal: AbortSignal): Promise<T> => {
-  const res = await fetch(url, { signal });
-  if (!res.ok) throw new Error(`${res.status}`);
-  return res.json();
-};
 
 const WIDTH: Record<ClientColumn["kind"], number> = { text: 180, bool: 130, day: 130, number: 130, time: 110 };
 const yesNo = (c: ClientColumn, v: boolean) => (v ? c.words?.[0] || "Yes" : c.words?.[1] || "No");

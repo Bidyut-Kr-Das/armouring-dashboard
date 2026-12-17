@@ -14,7 +14,7 @@
     },
     {
       "path": "/api/jobs/maker-supplies",
-      "schedule": "40 * * * *"
+      "schedule": "*/15 * * * *"
     }
   ]
 }

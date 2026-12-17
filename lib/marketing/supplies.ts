@@ -1,8 +1,8 @@
 // Whom other cable makers supplied, read by the backend from their own public websites (user, 17-Dec-26): supply lists, client pages and
 // performance certificates (web page, PDF, scanned PDF, picture). Output: the Market intelligence tabs "Competitors' buyers" and "Their supplies".
 //
-// How a run works (GET /api/jobs/maker-supplies, hourly): (1) with nothing waiting, the next maker's site is walked and its likely documents
-// are queued; (2) documents are read one after another until the time or the day's limit is over. A site is walked again after 30 days, and a
+// How a run works (GET /api/jobs/maker-supplies, every 15 minutes): (1) the next makers' sites are walked and their likely documents queued;
+// (2) documents are read, the makers in turn, until the time or the day's limit is over. A site is walked again after 30 days, and a
 // document is read again only when it changed.
 // Manners: only the maker's own public pages, as its robots.txt allows, one request at a time, under our own name; a site that refuses is
 // noted and left alone. No sign-in, no form, no way around a block.
@@ -20,10 +20,10 @@ import { daysBetween } from "./rules.ts";
 const JOB = "maker-supplies", AGENT = "LaserMarketDesk";
 const UA = `Mozilla/5.0 (compatible; ${AGENT}/1.0; +https://www.laserpowerinfra.com)`;
 const MAX_KM = 10_000; // more than that in one order is a value or metres read as km
-const DAY_LIMIT = 80, MAX_PAGES = 30, MAX_DOCS = 60, MAX_BYTES = 30_000_000, AGAIN_DAYS = 30, TRIES = 3;
+const DAY_LIMIT = 600, WALKS = 12, READERS = 8, MAX_PAGES = 30, MAX_DOCS = 60, MAX_BYTES = 30_000_000, AGAIN_DAYS = 30, TRIES = 3;
 
 type Doc = { maker: string; url: string; tries: number };
-type State = { /** Rows read by an older reader are read again. */ v: number; day: string; read: number; queue: Doc[]; makers: Record<string, { at: string; docs: number; note: string | null }>; docs: Record<string, { hash: string; at: string; rows: number; note: string | null }> };
+type State = { /** Rows read by an older reader are read again. */ v: number; day: string; read: number; queue: Doc[]; makers: Record<string, { at: string; docs: number; note: string | null }>; docs: Record<string, { maker?: string; hash: string; at: string; rows: number; note: string | null }> };
 const READER = 2; // 2: an order value is no longer taken for km (17-Dec-26)
 const EMPTY: State = { v: READER, day: "", read: 0, queue: [], makers: {}, docs: {} };
 type Client = Pick<Anthropic, "messages">;
@@ -218,38 +218,53 @@ export async function suppliesStep(db: Db, client: Client, today: string, o: { b
   const st: State = { ...EMPTY, v: 1, ...(await load<Partial<State>>(db, SUPPLIES_STATE_KEY, { v: READER })) };
   if (st.v !== READER) { Object.assign(st, { v: READER, read: 0, queue: [], makers: {}, docs: {} }); await save(db, SUPPLIES_KEY, []); }
   if (st.day !== today) { st.day = today; st.read = 0; }
-  let read = 0, found = 0;
+  let read = 0, found = 0, writing = Promise.resolve();
+  const alone = (fn: () => Promise<unknown>) => (writing = writing.then(async () => { await fn(); })); // one write at a time: each rewrites a whole list
+  const budget = o.budgetMs ?? 270_000, busy = new Map<string, number>();
   try {
-    while (st.read < DAY_LIMIT && until - Date.now() > 100_000 * Math.min(1, (o.budgetMs ?? 270_000) / 270_000)) {
-      const doc = st.queue.shift();
-      if (!doc) {
-        const next = makers.filter((m) => !st.makers[m.name] || daysBetween(st.makers[m.name].at, today) >= AGAIN_DAYS).sort((a, b) => (st.makers[a.name]?.at ?? "").localeCompare(st.makers[b.name]?.at ?? ""))[0];
-        if (!next) break;
-        try {
-          const urls = await findDocuments(next, fetcher, Math.min(Date.now() + (until - Date.now()) / 2, Date.now() + 90_000), o.pause);
-          st.queue.push(...urls.map((url) => ({ maker: next.name, url, tries: 0 })));
-          st.makers[next.name] = { at: today, docs: urls.length, note: urls.length ? null : "no supply list or certificate found" };
-        } catch (e) { st.makers[next.name] = { at: today, docs: 0, note: words(e) }; }
-        await save(db, SUPPLIES_STATE_KEY, st);
-        continue;
-      }
-      const maker = makers.find((m) => m.name === doc.maker);
-      if (!maker) continue; // taken off the list since
-      st.read++;
+    // 1. a few makers' sites at once (one request at a time on each): those never opened first, then those due again
+    const due = makers.filter((m) => !st.makers[m.name] || daysBetween(st.makers[m.name].at, today) >= AGAIN_DAYS).sort((a, b) => (st.makers[a.name]?.at ?? "").localeCompare(st.makers[b.name]?.at ?? "")).slice(0, WALKS);
+    await Promise.all(due.map(async (m) => {
       try {
-        const r = await readDocument(client, maker, doc.url, today, st.docs[doc.url]?.hash, fetcher, until);
-        read++;
-        if (r.rows) {
-          await save(db, SUPPLIES_KEY, [...(await load<Supply[]>(db, SUPPLIES_KEY, [])).filter((x) => x.link !== doc.url), ...r.rows]);
-          found += r.rows.length;
+        const urls = (await findDocuments(m, fetcher, Date.now() + Math.min(budget / 4, 60_000), o.pause)).filter((url) => !st.queue.some((d) => d.url === url));
+        st.queue.push(...urls.map((url) => ({ maker: m.name, url, tries: 0 })));
+        st.makers[m.name] = { at: today, docs: urls.length, note: urls.length ? null : "no supply list or certificate found" };
+      } catch (e) { st.makers[m.name] = { at: today, docs: 0, note: words(e) }; }
+    }));
+    await save(db, SUPPLIES_STATE_KEY, st);
+    // 2. the documents, a few at once: the next one is always of the maker with the fewest read so far, so no maker waits for another's long list
+    const readOf = (name: string) => (busy.get(name) ?? 0) * 1000 + Object.values(st.docs).filter((d) => d.maker === name).length;
+    const next = () => {
+      const free = st.queue.filter((d) => !busy.get(d.maker)); // one document at a time from one site
+      const name = [...new Set(free.map((d) => d.maker))].sort((a, b) => readOf(a) - readOf(b))[0], i = st.queue.findIndex((d) => d.maker === name);
+      return name === undefined ? undefined : st.queue.splice(i, 1)[0];
+    };
+    const reader = async () => {
+      while (st.read < DAY_LIMIT && until - Date.now() > budget / 3) {
+        const doc = next();
+        if (!doc) return;
+        const maker = makers.find((m) => m.name === doc.maker);
+        if (!maker) continue; // taken off the list since
+        st.read++;
+        busy.set(doc.maker, 1);
+        try {
+          const r = await readDocument(client, maker, doc.url, today, st.docs[doc.url]?.hash, fetcher, until);
+          read++;
+          const { rows } = r;
+          if (rows) {
+            await alone(async () => save(db, SUPPLIES_KEY, [...(await load<Supply[]>(db, SUPPLIES_KEY, [])).filter((x) => x.link !== doc.url), ...rows]));
+            found += rows.length;
+          }
+          st.docs[doc.url] = { maker: doc.maker, hash: r.hash, at: today, rows: rows ? rows.length : st.docs[doc.url].rows, note: null };
+        } catch (e) {
+          if (doc.tries + 1 < TRIES) st.queue.push({ ...doc, tries: doc.tries + 1 });
+          else st.docs[doc.url] = { maker: doc.maker, hash: "", at: today, rows: 0, note: words(e) };
         }
-        st.docs[doc.url] = { hash: r.hash, at: today, rows: r.rows ? r.rows.length : st.docs[doc.url].rows, note: null };
-      } catch (e) {
-        if (doc.tries + 1 < TRIES) st.queue.push({ ...doc, tries: doc.tries + 1 });
-        else st.docs[doc.url] = { hash: "", at: today, rows: 0, note: words(e) };
+        busy.delete(doc.maker);
+        await alone(() => save(db, SUPPLIES_STATE_KEY, st));
       }
-      await save(db, SUPPLIES_STATE_KEY, st);
-    }
+    };
+    await Promise.all(Array.from({ length: READERS }, reader));
   } finally {
     await save(db, SUPPLIES_STATE_KEY, st);
     await db.query("UPDATE sync_state SET detail = $2::jsonb WHERE job = $1", [JOB, JSON.stringify({ at: new Date().toISOString(), read, found })]);
@@ -261,6 +276,9 @@ export async function suppliesStep(db: Db, client: Client, today: string, o: { b
 export async function suppliesStatus(db: Db): Promise<string> {
   const st: State = { ...EMPTY, ...(await load<Partial<State>>(db, SUPPLIES_STATE_KEY, {})) };
   const done = MAKERS.filter((m) => st.makers[m.name]), shut = done.filter((m) => st.makers[m.name].note), bad = Object.values(st.docs).filter((d) => d.note).length;
-  if (!done.length) return "The backend has not read any maker's website yet: it starts with its next hourly run.";
-  return `Websites opened: ${done.length} of ${MAKERS.length}. Documents read: ${Object.keys(st.docs).length - bad}, waiting: ${st.queue.length}${bad ? `, not readable: ${bad}` : ""}.${shut.length ? ` Nothing from: ${shut.map((m) => `${m.name} (${st.makers[m.name].note})`).join("; ")}.` : ""}`;
+  if (!done.length) return "The backend has not read any maker's website yet: it starts with its next run.";
+  const by = new Map<string, number>();
+  for (const d of Object.values(st.docs)) if (d.rows && d.maker) by.set(d.maker, (by.get(d.maker) ?? 0) + d.rows);
+  const got = [...by].sort((a, b) => b[1] - a[1]).map(([m, n]) => `${m} ${n}`).join(", ");
+  return `Websites opened: ${done.length} of ${MAKERS.length}. Documents read: ${Object.keys(st.docs).length - bad}, waiting: ${st.queue.length}${bad ? `, not readable: ${bad}` : ""}.${got ? ` Supplies found: ${got}.` : ""}${shut.length ? ` Nothing from: ${shut.map((m) => `${m.name} (${st.makers[m.name].note})`).join("; ")}.` : ""}`;
 }

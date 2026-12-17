@@ -95,3 +95,10 @@ export function tableUrl(table: string, p: TableParams, facet?: { column: string
 
 /** The last page that exists for a total; never below 1. */
 export const clampPage = (page: number, size: number, total: number) => Math.max(1, Math.min(page, Math.ceil(total / size)));
+
+/** A table request's answer; throws with the status when it failed. */
+export async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`${res.status}`);
+  return res.json();
+}
