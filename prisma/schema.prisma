@@ -3991,7 +3991,11 @@ model FdLoad {
   party            String   @default("")
   loading          String
   unloading        String
-  unloadingAddress String   @default("") @map("unloading_address") // has the consignee's phone: a transporter sees it only after winning
+  unloadingAddress String   @default("") @map("unloading_address") // with the contact; invited transporters see it (user, 17-Dec-26)
+  loadingAddress   String   @default("") @map("loading_address")
+  urgency          String   @default("")
+  drumSize         String   @default("") @map("drum_size")
+  weightPerDrum    String   @default("") @map("weight_per_drum") // kg, as the sheet has it
   item             String   @default("")
   truckType        String   @map("truck_type")
   trucksNeeded     Int      @map("trucks_needed")
@@ -4055,6 +4059,8 @@ model FdBid {
   createdAt     DateTime  @map("created_at") @db.Timestamptz(3)
   voidedAt      DateTime? @map("voided_at") @db.Timestamptz(3)
   voidReason    String    @default("") @map("void_reason")
+  remark        String    @default("") // the transporter's own words
+  enteredBy     String    @default("") @map("entered_by") // who at Laser wrote this rate; empty = the transporter
 
   auction     FdAuction     @relation(fields: [auctionId], references: [id])
   transporter FdTransporter @relation(fields: [transporterId], references: [id])

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { Requisition } from "../../lib/tender/logistics.ts";
-import { cleanMobile, cleanTruckNo, extendedEnd, ranking } from "../../lib/freight/rules.ts";
+import { todayIst, cleanMobile, cleanTruckNo, extendedEnd, ranking } from "../../lib/freight/rules.ts";
 
 const bid = (id: number, transporterId: number, rate: number, voided = false) => ({ id, transporterId, rate, trucks: 1, createdAt: new Date(id), voidedAt: voided ? new Date() : null });
 
@@ -31,10 +31,11 @@ describe.skipIf(!local)("journey", async () => {
   if (!local) return;
   const { db } = await import("../../lib/db.ts");
   const A = await import("../../lib/freight/auction.ts"), L = await import("../../lib/freight/allot.ts"), T = await import("../../lib/freight/transporters.ts"), V = await import("../../lib/freight/views.ts");
-  const { applyLoads, openLoads, withFo } = await import("../../lib/freight/loads.ts");
+  const { applyLoads, openLoads } = await import("../../lib/freight/loads.ts");
 
+  const day = (n: number) => new Date(Date.parse(todayIst()) + n * 86400_000).toISOString().slice(0, 10);
   const req = (o: Partial<Requisition> = {}): Requisition => ({
-    company: "LASER MFG SALE", reqNo: "LP_S-1", loading: "DHULAGARH", unloading: "MATI", trucks: "1", truckType: "Trailer", urgency: "", status: "PENDING", reqDate: "2026-12-17", reqDateText: "17-Dec-2026", requisitionBy: "",
+    company: "LASER MFG SALE", reqNo: "LP_S-1", loading: "DHULAGARH", unloading: "MATI", trucks: "1", truckType: "Trailer", urgency: "", status: "PENDING", reqDate: day(1), reqDateText: "01-Jan-2099", requisitionBy: "",
     diNos: ["D1Y-1"], party: "SECRET PARTY", items: "CABLES", drums: "4", weightMt: "20", fo: "", loadingAddress: "", unloadingAddress: "Store, 9999911111", drumType: "STEEL", drumSize: "", weightPerDrumKg: "", dalaLengthFt: "40", ...o,
   });
   const tp = async (name: string, mobile: string, trusted = false) => {
@@ -55,25 +56,40 @@ describe.skipIf(!local)("journey", async () => {
     await db.$executeRawUnsafe("TRUNCATE fd_transporter, fd_contact, fd_login_code, fd_session, fd_load, fd_auction, fd_invite, fd_bid, fd_allotment, fd_fo, fd_truck, fd_audit RESTART IDENTITY CASCADE");
   });
 
-  test("loads: pending without FO and LP_S only; one that leaves the sheet closes, unless it is in auction", async () => {
-    const rows = openLoads([req(), req({ reqNo: "UI_S-1" }), req({ reqNo: "LP_S-2", fo: "FR1" }), req({ reqNo: "LP_S-3", status: "CANCELLED" }), req({ reqNo: "LP_S-4" })]);
-    expect(rows.map((r) => r.reqNo)).toEqual(["LP_S-1", "LP_S-4"]);
+  test("loads: Planning's list needed after today, every company; one that leaves the sheet closes, unless it is in auction", async () => {
+    const rows = openLoads([req(), req({ reqNo: "UI_S-1" }), req({ reqNo: "LP_S-2", fo: "FR1" }), req({ reqNo: "LP_S-3", status: "CANCELLED" }), req({ reqNo: "LP_S-4", reqDate: todayIst() }), req({ reqNo: "LP_S-5", reqDate: day(2) })]);
+    expect(rows.map((r) => r.reqNo)).toEqual(["LP_S-1", "UI_S-1"]);
     await applyLoads(rows);
     expect(await applyLoads(rows)).toEqual({ added: 0, closed: 0 });
     await applyLoads(openLoads([req({ unloading: "KANPUR" })]));
     expect(await db.fdLoad.findMany({ orderBy: { id: "asc" }, select: { unloading: true, closedInSheet: true } })).toEqual([{ unloading: "KANPUR", closedInSheet: false }, { unloading: "MATI", closedInSheet: true }]);
   });
 
-  test("a load with its FO made is listed, never auctioned, and opens if the FO is taken out", async () => {
-    const reqs = [req({ fo: "FO1" }), req({ reqNo: "LP_S-2", fo: "FO2", reqDate: "2026-12-01" })];
-    expect(withFo(reqs, "2026-12-14").map((r) => r.reqNo)).toEqual(["LP_S-1"]);
-    await applyLoads(openLoads(reqs), withFo(reqs, "2026-12-14"));
-    const l = await db.fdLoad.findFirstOrThrow(), a = await tp("ALPHA", "9000000001");
-    expect(l.closedInSheet).toBe(true);
-    await expect(A.startAuctions({ loadIds: [l.id], transporterIds: [a.transporterId] }, "t")).rejects.toThrow("closed in the truck");
-    expect((await V.startView()).loads).toEqual([]);
-    await applyLoads(openLoads([req()]));
-    expect((await V.startView()).loads.length).toBe(1);
+  test("several loads make one message for each number, and a load needed today is refused", async () => {
+    await applyLoads(openLoads([req(), req({ reqNo: "LP_S-2", unloading: "KANPUR" })]));
+    const a = await tp("ALPHA", "9000000001"), b = await tp("BETA", "9000000002"), ids = (await db.fdLoad.findMany()).map((l) => l.id);
+    await db.fdLoad.update({ where: { id: ids[0] }, data: { requiredDate: "01-Jan-2026" } });
+    await expect(A.startAuctions({ loadIds: ids, transporterIds: [a.transporterId] }, "t")).rejects.toThrow("after today");
+    await db.fdLoad.update({ where: { id: ids[0] }, data: { requiredDate: "01-Jan-2099" } });
+    const r = await A.startAuctions({ loadIds: ids, transporterIds: [a.transporterId, b.transporterId], startInMin: 0 }, "t");
+    expect(r.messages.map((m) => m.mobile)).toEqual(["9000000001", "9000000002"]);
+    for (const part of ["LP_S-1", "LP_S-2", "Dala length (ft): 40", "Unloading full address and contact: Store, 9999911111"]) expect(r.messages[0].text).toContain(part);
+  });
+
+  test("quantity, remark, and a price or detail changed by Laser while the auction runs", async () => {
+    const { a, b, loadId, auctionId } = await setup("2");
+    await A.placeBid({ auctionId, ...a, rate: 5000, trucks: 1, remark: "Truck by 6 pm" });
+    await A.placeBid({ auctionId, ...a, rate: 5000, trucks: 2, remark: "Truck by 8 pm" }); // same rate: changes the offer, not its place
+    expect(await db.fdBid.findMany({ select: { rate: true, trucks: true, remark: true } })).toEqual([{ rate: 5000, trucks: 2, remark: "Truck by 8 pm" }]);
+    await A.setRate({ auctionId, transporterId: a.transporterId, rate: 5200, trucks: 2, reason: "told on phone" }, "Minmoy");
+    await A.setRate({ auctionId, transporterId: b.transporterId, rate: 5100, trucks: 1, reason: "told on phone" }, "Minmoy");
+    const v = await V.loadView(loadId);
+    expect(v?.auction?.bids.map((x) => [x.name, x.rate, x.enteredBy, x.remark])).toEqual([["BETA", 5100, "Minmoy", ""], ["ALPHA", 5200, "Minmoy", "Truck by 8 pm"]]);
+    const l = await db.fdLoad.findFirstOrThrow();
+    await A.editLoad(loadId, { ...l, truckType: "Open body", trucksNeeded: 3 }, "Minmoy");
+    const seen = (await V.transporterView({ ...a, transporter: "ALPHA", mobile: "9000000001" })).auctions[0];
+    expect([seen.truckType, seen.trucksNeeded, seen.myRate, seen.byLaser]).toEqual(["Open body", 3, 5200, true]);
+    expect((await db.fdAudit.findFirstOrThrow({ where: { action: "LOAD_EDIT" } })).detail).toBe("Trucks: 2 to 3; Truck type: Trailer to Open body");
   });
 
   test("auction to truck number: lower bids only, L1 needs no reason, FO per company, then done", async () => {
@@ -83,7 +99,7 @@ describe.skipIf(!local)("journey", async () => {
     expect((await A.placeBid({ auctionId, ...b, rate: 39_000 })).rank).toBe(1);
     const seen = JSON.stringify(await V.transporterView({ ...a, transporter: "ALPHA", mobile: "9000000001" }));
     expect(seen).toContain('"myRank":2');
-    for (const secret of ["BETA", "39000", "9999911111", "SECRET PARTY"]) expect(seen).not.toContain(secret);
+    for (const secret of ["BETA", "39000", "SECRET PARTY"]) expect(seen).not.toContain(secret);
     await A.closeNow(auctionId, "t");
     expect(await stage()).toBe("ALLOTMENT");
     await expect(A.placeBid({ auctionId, ...a, rate: 1000 })).rejects.toThrow("over");

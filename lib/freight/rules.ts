@@ -1,8 +1,16 @@
 // Freight auction rules (user, 16-Dec-26), with no database access: used by the server, the pages and tests.
-export const AUCTION = { startInMin: 10, gapMin: 1, durationMin: 60, lateWindowMs: 3 * 60_000, maxExtensions: 5 };
+export const AUCTION = { startInMin: 10, gapMin: 0, durationMin: 60, lateWindowMs: 3 * 60_000, maxExtensions: 5 };
 
-/** The requisition series auctioned here. The pilot is Laser manufacturing sale only; add a code to open another company. */
-export const COMPANY_CODES: readonly string[] = ["LP_S"];
+/** What a transporter is told about a load, in this order (user, 17-Dec-26); staff may edit the same fields. */
+export const DETAILS = [
+  ["requiredDate", "Requirement date"], ["urgency", "Urgency"], ["loading", "Loading"], ["loadingAddress", "Loading full address and contact"], ["unloading", "Unloading"],
+  ["unloadingAddress", "Unloading full address and contact"], ["trucksNeeded", "Trucks"], ["truckType", "Truck type"], ["dalaLength", "Dala length (ft)"], ["weightMt", "Approx weight (MT)"],
+  ["item", "Items"], ["drums", "No. of drums"], ["drumType", "Drum type"], ["drumSize", "Drum size"], ["weightPerDrum", "Weight per drum (kg)"],
+] as const;
+export type DetailKey = (typeof DETAILS)[number][0];
+export type LoadDetails = Record<Exclude<DetailKey, "trucksNeeded">, string> & { trucksNeeded: number };
+/** The details alone, for a page or a message. */
+export const detailsOf = (l: LoadDetails) => Object.fromEntries(DETAILS.map(([k]) => [k, l[k]])) as LoadDetails;
 
 /** A refusal shown to the reader as it is; anything else thrown is a fault and stays in the server log. */
 export class FreightError extends Error {
@@ -49,5 +57,5 @@ export const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 /** How the void reason of a rejected offer begins; any other reason = a bid removed as a mistake. */
 export const REJECTED = "Offer rejected";
 
-/** How long a load whose FO is already made stays on the list, counted from its requirement date. */
-export const FO_DAYS = 3;
+/** Today in India, YYYY-MM-DD. */
+export const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
