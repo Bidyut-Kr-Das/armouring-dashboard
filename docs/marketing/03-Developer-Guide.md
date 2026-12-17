@@ -307,3 +307,11 @@ The list is one JSON value in `app_setting` (`market_awards`); until the first c
 The page is output only: new rows come from the daily job `GET /api/jobs/market-awards` (Vercel Cron, Claude web search; Distribution EPC
 daily, the other segments every third day). Found rows are "To check"; the reviews count every row but those marked Not relevant.
 Rule `award_missed_days` (Marketing rules): after how many days without an enquiry an award is Missed. No contractor is written to from here.
+
+### 15.1 Competitors' buyers (user, 17-Dec-26)
+
+`GET /api/jobs/maker-supplies` (Vercel Cron, hourly, at most 80 documents a day) reads the public websites of the makers in `lib/marketing/makers.ts`; the whole process is
+described at the top of `lib/marketing/supplies.ts`. Walk the site (robots.txt, 30 pages, 2 links deep), queue supply lists, client pages and certificates, read each (text, or scanned
+pages as pictures) with Claude Haiku into buyer, product, km, year, project, order no. and the buyer's office contact. Kept in `app_setting`: `maker_supplies` (rows) and
+`maker_supplies_state` (queue, what was read). Tabs "Competitors' buyers" (one row per buyer, matched with enquiries) and "Their supplies". To add a maker: one line in `makers.ts`.
+No person's name is stored, and nothing is sent to a buyer from here.

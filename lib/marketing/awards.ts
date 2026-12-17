@@ -53,7 +53,7 @@ export function sameAward(x: Award, y: Award): boolean {
 }
 
 /** The first two words of a company as an enquiry writes them ("rajesh power"): they must stand in its party name as they are. */
-const partyWords = (s: string) => s.toLowerCase().replace(/\([^)]*\)/g, " ").replace(/^\s*m\/s\.?\s*/, "").replace(/\b(ltd|limited|pvt|private|llp)\b\.?/g, " ").replace(/,/g, " ").trim().split(/\s+/).slice(0, 2).join(" ") || s.toLowerCase();
+export const partyWords = (s: string) => s.toLowerCase().replace(/\([^)]*\)/g, " ").replace(/^\s*m\/s\.?\s*/, "").replace(/\b(ltd|limited|pvt|private|llp)\b\.?/g, " ").replace(/,/g, " ").trim().split(/\s+/).slice(0, 2).join(" ") || s.toLowerCase();
 const str = (v: unknown, max = 300) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 export type Found = { awards: Omit<Award, "id">[]; left: string[] };
 /** The search's reply (a JSON list, possibly inside other text) as awards to check. An entry without a company, a date or a web source is left out, with the reason. */

@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { FlowPage, InnerTabs } from "@/components/flow/page";
 import { db } from "@/lib/db";
 import { lastSearch } from "@/lib/marketing/awards";
+import { suppliesStatus } from "@/lib/marketing/supplies";
 import { marketingPage } from "@/lib/marketing/pages";
 import { TABLES, type TableName } from "@/lib/tables/defs";
 import { prismaDb } from "@/lib/tender/sql";
@@ -22,8 +23,9 @@ export default async function AwardsPage({ searchParams }: { searchParams: Searc
   const sp = await searchParams, page = marketingPage("awards")!;
   const tabs = page.panels.map((p) => ({ id: p.table, label: TABLES[p.table as TableName].title }));
   const panel = page.panels.find((p) => p.table === one(sp.tab)) ?? page.panels[0];
-  const last = await lastSearch(prismaDb(db)).catch(() => null);
-  const note = panel.table === "mkt-awards" ? NOTE : "Every award but those marked Not relevant. Cover = share of awards whose enquiry reached us.";
+  const makers = panel.table.startsWith("mkt-maker");
+  const last = makers ? { text: await suppliesStatus(prismaDb(db)).catch(() => ""), failed: false } : await lastSearch(prismaDb(db)).catch(() => null);
+  const note = makers ? "From the makers' own public websites: supply lists, client pages and performance certificates. The contact is the buyer's as its certificate prints it, without a person's name. New lead: never sent us an enquiry; older supply: it last bought over three years ago." : panel.table === "mkt-awards" ? NOTE : "Every award but those marked Not relevant. Cover = share of awards whose enquiry reached us.";
   return (
     <FlowFrame>
       <FlowPage title={page.label} subtitle={page.summary}>

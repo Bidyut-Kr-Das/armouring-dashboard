@@ -31,6 +31,7 @@ export const MARKETING_PAGES: MarketingPage[] = [
     panels: [
       { table: "mkt-awards", edit: "award", links: ["link"] },
       { table: "mkt-awards-month" }, { table: "mkt-awards-segment" }, { table: "mkt-awards-utility" }, { table: "mkt-awards-contractor" },
+      { table: "mkt-maker-buyers", links: ["link"] }, { table: "mkt-maker-supplies", links: ["link"] },
     ] },
   { slug: "certificates", label: "Certificates", icon: "trophy", needs: "mkt_cert_verification", migration: M1,
     summary: "Performance certificates on record with their source and verification, and the collection drive. Only a certificate verified with the customer can go with a bid.",
