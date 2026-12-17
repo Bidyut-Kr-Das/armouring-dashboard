@@ -189,10 +189,10 @@ const PM_DAYS = `(SELECT d::date AS day, ${pmRate(" AND r.rate_date <= d")} AS w
   FROM generate_series(${PM_TODAY} - interval '${DEFAULT_RULES.lifeMonths} month', ${PM_TODAY}, interval '1 day') d)`;
 // A docket in the rule (lib/tender/price-move-enquiries.ts) is measured from its latest base price: after a discount or a new quotation the
 // next 2% counts from there (user, 17-Dec-26). One row per docket, read once and joined.
-const PM_QUOTES = `(SELECT q.docket_no, max(q.base_al) AS base, min(q.validity_date) AS valid, bool_and(q.closed_at IS NOT NULL) AS closed, max(w.kind) AS waiting, max(s.kind) AS sent
+const PM_QUOTES = `(WITH once AS MATERIALIZED (SELECT q.docket_no, max(q.base_al) AS base, min(q.validity_date) AS valid, bool_and(q.closed_at IS NOT NULL) AS closed, max(w.kind) AS waiting, max(s.kind) AS sent
    FROM price_quote q LEFT JOIN (SELECT quote_id, max(kind) AS kind FROM price_quote_event WHERE status = 'DRAFT' GROUP BY 1) w ON w.quote_id = q.id
    LEFT JOIN (SELECT DISTINCT ON (quote_id) quote_id, kind FROM price_quote_event WHERE status = 'SENT' ORDER BY quote_id, id DESC) s ON s.quote_id = q.id
-  WHERE q.docket_no IS NOT NULL GROUP BY 1)`;
+  WHERE q.docket_no IS NOT NULL GROUP BY 1) SELECT * FROM once)`;
 export const PM_STEPS = { fall: "Discount to approve", rise: "Withdrawal to approve", over: "Validity over", out: "Not calculated", discounted: "Discount sent", requoted: "Quoted again", none: "No action due" } as const;
 const PM_WAS = "coalesce(pq.base, pm.was)";
 const PM_MOVE = `(pm.now - ${PM_WAS}) / ${PM_WAS}`;
@@ -217,11 +217,16 @@ const CSD_FILE = "(\\mcsd\\M|cross[ ._-]?section)", DD_FILE = "drum";
 const filesOf = (re: string) => `(SELECT a.docket_no, json_agg(json_build_object('id', a.id::text, 'name', a.filename) ORDER BY a.uploaded_at DESC, a.id DESC)::text AS files FROM attachment a WHERE a.filename ~* '${re}' GROUP BY 1)`;
 const GTP_FILES = `(SELECT "docketNumber" AS docket_no, json_agg(json_build_object('id', "id", 'name', "name") ORDER BY "name")::text AS files FROM gtp_smartsheet_file GROUP BY 1)`;
 /** Each party's saved contacts (master_contact), by UTIL_KEY: one entry per person, "Name: +number, +number"; those marked Verify (user, 16-Dec-26) and
- *  those that name no person (user, 17-Dec-26) are left out. "digits": the shown numbers' last ten. */
-const PARTY_PHONES = `(SELECT key, array_agg(name || ': ' || numbers ORDER BY name) AS phones, string_agg(digits, ' ') AS digits FROM (
+ *  those that name no person (user, 17-Dec-26) are left out. "digits": the shown numbers' last ten.
+ *  Given per
+ *  party name as the enquiry writes it, so the list joins on plain equality: cleaning both names for every docket and contact took 30 s on a filter (17-Dec-26). */
+const PARTY_PHONES = `(WITH once AS MATERIALIZED (SELECT key, array_agg(name || ': ' || numbers ORDER BY name) AS phones, string_agg(digits, ' ') AS digits FROM (
          SELECT key, name, string_agg('+' || whatsapp_no, ', ' ORDER BY whatsapp_no) AS numbers, string_agg(right(whatsapp_no, 10), ' ') AS digits
          FROM (SELECT ${UTIL_KEY("party_company")} AS key, ${personName("contact_name", "party_company")} AS name, whatsapp_no FROM master_contact WHERE match_status IS DISTINCT FROM 'Verify' OFFSET 0) m
-         WHERE key <> '' AND name IS NOT NULL GROUP BY 1, 2) n GROUP BY 1)`;
+         WHERE key <> '' AND name IS NOT NULL GROUP BY 1, 2) n GROUP BY 1),
+       party AS MATERIALIZED (SELECT party_name, ${UTIL_KEY("party_name")} AS key FROM (SELECT DISTINCT party_name FROM enquiry WHERE party_name IS NOT NULL) x),
+       found AS MATERIALIZED (SELECT party.party_name, once.phones, once.digits FROM party JOIN once ON once.key = party.key)
+  SELECT * FROM found)`;
 /** The numbers typed on the enquiry, as a set of (x, d = last ten digits); "NA" and other text without a number are left out. */
 const OWN_PHONES = `(SELECT btrim(x) AS x, right(regexp_replace(x, '\\D', '', 'g'), 10) AS d FROM regexp_split_to_table(coalesce(nullif(btrim(t."contactNo"), ''), e.enquiry_contact_no), '[,;/\\n]+|\\s{3,}') x
                WHERE length(regexp_replace(x, '\\D', '', 'g')) >= 6) o`;
@@ -353,7 +358,7 @@ export const TENDER_TABLES = {
       FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
       LEFT JOIN ${Prisma.raw(PM_DAYS)} pm ON pm.day = e.quotation_date
       LEFT JOIN ${Prisma.raw(PM_QUOTES)} pq ON pq.docket_no = e.docket_no
-      LEFT JOIN ${Prisma.raw(PARTY_PHONES)} pc ON pc.key = ${Prisma.raw(UTIL_KEY("e.party_name"))} AND pc.key <> ''
+      LEFT JOIN ${Prisma.raw(PARTY_PHONES)} pc ON pc.party_name = e.party_name
       CROSS JOIN LATERAL (SELECT ${Prisma.raw(CONTACT_LIST)} AS list) ct
       LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
       -- each read once and joined: looked up per docket, their filters took 30 to 60 s (user, 16-Dec-26)

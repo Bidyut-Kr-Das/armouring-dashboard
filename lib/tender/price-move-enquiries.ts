@@ -252,6 +252,8 @@ const missing = (q: Quote) => [!q.party_email && "the party's email", !q.account
 export async function docketMove(db: Db, docket: string, today: string, price?: { price: number; date: string }): Promise<DocketMove> {
   const [rules, own, quotes, skipText] = [await readRules(db), await readEnquirySettings(db), await rowsOf<Quote>(db, selectQuotes("docket_no = $1"), docket), await setting(db, SKIPS)];
   let al = price ?? null, alError = "";
+  // the copy has today's rate after the hourly run: the sheet is read live only when it has not (its API allows few reads a minute)
+  if (!al) { const copy = await alPriceOn(db, today); if (copy?.date === today) al = copy; }
   if (!al) try { al = await readAlPrice(db, today); } catch (e) { alError = e instanceof Error ? e.message : String(e); }
   const events = await rowsOf<{ id: number; quote_id: number; at: string; kind: string; move_pct: number; al_now: number; status: string; mails: Mail[] | null; approved_by: string | null; mail_error: string | null }>(db,
     `SELECT e.id, e.quote_id, to_char(e.at AT TIME ZONE 'Asia/Kolkata', 'DD-MM-YYYY HH24:MI') AS at, e.kind, e.move_pct::float8 AS move_pct, e.al_now::float8 AS al_now, e.status, e.mails, e.approved_by, e.mail_error
