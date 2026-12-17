@@ -113,7 +113,7 @@ export function csdSvg(spec: CsdSpec, title: CsdTitle, format: CsdFormat = "dime
     { r: 0, at: { x: core0.x, y: core0.y }, text: dims ? `Conductor: ${spec.conductor.value || "-"} ${spec.size.value} sq mm, dia ${val("conductorDia")}` : `Conductor: ${spec.conductor.value || "-"}, ${spec.size.value} sq mm` },
     { r: 0, at: { x: core0.x + S(dc / 2 + v("condScreen") + t("insThk") / 2), y: core0.y }, text: dims ? `Insulation: ${spec.insulation.value || "-"}, ${val("insThk")}` : `Insulation: ${spec.insulation.value || "-"}` },
     ...(n > 1 || armT ? [{ r: (laidR + innerR) / 2, at: { x: 0, y: 0 }, text: dims ? `Inner sheath: ${val("innerThk")}` : "Inner sheath: extruded PVC" }] : []),
-    ...(armT ? [{ r: (innerR + armR) / 2, at: { x: 0, y: 0 }, text: dims ? `Armour: ${spec.armour.value}` : `Armour: galvanised steel ${/wire/i.test(spec.armour.value) ? "round wire" : "flat strip"}` }] : []),
+    ...(armT ? [{ r: (innerR + armR) / 2, at: { x: 0, y: 0 }, text: dims ? `Armour: ${spec.armour.value}` : `Armour: galvanised steel ${/wire/i.test(spec.armour.value || title.item) ? "round wire" : /strip/i.test(spec.armour.value || title.item) ? "flat strip" : "(wire or strip not stated)"}` }] : []),
     { r: (armR + outerR) / 2, at: { x: 0, y: 0 }, text: dims ? `Outer sheath: ${spec.outerMaterial.value || "PVC"}, ${val("outerThk")}` : `Outer sheath: ${spec.outerMaterial.value || "PVC"}` },
   ];
   if (v("condScreen")) labels.splice(1, 0, { r: 0, at: { x: core0.x + S(dc / 2 + v("condScreen") / 2), y: core0.y - 2 }, text: dims ? `Conductor screen: ${val("condScreen")}` : "Conductor screen: semi-conducting" });

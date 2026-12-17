@@ -9,13 +9,31 @@ describe("standard CSDs", () => {
     for (const c of STANDARD_CSDS) {
       expect(CSD_RESULTS).toContain(c.result);
       expect(c.result === "Does not match").toBe(c.mismatch !== "");
-      expect(c.url).toMatch(/^https:\/\/\S+$/);
+      expect(c.source).toMatch(/^https:\/\/\S+$/);
+      expect(c.url).toBe(c.shown === "none" ? null : `/api/enquiry/standard-csd?code=${c.code}`);
+      if (c.result === "File does not open" || c.result === "Does not match") expect(["drawn", "none"]).toContain(c.shown); // the wrong file is never shown
     }
   });
   it("offers a line only a drawing that is of its item", () => {
     expect(standardCsd(" fa1300243 ")?.code).toBe("FA1300243");
-    expect(standardCsd("FA0900201")).toBeNull(); // its title block is FA0900206
+    expect(standardCsd("FA0900201")?.shown).toBe("drawn"); // the file's title block is FA0900206: the app's own drawing instead
+    expect(standardCsd("FA1500077")).toBeNull(); // AB cable, file lost: the app cannot draw it yet
     expect(standardCsd(null)).toBeNull();
+  });
+});
+
+describe("title block", () => {
+  it("writes the company's name over the old one, upright or turned", async () => {
+    const { PDFDocument } = await import("pdf-lib");
+    const { correctTitleBlock } = await import("../../lib/tender/standard/corrected.ts");
+    const blank = await PDFDocument.create();
+    blank.addPage([842, 595]);
+    const bytes = await blank.save();
+    for (const code of ["FC6400001", "FA0200110"]) {
+      const out = await PDFDocument.load(await correctTitleBlock(code, bytes));
+      expect(out.getPage(0).node.Resources()?.toString()).toContain("Font");
+    }
+    expect(await correctTitleBlock("FA1400064", bytes)).toBe(bytes); // the old name was not found in this file: left as it is
   });
 });
 

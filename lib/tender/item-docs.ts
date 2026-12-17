@@ -67,7 +67,7 @@ async function ledgerTypeTests(db: Db, codes: string[], today: string): Promise<
   const { rows } = await db.query(`SELECT upper(btrim(data->>'ERP Code')) AS code, data->>'Test Certificate No' AS cert, data->>'Laboratory' AS lab, ${LEDGER_TILL} AS till
     FROM sheet_snapshot WHERE sheet_key = 'TYPE_TEST_LEDGER' AND tab_name = 'TTR JIST' AND upper(btrim(data->>'ERP Code')) = ANY($1::text[]) AND ${LEDGER_TILL} >= $2`, [codes, today]);
   rows.sort((a, b) => Number(firstChoiceLab(b.lab ?? '')) - Number(firstChoiceLab(a.lab ?? '')) || String(b.till).localeCompare(String(a.till)));
-  for (const r of rows) if (!out.has(r.code)) out.set(r.code, { certNo: r.cert ?? '(no number)', lab: r.lab ?? '', till: r.till, tests: null, url: null });
+  for (const r of rows) if (!out.has(r.code)) out.set(r.code, { certNo: r.cert?.split(/[\\/]+(?=[^\\/]*\.pdf$)/i).pop()?.replace(/\.pdf$/i, '') ?? '(no number)', lab: r.lab ?? '', till: r.till, tests: null, url: null });
   return out;
 }
 /** The saved drawings that fit each line of a docket that needs one (user, 16-Dec-26), by line id. Nothing is written. */

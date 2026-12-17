@@ -675,13 +675,13 @@ function TypeTestCell({ r }: { r: Row }) {
   return (
     <div className={cellBox}>
       {t.url ? <a href={t.url} target="_blank" rel="noopener noreferrer" className={fileLink}>{t.certNo}</a> : <span className="text-sm wrap-break-word">{t.certNo}</span>}
-      <span className={muted}>{t.lab}, valid till {t.till.split("-").reverse().join("-")}</span>
       {t.tests ? (
         <details>
-          <summary className="cursor-pointer text-xs font-medium text-accent-ink">{t.tests.length} tests covered</summary>
+          <summary className="cursor-pointer text-xs font-medium text-accent-ink">{t.tests.length} tests, valid till {t.till.split("-").reverse().join("-")}</summary>
           <ul className="mt-1 list-disc pl-4 text-xs text-ink-2">{t.tests.map((x) => <li key={x}>{x}</li>)}</ul>
         </details>
-      ) : <span className={muted}>From the Type Test ledger: the report is not in the app, its tests are not read</span>}
+      ) : <span className={muted}>Valid till {t.till.split("-").reverse().join("-")}. From the Type Test ledger: tests not read</span>}
+      <span className={muted}>{t.lab}</span>
     </div>
   );
 }

@@ -22,11 +22,11 @@ export const STANDARD_TABLES = {
     columns: [
       text("code", "Item code", { copy: true }), text("name", "Item name", { wrap: true }), text("type", "Item type"), text("file", "CSD", { link: true }),
       text("result", "Check", { tones: { Matches: "good", "Does not match": "critical", "Code not in item master": "warning", "File does not open": "critical" } }),
-      text("mismatch", "What does not match", { wrap: true }), text("titleBlock", "Title block to correct", { wrap: true }), text("uploaded", "Uploaded"),
+      text("mismatch", "What does not match", { wrap: true }), text("shown", "Drawing shown", { tones: { "Title block corrected": "good", "Drawn by the app": "accent", "To be drawn": "critical", "As uploaded": "neutral" } }), text("titleBlock", "Title block still to fill", { wrap: true }), text("uploaded", "Uploaded"),
     ],
     rows: async () => {
       const { STANDARD_CSDS } = await import("../tender/standard/index.ts");
-      return STANDARD_CSDS.map((c) => ({ code: c.code, name: c.name, type: c.type || null, file: c.result === "File does not open" ? null : c.url, result: c.result, mismatch: c.mismatch || null, titleBlock: c.titleBlock || null, uploaded: c.uploaded || null }));
+      return STANDARD_CSDS.map((c) => ({ code: c.code, name: c.name, type: c.type || null, file: c.url, shown: { corrected: "Title block corrected", original: "As uploaded", drawn: "Drawn by the app", none: "To be drawn" }[c.shown], result: c.result, mismatch: c.mismatch || null, titleBlock: c.titleBlock || null, uploaded: c.uploaded || null }));
     },
   },
   "type-test-reports": {

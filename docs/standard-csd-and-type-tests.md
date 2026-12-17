@@ -14,3 +14,8 @@ conductor and bare conductor. Only a drawing that "Matches" is offered on an enq
 should confirm before a report is sent. Validity: 5 years from issue; and as CEA's Covid letter of 17-09-2021 says, a report that ran out from
 23-03-2020 counts up to 30-09-2022 with the letter enclosed (`type-test-validity.ts`). A QR line met only this way is "Partly" until it is enclosed.
 The QR check (`lib/marketing/qr-write.ts`) reads these reports with the Type Test ledger and compares the tests the requirement names.
+
+**Shown drawing (16/17-Dec-26).** `/api/enquiry/standard-csd?code=` reads the uploaded file and writes LASER POWER & INFRA LIMITED over the old name
+(`corrected.ts`, places in `title-block.json`); the source files are never changed. Names and dates left blank in a file stay blank. Where the file is
+of another item, the app draws the CSD from the ERP name (up to 5 cores); AB, concentric and many-core control cables wait for a drawing. The standard
+CSD is the Real CSD of every enquiry line of its item code, and each line shows one valid type test: CPRI / ERDA first, then the most tests.

@@ -7,13 +7,16 @@ import namesJson from "./test-names.json" with { type: "json" };
 import { standing, validity } from "./type-test-validity.ts";
 
 export const CSD_RESULTS = ["Matches", "Does not match", "Code not in item master", "File does not open"] as const;
-export type StandardCsd = { code: string; name: string; type: string; result: (typeof CSD_RESULTS)[number]; mismatch: string; titleBlock: string; uploaded: string; url: string };
-export const STANDARD_CSDS: StandardCsd[] = (csdJson as string[][]).map(([code, name, type, result, mismatch, titleBlock, uploaded, url]) => ({ code, name, type, result: result as StandardCsd["result"], mismatch, titleBlock, uploaded, url }));
+export type StandardCsd = { code: string; name: string; type: string; result: (typeof CSD_RESULTS)[number]; mismatch: string; titleBlock: string; uploaded: string; /** Samrat's file. */ source: string;
+  /** What the app shows (user, 16-Dec-26): the file with the company name corrected, the file as it is, the app's own drawing where the file is wrong or lost, or nothing. */ shown: "corrected" | "original" | "drawn" | "none"; url: string | null };
+export const STANDARD_CSDS: StandardCsd[] = (csdJson as string[][]).map(([code, name, type, result, mismatch, titleBlock, uploaded, source, shown]) => ({ code, name, type, result: result as StandardCsd["result"], mismatch, titleBlock, uploaded, source, shown: shown as StandardCsd["shown"],
+  url: shown === "none" ? null : `/api/enquiry/standard-csd?code=${code}` }));
 const byCode = new Map(STANDARD_CSDS.map((c) => [c.code, c]));
-/** The standard CSD of an item code, only when its drawing was checked to be of that item. */
-export const standardCsd = (code: string | null | undefined): StandardCsd | null => {
+export const anyStandardCsd = (code: string): StandardCsd | null => byCode.get(code.trim().toUpperCase()) ?? null;
+/** The standard CSD of an item code: its checked drawing, or the app's own where the file was of another item or lost. */
+export const standardCsd = (code: string | null | undefined): (StandardCsd & { url: string }) | null => {
   const c = byCode.get((code ?? "").trim().toUpperCase());
-  return c && c.result === "Matches" ? c : null;
+  return c?.url && c.result !== "Code not in item master" ? { ...c, url: c.url } : null;
 };
 
 export type TypeTestReport = { id: number; lab: string; certNo: string | null; issued: string | null; expire: string | null; code: string; name: string; type: string;
@@ -35,7 +38,7 @@ export function bestTypeTest(code: string | null | undefined, today: string): (T
     .sort((a, b) => Number(firstChoiceLab(b.lab)) - Number(firstChoiceLab(a.lab)) || b.tests.length - a.tests.length || (b.issued ?? "").localeCompare(a.issued ?? ""))[0] ?? null;
 }
 /** ERP codes with a standard CSD that is of its item, and with a valid type test, for the enquiry list's SQL. */
-export const standardCsdCodes = () => STANDARD_CSDS.filter((c) => c.result === "Matches").map((c) => c.code);
+export const standardCsdCodes = () => STANDARD_CSDS.filter((c) => standardCsd(c.code)).map((c) => c.code);
 export const typeTestedCodes = (today: string) => [...new Set(TYPE_TEST_REPORTS.map((t) => t.code.toUpperCase()))].filter((c) => bestTypeTest(c, today));
 /** Today in India, yyyy-mm-dd. */
 export const istToday = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);

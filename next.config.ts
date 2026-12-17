@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
     "/*/cards/pdf": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/*/cards/zip": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/enquiry/csd": ["./node_modules/@sparticuz/chromium/bin/**"],
+    "/api/enquiry/standard-csd": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/enquiry/item-doc": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/enquiry/gtp-view": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/enquiry/gtp-mail": ["./node_modules/@sparticuz/chromium/bin/**", "./templates/gtp/**"],
