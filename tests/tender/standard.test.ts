@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { bestTypeTest, CSD_RESULTS, firstChoiceLab, STANDARD_CSDS, standardCsd, testsNamedIn, TYPE_TEST_REPORTS } from "../../lib/tender/standard/index.ts";
 import { standing, validity } from "../../lib/tender/standard/type-test-validity.ts";
 import { STANDARD_TABLES } from "../../lib/tables/defs-standard.ts";
+
+vi.mock("../../lib/db.ts", () => ({ db: { typeTestDetail: { findMany: async () => [] } } })); // what the AI read: type-test-read.test.ts
 
 describe("standard CSDs", () => {
   it("has one drawing per item code, and says what is wrong where it does not match", () => {

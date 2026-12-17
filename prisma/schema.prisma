@@ -4130,3 +4130,20 @@ model FdAudit {
   @@index([createdAt])
   @@map("fd_audit")
 }
+
+/// What the AI read in a type test report (lib/tender/standard/type-test-read.ts): date(s) of test and special construction, with the
+/// report's own words and page. file: the report's web link, or its path under the office server's "Updated TTR" folder.
+model TypeTestDetail {
+  file                String    @id
+  testFrom            DateTime? @map("test_from") @db.Date
+  testTo              DateTime? @map("test_to") @db.Date // CHECK: from <= to, both or neither
+  testDateWords       String?   @map("test_date_words")
+  testDatePage        Int?      @map("test_date_page")
+  specialConstruction String?   @map("special_construction") // null: read, none named
+  specialWords        String?   @map("special_words")
+  specialPage         Int?      @map("special_page")
+  model               String
+  readAt              DateTime  @default(now()) @map("read_at") @db.Timestamptz(3)
+
+  @@map("type_test_detail")
+}

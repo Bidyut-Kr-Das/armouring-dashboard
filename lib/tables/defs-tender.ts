@@ -10,7 +10,7 @@ import { personName } from "./person-name.ts";
 import { anyDay } from "../marketing/sheet-day.ts";
 import { istToday, standardCsdCodes, typeTestedCodes } from "../tender/standard/index.ts";
 import { LEDGER_TILL, validity } from "../tender/standard/type-test-validity.ts";
-import { STANDING_TONES, standingCells } from "./defs-standard.ts";
+import { STANDING_TONES, standingCells, DETAIL_COLUMNS, detailCells } from "./defs-standard.ts";
 import { ON_OFFICE_SERVER } from "../tender/attachment.ts";
 import { requiredSql } from "../tender/item-docs-rules.ts";
 import { DEFAULT_RULES, DEFAULT_SOURCE } from "../tender/price-move.ts";
@@ -872,15 +872,16 @@ export const TENDER_TABLES = {
     title: "Type test",
     columns: [
       ...TYPE_TEST_COLS.slice(0, 8).map((h) => text(keyOf(h), h)),
-      text("standing", "Validity today", { tones: STANDING_TONES, note: "covidNote" }), { key: "covidNote", label: "With Covid letter", kind: "text", hidden: true }, text("letter", "Covid letter", { link: true }),
+      text("standing", "Validity today", { tones: STANDING_TONES, note: "covidNote" }), { key: "covidNote", label: "With Covid letter", kind: "text", hidden: true }, text("letter", "Covid letter", { link: true }), ...DETAIL_COLUMNS,
       ...TYPE_TEST_COLS.slice(8).map((h) => text(keyOf(h), h)),
     ],
     defaultSort: null,
     rows: async () => {
       const [{ todayIst }, client] = await Promise.all([import("../tender/logistics-data.ts"), kgpDb()]);
       const list = await client.$queryRaw<{ data: Record<string, string> }[]>`SELECT data FROM sheet_snapshot WHERE sheet_key = 'TYPE_TEST_LEDGER' AND tab_name = 'TTR JIST' ORDER BY row_no`;
-      const today = todayIst();
-      return list.map(({ data }) => ({ ...Object.fromEntries(TYPE_TEST_COLS.map((h) => [keyOf(h), data[h] || null])), ...standingCells(validity(anyDay(data["Issued"]), anyDay(data["Expire"])), today) }));
+      const today = todayIst(), read = new Map((await client.typeTestDetail.findMany()).map((d) => [d.file, d]));
+      return list.map(({ data }) => ({ ...Object.fromEntries(TYPE_TEST_COLS.map((h) => [keyOf(h), data[h] || null])), ...standingCells(validity(anyDay(data["Issued"]), anyDay(data["Expire"])), today),
+        ...detailCells(read.get(data["Certificate file"]), anyDay(data["Issued"])) }));
     },
   }),
   "tq-approved-gtp": snap("tq-approved-gtp", "Pre-approved GTP", "PRE_APPROVED_GTP", "Pree approved GTP", ["ITEM CODE", "Item Name", "Utility", "STATE", "Country",

@@ -18,6 +18,7 @@
     "cards:polypark": "node scripts/polypark-cards.ts",
     "import:drum-purchase": "node scripts/drum-purchase-import.ts",
     "import:dist": "node scripts/dist-import.ts",
+    "read:type-tests": "node scripts/type-test-read.ts",
     "import:contacts": "node scripts/master-contact-import.ts",
     "sync:drum-stock": "node scripts/drum-stock-sync.ts",
     "flow:sync": "node scripts/flow-sync.ts",
