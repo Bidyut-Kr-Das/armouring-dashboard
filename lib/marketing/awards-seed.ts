@@ -1,5 +1,7 @@
 // Award watch (user, 17-Dec-26): its word lists, the first awards (checked by hand against their sources) and the search prompts. Pure.
 export const AWARDS_KEY = "market_awards";
+/** The tenders we quoted for and who won them (lib/marketing/tender-winners.ts). */
+export const TENDERS_KEY = "market_tender_winners";
 /** An enquiry this many days older than the award still counts as the same project's (asked at the bid stage). */
 export const AWARD_LOOK_BACK = 180;
 export const SEGMENTS = ["Distribution EPC", "Transmission EPC", "Solar and wind", "Railway and metro", "Industry and data centre", "Real estate", "Competitors' customers", "Hospitals and institutions", "Consultants", "Direct cable tenders", "Dealer and small buyer"] as const;

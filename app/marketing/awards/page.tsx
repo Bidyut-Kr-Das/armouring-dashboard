@@ -1,3 +1,4 @@
+import { winnersStatus } from "@/lib/marketing/tender-winners";
 import { connection } from "next/server";
 import { FlowPage, InnerTabs } from "@/components/flow/page";
 import { db } from "@/lib/db";
@@ -24,8 +25,9 @@ export default async function AwardsPage({ searchParams }: { searchParams: Searc
   const tabs = page.panels.map((p) => ({ id: p.table, label: TABLES[p.table as TableName].title }));
   const panel = page.panels.find((p) => p.table === one(sp.tab)) ?? page.panels[0];
   const makers = panel.table.startsWith("mkt-maker") || panel.table === "mkt-competitors";
-  const last = makers ? { text: await suppliesStatus(prismaDb(db)).catch(() => ""), failed: false } : await lastSearch(prismaDb(db)).catch(() => null);
-  const note = makers ? "From the makers' own public websites: supply lists, client pages and performance certificates. The contact is the buyer's as its certificate prints it, without a person's name. New lead: never sent us an enquiry; older supply: it last bought over three years ago." : panel.table === "mkt-awards" ? NOTE : "Every award but those marked Not relevant. Cover = share of awards whose enquiry reached us.";
+  const tenders = panel.table === "mkt-tender-winners";
+  const last = tenders ? await winnersStatus(prismaDb(db)).catch(() => null) : makers ? { text: await suppliesStatus(prismaDb(db)).catch(() => ""), failed: false } : await lastSearch(prismaDb(db)).catch(() => null);
+  const note = tenders ? "Enquiries of type Tender from contractors, last 18 months. The same items and quantities, or the same tender number, are one tender. Winner found: from the award list or the web, open the source to check. Likely winner: it later sent a purchase enquiry for the same utility." : makers ? "From the makers' own public websites: supply lists, client pages and performance certificates. The contact is the buyer's as its certificate prints it, without a person's name. New lead: never sent us an enquiry; older supply: it last bought over three years ago." : panel.table === "mkt-awards" ? NOTE : "Every award but those marked Not relevant. Cover = share of awards whose enquiry reached us.";
   return (
     <FlowFrame>
       <FlowPage title={page.label} subtitle={page.summary}>

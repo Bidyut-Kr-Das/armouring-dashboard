@@ -19,6 +19,10 @@
     {
       "path": "/api/jobs/allocate-enquiries",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/jobs/tender-winners",
+      "schedule": "40 * * * *"
     }
   ]
 }

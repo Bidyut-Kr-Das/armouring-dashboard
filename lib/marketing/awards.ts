@@ -9,6 +9,7 @@ import { daysBetween } from "./rules.ts";
 const JOB = "market-awards";
 const parse = (v: unknown): Award[] => { const x = typeof v === "string" ? JSON.parse(v) : null; return Array.isArray(x) ? x : AWARD_SEED; };
 const readAll = async (db: Db, lock = ""): Promise<Award[]> => parse((await db.query(`SELECT value FROM app_setting WHERE key = $1 ${lock}`, [AWARDS_KEY])).rows[0]?.value);
+export const listAwards = (db: Db): Promise<Award[]> => readAll(db);
 export const readAward = async (db: Db, id: string): Promise<Values | null> => (await readAll(db)).find((a) => a.id === id) ?? null;
 
 /** Changes the list under a lock, with its audit row in the same transaction. */
@@ -24,7 +25,7 @@ async function change<T>(db: Db, actor: string, action: string, fn: (list: Award
   });
 }
 const nextId = (list: Award[]) => Math.max(0, ...list.map((a) => Number(a.id) || 0)) + 1;
-const webLink = (v: unknown) => { try { const u = new URL(String(v)); return /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } };
+export const webLink = (v: unknown) => { try { const u = new URL(String(v)); return /^https?:$/.test(u.protocol) ? u.href : null; } catch { return null; } };
 
 export async function saveAward(db: Db, reg: Register, id: string | null, values: Values, actor: string): Promise<string> {
   const typed: Values = {};

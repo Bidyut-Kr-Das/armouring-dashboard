@@ -1,6 +1,6 @@
 import { Prisma } from "../generated/prisma/client.ts";
 import { DEFAULT_RULES, MARKETING_RULES_KEY, type RuleKey } from "../marketing/rules.ts";
-import { AWARD_LOOK_BACK, AWARD_SEED, AWARDS_KEY } from "../marketing/awards-seed.ts";
+import { AWARD_LOOK_BACK, AWARD_SEED, AWARDS_KEY, TENDERS_KEY } from "../marketing/awards-seed.ts";
 import { SUPPLIES_KEY } from "../marketing/makers.ts";
 import { UTIL_KEY } from "./utility.ts";
 import { PRE_BID_STAGES } from "../marketing/stages.ts";
@@ -210,6 +210,31 @@ export const MARKETING_TABLES = {
       { label: "Missed", sql: Prisma.sql`count(*) FILTER (WHERE "position" = 'Missed')`, filter: { key: "position", values: ["Missed"] } },
       { label: "Came, not quoted", sql: Prisma.sql`count(*) FILTER (WHERE "position" = 'Came, not quoted')`, filter: { key: "position", values: ["Came, not quoted"] } },
       { label: "To check", sql: Prisma.sql`count(*) FILTER (WHERE "check" = 'To check')`, filter: { key: "check", values: ["To check"] } },
+    ],
+  }),
+  // The tenders contractors asked us rates for, and who won each (lib/marketing/tender-winners.ts; user, 17-Dec-26)
+  "mkt-tender-winners": def({
+    name: "mkt-tender-winners",
+    title: "Who won our tenders",
+    quick: ["year", "result", "step", "utility", "person"],
+    statsBeside: true,
+    source: () => Prisma.sql`(SELECT *, CASE WHEN "partyCount" > 1 THEN 'Several' ELSE 'One' END AS "asked" FROM jsonb_to_recordset(coalesce((SELECT value::jsonb FROM app_setting WHERE key = ${TENDERS_KEY}), '[]'::jsonb))
+      AS x("id" text, "utility" text, "tenderNo" text, "subject" text, "parties" text, "partyCount" int, "quoted" text, "notQuoted" text, "dockets" text, "items" int, "firstDate" text, "lastDate" text, "year" text,
+           "result" text, "winner" text, "how" text, "valueCr" float8, "awardDate" text, "step" text, "person" text, "mail" text, "link" text)) t`,
+    columns: [hiddenId, text("utility", "Utility / client", { wrap: true }), text("subject", "Tender", { wrap: true, width: 260 }), text("tenderNo", "Tender no.", { copy: true }),
+      text("result", "Result", { tones: { "Order with us": "good", "Winner found": "accent", "Likely winner": "warning", "Not known yet": "neutral" } }), text("winner", "Won by", { copy: true, wrap: true }), text("step", "Next step", { wrap: true }), text("how", "How we know", { wrap: true, width: 260 }),
+      text("parties", "Contractors who asked us", { wrap: true, width: 260 }), num("partyCount", "Contractors", "int"), text("asked", "One or several contractors", { hidden: true }), text("quoted", "Quoted to", { wrap: true }), text("notQuoted", "Not quoted to", { wrap: true }), text("dockets", "Enquiries", { wrap: true }), num("items", "Items", "int"),
+      num("valueCr", "Award (Rs crore)"), dayCol("awardDate", "Award date"), dayCol("firstDate", "First enquiry"), dayCol("lastDate", "Last enquiry"), text("year", "Year"), text("person", "Person"), text("mail", "Winner's mail with us"), text("link", "Source", { link: true })],
+    defaultOrder: Prisma.sql`"lastDate" DESC`,
+    defaultSort: { key: "lastDate", dir: "desc" },
+    tiebreak: Prisma.sql`"id" ASC`,
+    stats: [
+      { label: "Tenders", sql: Prisma.sql`count(*)`, filter: { key: "result", values: [] } },
+      { label: "Asked by several", sql: Prisma.sql`count(*) FILTER (WHERE "partyCount" > 1)`, filter: { key: "asked", values: ["Several"] } },
+      { label: "Order with us", sql: Prisma.sql`count(*) FILTER (WHERE "result" = 'Order with us')`, filter: { key: "result", values: ["Order with us"] } },
+      { label: "Winner found", sql: Prisma.sql`count(*) FILTER (WHERE "result" = 'Winner found')`, filter: { key: "result", values: ["Winner found"] } },
+      { label: "Likely winner", sql: Prisma.sql`count(*) FILTER (WHERE "result" = 'Likely winner')`, filter: { key: "result", values: ["Likely winner"] } },
+      { label: "Not known yet", sql: Prisma.sql`count(*) FILTER (WHERE "result" = 'Not known yet')`, filter: { key: "result", values: ["Not known yet"] } },
     ],
   }),
   "mkt-awards-month": awardReview("mkt-awards-month", "Monthly review", "month", "Month", true),

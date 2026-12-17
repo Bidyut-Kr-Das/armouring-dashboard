@@ -315,3 +315,7 @@ described at the top of `lib/marketing/supplies.ts`. Walk the site (robots.txt, 
 pages as pictures) with Claude Haiku into buyer, product, km, year, project, order no. and the buyer's office contact. Kept in `app_setting`: `maker_supplies` (rows) and
 `maker_supplies_state` (queue, what was read). Tabs "By competitor" (one row per maker), "Competitors' buyers" (one row per buyer, matched with enquiries) and "Their supplies". To add a maker: one line in `makers.ts`.
 No person's name is stored, and nothing is sent to a buyer from here.
+
+### 15.2 Who won our tenders (user, 17-Dec-26)
+
+`lib/marketing/tender-winners.ts`, tab "Who won our tenders" (`mkt-tender-winners`), job `/api/jobs/tender-winners` every hour. Contractors' enquiries of type Tender of the last 540 days are put together when most items have the same quantity (ERP quotation lines, else the enquiry's lines) or the tender number is the same. Winner: a contract with us, the award list, the web search (4 tenders a run, 24 a day, from 30 days after the last enquiry, at most 3 tries); else a party that later sent a Purchase enquiry for the same utility is "Likely". JSON in `app_setting`: `market_tender_winners` (the list), `market_tender_winner_searches`.

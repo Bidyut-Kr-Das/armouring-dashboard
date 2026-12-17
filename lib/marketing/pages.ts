@@ -29,7 +29,7 @@ export const MARKETING_PAGES: MarketingPage[] = [
   { slug: "awards", label: "Market intelligence", icon: "trophy", needs: "app_setting", migration: "laser_tender_price_draft_costing_input",
     summary: "Projects won, plants announced and cable bought elsewhere, matched with our enquiries: which never came to us, which came and were not quoted.",
     panels: [
-      { table: "mkt-awards", edit: "award" },
+      { table: "mkt-awards", edit: "award" }, { table: "mkt-tender-winners" },
       { table: "mkt-awards-month" }, { table: "mkt-awards-segment" }, { table: "mkt-awards-utility" }, { table: "mkt-awards-contractor" },
       { table: "mkt-competitors" }, { table: "mkt-maker-buyers" }, { table: "mkt-maker-supplies" },
     ] },
