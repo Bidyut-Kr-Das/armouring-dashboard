@@ -97,7 +97,7 @@ export function tenderRow(g: TenderEnquiry[], awards: Award[], searches: Record<
 }
 export type TenderRow = ReturnType<typeof tenderRow>;
 
-/** The contractors' tender enquiries of the last LOOK_BACK days: not GeM (a portal), not a utility asking for itself. Items from the ERP quotation, else the enquiry's lines. */
+/** The contractors' tender enquiries of the last LOOK_BACK days: not GeM (a portal), not a utility asking for itself, not our own company. Items from the ERP quotation, else the enquiry's lines. */
 export async function readTenderEnquiries(db: Db, today: string): Promise<TenderEnquiry[]> {
   const { rows } = await db.query(`
     WITH e AS MATERIALIZED (SELECT btrim(e.docket_no) AS docket, btrim(e.party_name) AS party, ${UTIL_KEY("e.party_name")} AS pk, nullif(btrim(e.utility), '') AS utility, ${UTIL_KEY("e.utility")} AS uk, lower(btrim(coalesce(e.enquiry_category, ''))) AS type,
@@ -105,7 +105,7 @@ export async function readTenderEnquiries(db: Db, today: string): Promise<Tender
              nullif(btrim(t."contractNo"), '') AS contract, nullif(btrim(e.account_holder), '') AS holder, nullif(btrim(t."allocatedTo"), '') AS person, nullif(btrim(coalesce(t."emailId", e.enquiry_from_email)), '') AS mail
         FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
        WHERE e.deleted_at IS NULL AND nullif(btrim(e.smartsheet_docket_no), '') IS NULL AND nullif(btrim(e.party_name), '') IS NOT NULL AND e.enquiry_date >= $1::date - $2::int),
-    x AS MATERIALIZED (SELECT * FROM e WHERE type = 'tender' AND pk <> uk AND pk <> '' AND party !~* '(gem\\)|e-marketplace)'),
+    x AS MATERIALIZED (SELECT * FROM e WHERE type = 'tender' AND pk <> uk AND pk <> '' AND party !~* '(gem\\)|e-marketplace|^laser power)'),
     ql AS (SELECT q, array_agg(DISTINCT l) AS lines FROM (SELECT upper(btrim(data->>'QUOTATION_NO')) AS q, upper(btrim(data->>'ITEM_CODE')) || '#' || trim_scale((data->>'QUOTATION_QTY')::numeric) AS l FROM sheet_snapshot
             WHERE sheet_key = 'TENDER_DUMP' AND tab_name = 'QTN DUMP' AND upper(btrim(data->>'QUOTATION_NO')) IN (SELECT q FROM x) AND data->>'QUOTATION_QTY' ~ '^[0-9]+(\\.[0-9]+)?$' AND nullif(btrim(data->>'ITEM_CODE'), '') IS NOT NULL) y GROUP BY 1),
     il AS (SELECT btrim(i.docket_no) AS docket, array_agg(DISTINCT coalesce(nullif(upper(btrim(split_part(i.propose_erp_item, '@', 2))), ''), ${UTIL_KEY("i.party_item_name")}) || '#' || trim_scale(i.qty)) AS lines
