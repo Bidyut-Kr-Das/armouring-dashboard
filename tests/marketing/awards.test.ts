@@ -24,7 +24,9 @@ describe("award watch", () => {
     await enq(db, "ENQ-21101", "2026-08-22", "POLITE POWERTECH", "PGVCL");
     await enq(db, "ENQ-18370", "2026-01-10", "ADVAIT ENERGY", "DGVCL"); // too old for the November award
     await enq(db, "ENQ-22324", "2026-12-02", "VIVIANA POWER TECH", "DHBVN", "LQ2");
+    await enq(db, "ENQ-22090", "2026-11-30", "CABCON INDIA LTD", "WBSEDCL");
     const a = await byName(db);
+    expect(a.Cabcon).toMatchObject({ position: "Possible match", came: 0, dockets: "ENQ-22090" });
     expect(a.Swastika).toMatchObject({ position: "Came, not quoted", came: 1, notQuoted: "ENQ-21691", owner: "ANIRUDDHA" });
     expect(a.Polite).toMatchObject({ position: "Came, not quoted", came: 2, quoted: 1, notQuoted: "ENQ-21101" });
     expect(a.Viviana).toMatchObject({ position: "Quoted" });
@@ -65,7 +67,7 @@ describe("award watch", () => {
     const db = await freshDb();
     const answer = (link: string) => ({ stop_reason: "end_turn", content: [{ type: "web_search_tool_result", content: [{ type: "web_search_result", url: "https://example.com/nova" }] }, { type: "text", text: reply({ link }) }] });
     const client = (link: string) => ({ messages: { create: vi.fn(async () => answer(link)) } }) as never;
-    expect((await searchSegment(client("https://made-up.com/x"), SEGMENTS[0], DAY, [])).awards).toEqual([]);
+    expect((await searchSegment(client("https://made-up.com/x"), SEGMENTS[0], DAY)).awards).toEqual([]);
     expect(await awardStep(db, client("https://example.com/nova"), DAY)).toMatchObject({ ran: true, added: 1, known: 6, errors: [] });
     expect(await awardStep(db, client("https://example.com/nova"), DAY)).toEqual({ ran: false });
     expect((await lastSearch(db))?.text).toMatch(/1 new, 6 already here/);

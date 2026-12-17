@@ -8,11 +8,11 @@ export const AWARD_CHECKS = ["To check", "Confirmed", "Not relevant"] as const;
 export const FOLLOW_UPS = ["To contact", "Contacted", "Enquiry received", "Not for us"] as const;
 
 export type Award = {
-  id: string; contractor: string; segment: string; utility: string | null; project: string | null; value_cr: number | null; award_date: string; link: string | null;
+  id: string; contractor: string; segment: string; utility: string | null; project: string | null; state: string | null; scope: string | null; tender_no: string | null; value_cr: number | null; award_date: string; link: string | null;
   party_words: string | null; utility_words: string | null; check: string; follow_up: string | null; owner: string | null; cable_from: string | null; remark: string | null; found_by: string | null;
 };
 const a = (id: number, contractor: string, utility: string, value_cr: number, award_date: string, project: string, party_words: string, utility_words: string, link: string, o: Partial<Award> = {}): Award => ({
-  id: String(id), contractor, segment: "Distribution EPC", utility, project, value_cr, award_date, link, party_words, utility_words, check: "Confirmed", follow_up: "To contact", owner: null, cable_from: null, remark: null, found_by: "Claude", ...o });
+  id: String(id), contractor, segment: "Distribution EPC", utility, project, value_cr, award_date, link, party_words, utility_words, state: null, scope: null, tender_no: null, check: "Confirmed", follow_up: "To contact", owner: null, cable_from: null, remark: null, found_by: "Claude", ...o });
 
 export const AWARD_SEED: Award[] = [
   a(1, "Rajesh Power Services", "DGVCL", 1628.74, "2026-11-05", "11/22 kV HT and LT overhead lines to underground cable, SI Scheme, 24 months", "rajesh power", "dgvcl, dakshin gujarat", "https://powerpeakdigest.com/rajesh-power-rs-1628-74-crore-order-gujarat/",
@@ -27,7 +27,10 @@ export const AWARD_SEED: Award[] = [
     { cable_from: "Diamond Power: Rs 116.49 crore, 655 km of 11 kV XLPE (Sep 2026)", remark: "Value and date are of its cable order, not of the project" }),
 ];
 
-const PRODUCTS = "LT and HT power cable (PVC, XLPE, up to 33 kV and above), aerial bunched cable, covered conductor, bare conductor (ACSR, AAAC, AL-59, HTLS)";
+const PRODUCTS = "LT and HT power cable (PVC, XLPE, up to 33 kV and above), aerial bunched cable, covered conductor, bare conductor (ACSR, AAAC, AL-59, HTLS), control and railway signalling / quad cable";
+/** Its product filter and first states (MARKET_INTELLIGENCE_MANAGER, sections 3 and 5; user, 17-Dec-26). */
+const KEEP = "power cable, XLPE or armoured cable, underground cabling, ACSR / AAAC / AL-59 / HTLS / covered conductor, AB cable, control or signalling cable, line construction, RDSS, feeder bifurcation, loss reduction, substation or electrification works";
+const FIRST = "Odisha, West Bengal, Gujarat, Kerala, Andhra Pradesh, POWERGRID and the railways";
 /** What to look for in each segment: the first public sign that cable will be bought. */
 export const SIGNALS: Record<Segment, { look: string; where: string }> = {
   "Distribution EPC": { look: "contracts (letters of award, work orders) won for power distribution: RDSS, underground cabling, feeder separation, covered conductor, system strengthening", where: "BSE and NSE order filings, state discom tender results (GeM, nProcure, state e-tender portals), power sector news" },
@@ -41,13 +44,13 @@ export const SIGNALS: Record<Segment, { look: string; where: string }> = {
 };
 
 /** The search prompt of one segment; its answer is a JSON list (readReply). */
-export function searchPrompt(segment: Segment, today: string, days: number, clients: string[] = []): string {
+export function searchPrompt(segment: Segment, today: string, days: number): string {
   const s = SIGNALS[segment], buyers = segment === "Competitors' customers";
   return `You are the market desk of an Indian maker of ${PRODUCTS}. Today is ${today}.
 
-Find ${s.look}, announced in India in the last ${days} days. Look in: ${s.where}.
+Find ${s.look}, announced in India in the last ${days} days. Look in: ${s.where}; also CPPP and state e-procurement award results, utility and PSU award notices, power sector news (T&D India, Power Line, ET EnergyWorld) and the winners' own websites. Search ${FIRST} first, then the rest of India.
 
-Keep only projects that will need these products. Leave out orders for meters, software, transformers alone, civil works alone${buyers ? "" : ", and orders won by cable makers for supplying cable"}.${clients.length ? `\nClients whose tenders we follow (look at these first, then others): ${clients.join(", ")}.` : ""}
+Keep a project only if its title, category or scope mentions ${KEEP}${segment === "Industry and data centre" || segment === "Real estate" || segment === "Solar and wind" ? ", or it is a new plant, park or building that will be cabled" : ""}. Leave out work that is only civil, meters, transformers, software or operation and maintenance${buyers ? "" : ", and orders won by cable makers for supplying cable"}.
 
 Rules:
 - Every entry needs a source you opened, with its full web address. No source, no entry.
@@ -55,5 +58,5 @@ Rules:
 - One entry per award. Value in Rs crore.
 
 Answer with only a JSON list, nothing before or after it:
-[{"contractor": "${buyers ? "the buyer of the cable, never the cable maker" : "company that won, or the owner of the new plant"}", "utility": "client or utility, its short name if it has one", "project": "scope and place in one line", "value_cr": 123.45, "award_date": "YYYY-MM-DD", "link": "https://...", "cable_from": "${buyers ? "the cable maker that got the order, with value and km" : "cable maker already chosen, if the source says so, else null"}"}]`;
+[{"contractor": "${buyers ? "the buyer of the cable, never the cable maker" : "company that won, or the owner of the new plant"}", "utility": "client or utility, its short name if it has one", "project": "name and place in one line", "state": "state", "scope": "cable / conductor scope in words, with the quantity if the source states it, else null", "tender_no": "tender or LOA number or null", "value_cr": 123.45, "award_date": "YYYY-MM-DD", "link": "https://...", "cable_from": "${buyers ? "the cable maker that got the order, with value and km" : "cable maker already chosen, if the source says so, else null"}"}]`;
 }

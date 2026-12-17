@@ -34,7 +34,7 @@ describe("rules and days left (§5.1, §6)", () => {
     expect(dueBand(8, { ...DEFAULT_RULES, days_left_red: 10 })).toBe("Red");
   });
   it("keeps the guide's seed values for anything missing or malformed", () => {
-    expect(DEFAULT_RULES).toEqual({ days_left_red: 7, days_left_amber: 15, price_unopened_days: 90, bg_refund_days: 180, reg_renewal_days: 30, cost_variance_pct: 10, certificate_reminder_days: 7, qr_trial_size: 10, award_missed_days: 90 });
+    expect(DEFAULT_RULES).toEqual({ days_left_red: 7, days_left_amber: 15, price_unopened_days: 90, bg_refund_days: 180, reg_renewal_days: 30, cost_variance_pct: 10, certificate_reminder_days: 7, qr_trial_size: 10, award_missed_days: 180 });
     expect(rulesFrom({ days_left_red: 5, days_left_amber: "x", bg_refund_days: -1 })).toMatchObject({ days_left_red: 5, days_left_amber: 15, bg_refund_days: 180 });
   });
 });

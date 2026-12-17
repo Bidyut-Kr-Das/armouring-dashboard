@@ -12,7 +12,7 @@ import { MarketingTable, Notice, one, type Search } from "../_parts";
 export const metadata = { title: "Market intelligence" };
 export const instant = false;
 
-const NOTE = "An enquiry counts for an award when its party name has the contractor's words and its utility or mail subject the utility's, from 180 days before the award on. A row opens the award.";
+const NOTE = "An enquiry counts for an award when its party name has the contractor's words and its utility or mail subject the utility's, from 180 days before the award on. Possible match: the party enquired after the award, but not for this client. A row opens the award.";
 
 /** Market intelligence (user, 17-Dec-26): awards against our enquiries and the reviews. Output only: the search runs in the
  *  backend (app/api/jobs/market-awards), nothing is searched or pasted here (user, 17-Dec-26). */

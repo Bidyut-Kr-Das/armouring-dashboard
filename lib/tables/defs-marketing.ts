@@ -79,27 +79,28 @@ const own = (col: string) => Prisma.raw(`lower(${col})`);
 /** Any of the comma-separated words is in the text. */
 const anyWord = (words: Prisma.Sql, hay: Prisma.Sql) => Prisma.sql`EXISTS (SELECT 1 FROM unnest(string_to_array(lower(${words}), ',')) w WHERE btrim(w) <> '' AND position(btrim(w) IN ${hay}) > 0)`;
 /** Every award with its enquiries: the party name has one of its words, the utility or subject one of the utility's, and the
- *  enquiry is at most AWARD_LOOK_BACK days older than the award (contractors ask for prices at the bid stage too). */
+ *  enquiry is at most AWARD_LOOK_BACK days older than the award (contractors ask for prices at the bid stage too). Possible match: the party enquired after the award, but for another
+ *  client or without naming one: a person says which. */
 const awardRows = (scope: TableScope) => Prisma.sql`(
   WITH a AS MATERIALIZED (SELECT x.*, nullif(x.award_date, '')::date AS day FROM jsonb_to_recordset(coalesce((SELECT value::jsonb FROM app_setting WHERE key = ${AWARDS_KEY}), ${JSON.stringify(AWARD_SEED)}::jsonb))
-         AS x(id text, contractor text, segment text, utility text, project text, value_cr numeric, award_date text, link text, party_words text, utility_words text, "check" text, follow_up text, owner text, cable_from text, remark text, found_by text)),
+         AS x(id text, contractor text, segment text, utility text, project text, state text, scope text, tender_no text, value_cr numeric, award_date text, link text, party_words text, utility_words text, "check" text, follow_up text, owner text, cable_from text, remark text, found_by text)),
        q AS MATERIALIZED (SELECT btrim(e.docket_no) AS docket, e.enquiry_date::date AS day, ${own("e.party_name")} AS party, ${own("concat_ws(' ', e.utility, e.email_subject, t.\"emailSubjectLine\")")} AS about,
               nullif(btrim(e.account_holder), '') AS holder, nullif(btrim(e.quotation_no), '') IS NOT NULL AS quoted, nullif(btrim(t."contractNo"), '') IS NOT NULL AS won
          FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
          -- an app docket of the parallel run that also has its Smartsheet docket is the same enquiry
          WHERE e.deleted_at IS NULL AND nullif(btrim(e.smartsheet_docket_no), '') IS NULL),
-       p AS MATERIALIZED (SELECT a.id, q.*, (q.day >= a.day - ${AWARD_LOOK_BACK}::int AND (btrim(coalesce(a.utility_words, '')) = '' OR ${anyWord(Prisma.sql`a.utility_words`, Prisma.sql`q.about`)})) AS same
+       p AS MATERIALIZED (SELECT a.id, q.*, (q.day >= a.day - ${AWARD_LOOK_BACK}::int AND (btrim(coalesce(a.utility_words, '')) = '' OR ${anyWord(Prisma.sql`a.utility_words`, Prisma.sql`q.about`)})) AS same, q.day >= a.day AS after
          FROM a JOIN q ON ${anyWord(Prisma.sql`coalesce(nullif(btrim(a.party_words), ''), a.contractor)`, Prisma.sql`q.party`)}),
-       m AS (SELECT id, count(*)::int AS "all", max(day) AS last_day, (array_agg(holder ORDER BY coalesce(same, false) DESC, day DESC NULLS LAST) FILTER (WHERE holder IS NOT NULL))[1] AS holder,
+       m AS (SELECT id, count(*)::int AS "all", max(day) AS last_day, string_agg(docket, ', ' ORDER BY day DESC, docket DESC) FILTER (WHERE after) AS maybe, (array_agg(holder ORDER BY coalesce(same, false) DESC, day DESC NULLS LAST) FILTER (WHERE holder IS NOT NULL))[1] AS holder,
               (count(*) FILTER (WHERE same))::int AS came, (count(*) FILTER (WHERE same AND quoted))::int AS quoted, coalesce(bool_or(won) FILTER (WHERE same), false) AS won,
               string_agg(docket, ', ' ORDER BY day DESC, docket DESC) FILTER (WHERE same) AS dockets, string_agg(docket, ', ' ORDER BY day DESC, docket DESC) FILTER (WHERE same AND NOT quoted) AS open FROM p GROUP BY 1)
-  SELECT a.id AS "id", a.contractor AS "contractor", a.segment AS "segment", a.utility AS "utility", a.project AS "project", a.value_cr::float8 AS "valueCr", to_char(a.day, 'YYYY-MM-DD') AS "awardDate", to_char(a.day, 'YYYY-MM') AS "month",
-         CASE WHEN m.won THEN 'Order won' WHEN coalesce(m.came, 0) = 0 THEN CASE WHEN ${today(scope)} - a.day > ${rule("award_missed_days")} THEN 'Missed' ELSE 'No enquiry yet' END
+  SELECT a.id AS "id", a.contractor AS "contractor", a.segment AS "segment", a.utility AS "utility", a.project AS "project", a.state AS "state", a.scope AS "scope", a.tender_no AS "tenderNo", a.value_cr::float8 AS "valueCr", to_char(a.day, 'YYYY-MM-DD') AS "awardDate", to_char(a.day, 'YYYY-MM') AS "month",
+         CASE WHEN m.won THEN 'Order won' WHEN coalesce(m.came, 0) = 0 AND m.maybe IS NOT NULL THEN 'Possible match' WHEN coalesce(m.came, 0) = 0 THEN CASE WHEN ${today(scope)} - a.day > ${rule("award_missed_days")} THEN 'Missed' ELSE 'No enquiry yet' END
               WHEN m.quoted < m.came THEN 'Came, not quoted' ELSE 'Quoted' END AS "position",
-         coalesce(m.came, 0) AS "came", coalesce(m.quoted, 0) AS "quoted", m.dockets AS "dockets", m.open AS "notQuoted", coalesce(m."all", 0) AS "partyEnquiries", to_char(m.last_day, 'YYYY-MM-DD') AS "lastEnquiry",
+         coalesce(m.came, 0) AS "came", coalesce(m.quoted, 0) AS "quoted", coalesce(m.dockets, m.maybe) AS "dockets", m.open AS "notQuoted", coalesce(m."all", 0) AS "partyEnquiries", to_char(m.last_day, 'YYYY-MM-DD') AS "lastEnquiry",
          coalesce(nullif(btrim(a.owner), ''), m.holder) AS "owner", a.follow_up AS "followUp", a.cable_from AS "cableFrom", a.remark AS "remark", a."check" AS "check", a.found_by AS "foundBy", a.link AS "link"
   FROM a LEFT JOIN m ON m.id = a.id)`;
-const POSITION_TONES = { "Order won": "good", Quoted: "good", "Came, not quoted": "warning", "No enquiry yet": "accent", Missed: "critical" } as const;
+const POSITION_TONES = { "Order won": "good", Quoted: "good", "Came, not quoted": "warning", "Possible match": "neutral", "No enquiry yet": "accent", Missed: "critical" } as const;
 /** The review: the awards (but those marked Not relevant) by month, segment, utility or contractor, and how many reached us. */
 const awardReview = (name: string, title: string, key: string, label: string, newest = false): SqlTableDef =>
   def({
@@ -125,7 +126,7 @@ export const MARKETING_TABLES = {
     columns: [hiddenId, text("contractor", "Won by", { copy: true }), text("utility", "Utility / client"), text("segment", "Segment"), num("valueCr", "Value (Rs crore)"), dayCol("awardDate", "Award date"),
       text("position", "Our position", { tones: POSITION_TONES }), num("came", "Enquiries came", "int"), num("quoted", "Quoted", "int"), text("notQuoted", "Not quoted yet"), text("dockets", "Enquiries for it", { wrap: true }), num("partyEnquiries", "All enquiries of the party", "int"), dayCol("lastEnquiry", "Party's last enquiry"),
       text("owner", "Person"), text("followUp", "Follow-up", { tones: { "To contact": "warning", Contacted: "accent", "Enquiry received": "good", "Not for us": "neutral" } }),
-      text("project", "Project", { wrap: true }), text("cableFrom", "Cable bought from", { wrap: true }), text("remark", "Remark", { wrap: true }),
+      text("project", "Project", { wrap: true }), text("state", "State"), text("scope", "Cable / conductor scope", { wrap: true }), text("tenderNo", "Tender / LOA no."), text("cableFrom", "Cable bought from", { wrap: true }), text("remark", "Remark", { wrap: true }),
       text("check", "Checked", { tones: { "To check": "warning", Confirmed: "good", "Not relevant": "neutral" } }), text("foundBy", "Found by"), text("link", "Source")],
     defaultOrder: Prisma.sql`"awardDate" DESC NULLS LAST`,
     defaultSort: { key: "awardDate", dir: "desc" },
@@ -134,6 +135,7 @@ export const MARKETING_TABLES = {
       { label: "Awards", sql: Prisma.sql`count(*)`, filter: { key: "position", values: [] } },
       { label: "Rs crore", sql: Prisma.sql`coalesce(sum("valueCr"), 0)` },
       { label: "No enquiry yet", sql: Prisma.sql`count(*) FILTER (WHERE "position" = 'No enquiry yet')`, filter: { key: "position", values: ["No enquiry yet"] } },
+      { label: "Possible match", sql: Prisma.sql`count(*) FILTER (WHERE "position" = 'Possible match')`, filter: { key: "position", values: ["Possible match"] } },
       { label: "Missed", sql: Prisma.sql`count(*) FILTER (WHERE "position" = 'Missed')`, filter: { key: "position", values: ["Missed"] } },
       { label: "Came, not quoted", sql: Prisma.sql`count(*) FILTER (WHERE "position" = 'Came, not quoted')`, filter: { key: "position", values: ["Came, not quoted"] } },
       { label: "To check", sql: Prisma.sql`count(*) FILTER (WHERE "check" = 'To check')`, filter: { key: "check", values: ["To check"] } },

@@ -14,7 +14,7 @@ export const RULE_DEFS = [
   { key: "cost_variance_pct", label: "Costing variance flag: % from standard", default: 10 },
   { key: "certificate_reminder_days", label: "Certificate request reminder: days since the last request", default: 7 },
   { key: "qr_trial_size", label: "QR trial: number of tenders", default: 10 },
-  { key: "award_missed_days", label: "Award watch: no enquiry counts as missed after (days since the award)", default: 90 },
+  { key: "award_missed_days", label: "Award watch: no enquiry counts as missed after (days since the award)", default: 180 },
 ] as const;
 export type RuleKey = (typeof RULE_DEFS)[number]["key"];
 export type MarketingRules = Record<RuleKey, number>;
