@@ -25,6 +25,13 @@ export const MARKETING_PAGES: MarketingPage[] = [
   { slug: "tenders", label: "Tenders", icon: "file-text", needs: "mkt_tender", migration: M1,
     summary: "Every tender, domestic and export, with days left (red and amber by the rules), stage and QR fit. A row opens the tender.",
     panels: [{ table: "mkt-tenders", rowPath: "/marketing/tenders", add: { register: "tender", label: "Add tender" } }] },
+  // app/marketing/awards/page.tsx draws this one (its search prompts are not a table)
+  { slug: "awards", label: "Market intelligence", icon: "trophy", needs: "app_setting", migration: "laser_tender_price_draft_costing_input",
+    summary: "Projects won, plants announced and cable bought elsewhere, matched with our enquiries: which never came to us, which came and were not quoted.",
+    panels: [
+      { table: "mkt-awards", edit: "award", links: ["link"], add: { register: "award", label: "Add award" } },
+      { table: "mkt-awards-month" }, { table: "mkt-awards-segment" }, { table: "mkt-awards-utility" }, { table: "mkt-awards-contractor" },
+    ] },
   { slug: "certificates", label: "Certificates", icon: "trophy", needs: "mkt_cert_verification", migration: M1,
     summary: "Performance certificates on record with their source and verification, and the collection drive. Only a certificate verified with the customer can go with a bid.",
     panels: [

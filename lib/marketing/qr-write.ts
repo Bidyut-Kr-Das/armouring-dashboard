@@ -1,5 +1,6 @@
 // Phase 2 writes of the Marketing module (docs/marketing/03-Developer-Guide.md §5.2, §5.3, §3.7; MD mail 14-Dec-26):
 // the QR check against what Laser has, the issued QR report, and the trial log's numbering and lock.
+import { saveAward } from "./awards.ts";
 import { inTransaction, type Db } from "../tender/sql.ts";
 import { AUTO_CATEGORIES, matchLine, missingDocuments, tenderFit, type Evidence, type QrLine, type TypeTest } from "./qr.ts";
 import type { Register, Values } from "./registers.ts";
@@ -12,6 +13,7 @@ import { audit, canon, readRules, saveRecord, tenderOf } from "./write.ts";
  * entries and for changes, once qr_trial_size entries are in.
  */
 export async function saveRegister(db: Db, reg: Register, id: string | null, values: Values, actor: string, today: string): Promise<string> {
+  if (reg.key === "award") return saveAward(db, reg, id, values, actor);
   if (reg.key !== "trial") return saveRecord(db, reg, id, values, actor, today);
   return inTransaction(db, async () => {
     const { n, last } = (await db.query("SELECT count(*)::int AS n, coalesce(max(trial_no), 0)::int AS last FROM mkt_qr_trial")).rows[0];

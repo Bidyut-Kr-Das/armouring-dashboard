@@ -298,3 +298,12 @@ Dates in the sheet are mixed formats (e.g. `31-Jul-2023` and `31/07/2023`) – p
 3. Which company's credentials count for QR – MD.
 4. Owner of the certificate collection drive – MD.
 5. Definition of "usable" for the 10-tender trial – MD with Puja.
+
+
+## 15. Market intelligence (user, 17-Dec-26)
+
+`/marketing/awards`: projects won by others, matched with the enquiries on read (`awardRows` in `lib/tables/defs-marketing.ts`).
+The list is one JSON value in `app_setting` (`market_awards`); until the first change the seed of `lib/marketing/awards-seed.ts` shows.
+New rows come from the form, from a pasted reply of any AI channel (tab "Search and add"), and from the daily job
+`GET /api/jobs/market-awards` (Vercel Cron, Claude web search). Found rows are "To check" and count in the reviews only once Confirmed.
+Rule `award_missed_days` (Marketing rules): after how many days without an enquiry an award is Missed. No contractor is written to from here.
