@@ -23,7 +23,7 @@ export default async function AwardsPage({ searchParams }: { searchParams: Searc
   const sp = await searchParams, page = marketingPage("awards")!;
   const tabs = page.panels.map((p) => ({ id: p.table, label: TABLES[p.table as TableName].title }));
   const panel = page.panels.find((p) => p.table === one(sp.tab)) ?? page.panels[0];
-  const makers = panel.table.startsWith("mkt-maker");
+  const makers = panel.table.startsWith("mkt-maker") || panel.table === "mkt-competitors";
   const last = makers ? { text: await suppliesStatus(prismaDb(db)).catch(() => ""), failed: false } : await lastSearch(prismaDb(db)).catch(() => null);
   const note = makers ? "From the makers' own public websites: supply lists, client pages and performance certificates. The contact is the buyer's as its certificate prints it, without a person's name. New lead: never sent us an enquiry; older supply: it last bought over three years ago." : panel.table === "mkt-awards" ? NOTE : "Every award but those marked Not relevant. Cover = share of awards whose enquiry reached us.";
   return (

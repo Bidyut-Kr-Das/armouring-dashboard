@@ -55,6 +55,7 @@ describe("other makers' buyers", () => {
     await db.query("INSERT INTO enquiry (docket_no, enquiry_date, party_name, utility) VALUES ('ENQ-1', '2025-10-06', 'RAJESH POWER SERVICES LIMITED', 'OPTCL')");
     expect((await rows()).find((r) => r[0] === "Rajesh Power Services Ltd")).toEqual(["Rajesh Power Services Ltd", "Sends us enquiries", 1]);
     expect(await tableStats(db, T["mkt-maker-buyers"], { key: DAY })).toMatchObject({ Buyers: 2, "Sends us enquiries": 1 });
+    expect(await tableRows(db, T["mkt-competitors"], { key: DAY })).toMatchObject([{ maker: "Volt Cables", buyers: 2, newLeads: 1, ours: 1, contacts: 0, km: 120, year: 2025 }]);
     expect((await tableRows(db, T["mkt-maker-supplies"], { key: DAY })) as unknown as Supply[]).toHaveLength(2);
   });
 });

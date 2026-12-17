@@ -68,7 +68,7 @@ export function readReply(reply: string, segment: Segment, channel: string, toda
     const ms = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T00:00:00Z`) : NaN, okDate = !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === date && date <= today;
     if (!contractor || !link || !okDate) { out.left.push(`${contractor ?? "An entry"}: ${!contractor ? "no company name" : !link ? "no source link" : "no valid award date"}`); continue; }
     const value = Number(r.value_cr), utility = str(r.utility, 120);
-    out.awards.push({ contractor, segment, utility, project: str(r.project), state: str(r.state, 60), scope: str(r.scope, 400), tender_no: str(r.tender_no, 120), value_cr: r.value_cr != null && Number.isFinite(value) && value > 0 ? value : null, award_date: date!, link, party_words: partyWords(contractor),
+    out.awards.push({ contractor, segment, utility, project: str(r.project), state: str(r.state, 60), scope: str(r.scope, 400), tender_no: str(r.tender_no, 120), consultant: str(r.consultant, 160), contact: str(r.contact, 250), last_date: /^\d{4}-\d{2}-\d{2}$/.test(String(r.last_date)) && !Number.isNaN(Date.parse(String(r.last_date))) ? String(r.last_date) : null, value_cr: r.value_cr != null && Number.isFinite(value) && value > 0 ? value : null, award_date: date!, link, party_words: partyWords(contractor),
       utility_words: utility ? [...new Set([utility.replace(/\([^)]*\)/g, " ").replace(/[,/]/g, " ").replace(/\s+/g, " ").trim(), /\(([^)]+)\)/.exec(utility)?.[1] ?? ""])].filter(Boolean).join(", ") : null,
       check: "To check", follow_up: null, owner: null, cable_from: str(r.cable_from), remark: null, found_by: channel });
   }
@@ -96,11 +96,11 @@ export async function addFound(db: Db, found: Omit<Award, "id">[], channel: stri
 type Client = Pick<Anthropic, "messages">;
 /** Dealers' buy-leads (IndiaMART, TradeIndia) are behind a sign-in: not searched. */
 const SEARCHED = SEGMENTS.slice(0, -1);
-/** Distribution EPC every day; the other segments two a day, so each comes up every third day. The first run takes them all. */
+/** Distribution EPC every day; the other segments three a day, so each comes up every third day. The first run takes them all. */
 export function segmentsOf(today: string, first = false): Segment[] {
   if (first) return SEARCHED;
-  const rest = SEARCHED.slice(1), day = Math.floor(Date.parse(`${today}T00:00:00Z`) / 86_400_000), at = (day * 2) % rest.length;
-  return [SEARCHED[0], rest[at], rest[(at + 1) % rest.length]];
+  const rest = SEARCHED.slice(1), day = Math.floor(Date.parse(`${today}T00:00:00Z`) / 86_400_000), at = (day * 3) % rest.length;
+  return [SEARCHED[0], ...[0, 1, 2].map((i) => rest[(at + i) % rest.length])];
 }
 
 /** One segment searched by Claude's own web search. Only a link that the search really returned is kept. */
@@ -126,8 +126,8 @@ export async function awardStep(db: Db, client: Client, today: string): Promise<
   const claimed = (await db.query(`INSERT INTO sync_state (job, last_success_at, detail) VALUES ($1, now(), '{}'::jsonb) ON CONFLICT (job) DO UPDATE SET last_success_at = now()
     WHERE sync_state.last_success_at IS NULL OR sync_state.last_success_at < now() - interval '19 hours' RETURNING job`, [JOB])).rows;
   if (!claimed.length) return { ran: false };
-  const out = { added: 0, known: 0, left: 0, errors: [] as string[] }, first = !(await db.query("SELECT 1 FROM audit_log WHERE table_name = $1 AND action = 'SEARCHED' LIMIT 1", [AWARDS_KEY])).rows.length, segments = segmentsOf(today, first);
-  const found = await Promise.allSettled(segments.map(async (s) => searchSegment(client, s, today, first ? 60 : 10)));
+  const out = { added: 0, known: 0, left: 0, errors: [] as string[] }, first = !(await db.query("SELECT 1 FROM audit_log WHERE table_name = $1 AND action = 'SEARCHED' LIMIT 1", [AWARDS_KEY])).rows.length, segments = segmentsOf(today, first), known = new Set((await readAll(db)).map((a) => a.segment));
+  const found = await Promise.allSettled(segments.map(async (s) => searchSegment(client, s, today, known.has(s) ? 10 : 60)));
   for (const [i, f] of found.entries()) {
     if (f.status === "rejected") { out.errors.push(`${segments[i]}: ${f.reason instanceof Error ? f.reason.message.slice(0, 300) : f.reason}`); continue; }
     const r = await addFound(db, f.value.awards, "Claude", "award-watch");

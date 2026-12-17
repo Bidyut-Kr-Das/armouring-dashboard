@@ -13,7 +13,7 @@ const DAY = "2026-12-17", key = { key: DAY };
 const enq = (db: Db, docket: string, date: string, party: string, utility: string, quotation: string | null = null, o: { holder?: string; smartsheet?: string } = {}) =>
   db.query("INSERT INTO enquiry (docket_no, enquiry_date, party_name, utility, quotation_no, account_holder, smartsheet_docket_no) VALUES ($1, $2, $3, $4, $5, $6, $7)", [docket, date, party, utility, quotation, o.holder ?? null, o.smartsheet ?? null]);
 const byName = async (db: Db) => Object.fromEntries((await tableRows(db, T["mkt-awards"], key)).map((r) => [String(r.contractor).split(" ")[0], r]));
-const reply = (o: object = {}) => `Here it is:\n[${JSON.stringify({ contractor: "Nova Grid Projects Ltd", utility: "Tata Power Delhi (TPDDL)", project: "11 kV cabling", value_cr: 80, award_date: "2026-12-10", link: "https://example.com/nova", ...o })}]`;
+const reply = (o: object = {}) => `Here it is:\n[${JSON.stringify({ contractor: "Nova Grid Projects Ltd", utility: "Tata Power Delhi (TPDDL)", project: "11 kV cabling", value_cr: 80, consultant: "MECON", last_date: "soon", award_date: "2026-12-10", link: "https://example.com/nova", ...o })}]`;
 
 describe("award watch", () => {
   it("says for each award whether its enquiry came and was quoted", async () => {
@@ -55,7 +55,7 @@ describe("award watch", () => {
     expect(readReply(reply({ award_date: "2026-02-31" }), SEGMENTS[0], "Qwen", DAY).awards).toEqual([]);
     expect(() => readReply("nothing", SEGMENTS[0], "Qwen", DAY)).toThrow(/JSON/);
     const first = readReply(reply(), SEGMENTS[0], "Perplexity", DAY).awards;
-    expect(first[0]).toMatchObject({ check: "To check", party_words: "nova grid", utility_words: "Tata Power Delhi, TPDDL" });
+    expect(first[0]).toMatchObject({ consultant: "MECON", last_date: null, check: "To check", party_words: "nova grid", utility_words: "Tata Power Delhi, TPDDL" });
     expect(await addFound(db, first, "Perplexity", ME)).toEqual({ added: 1, known: 0 });
     expect(await addFound(db, readReply(reply({ value_cr: 80.4, link: "https://other.com/a" }), SEGMENTS[0], "Gemini", DAY).awards, "Gemini", ME)).toEqual({ added: 0, known: 1 });
     expect(await readAward(db, "8")).toMatchObject({ found_by: "Perplexity, Gemini" });
@@ -70,10 +70,10 @@ describe("award watch", () => {
     expect((await searchSegment(client("https://made-up.com/x"), SEGMENTS[0], DAY)).awards).toEqual([]);
     expect((await searchSegment(client("https://example.com/nova"), SEGMENTS[0], "2027-02-01")).left).toEqual(["Nova Grid Projects Ltd: older than asked"]);
     expect(readReply(reply({ contractor: "M/s Rajesh Power Services Ltd." }), SEGMENTS[0], "Claude", DAY).awards[0].party_words).toBe("rajesh power");
-    expect(await awardStep(db, client("https://example.com/nova"), DAY)).toMatchObject({ ran: true, added: 1, known: 6, errors: [] });
+    expect(await awardStep(db, client("https://example.com/nova"), DAY)).toMatchObject({ ran: true, added: 1, known: 9, errors: [] });
     expect(await awardStep(db, client("https://example.com/nova"), DAY)).toEqual({ ran: false });
-    expect((await lastSearch(db))?.text).toMatch(/1 new, 6 already here/);
-    expect(segmentsOf(DAY, true)).toHaveLength(7);
-    expect(new Set(["2026-12-18", "2026-12-19", "2026-12-20"].flatMap((d) => segmentsOf(d))).size).toBe(7);
+    expect((await lastSearch(db))?.text).toMatch(/1 new, 9 already here/);
+    expect(segmentsOf(DAY, true)).toHaveLength(10);
+    expect(new Set(["2026-12-18", "2026-12-19", "2026-12-20"].flatMap((d) => segmentsOf(d))).size).toBe(10);
   });
 });
