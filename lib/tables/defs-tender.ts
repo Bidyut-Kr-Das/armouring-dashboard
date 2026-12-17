@@ -2,8 +2,7 @@ import { scheduleLinesSql } from "../tender/schedule-tiles.ts";
 import { docketFitSql, FIT_TONES, scheduleFitSql } from "../tender/schedule-fit.ts";
 import { Prisma } from "../generated/prisma/client.ts";
 
-/** A utility name reduced for matching: lower case, the bracketed short name, punctuation and Ltd / Limited / Pvt / Private / Co dropped. */
-const UTIL_KEY = (col: string) => `btrim(regexp_replace(regexp_replace(regexp_replace(lower(coalesce(${col}, '')), '\\([^)]*\\)', ' ', 'g'), '[^a-z0-9 ]', ' ', 'g'), '\\m(ltd|limited|pvt|private|co|company|the)\\M|\\s+', ' ', 'g'))`;
+import { sameUtility, UTIL_KEY } from "./utility.ts";
 import { rolesWith } from "../access/roles.ts";
 import type { ColumnDef, RowsTableDef, SqlTableDef } from "./defs.ts";
 import type { PageSize, Row } from "./shared.ts";
@@ -233,16 +232,14 @@ const OWN_PHONES = `(SELECT btrim(x) AS x, right(regexp_replace(x, '\\D', '', 'g
 /** A docket's contact numbers: its own number first (with the name when it is a saved contact's), then the party's other contacts. */
 const CONTACT_LIST = `ARRAY(SELECT x FROM ${OWN_PHONES} WHERE position(d IN coalesce(pc.digits, '')) = 0)
              || ARRAY(SELECT ph FROM unnest(pc.phones) WITH ORDINALITY u(ph, i) ORDER BY NOT EXISTS (SELECT 1 FROM ${OWN_PHONES} WHERE position(d IN ph) > 0), i)`;
-/** A pre-approved GTP's utility is the enquiry's: matched loosely, see tq-item-docs. */
-const sameUtility = (pUtil: string, eUtil: string) => `(${UTIL_KEY(pUtil)} = ${UTIL_KEY(eUtil)}
-                   OR upper(btrim(${pUtil})) = upper(substring(${eUtil} FROM '\\(([^)]+)\\)'))
-                   OR upper(substring(${pUtil} FROM '\\(([^)]+)\\)')) = upper(coalesce(substring(${eUtil} FROM '\\(([^)]+)\\)'), btrim(${eUtil}))))`;
 /** What a pre-approved GTP is called on the page: utility, contract, approval status and item code of its row in the sheet. */
 const PRE_NOTE = (p: string) => `concat_ws(', ', 'Pre-approved GTP', ${p}->>'Utility', nullif(${p}->>'Contract Number', ''), nullif(${p}->>'APPROVAL STATUS', ''), nullif(${p}->>'ITEM CODE', ''))`;
+/** Only an Approved row is matched by item; an Un Approved one goes by docket number and utility (lib/gtp/real-sheet.ts; user, 17-Dec-26). */
+const APPROVED = (p: string) => `upper(btrim(${p}->>'APPROVAL STATUS')) = 'APPROVED'`;
 /** Dockets whose item lines have a pre-approved GTP (the same match as tq-item-docs, read once for all dockets): its lines, whether or not a GTP is required (user, 17-Dec-26), those with a pre-approved one, of these the ones whose AI GTP is ready, and the files as links. */
 const ITEM_GTPS = `(
   WITH p AS MATERIALIZED (SELECT upper(btrim(data->>'ITEM CODE')) AS code, upper(btrim(data->>'Item Name')) AS name, coalesce(data->>'Utility', '') AS util, row_no
-         FROM sheet_snapshot WHERE sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(data->>'GTP ATTACHMENT'), '') IS NOT NULL),
+         FROM sheet_snapshot WHERE sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(data->>'GTP ATTACHMENT'), '') IS NOT NULL AND ${APPROVED("data")}),
        l AS MATERIALIZED (SELECT i.id, i.docket_no, coalesce(e.utility, '') AS utility, coalesce(upper(btrim(split_part(i.propose_erp_item, '@', 2))), '') AS code, coalesce(upper(btrim(split_part(i.propose_erp_item, '@', 1))), '') AS name
          FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL WHERE i.deleted_at IS NULL),
        -- each utility's name is read once, then the names meet as plain equality (sameUtility says the rule): a regular expression per pair took 2 s more
@@ -658,7 +655,7 @@ export const TENDER_TABLES = {
     title: "GTP, CSD and drum drawing per item line",
     // Sunilji's GTP as a hash join over the few dockets that have one (a LATERAL per line was 15 s to count 23k lines, 15-Dec-26).
     source: () => Prisma.sql`(
-      WITH sun AS MATERIALIZED (SELECT DISTINCT ON ("docketNumber") "docketNumber" AS docket_no, "id", "name" FROM gtp_smartsheet_file ORDER BY "docketNumber", "name")
+      WITH sun AS MATERIALIZED (SELECT DISTINCT ON ("docketNumber") "docketNumber" AS docket_no, "id", "name" FROM gtp_smartsheet_file ORDER BY "docketNumber", "name"), sf AS MATERIALIZED ${Prisma.raw(GTP_FILES)}
       SELECT i.id, i.docket_no AS "docket", e.party_name AS "party", i.party_item_name AS "partyItemName", i.propose_erp_item AS "appItem",
              CASE WHEN ${Prisma.raw(requiredSql("GTP"))} THEN 'Required' ELSE 'Not required' END AS "gtpRequired",
              CASE WHEN ${Prisma.raw(requiredSql("CSD"))} THEN 'Required' ELSE 'Not required' END AS "csdRequired",
@@ -667,7 +664,7 @@ export const TENDER_TABLES = {
                   WHEN r."status" = 'done' THEN 'GENERATED' WHEN r."status" = 'failed' THEN 'FAILED' ELSE 'GENERATING' END AS "gtpStatus",
              g.gtp_record_id AS "gtpRecordId", coalesce(r."message", g.note) AS "gtpNote",
              c.status AS "csdStatus", c.id::text AS "csdDocId", d.status AS "ddStatus", d.id::text AS "ddDocId", pre.link AS "preGtp", substring(pre.link FROM '(?:/d/|[?&]id=)([A-Za-z0-9_-]{20,})') AS "preGtpFileId", coalesce(pre.note, CASE WHEN nullif(btrim(e.utility), '') IS NOT NULL THEN 'Never approved for ' || btrim(e.utility) END) AS "preGtpNote",
-             coalesce(own.docket_no, tw.docket_no) AS "sunilDocket", coalesce(own."name", tw."name") AS "sunilFile", coalesce(own."id", tw."id") AS "sunilFileId",
+             coalesce(own.docket_no, tw.docket_no) AS "sunilDocket", coalesce(own."name", tw."name") AS "sunilFile", coalesce(own."id", tw."id") AS "sunilFileId", (SELECT sf.files FROM sf WHERE sf.docket_no = coalesce(own.docket_no, tw.docket_no)) AS "sunilFiles",
              -- AI document, existing document and the differences (Puja, 15-Dec-26). GTP: the newest Compare of the line's AUTO GTP with the Real GTP.
              (SELECT 'Match ' || coalesce(gc."summary"->'counts'->>'Match', '0') || ' of ' || coalesce(gc."summary"->>'rows', '0') || ' rows'
                      || coalesce('; ' || (SELECT string_agg((x->>'reason') || ' (' || (x->>'count') || ')', '; ') FROM jsonb_array_elements(gc."summary"->'reasons') x), '')
@@ -697,7 +694,7 @@ export const TENDER_TABLES = {
                  WHEN upper(btrim(p.data->>'ITEM CODE')) = nullif(upper(btrim(split_part(i.propose_erp_item, '@', 2))), '') THEN 1
                  WHEN upper(btrim(p.data->>'Item Name')) = nullif(upper(btrim(split_part(i.propose_erp_item, '@', 1))), '') THEN 2
                  END AS tier) m
-            WHERE p.sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(p.data->>'GTP ATTACHMENT'), '') IS NOT NULL AND m.tier IS NOT NULL
+            WHERE p.sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(p.data->>'GTP ATTACHMENT'), '') IS NOT NULL AND m.tier IS NOT NULL AND ${Prisma.raw(APPROVED("p.data"))}
               AND ${Prisma.raw(sameUtility("p.data->>'Utility'", "e.utility"))}
             ORDER BY m.tier, p.row_no DESC LIMIT 1) pre ON true
        WHERE i.deleted_at IS NULL) t`,
@@ -710,7 +707,7 @@ export const TENDER_TABLES = {
       text("ddStatus", "Drum drawing (AI)", { tones: { "NOT BUILT": "warning" } }),
       text("sunilDocket", "Sunilji's GTP: docket", { copy: true }), text("sunilFile", "Sunilji's GTP: file"),
       text("gtpDiff", "GTP: AI vs existing", { wrap: true }), text("csdFile", "Existing CSD"), text("ddFile", "Existing drum drawing"),
-      { key: "gtpRecordId", label: "gtpRecordId", kind: "text", hidden: true }, text("preGtp", "Pre-approved GTP (same utility)", { link: true, note: "preGtpNote" }), { key: "preGtpNote", label: "Pre-approved GTP note", kind: "text", hidden: true }, { key: "preGtpFileId", label: "Pre-approved GTP file", kind: "text", hidden: true }, { key: "ddDocId", label: "Drum drawing document", kind: "text", hidden: true }, { key: "sunilFileId", label: "sunilFileId", kind: "text", hidden: true },
+      { key: "gtpRecordId", label: "gtpRecordId", kind: "text", hidden: true }, text("preGtp", "Pre-approved GTP (same utility)", { link: true, note: "preGtpNote" }), { key: "preGtpNote", label: "Pre-approved GTP note", kind: "text", hidden: true }, { key: "preGtpFileId", label: "Pre-approved GTP file", kind: "text", hidden: true }, { key: "ddDocId", label: "Drum drawing document", kind: "text", hidden: true }, { key: "sunilFileId", label: "sunilFileId", kind: "text", hidden: true }, { key: "sunilFiles", label: "sunilFiles", kind: "text", hidden: true },
       { key: "csdFileId", label: "csdFileId", kind: "text", hidden: true }, { key: "ddFileId", label: "ddFileId", kind: "text", hidden: true }],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,

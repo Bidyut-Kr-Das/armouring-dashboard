@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Prisma } from "../../lib/generated/prisma/client.ts";
 import { enquiryMailFiles } from "../../lib/gtp/enquiry-mails.ts";
 import { runGtpSync, syncDockets } from "../../lib/gtp/sync.ts";
-import { realGtpsOf, replaceRealGtpsFromSheet } from "../../lib/gtp/real-sheet.ts";
+import { fileDocketNo, preApprovedOf, realGtpsOf, replaceRealGtpsFromSheet } from "../../lib/gtp/real-sheet.ts";
 import type { Db } from "../../lib/tender/sql.ts";
 import { schemaSql } from "../tender/_schema.ts";
 import { freshDb } from "./_db.ts";
@@ -70,11 +70,33 @@ describe("gtp docket sync (the daily job's step)", () => {
     expect(() => realGtpsOf([["Name"], ["x"]])).toThrow(/Docket or Drive link/);
   });
 
+  it("Pre-approved GTP sheet: the docket from the file's name, else the Contract Number, of the same utility; Approved and Un Approved, the item plays no part", async () => {
+    expect(["GTP-13499 - Sudipta Koley.xlsx", "16527 - Rev GTP- 16527 RC 2100000002.pdf", "gtp_21950.xlsx", "3C X 50 +35.pdf", "FA0200011 GTP.pdf"].map(fileDocketNo)).toEqual(["13499", "16527", "21950", "", ""]);
+    const id = (n: number) => `preApprovedDriveFile_${n}`, link = (n: number) => `https://drive.google.com/open?id=${id(n)}`;
+    const before = (await db.pg.query(`SELECT "id", "docketNumber", "utility" FROM gtp_docket ORDER BY 2`)).rows as { id: string; docketNumber: string; utility: string }[];
+    await db.pg.query(`UPDATE gtp_docket SET "utility" = CASE WHEN "docketNumber" = 'ENQ-00001-25-26' THEN 'Alpha Power Limited (APL)' WHEN "docketNumber" = 'ENQ-00004-25-26' THEN '' ELSE "utility" END`);
+    const sheet = [["Timestamp", "ITEM CODE", "Utility", "GTP ATTACHMENT", "APPROVAL STATUS", "Contract Number", "Item Name"],
+      ["", "FA1", "Alpha Power Ltd", link(1), "Un Approved", "S423Y-00039", "3CX70"], // by the file's name
+      ["", "FA2", "ALPHA POWER LIMITED (APL)", link(2), "Approved", "ENQ-00001-25-26", "3CX95"],
+      ["", "FA3", "Beta Power", link(3), "Un Approved", "00001", "3CX95"], // another utility
+      ["", "FA4", "Beta Power", link(4), "Un Approved", "00004", "1CX16"], // the docket has no utility to differ from
+      ["", "FA5", "Alpha Power Ltd", link(5), "Approved", "S423Y-00001", "1CX16"]]; // a contract, not a docket
+    const files = preApprovedOf(sheet, new Map([[id(1), "GTP-00001 - Someone.xlsx"]]));
+    expect((await replaceRealGtpsFromSheet(sync, files)).listed).toBe(3);
+    expect((await db.pg.query(`SELECT "id", "docketNumber", "name" FROM gtp_smartsheet_file ORDER BY 1`)).rows).toEqual([
+      { id: id(1), docketNumber: "ENQ-00001-25-26", name: "Unapproved - GTP-00001 - Someone.xlsx" },
+      { id: id(2), docketNumber: "ENQ-00001-25-26", name: "Approved - GTP 00001 3CX95" },
+      { id: id(4), docketNumber: "ENQ-00004-25-26", name: "Unapproved - GTP 00004 1CX16" },
+    ]);
+    expect(() => preApprovedOf([["Utility"]], new Map())).toThrow(/GTP ATTACHMENT/);
+    for (const d of before) await db.pg.query(`UPDATE gtp_docket SET "utility" = $2 WHERE "id" = $1`, [d.id, d.utility]);
+  });
+
   it("a GTP sheet failure leaves the old list and still syncs the dockets", async () => {
     const out = await runGtpSync(sync, async () => { throw new Error("Sheets 500"); });
     expect(out).toMatchObject({ status: "partial", created: 0, updated: 0 });
     expect(out.reason).toContain("Sheets 500");
-    expect((await db.pg.query(`SELECT count(*)::int AS n FROM gtp_smartsheet_file`)).rows).toEqual([{ n: 2 }]);
+    expect((await db.pg.query(`SELECT count(*)::int AS n FROM gtp_smartsheet_file`)).rows).toEqual([{ n: 3 }]);
     expect(await runGtpSync(sync, async () => [])).toMatchObject({ status: "ok", realGtps: 0 });
   });
 });

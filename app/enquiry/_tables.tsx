@@ -198,7 +198,7 @@ export function MailTable({ props, mayWrite }: { props: ServerDataTableProps; ma
 // Puja, 15-Dec-26: the Smartsheet item list is a collapsible row under its docket in the Enquiries list. During the parallel
 // run each line also shows the item Smartsheet proposed for the same line, and whether the two agree (table tq-item-compare).
 type ItemLine = { id: string; partyItemName: string | null; appItem: string | null; smartsheetItem: string | null; match: string | null; qty: number | null; unit: string | null; stdLength: string | null; howProposed: string | null; whyDifferent: string | null; priceExGst: number | null };
-type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; csdDocId?: string | null; preGtp?: string | null; preGtpNote?: string | null; preGtpFileId?: string | null; ddStatus: string | null; ddDocId?: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null;
+type DocLine = { id: string; gtpRecordId?: string | null; docket?: string; gtpRequired: string; csdRequired: string; ddRequired: string; gtpStatus: string | null; gtpNote: string | null; csdStatus: string | null; csdDocId?: string | null; preGtp?: string | null; preGtpNote?: string | null; preGtpFileId?: string | null; ddStatus: string | null; ddDocId?: string | null; sunilDocket: string | null; sunilFile: string | null; sunilFileId: string | null; sunilFiles?: string | null;
   saved?: { CSD?: SavedDrawing; DD?: SavedDrawing; standard?: { code: string; url: string }; typeTest?: { certNo: string; lab: string; till: string; tests: string[] | null; url: string | null } }; gtpDiff: string | null; csdFile: string | null; csdFileId: string | null; ddFile: string | null; ddFileId: string | null };
 // The cells look and work as the former GTP page's (user, 16-Dec-26): its badges, small buttons with icons, progress and windows.
 const DOC_STATUS: Record<string, readonly ["good" | "warning" | "critical" | "neutral", string]> = { GENERATED: ["good", "Draft ready"], GENERATING: ["warning", "Running"], FAILED: ["critical", "Failed"], "NOT BUILT": ["neutral", "Not built"] };
@@ -358,7 +358,9 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
     ? (recordId ? compared : null) ?? d.gtpDiff ?? (status !== "GENERATED" ? "Generate the AI GTP to compare" : pre && !existing ? "Not compared yet with the pre-approved GTP of this utility" : !existing ? (d.preGtpNote ?? "No existing or pre-approved GTP of this utility to compare with") : "Not compared yet")
     : k === "CSD" ? (!existing ? "No real CSD to compare with" : status === "GENERATED" ? "Both available: open them side by side" : "Generate the AI CSD to compare")
     : !existing ? `No real ${label.toLowerCase()} to compare with` : status === "GENERATED" ? "Both available: open them side by side" : `Generate the AI ${label.toLowerCase()} to compare`;
-  const realFiles = [...(existing && d.sunilFileId ? [{ id: d.sunilFileId, name: existing.name }] : []), ...(pre && d.preGtpFileId && d.preGtpFileId !== d.sunilFileId ? [{ id: d.preGtpFileId, name: pre.name }] : [])];
+  // every Real GTP of the docket, whatever its item: they are matched by docket number and utility only (user, 17-Dec-26)
+  const ownGtps = k === "GTP" && d.sunilFiles ? (JSON.parse(d.sunilFiles) as { id: string; name: string }[]) : [];
+  const realFiles = [...ownGtps, ...(pre && d.preGtpFileId && !ownGtps.some((f) => f.id === d.preGtpFileId) ? [{ id: d.preGtpFileId, name: pre.name }] : [])];
   const view = `/api/enquiry/gtp-view?record=${encodeURIComponent(recordId ?? "")}`;
   // The CSD or drum drawing to show: the line's own, else the saved one that fits it (user, 16-Dec-26).
   const ownId = status === "GENERATED" ? made?.id ?? (k === "CSD" ? d.csdDocId : d.ddDocId) : null;
@@ -386,13 +388,18 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
   if (part === "real") {
     return (
       <div className={cellBox}>
-        {existing && <a href={existing.href} target="_blank" rel="noopener noreferrer" title={existing.name} className={fileLink}>{existing.name}</a>}
+        {ownGtps.length > 0 && (
+          <div className="grid max-h-24 justify-items-start gap-1 overflow-y-auto">
+            {ownGtps.map((f) => <a key={f.id} href={`/api/gtp/real?id=${encodeURIComponent(f.id)}`} target="_blank" rel="noopener noreferrer" title={f.name} className={fileLink}>{f.name}</a>)}
+          </div>
+        )}
+        {k !== "GTP" && existing && <a href={existing.href} target="_blank" rel="noopener noreferrer" title={existing.name} className={fileLink}>{existing.name}</a>}
         {pre && <PreLink {...pre} />}
         {!existing && !pre && <span className={muted}>{k === "GTP" && d.preGtpNote ? d.preGtpNote : "None found"}</span>}
         {k === "CSD" && d.csdFileId && d.saved?.standard && <a href={d.saved.standard.url} target="_blank" rel="noopener noreferrer" className={fileLink}>Standard CSD {d.saved.standard.code}</a>}
         {/* the Real GTP beside the AUTO GTP; the window reads only the GTP sheet's own files */}
         {k === "GTP" && compare && (existing || (status === "GENERATED" && recordId)) && (
-          <PreviewSheet recordId={recordId ?? ""} docket={d.docket ?? ""} files={existing ? [{ id: d.sunilFileId!, name: existing.name }] : []} hasDraft={status === "GENERATED" && !!recordId} auto={compare.auto} />
+          <PreviewSheet recordId={recordId ?? ""} docket={d.docket ?? ""} files={ownGtps} hasDraft={status === "GENERATED" && !!recordId} auto={compare.auto} />
         )}
       </div>
     );
