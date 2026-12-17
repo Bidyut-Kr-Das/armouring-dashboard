@@ -13,7 +13,7 @@ import { LEDGER_TILL, validity } from "../tender/standard/type-test-validity.ts"
 import { STANDING_TONES, standingCells } from "./defs-standard.ts";
 import { ON_OFFICE_SERVER } from "../tender/attachment.ts";
 import { requiredSql } from "../tender/item-docs-rules.ts";
-import { AL_COLUMNS, DEFAULT_RULES, DEFAULT_SOURCE } from "../tender/price-move.ts";
+import { DEFAULT_RULES, DEFAULT_SOURCE } from "../tender/price-move.ts";
 
 // Tables of the enquiry → quotation pages merged from laser-tender (LASERPOWER ENQUIRY), 11-Dec-26. Registered in TABLES
 // (defs.ts) by one spread. Same columns as laser-tender's pages (app/page.tsx, lib/reports.ts, app/enquiries/mails,
@@ -178,7 +178,7 @@ const rmRates = Prisma.raw(
   `nullif(concat_ws(' | ', ${RM_RATES.map(([l, c]) => `CASE WHEN t."${c}" IS NOT NULL THEN '${l}: ' || t."${c}" END`).join(", ")}), '')`,
 );
 // Aluminium since the quotation (user, 17-Dec-26; the MD's price-move rule, lib/tender/price-move.ts): the rate on the quotation's day against
-// the newest rate, for a quoted docket of the last month with aluminium in an item, that is not variable, lost or awarded. One row per day, read once and joined.
+// the newest rate, for a quoted docket of the last month with Al or Al Alloy in its raw materials, that is not variable, lost or awarded. One row per day, read once and joined.
 // shortcut: the rule's defaults and the synced rate copy (rm_rate), not the Price-move page's settings or the live sheet; read them here if the settings are ever changed.
 const PM_PCT = DEFAULT_RULES.trigger * 100;
 export const PM_RISE = `Rise ${PM_PCT}% or more`, PM_FALL = `Fall ${PM_PCT}% or more`, PM_WITHIN = `Within ${PM_PCT}%`;
@@ -187,13 +187,9 @@ const PM_TODAY = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
 const PM_DAYS = `(SELECT d::date AS day, ${pmRate(" AND r.rate_date <= d")} AS was, ${pmRate()} AS now
   FROM generate_series(${PM_TODAY} - interval '${DEFAULT_RULES.lifeMonths} month', ${PM_TODAY}, interval '1 day') d)`;
 const PM_MOVE = "(pm.now - pm.was) / pm.was";
-// Aluminium as a raw material (user, 17-Dec-26): a line whose ERP item has an aluminium weight in the Circulars price list, as the costing and the
-// price-move trigger read it (priceListAluminium: conductor and aluminium armour); a line with no ERP code yet, by its conductor (AL, AAC, AAAC, ACSR).
-const PM_AL_CODES = `(SELECT upper(btrim(s.data->>'Item Code')) FROM sheet_snapshot s CROSS JOIN LATERAL jsonb_each_text(s.data) kv WHERE s.sheet_key = 'CIRCULARS' AND s.tab_name = 'price list'
-  AND lower(btrim(regexp_replace(kv.key, '_\\d+$', ''))) = ANY('{${AL_COLUMNS.map((c) => `"${c.toLowerCase()}"`).join(",")}}'::text[])
-  AND replace(kv.value, ',', '') ~ '^\\s*\\d+(\\.\\d+)?\\s*$' AND replace(kv.value, ',', '')::numeric > 0)`;
-const PM_HAS_AL = (lineCode: string) => `bool_or(${lineCode} IN ${PM_AL_CODES} OR (coalesce(${lineCode}, '') = '' AND i.conductor ~* '^\\s*(AL|AAC|AAAC|ACSR)'))`;
-const PM_COVERED = `il.has_al AND pm.was > 0 AND nullif(btrim(e.quotation_no), '') IS NOT NULL AND nullif(btrim(t."contractNo"), '') IS NULL AND t."LostStillScope" IS DISTINCT FROM 'Lost' AND NOT ('VARIABLE' = ANY(coalesce(il.offer_bases, '{}')))`;
+// Aluminium as a raw material (user, 17-Dec-26): the list's own "Raw materials / rate" column names Al or Al Alloy (RM_RATES above).
+const PM_HAS_AL = `(t."aluminiumPrice" IS NOT NULL OR t."aluminiumAlloyPrice" IS NOT NULL)`;
+const PM_COVERED = `${PM_HAS_AL} AND pm.was > 0 AND nullif(btrim(e.quotation_no), '') IS NOT NULL AND nullif(btrim(t."contractNo"), '') IS NULL AND t."LostStillScope" IS DISTINCT FROM 'Lost' AND NOT ('VARIABLE' = ANY(coalesce(il.offer_bases, '{}')))`;
 const PM_WORD = `CASE WHEN NOT coalesce(${PM_COVERED}, false) THEN NULL WHEN ${PM_MOVE} >= ${DEFAULT_RULES.trigger} THEN '${PM_RISE}' WHEN ${PM_MOVE} <= -${DEFAULT_RULES.trigger} THEN '${PM_FALL}' ELSE '${PM_WITHIN}' END`;
 const PM_NOTE = `CASE WHEN coalesce(${PM_COVERED}, false) THEN 'Rs ' || pm.was || ' to Rs ' || pm.now || ' (' || CASE WHEN pm.now > pm.was THEN '+' ELSE '' END || round(${PM_MOVE} * 100, 2) || '%)' END`;
 
@@ -358,7 +354,6 @@ export const TENDER_TABLES = {
                array_remove(array_agg(DISTINCT to_char(i.base_date, 'YYYY-MM-DD')), NULL) AS base_dates,
                array_remove(array_agg(DISTINCT i.pv_formula), NULL) AS pv_formulas,
                array_remove(array_agg(DISTINCT nullif(btrim(concat_ws(' / ', nullif(btrim(i.pv_terms), ''), nullif(btrim(i.pv_index_rule), ''))), '')), NULL) AS pv_terms,
-               ${Prisma.raw(PM_HAS_AL(LINE_CODE))} AS has_al,
                count(*)::int AS lines, (count(*) FILTER (WHERE ${Prisma.raw(HAS_STANDARD_CSD)}))::int AS std_csd, (count(*) FILTER (WHERE ${Prisma.raw(hasTypeTest(istToday()))}))::int AS type_tested,
                array_remove(array_agg(DISTINCT CASE WHEN ${Prisma.raw(requiredSql("GTP"))} THEN 'Required' ELSE 'Not required' END), NULL) AS gtp_req,
                array_remove(array_agg(DISTINCT CASE WHEN ${Prisma.raw(requiredSql("CSD"))} THEN 'Required' ELSE 'Not required' END), NULL) AS csd_req,

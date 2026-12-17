@@ -152,14 +152,12 @@ describe("enquiry list against the database (PGlite)", () => {
       INSERT INTO rm_rate (rate_date, rm_name, rate, source_tab) VALUES (${day(10)}, 'Alumimium', 100, 'DAILY RM RATES'), (${day(6)}, 'Alumimium', 110, 'DAILY RM RATES'),
         (${day(3)}, 'Alumimium', 101, 'DAILY RM RATES'), (${day(0)}, 'Alumimium', 102, 'DAILY RM RATES'), (${day(0)}, 'Copper', 900, 'DAILY RM RATES');
       INSERT INTO enquiry (docket_no, quotation_no, quotation_date) VALUES ('RISE', 'Q1', ${day(10)}), ('FALL', 'Q2', ${day(5)}), ('WITHIN', 'Q3', ${day(3)}),
-        ('AWARDED', 'Q4', ${day(5)}), ('LOST', 'Q5', ${day(5)}), ('VARIABLE', 'Q6', ${day(5)}), ('OLD', 'Q7', ${day(60)}), ('UNQUOTED', NULL, NULL), ('COPPER', 'Q8', ${day(5)}), ('NOITEM', 'Q9', ${day(5)});
-      INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "contractNo", "LostStillScope") VALUES ('1', now(), 'AWARDED', 'C1', NULL), ('2', now(), 'LOST', NULL, 'Lost');
-      -- aluminium: by the item's price-list weights (conductor or armour); with no ERP code yet, by the conductor typed
-      INSERT INTO enquiry_item (id, docket_no, offer_basis, propose_erp_item, conductor) VALUES (1, 'VARIABLE', 'VARIABLE', 'Cable@FA1', NULL), (2, 'FALL', 'FIRM', 'Cu cable, Al armour@FA2', 'CU'),
-        (3, 'RISE', NULL, 'Cable@fa1 ', NULL), (4, 'RISE', NULL, 'Cu cable@FC1', 'CU'), (5, 'WITHIN', NULL, NULL, 'Al (compacted)'), (6, 'AWARDED', NULL, 'Cable@FA1', NULL), (7, 'LOST', NULL, 'Cable@FA1', NULL),
-        (8, 'OLD', NULL, 'Cable@FA1', NULL), (9, 'COPPER', NULL, 'Cu cable@FC1', 'AL'), (10, 'COPPER', NULL, NULL, 'CU');`);
-    for (const [n, data] of [{ "Item Code": "FA1", Alumimium: "1,250.5", "Galvanised Steel Round Wire": "300" }, { "Item Code": "FA2", "Copper": "900", "Aluminium Round Wire_2": "80" }, { "Item Code": "FC1", Copper: "900", Alumimium: "0", "ALU/CU": "CU" }].entries())
-      await pg.query(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES ('CIRCULARS', 'price list', $1, $2)`, [n + 2, JSON.stringify(data)]);
+        ('AWARDED', 'Q4', ${day(5)}), ('LOST', 'Q5', ${day(5)}), ('VARIABLE', 'Q6', ${day(5)}), ('OLD', 'Q7', ${day(60)}), ('UNQUOTED', NULL, NULL), ('COPPER', 'Q8', ${day(5)}), ('NORM', 'Q9', ${day(5)});
+      -- only a docket whose Raw materials column names Al or Al Alloy (COPPER names Cu, NORM has no row)
+      INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "contractNo", "LostStillScope", "aluminiumPrice", "aluminiumAlloyPrice", "copperTapePrice") VALUES
+        ('1', now(), 'AWARDED', 'C1', NULL, 100, NULL, NULL), ('2', now(), 'LOST', NULL, 'Lost', 100, NULL, NULL), ('3', now(), 'RISE', NULL, NULL, 100, NULL, 900), ('4', now(), 'FALL', NULL, 'Still Scope', NULL, 300, NULL),
+        ('5', now(), 'WITHIN', NULL, NULL, 100, 300, NULL), ('6', now(), 'VARIABLE', NULL, NULL, 100, NULL, NULL), ('7', now(), 'OLD', NULL, NULL, 100, NULL, NULL), ('8', now(), 'COPPER', NULL, NULL, NULL, NULL, 900);
+      INSERT INTO enquiry_item (id, docket_no, offer_basis) VALUES (1, 'VARIABLE', 'VARIABLE'), (2, 'FALL', 'FIRM');`);
     const env = { client: { $queryRaw: async <T,>(q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows as T }, since: new Date() };
     const def = TENDER_TABLES["tq-enquiries"];
     const page = await fetchRows(def, defaultParams(def, "FLOW"), env);
