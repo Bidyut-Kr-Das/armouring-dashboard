@@ -48,20 +48,30 @@ export async function syncSmartsheetAttachments(db: Db, opts: { dryRun?: boolean
       ? `SELECT smartsheet_row_id::text AS row_id, docket_no, NULL::bigint AS item_id FROM enquiry WHERE source_sheet_id::text = $1 AND smartsheet_row_id::text = ANY($2)`
       : `SELECT smartsheet_row_id::text AS row_id, docket_no, id AS item_id FROM enquiry_item WHERE source_sheet_id::text = $1 AND smartsheet_row_id::text = ANY($2)`;
     const byRow = new Map((rowIds.length ? (await db.query(where, [cfg.sheetId, rowIds])).rows : []).map(r => [String(r.row_id), r as { docket_no: string; item_id: string | null }]));
+    // one row per attachment id (a list page can repeat one while Smartsheet is being edited; an upsert may touch a row once)
+    const put = new Map<number, unknown[]>();
     for (const { a, rowId } of rows) {
       const hit = rowId != null ? byRow.get(String(rowId)) : undefined;
       if (!hit?.docket_no) { res.noDocket++; continue; }
       if (opts.dryRun) { res.annexed++; continue; }
       const path = a.attachmentType === 'FILE' ? `smartsheet:${cfg.sheetId}:${a.id}` : (a.url ?? `smartsheet:${cfg.sheetId}:${a.id}`);
+      put.set(a.id, [hit.docket_no, hit.item_id, `${a.attachmentType}${a.parentType === 'COMMENT' ? ' (comment)' : ''}`, a.name, path,
+        a.sizeInKb != null ? Math.round(a.sizeInKb * 1024) : null, String(a.id), a.createdBy?.email ?? a.createdBy?.name ?? null, a.createdAt ?? null]);
+    }
+    // 1000 rows a statement: one row a statement took an hour for the 24,000 held, longer than the job may run
+    const all = [...put.values()];
+    for (let i = 0; i < all.length; i += 1000) {
+      const part = all.slice(i, i + 1000);
       const r = await db.query(
         `INSERT INTO attachment (id, docket_no, item_id, kind, filename, storage_path, bytes, source, smartsheet_attachment_id, uploaded_by, uploaded_at)
-         VALUES (nextval('attachment_id_seq'), $1, $2::bigint, $3, $4, $5, $6, 'smartsheet', $7::bigint, $8, coalesce($9::timestamptz, now()))
+         SELECT nextval('attachment_id_seq'), t.docket_no, t.item_id, t.kind, t.filename, t.path, t.bytes, 'smartsheet', t.ss_id, t.by, coalesce(t.at, now())
+         FROM unnest($1::text[], $2::bigint[], $3::text[], $4::text[], $5::text[], $6::bigint[], $7::bigint[], $8::text[], $9::timestamptz[])
+           AS t(docket_no, item_id, kind, filename, path, bytes, ss_id, by, at)
          ON CONFLICT (smartsheet_attachment_id) WHERE smartsheet_attachment_id IS NOT NULL
          DO UPDATE SET docket_no = EXCLUDED.docket_no, item_id = EXCLUDED.item_id, kind = EXCLUDED.kind, filename = EXCLUDED.filename, storage_path = EXCLUDED.storage_path, bytes = EXCLUDED.bytes
          RETURNING (xmax = 0) AS inserted`,
-        [hit.docket_no, hit.item_id, `${a.attachmentType}${a.parentType === 'COMMENT' ? ' (comment)' : ''}`, a.name, path,
-          a.sizeInKb != null ? Math.round(a.sizeInKb * 1024) : null, String(a.id), a.createdBy?.email ?? a.createdBy?.name ?? null, a.createdAt ?? null]);
-      if (r.rows[0]?.inserted) res.annexed++; else res.updated++;
+        [0, 1, 2, 3, 4, 5, 6, 7, 8].map(c => part.map(p => p[c])));
+      for (const x of r.rows) if (x.inserted) res.annexed++; else res.updated++;
     }
   }
   if (res.noDocket) res.notes.push(`${res.noDocket} attachments are on rows not yet in the app (the next Smartsheet import brings those rows)`);
