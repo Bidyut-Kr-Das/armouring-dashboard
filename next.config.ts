@@ -29,6 +29,22 @@ const nextConfig: NextConfig = {
       ...["club-run", "cards", "ppc", "connectors"].map((p) => ({ source: `/${p}/:path*`, destination: `/kgp/${p}/:path*`, permanent: false })),
     ];
   },
+  // Tender desk (user, 18-Dec-26): the workers (tender-agent, tender-automation) and the scheduler call the tender executive
+  // dashboard's paths. They keep working here with only the domain changed: each one lands on its port under /api/tender-desk.
+  // Exact names only: our own /api/webhook/erp, /api/sync/* and /api/mcp are not touched.
+  async rewrites() {
+    const webhooks = "tenders|automation|parsing|ingestion|intelligence|ai-relevance|feedback|result|performance-certificate";
+    const jobs = "sync-dockets|sync-bom|sync-cont-dump|sync-costing-smartsheet|sync-quotation|sync-to-merged|refresh-all|upload-result";
+    return [
+      { source: `/api/webhook/:name(${webhooks})`, destination: "/api/tender-desk/webhook/:name" },
+      { source: `/api/:job(${jobs})`, destination: "/api/tender-desk/:job" },
+      { source: "/api/sync/nic", destination: "/api/tender-desk/sync/nic" },
+      { source: "/api/reminder/costing-sheet", destination: "/api/tender-desk/reminder/costing-sheet" },
+      { source: "/api/notification/:type", destination: "/api/tender-desk/notification/:type" },
+      { source: "/api/external/gtp", destination: "/api/tender-desk/external/gtp" },
+      { source: "/api/external", destination: "/api/tender-desk/external" },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {

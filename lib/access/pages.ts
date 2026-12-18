@@ -60,6 +60,7 @@ const FLOW = ["/flow", "/flow/tenders", "/flow/enquiries", "/flow/quotations", "
 /** Table name prefix -> the pages that show it; a reader of any of them may read it. Longest prefix wins. */
 const TABLE_PAGES: [string, string[]][] = [
   ["mkt-", ["/marketing"]],
+  ["tx-", ["/tender-desk"]],
   ["dist-", ["/dist"]],
   ["flow-", FLOW],
   ["gtp-", ["/enquiry"]],
@@ -123,10 +124,18 @@ const API_PAGES: [string, string][] = [
   ["/api/enquiry", "/enquiry"],
   ["/api/costing-run", "/quotation"],
   ["/api/marketing", "/marketing"],
+  ["/api/tender-desk", "/tender-desk"],
   ["/api/freight-auction", "/logistics"],
 ];
 /** Scheduler routes under a page's API: no session, they check Bearer JOB_SECRET themselves (lib/tender/sync/job-auth.ts); the mail feed checks its own key or the reader's grant (lib/tender/mail-feed.ts). */
-const JOB_APIS = ["/api/gtp/docket", "/api/marketing/tenders/sync", "/api/enquiry/mail-feed"];
+// The tender desk's machine callers (docs/tender-desk.md): the workers' webhooks check a worker secret
+// (lib/tenderexec/worker-auth.ts), the scheduler and external routes EXTERNAL_API_KEY (lib/tenderexec/dal.ts requireApiKey);
+// health only reads `SELECT 1`. Not /api/tender-desk/sync itself: that one is the admin's button (requireAdminApi).
+const TENDER_DESK_JOBS = [
+  "webhook", "external", "notification", "reminder/costing-sheet", "health", "mcp",
+  "sync/nic", "sync-bom", "sync-cont-dump", "sync-costing-smartsheet", "sync-dockets", "sync-quotation", "sync-to-merged",
+].map((p) => `/api/tender-desk/${p}`);
+const JOB_APIS = ["/api/gtp/docket", "/api/marketing/tenders/sync", "/api/enquiry/mail-feed", ...TENDER_DESK_JOBS];
 /** The page an API path is checked as; undefined = not one page's API: the route checks its caller itself (tables, jobs, assistant). */
 export const apiPageOf = (pathname: string) => (JOB_APIS.some((j) => under(pathname, j)) ? undefined : API_PAGES.find(([api]) => under(pathname, api))?.[1]);
 
@@ -142,7 +151,7 @@ const ROLE_PAGES: Record<string, { read: string[]; write: string[] }> = {
   costing: T(WORK, ["/quotation"]),
   quotation: T(WORK, ["/quotation"]),
   technical: T(WORK, ["/enquiry"]),
-  tender: T(WORK, ["/quotation", "/marketing"]),
+  tender: T(WORK, ["/quotation", "/marketing", "/tender-desk"]),
   enquiry: T(WORK, ["/enquiry", "/marketing"]),
   user: T(WORK, ["/enquiry"]),
   logistics: T(WORK, ["/logistics"]),

@@ -45,6 +45,17 @@ describe("page access", () => {
     expect(apiPageOf("/api/enquiry/mail-feed")).toBeUndefined();
     expect(apiPageOf("/api/enquiry/item-doc")).toBe("/enquiry");
     expect(apiPageOf("/api/marketing/tenders")).toBe("/marketing");
+    // tender desk: workers and scheduler are session-free, the admin's sync and the data APIs are the page's
+    expect(apiPageOf("/api/tender-desk/webhook/automation")).toBeUndefined();
+    expect(apiPageOf("/api/tender-desk/sync/nic")).toBeUndefined();
+    expect(apiPageOf("/api/tender-desk/sync-dockets")).toBeUndefined();
+    expect(apiPageOf("/api/tender-desk/sync")).toBe("/tender-desk");
+    expect(apiPageOf("/api/tender-desk/tenders")).toBe("/tender-desk");
+    expect(apiPageOf("/api/tender-desk/column-groups/3")).toBe("/tender-desk");
+    expect(apiPageOf("/api/tender-desk/mcp")).toBeUndefined(); // x-api-key, checked by the route
+    // The old app's paths (next.config.ts rewrites) reach the proxy unmapped: session-free, the route checks its caller.
+    expect(apiPageOf("/api/webhook/automation")).toBeUndefined();
+    expect(apiPageOf("/api/sync-dockets")).toBeUndefined();
   });
 });
 

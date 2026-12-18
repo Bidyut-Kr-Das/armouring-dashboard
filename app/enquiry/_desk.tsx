@@ -19,6 +19,7 @@ import { GTP_TABLES } from "@/lib/tables/defs-gtp";
 import { openDocket } from "./docket/open";
 import { EnquiriesReadTable, EnquiriesTable } from "./_tables";
 import { ContractGtpTable } from "../contract/_contract-gtp";
+import { SupplyDeskTable } from "../masters/_supply/desk";
 import { NewEnquiryForm } from "./_form";
 import { mayWriteEnquiry } from "./_access";
 import { QuickSelects, type QuickGroup } from "./_quick-selects";
@@ -96,7 +97,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   const draft = GTP_TABLES["gtp-auto-values"];
   const costDiff = TENDER_TABLES["tq-costing-diff"];
   const compare = { openDocket, costing: { mayRun: mayEdit, table: { table: costDiff.name, machine: "FLOW", title: costDiff.title, columns: clientColumns(costDiff), defaultSort: costDiff.defaultSort, defaultSize: costDiff.defaultSize } }, auto: { table: draft.name, machine: "FLOW", title: draft.title, columns: clientColumns(draft), defaultSort: draft.defaultSort, defaultSize: draft.defaultSize }, mayWrite: mayWriteGtp(user), table: { table: diff.name, machine: "FLOW", title: diff.title, columns: clientColumns(diff), defaultSort: diff.defaultSort, defaultSize: diff.defaultSize } };
-  const table = page.table === "tq-contract-gtp" ? <ContractGtpTable props={await tableProps(options)} mayWrite={mayWriteGtp(user)} /> : page.table === "tq-log-auction" ? <Suspense fallback={<Skeleton rows={8} />}><AuctionDesk tab={sp.tab} company={sp.company} /></Suspense> : mayEditRows ? <EnquiriesTable compare={compare} props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} belowStats={below} /> : enquiries ? <EnquiriesReadTable compare={compare} props={await tableProps(options)} belowStats={below} /> : <ServerTable {...options} />;
+  const table = page.table === "tq-supply-history" || page.table === "tq-performance" ? <SupplyDeskTable table={page.table} options={options} user={user} /> : page.table === "tq-contract-gtp" ?<ContractGtpTable props={await tableProps(options)} mayWrite={mayWriteGtp(user)} /> : page.table === "tq-log-auction" ? <Suspense fallback={<Skeleton rows={8} />}><AuctionDesk tab={sp.tab} company={sp.company} /></Suspense> : mayEditRows ? <EnquiriesTable compare={compare} props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} belowStats={below} /> : enquiries ? <EnquiriesReadTable compare={compare} props={await tableProps(options)} belowStats={below} /> : <ServerTable {...options} />;
   return (
     <FlowFrame>
       {/* the rows' highlight colour on Enquiries (user, 16-Dec-26); contents: no box of its own */}

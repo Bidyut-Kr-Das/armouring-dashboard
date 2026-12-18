@@ -26,6 +26,7 @@ import { EMAILS_REVIEW_TABLES } from "./defs-emails-review.ts";
 import { LOGISTICS_TABLES } from "./defs-logistics.ts";
 import { CONNECTOR_TABLES } from "./defs-connectors.ts";
 import { FREIGHT_TABLES } from "./defs-freight.ts";
+import { TX_TABLES } from "./defs-tx.ts";
 
 // The whitelist. Table names, column names and SQL sources reach the database only from this file;
 // request input is only ever matched against it and bound as values.
@@ -339,6 +340,7 @@ export const TABLES = {
   ...LOGISTICS_TABLES,
   ...CONNECTOR_TABLES,
   ...FREIGHT_TABLES,
+  ...TX_TABLES,
   ...HT_TABLES,
   ...DRUM_TABLES,
   ...CARD_ACCESS_TABLES,

@@ -5,6 +5,7 @@
 import type { PlantId } from "./plants.ts";
 import { tenderSide } from "./tender/pages.ts";
 import { marketingSide } from "./marketing/pages.ts";
+import { tenderDeskSide } from "./tender-desk/pages.ts";
 import { KHG_SECTIONS } from "./khg-unit/sections.ts";
 import { DIST_SIDE } from "./dist/pages.ts";
 
@@ -83,7 +84,7 @@ const flow = (label: string, path: string): SubTab => ({ label, path, abs: true,
 /** The stages for one plant: the same for every plant (user, 12-Dec-26) except Cable mfg unit new, Kharagpur only (user, 14-Dec-26); a plant's extra pages (lib/plants.ts) are hidden, reachable by URL. */
 export const stages = (plant: PlantId): Stage[] => [
   // Before an enquiry: tender to bid (MD mail 14-Dec-26, Marketing module; Developer Guide §2: placed before Enquiry).
-  { key: "marketing", label: "0 Marketing", subs: [{ label: "Marketing desk", path: "/marketing", abs: true, icon: "file-text", side: marketingSide() }, flow("Tender flow", "/flow/tenders")] },
+  { key: "marketing", label: "0 Marketing", subs: [{ label: "Marketing desk", path: "/marketing", abs: true, icon: "file-text", side: marketingSide() }, { label: "Tender desk", path: "/tender-desk", abs: true, icon: "inbox", side: tenderDeskSide() }, flow("Tender flow", "/flow/tenders")] },
   // Purchase (user, 16-Dec-26): its own stage before an enquiry; pages to come (logic from the user).
   { key: "purchase", label: "0 Purchase", subs: [{ label: "Purchase", path: "/purchase", abs: true, icon: "inbox" }] },
   { key: "enquiry", label: "1 Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, { label: "Standard CSD", path: "/enquiry/standard-csd", abs: true, of: "/enquiry", icon: "layers" }, { label: "Type test reports", path: "/enquiry/type-test-reports", abs: true, of: "/enquiry", icon: "file-text" }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" }] },

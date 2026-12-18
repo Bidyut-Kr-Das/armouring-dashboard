@@ -908,14 +908,23 @@ export const TENDER_TABLES = {
       SELECT id, fy, "saleBillNumber" AS "saleBillNo", to_char(d, 'YYYY-MM-DD') AS "saleBillDate", "partyName" AS "party", utility,
              "docketNo" AS "docket", "itemCode" AS "itemCode", "itemSchedule" AS "itemSchedule", "itemName" AS "itemName", "invoiceQty" AS "invoiceQty",
              "lrNo" AS "lrNo", "truckNo" AS "truckNo", "partyRefNo" AS "partyRefNo", "partyRefDate" AS "partyRefDate", "contractVrNo" AS "contractNo",
-             "quotationNo" AS "quotationNo"
+             "quotationNo" AS "quotationNo", email, "contactNo" AS "contactNo", (doc.b IS NOT NULL) AS "hasDocuments",
+             CASE WHEN "attachmentUrl" ~ '^https?://' THEN "attachmentUrl" END AS "attachmentUrl",
+             CASE WHEN "certificateUrl" ~ '^https?://' THEN "certificateUrl" END AS "certificateUrl",
+             to_char("certificateSentDate" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "certificateSentDate"
       FROM (SELECT *, CASE WHEN "saleBillDate" ~ '^[0-9]{1,2}-[A-Za-z]{3}-[0-9]{2}$' THEN to_date("saleBillDate", 'DD-Mon-YY')
               WHEN "saleBillDate" ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$' THEN ("saleBillDate"::timestamptz AT TIME ZONE 'Asia/Kolkata')::date END AS d
-            FROM "SupplyHistory" WHERE fy ~ '^[0-9]{2}-[0-9]{2}$') s) t`,
+            FROM "SupplyHistory" WHERE fy ~ '^[0-9]{2}-[0-9]{2}$') s
+      -- bills with a scanned document, matched as the indexer stores them (tender executive actions/supply-history.ts)
+      LEFT JOIN (SELECT DISTINCT upper(btrim("saleBillNumber")) AS b FROM supply_docs) doc ON doc.b = upper(btrim(s."saleBillNumber"))) t`,
     columns: [{ key: "id", label: "id", kind: "text", hidden: true }, text("fy", "FY"), text("saleBillNo", "Sale bill no."), dayCol("saleBillDate", "Sale bill date"),
-      text("party", "Party", { copy: true }), text("utility", "Utility"), text("docket", "Docket", { copy: true }), text("itemCode", "Item code"), text("itemSchedule", "Item schedule"),
+      text("party", "Party", { copy: true }), text("utility", "Utility"), text("docket", "Docket", { copy: true }), text("itemCode", "Item code"), text("itemSchedule", "Item schedule", { editText: true }),
       text("itemName", "Item name"), num("invoiceQty", "Invoice qty"), text("lrNo", "LR no."), text("truckNo", "Truck no."), text("partyRefNo", "Party ref no."),
-      text("partyRefDate", "Party ref date"), text("contractNo", "Contract no."), text("quotationNo", "Quotation no.", { copy: true })],
+      text("partyRefDate", "Party ref date"), text("contractNo", "Contract no."), text("quotationNo", "Quotation no.", { copy: true }),
+      // the tender executive dashboard's edits (Masters page, app/masters/_supply): recipients and the certificate of satisfactory performance
+      text("email", "Email", { editText: "multiline", wrap: true }), text("contactNo", "Contact no.", { editText: true, format: "phone" }),
+      { key: "hasDocuments", label: "Documents", kind: "bool", words: ["Scanned", "None"] }, text("attachmentUrl", "attachmentUrl", { hidden: true }),
+      text("certificateUrl", "certificateUrl", { hidden: true }), dayCol("certificateSentDate", "Certificate sent")],
     defaultOrder: Prisma.sql`"saleBillDate" DESC NULLS LAST`,
     defaultSort: { key: "saleBillDate", dir: "desc" },
     tiebreak: Prisma.sql`"id" ASC`,
@@ -929,13 +938,14 @@ export const TENDER_TABLES = {
              p."useNotUse" AS "useNotUse",
              to_char(p."issueDate" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "issueDate",
              to_char(p."signingDate" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "signingDate",
-             p."partyReferenceNo" AS "partyReferenceNo", o.serial AS "duplicateOf",
+             p."partyReferenceNo" AS "partyReferenceNo", 'PERF-CERT-' || lpad(o.serial::text, 4, '0') AS "duplicateOf", p.id,
              (SELECT nullif(count(DISTINCT s."saleBillNumber"), 0) FROM "_CertSupplyHistory" l JOIN "SupplyHistory" s ON s.id = l."B" WHERE l."A" = p.id)::int AS "saleBills"
       FROM performance_certificates p LEFT JOIN performance_certificates o ON o.id = p."duplicateOfId") t`,
-    columns: [{ key: "serial", label: "Serial", kind: "number", format: "int" }, text("certificate", "Certificate"), text("certificateUrl", "Certificate file", { link: true }),
-      text("party", "Party", { copy: true }), text("utilityOrClient", "Utility / client"), text("utilityNames", "Utility names"), text("itemSchedule", "Item schedule"),
-      text("useNotUse", "Use / not use"), dayCol("issueDate", "Issue date"), dayCol("signingDate", "Signing date"),
-      text("partyReferenceNo", "Party reference no."), { key: "duplicateOf", label: "Duplicate of", kind: "number", format: "int" },
+    // editable from the Masters page (app/masters/_supply): the dropdowns' choices come with the page (party, utility, use / not use for admins)
+    columns: [{ key: "serial", label: "Serial", kind: "number", format: "int" }, text("id", "id", { hidden: true }), text("certificate", "Certificate"), text("certificateUrl", "Certificate file", { link: true }),
+      text("party", "Party", { copy: true }), text("utilityOrClient", "Utility / client"), text("utilityNames", "Utility names"), text("itemSchedule", "Item schedule", { editText: true, wrap: true }),
+      text("useNotUse", "Use / not use"), { ...dayCol("issueDate", "Issue date"), editText: true }, { ...dayCol("signingDate", "Signing date"), editText: true },
+      text("partyReferenceNo", "Party reference no."), text("duplicateOf", "Duplicate of", { editText: true }),
       { key: "saleBills", label: "Sale bills", kind: "number", format: "int" }],
     defaultOrder: Prisma.sql`"serial" ASC`,
     defaultSort: { key: "serial", dir: "asc" },
