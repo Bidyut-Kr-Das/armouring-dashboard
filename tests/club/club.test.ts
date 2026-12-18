@@ -41,6 +41,11 @@ describe("Club & Run refresh from SFG", () => {
     expect(u.data.pendingFrom).toBe("Armouring");
   });
 
+  it("a new order with no figure of ours takes the SFG balance, not 'to confirm' (MD 18-Dec-26, P126Y-01222)", () => {
+    const [u] = refreshOrders([{ prodOrder: "N", conductorBalCoreKm: null, insulationBalCoreKm: null }], [line("N", "CONDUCTOR", 26.7), line("N", "INSULATION", 26.7)]);
+    expect(u.data).toMatchObject({ conductorBalCoreKm: 26.7, insulationBalCoreKm: 26.7, pendingFrom: "Conductor", toConfirm: null });
+  });
+
   it("an order SFG no longer lists has nothing left", () => {
     const [u] = refreshOrders([{ prodOrder: "A", finishBalKm: 0.9 }], []);
     expect(u.data).toMatchObject({ finishBalKm: 0, pendingFrom: "Done", toConfirm: null });

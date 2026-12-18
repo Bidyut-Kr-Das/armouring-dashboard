@@ -82,7 +82,7 @@ export const pendingFrom = (b: Partial<Record<BalField, number | null>>) => {
 // shortcut: "big difference" = more than 2 km and more than 20 % of our figure; tune once the MD names a limit.
 export const bigJump = (ours: number | null | undefined, sfg: number) => Math.abs(sfg - (ours ?? 0)) > Math.max(2, 0.2 * (ours ?? 0));
 
-/** New balances for each order. A big jump keeps our figure and parks the SFG one in toConfirm for the MD. */
+/** New balances for each order. A big jump from a figure we had keeps ours and parks the SFG one in toConfirm for the MD; a new order (no figure yet) takes SFG's. */
 export function refreshOrders(orders: OrderRow[], lines: Line[]) {
   const sfg = sfgBalances(lines);
   return orders.map((o) => {
@@ -90,7 +90,9 @@ export function refreshOrders(orders: OrderRow[], lines: Line[]) {
     const data: Partial<Bal> = {};
     const toConfirm: Partial<Bal> = {};
     for (const f of BAL_FIELDS) {
-      if (bigJump(o[f], s[f])) toConfirm[f] = s[f];
+      // A field we never had a figure for (a new order) takes SFG's at once: there is nothing of ours to protect
+      // (MD 18-Dec-26: P126Y-01222 came in, 26.7 core km was held as "to confirm" and the order showed Done).
+      if (o[f] !== null && o[f] !== undefined && bigJump(o[f], s[f])) toConfirm[f] = s[f];
       else data[f] = s[f];
     }
     const merged = { ...o, ...data };
