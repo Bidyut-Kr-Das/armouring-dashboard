@@ -83,6 +83,8 @@ export const TENDER_PAGES: TenderPage[] = [
     summary: "Performance certificates on record, by party and utility, with the supplies they cover." },
   { slug: "sales-contract", table: "tq-sales-contract", label: "Sales contract", group: "Contract Execution", stage: "contract", icon: "file-signature",
     summary: "Every contract line from order to dispatch: its MCs, production, inspection offers, DI and invoice, and the step it is waiting at." },
+  { slug: "contract-gtp", table: "tq-contract-gtp", label: "Contract GTP", group: "Contract Execution", stage: "contract", icon: "file-text",
+    summary: "One row per contract: Generate makes its GTP by the enquiry GTP's rules, with the changes a clause lets us take for our benefit. Two links: the GTP, and the changes to accept or reject; the GTP follows the decisions and its PDF goes to the client." },
   { slug: "mc", table: "tq-mc-report", label: "Manufacturing clearance", group: "Contract Execution", stage: "contract", icon: "file-text",
     summary: "Every MC of the open contracts with its production orders, offers and DIs, and what is still to produce, offer, inspect or dispatch." },
   { slug: "inspection-offers", table: "tq-inspection-offers", label: "Inspection offers", group: "Contract Execution", stage: "contract", icon: "user-check",

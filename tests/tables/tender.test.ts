@@ -29,7 +29,8 @@ describe("enquiry → quotation desk (laser-tender merge)", () => {
     // tq-price-move lives in defs-price-move.ts (its own page, app/quotation/price-move); tq-enquiries-new in defs-enquiry-write.ts (app/enquiry/new)
     // tq-log-auction lives in defs-freight.ts (app/logistics/_auction.tsx).
     // tq-schedule-lines opens from the item-schedule tiles (app/enquiry/schedules/lines), not from a desk page.
-    expect(new Set(TENDER_PAGES.map((p) => p.table))).toEqual(new Set([...Object.keys(TENDER_TABLES), "tq-price-move", "tq-enquiries-new", "tq-log-auction", "standard-csd", "type-test-reports"].filter((t) => t !== "tq-page-status" && t !== "tq-status-history" && t !== "tq-costing-diff" && t !== "tq-schedule-lines")));
+    // tq-contract-gtp-changes opens from a Contract GTP row (app/contract/gtp-changes).
+    expect(new Set(TENDER_PAGES.map((p) => p.table))).toEqual(new Set([...Object.keys(TENDER_TABLES), "tq-price-move", "tq-enquiries-new", "tq-log-auction", "standard-csd", "type-test-reports"].filter((t) => t !== "tq-page-status" && t !== "tq-status-history" && t !== "tq-costing-diff" && t !== "tq-schedule-lines" && t !== "tq-contract-gtp-changes")));
   });
 
   it("keeps every table to signed-in readers (Asset: fewer), with its column keys unique", () => {

@@ -16,6 +16,7 @@ import { LEDGER_TILL } from './standard/type-test-validity.ts';
 import { csdKeys, findSaved, saveDrawing, type Keys, type Saved } from './drawing-library.ts';
 import { COLS, isRequired, isRequiredKind, type DocKind } from './item-docs-rules.ts';
 import { requiredSql } from './item-docs-rules.ts';
+import { CONTRACT_RECORD_IDS } from './contract-gtp-keys.ts'; // a contract's own GTP record is never the enquiry's
 export { DOC_KINDS, isRequired, isRequiredKind, requiredSql, type DocKind } from './item-docs-rules.ts';
 
 export type Fail = { ok: false; status: number; error: string };
@@ -200,7 +201,7 @@ export async function requestDocketDrawings(db: Db, user: GtpUser, docket: unkno
 async function startGtp(db: Db, user: GtpUser, line: GtpDocket, lines: { id: string; code: string }[]): Promise<GtpStarted | Fail> {
   const codes = [...new Set(lines.map(l => l.code))];
   // the GTP tool's record of the docket; an app docket gets one on its first GTP
-  let recordId: string | undefined = (await db.query(`SELECT "id" FROM gtp_docket WHERE "docketNumber" = $1 ORDER BY "createdAt" LIMIT 1`, [line.docket_no])).rows[0]?.id;
+  let recordId: string | undefined = (await db.query(`SELECT "id" FROM gtp_docket WHERE "docketNumber" = $1 AND "id" NOT IN ${CONTRACT_RECORD_IDS} ORDER BY "createdAt" LIMIT 1`, [line.docket_no])).rows[0]?.id;
   if (!recordId) recordId = (await db.query(
     `INSERT INTO gtp_docket ("id", "docketNumber", "utility", "partyName", "createdAt", "updatedAt") VALUES (gen_random_uuid()::text, $1, $2, $3, now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC') RETURNING "id"`,
     [line.docket_no, line.utility ?? null, line.party_name ?? null])).rows[0].id;

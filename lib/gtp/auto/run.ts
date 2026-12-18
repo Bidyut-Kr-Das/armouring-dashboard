@@ -8,6 +8,7 @@ import {
 import { fileToPages, classifyFiles, extractFromFile, type TenderFile, type Extraction, type Meter } from "./tender.ts";
 import { buildItem, isVerified, countValues, type GtpItem, type Requirement, type ClientFormatRow, type UtilityValue } from "./draft.ts";
 import { gtpEnv } from "../env.ts";
+import { proposeBenefits, type Proposal } from "./benefits.ts";
 
 export interface DraftResult {
   items: GtpItem[];
@@ -303,4 +304,33 @@ export async function buildDraft(
     pages: Object.fromEntries(extractions.map(({ file }) => [file.name, file.pages])),
     aiCache,
   };
+}
+
+/**
+ * A contract's GTP (lib/tender/contract-gtp.ts): the same draft, then the benefit points (lib/gtp/auto/benefits.ts) in what is left of
+ * the route's 300 s. When they could not be read, the run is marked unfinished, so "Generate again" reads them without reading the tender again.
+ */
+export async function buildContractDraft(
+  record: Parameters<typeof buildDraft>[0],
+  onStep: (step: string) => void | Promise<void> = () => {},
+  previous?: AiCache,
+  propose: typeof proposeBenefits = proposeBenefits,
+): Promise<(DraftResult & { proposals: Proposal[] }) | Unchanged> {
+  const start = Date.now();
+  const made = await buildDraft(record, onStep, previous);
+  if ("unchanged" in made) return made;
+  const left = Math.min(90_000, 280_000 - (Date.now() - start));
+  const meter: Meter = { input: 0, output: 0 };
+  let found: { proposals: Proposal[]; notes: string[] };
+  if (left < 20_000) found = { proposals: [], notes: ["Benefit points: the run's time ran out before they were read. Generate again"] };
+  else {
+    await onStep(`${made.items.length} items · finding benefit points`);
+    found = await Promise.race([
+      propose(made, meter),
+      new Promise<{ proposals: Proposal[]; notes: string[] }>((done) => setTimeout(() => done({ proposals: [], notes: ["Benefit points: the run's time ran out before they were read. Generate again"] }), left)),
+    ]);
+  }
+  const failed = found.notes.some((n) => /Generate again|generate again/.test(n));
+  if (meter.input > 0) found.notes.push(`Benefit points AI usage: about $${(meter.input * USD_PER_TOKEN.input + meter.output * USD_PER_TOKEN.output).toFixed(2)}`);
+  return { ...made, proposals: found.proposals, notes: [...made.notes, ...found.notes], aiCache: { ...made.aiCache, complete: made.aiCache.complete && !failed } };
 }

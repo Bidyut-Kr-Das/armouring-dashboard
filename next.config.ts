@@ -16,6 +16,7 @@ const nextConfig: NextConfig = {
     "/api/enquiry/standard-csd": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/enquiry/item-doc": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/enquiry/gtp-view": ["./node_modules/@sparticuz/chromium/bin/**"],
+    "/api/contract/gtp-view": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/enquiry/gtp-mail": ["./node_modules/@sparticuz/chromium/bin/**", "./templates/gtp/**"],
     "/api/gtp/generate": ["./node_modules/@sparticuz/chromium/bin/**", "./templates/gtp/**"],
   },

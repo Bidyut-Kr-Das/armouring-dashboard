@@ -65,7 +65,7 @@ export async function fileToPages(name: string, data: Buffer): Promise<{ pages: 
 
 let client: Anthropic | null = null;
 
-async function ask<T>(schema: z.ZodType<T>, system: string, user: string, meter: Meter, light = false): Promise<T> {
+export async function ask<T>(schema: z.ZodType<T>, system: string, user: string, meter: Meter, light = false): Promise<T> {
   client ??= new Anthropic(gtpEnv("ANTHROPIC_API_KEY") ? { apiKey: gtpEnv("ANTHROPIC_API_KEY") } : undefined); // GTP_ANTHROPIC_API_KEY first (lib/gtp/env.ts)
   const message = await client.beta.messages
     .stream({

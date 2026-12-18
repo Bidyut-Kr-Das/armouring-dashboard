@@ -7,6 +7,7 @@ import { rolesWith } from "../access/roles.ts";
 import type { ColumnDef, RowsTableDef, SqlTableDef } from "./defs.ts";
 import type { PageSize, Row } from "./shared.ts";
 import { CONTRACT_TABLES } from "./defs-contract.ts";
+import { CONTRACT_GTP_TABLES } from "./defs-contract-gtp.ts";
 import { anyDay } from "../marketing/sheet-day.ts";
 import { istToday, standardCsdCodes, typeTestedCodes } from "../tender/standard/index.ts";
 import { LEDGER_TILL, validity } from "../tender/standard/type-test-validity.ts";
@@ -942,6 +943,7 @@ export const TENDER_TABLES = {
   }),
   // ── Contract side (laser-tender Sales contract, PV, Reports → ERP lists) ──
   ...CONTRACT_TABLES,
+  ...CONTRACT_GTP_TABLES,
   // PV PROV open contracts: our PV per unit next to the sheet's own PV VALUE (laser-tender lib/pvSheet.ts, Circulars tabs).
   "tq-pv": rowsDef({
     name: "tq-pv",
