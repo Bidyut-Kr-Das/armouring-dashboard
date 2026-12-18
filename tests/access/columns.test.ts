@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { closedApi, closedSets, COLUMN_SETS, hasColumns, kindSet } from "../../lib/access/columns.ts";
-import { OWN_PAGES } from "../../lib/access/own-dockets.ts";
+import { ownPages } from "../../lib/access/own-dockets.ts";
 import { firstPage, isPageKey, pageKeyOf, rolePages } from "../../lib/access/pages.ts";
 import { ROLE_KEYS } from "../../lib/access/roles.ts";
 import type { Prisma } from "../../lib/generated/prisma/client.ts";
@@ -28,6 +28,7 @@ beforeAll(async () => {
   db = { query: (t, p) => pg.query(t, p as unknown[]) } as Db;
   await pg.query(`INSERT INTO enquiry (docket_no, party_name, enquiry_date) VALUES ('ENQ-1', 'P', '2026-12-01')`);
   await pg.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "attachmentUrl") VALUES ('ENQ-1', now(), 'ENQ-1', 'https://drive.example/costing')`);
+  await pg.query(`UPDATE "SmartsheetTender" SET "allocatedTo" = 'PRITIKANA', "cvaValue" = '77'`);
   for (const f of ["Spec.pdf", "Costing_1_P.xlsx", "GTP 33kV.pdf", "CSD 3C.pdf", "Drum drawing.pdf"])
     await pg.query(`INSERT INTO attachment (docket_no, filename, kind, source, storage_path) VALUES ('ENQ-1', $1, 'x', 'upload', 'a')`, [f]);
 }, 120_000);
@@ -45,8 +46,9 @@ describe("column access", () => {
     expect(closedSets(null)).toHaveLength(4);
     expect(hasColumns({ role: "user", pages: { "col:gtp": "read" } }, "col:gtp")).toBe(true);
     expect(firstPage({ role: "viewer", pages: { "col:gtp": "read" } })).toBeNull(); // not a page to land on
-    // the people kept to their own dockets keep the documents they work on, never costing
-    expect(closedSets({ role: "user", pages: { ...OWN_PAGES } }).map((s) => s.key)).toEqual(["col:costing"]);
+    // the people kept to their own dockets: their one page, the document sets given to them, never costing
+    expect(ownPages({ "/quotation": "write", "col:gtp": "read", "col:costing": "read" })).toEqual({ "/enquiry": "write", "col:gtp": "read" });
+    expect(closedSets({ role: "user", pages: ownPages({}) })).toHaveLength(4);
   });
 
   it("takes exactly its own columns out of the enquiry list", () => {
@@ -88,6 +90,14 @@ describe("column access", () => {
     expect((await read("tq-docket-attachments", NONE)).total).toBe(1);
     expect((await read("tq-docket-attachments", DEV)).total).toBe(5);
     for (const name of ["tq-items", "tq-item-docs"] as const) await read(name, NONE); // the narrowed SQL runs
+    // a person kept to his own dockets: both narrowings, one over the other
+    const OWN = { role: "user", own: "PRITIKANA", pages: ownPages({ "col:gtp": "read", "col:costing": "read" }) };
+    const mine = (await read("tq-enquiries", OWN)).rows[0];
+    expect(mine).toHaveProperty("lineGtp");
+    for (const k of ["lineCsd", "lineDd", "aiCosting", "attachment", "cvaValue"]) expect(mine, k).not.toHaveProperty(k);
+    expect(JSON.parse(String(mine.attachmentFiles)).map((f: { name: string }) => f.name).sort()).toEqual(["GTP 33kV.pdf", "Spec.pdf"]);
+    expect((await read("tq-docket-attachments", OWN)).total).toBe(2);
+    expect((await read("tq-enquiries", { ...OWN, own: "TASHMITA" })).total).toBe(0);
   }, 60_000);
 
   it("refuses a closed file, a closed API and a closed document kind", async () => {
@@ -98,11 +108,10 @@ describe("column access", () => {
       expect(await fileClosed(db, { role: "user", pages: { "col:csd": "read" } }, f.id), f.filename).toBe(!["Spec.pdf", "CSD 3C.pdf"].includes(f.filename));
     }
     expect(closedApi(NONE, "/api/gtp/compare")).toBe(true);
-    expect(closedApi(NONE, "/api/enquiry/csd")).toBe(true);
+    expect(closedApi(NONE, "/api/enquiry/csd")).toBe(false); // by the drawing's kind, in the route
     expect(closedApi(NONE, "/api/enquiry/cost-run")).toBe(true);
     expect(closedApi(NONE, "/api/enquiry/attachment")).toBe(false); // checked by the file's name
     expect(closedApi(ALL, "/api/gtp/compare")).toBe(false);
-    expect(closedApi({ role: "user", pages: { "col:gtp": "read" } }, "/api/enquiry/csd")).toBe(true);
     expect([kindSet("GTP"), kindSet("CSD"), kindSet("DD"), kindSet("x")]).toEqual(["col:gtp", "col:csd", "col:dd", null]);
   });
 });

@@ -17,7 +17,12 @@ export async function GET(request: Request) {
   const user = (await auth())?.user;
   if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
   const docket = new URL(request.url).searchParams.get("docket") ?? "";
-  return (await ownRefusal(prismaDb(db), user, { docket })) ?? Response.json(await savedForDocket(prismaDb(db), docket));
+  const refused = await ownRefusal(prismaDb(db), user, { docket });
+  if (refused) return refused;
+  const saved = await savedForDocket(prismaDb(db), docket);
+  // without the saved drawings of a column set not given to this reader (lib/access/columns.ts)
+  for (const k of ["CSD", "DD"] as const) if (!hasColumns(user, kindSet(k)!)) for (const line of Object.values(saved)) delete line[k];
+  return Response.json(saved);
 }
 
 /** The drawing's PDFs go to Drive after the answer, so the click does not wait for them (user, 16-Dec-26). */

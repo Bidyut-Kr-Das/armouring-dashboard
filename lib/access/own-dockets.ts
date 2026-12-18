@@ -12,8 +12,10 @@ export const OWN_DOCKETS: Readonly<Record<string, string>> = {
 export const ownNameOf = (email: string | null | undefined): string | null => OWN_DOCKETS[email?.trim().toLowerCase() ?? ""] ?? null;
 
 /** Their only page, with its edits (the list's editable cells; what each may change is still its role's). */
-// with the document columns they work on (lib/access/columns.ts); never costing
-export const OWN_PAGES = { "/enquiry": "write", "col:gtp": "read", "col:csd": "read", "col:dd": "read" } as const;
+/** With the document column sets given to them on /dev/access (lib/access/columns.ts): never costing, whatever is saved. */
+export const ownPages = (saved: Record<string, "read" | "write">): Record<string, "read" | "write"> =>
+  ({ ...Object.fromEntries(Object.entries(saved).filter(([k]) => k.startsWith("col:") && k !== "col:costing")), ...OWN_PAGES });
+export const OWN_PAGES = { "/enquiry": "write" } as const;
 const PATHS = [/^\/enquiry$/, /^\/enquiry\/enquiries$/, /^\/enquiry\/docket\/[^/]+$/, /^\/enquiry\/(standard-csd|type-test-reports)$/,
   /^\/api\/enquiry\/(attachment|csd|standard-csd|item-doc|gtp-view|gtp-mail)$/, /^\/api\/gtp\/(auto|real|preview|compare)(\/|$)/];
 /** May they open this page or page API? */

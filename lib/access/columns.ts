@@ -21,7 +21,8 @@ export const COLUMN_SETS: ColumnSet[] = [
     tables: ["tq-costing-diff", "tq-costing-sheets"], apis: ["/api/enquiry/costing-compare", "/api/enquiry/cost-run"] },
   { key: "col:gtp", label: "GTP: auto, real, compare and the GTP files", column: /gtp|^sunil/i, file: "(gtp|guaranteed|technical.?particular)",
     tables: ["gtp-compare-rows", "gtp-auto-values"], apis: ["/api/gtp", "/api/enquiry/gtp-view", "/api/enquiry/gtp-mail"] },
-  { key: "col:csd", label: "CSD: auto, real, compare and the CSD files", column: /csd/i, file: CSD_FILE, tables: [], apis: ["/api/enquiry/csd"] },
+  // /api/enquiry/csd draws both CSDs and drum drawings: it asks for the set of the drawing's own kind (kindSet)
+  { key: "col:csd", label: "CSD: auto, real, compare and the CSD files", column: /csd/i, file: CSD_FILE, tables: [], apis: [] },
   { key: "col:dd", label: "Drum drawing: auto, real, compare and the drum drawing files", column: /^dd|Dd/, file: DD_FILE, tables: [], apis: [] },
 ];
 /** The tables whose columns are taken out by `column`; a docket's files are filtered wherever they are listed. */
@@ -36,5 +37,5 @@ export const closedFiles = (sets: ColumnSet[]) => (sets.length ? `(${sets.map((s
 /** A page API the reader's column sets close to him (the scheduler's /api/gtp/docket has no reader and is not asked). */
 export const closedApi = (user: Reader, pathname: string) =>
   closedSets(user).some((s) => s.apis.some((a) => pathname === a || pathname.startsWith(`${a}/`)));
-/** The set a document kind of an item line belongs to (/api/enquiry/item-doc). */
+/** The set a document kind of an item line belongs to (/api/enquiry/item-doc, /api/enquiry/csd). */
 export const kindSet = (kind: unknown) => ({ GTP: "col:gtp", CSD: "col:csd", DD: "col:dd" })[String(kind)] ?? null;
