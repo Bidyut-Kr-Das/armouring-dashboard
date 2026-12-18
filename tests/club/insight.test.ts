@@ -33,6 +33,20 @@ describe("order profile", () => {
 
 describe("lot checks", () => {
   const a = profileOf("A", fresh(cable("A", 10)), armour);
+  it("CR-E-47: 11 kV and 33 kV never in one lot; an order fitting an approved open lot is suggested, not lotted (MD 18-Dec-26)", () => {
+    const ht = (o: string, kv: number, done = 0) => [
+      ln(o, "CONDUCTOR", "400 SQ. MM. COMPACT CONDUCTOR - GENERAL", 30, done, "HT CABLE"),
+      ln(o, "INSULATION", `400 SQ. MM. INSULATED CORE - XLPE - ${kv} KV`, 30, 0, "HT CABLE"),
+      ln(o, "FINISH", `3 CORE X 400 SQ. MM. AL/ARM - WIRE (XLPE) - ${kv} KV`, 10, 0, "HT CABLE"),
+    ];
+    const h11 = profileOf("H11", ht("H11", 11), armour), h33 = profileOf("H33", ht("H33", 33), armour), run33 = profileOf("R33", ht("R33", 33), armour);
+    expect([h11.voltageKv, h33.voltageKv]).toEqual([11, 33]);
+    expect(failed(lotChecks(h11, [h33], false)).map((c) => c.code)).toContain("CR-E-47");
+    const joins: { prodOrder: string; lotNo: string }[] = [];
+    const props = proposeLots([order("R33", "PL-028"), order("H33", null), order("H11", null)], [lot("PL-028", 28)], new Map([["R33", run33], ["H33", h33], ["H11", h11]]), joins);
+    expect(joins).toEqual([{ prodOrder: "H33", lotNo: "PL-028" }]);
+    expect(props.map((p) => p.orders)).toEqual([["H11"]]);
+  });
   it("CR-E-46: IS and GENERAL conductor never in one lot (MD 17-Dec-26)", () => {
     const gen = (ls: LineIn[]) => ls.map((l) => (l.stage === "CONDUCTOR" ? { ...l, sfgItem: l.sfgItem.replace("- IS", "- GENERAL") } : l));
     const g = profileOf("G", fresh(gen(cable("G", 10))), armour);
@@ -138,7 +152,7 @@ describe("Run Club & Run: proposeLots", () => {
     ["D", prof("D", 10, 240)], // other size: its own lot
     ["E", prof("E", 10)], ["F", prof("F", 10)], ["G", prof("G", 10)],
   ]);
-  it("clubs orders that pass the rules, new lot when they do not; leaves lotted, held and approved alone", () => {
+  it("clubs orders that pass the rules, suggests an open approved lot, new lot when neither; leaves lotted and held alone", () => {
     const orders = [
       order("A", null), order("B", null, 1, { urgent: true }), order("C", null), order("D", null),
       order("E", "PL-001"), // in an existing lot: untouched
@@ -146,8 +160,11 @@ describe("Run Club & Run: proposeLots", () => {
       order("G", "PL-009"), // in an earlier proposal: lotted again
     ];
     const lots = [lot("PL-001", 1), { ...lot("PL-009", 2, false), status: "Proposed" }];
-    const got = proposeLots(orders, lots, profiles);
-    expect(got.map((l) => l.orders)).toEqual([["B", "A", "G"], ["C"], ["D"]]);
+    const joins: { prodOrder: string; lotNo: string }[] = [];
+    const got = proposeLots(orders, lots, profiles, joins);
+    // approved PL-001 (E, 10 km) is still open: the same cable is suggested for it up to the 80 km limit (MD 18-Dec-26)
+    expect(joins).toEqual([{ prodOrder: "B", lotNo: "PL-001" }, { prodOrder: "A", lotNo: "PL-001" }, { prodOrder: "G", lotNo: "PL-001" }]);
+    expect(got.map((l) => l.orders)).toEqual([["C"], ["D"]]);
     expect(got.every((l) => l.alone === null)).toBe(true);
   });
   it("an order failing a rule alone gets a lot of its own, closed to others", () => {
