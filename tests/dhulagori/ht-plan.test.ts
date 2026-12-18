@@ -48,6 +48,22 @@ describe("E: HT insulation", () => {
     expect(ms(item(C(185)), "INSULATION")).toEqual(["Sioplass-01 15"]);
     expect(ms(item(C(240)), "INSULATION")).toEqual(["Sioplass-01 12"]);
     for (const c of [C(150, 33), C(630, 33), C(630)]) expect(routeOf(item(c), "INSULATION")).toMatchObject({ choices: [], hold: { code: "E2" } });
+  });  it("E6 (MD 18-Dec-26): the SFG insulation HOD decides the line – Prasenjit Patra → Sioplass-01 (Cyplus 1), Krishna → CCV Line", () => {
+    const pp = (cable: string) => ms(item(cable, { insHod: "PRASENJIT PATRA" }), "INSULATION");
+    const kk = (cable: string) => ms(item(cable, { insHod: "Krishna Kant Yogendra Yadav" }), "INSULATION");
+    // 761 / 762 / 817: 1C × 185 sq mm 33 kV, Poly Park HOD – Sioplass-01 at 8, no E2 hold.
+    expect(routeOf(item("1 CORE X 185 SQ. MM. AL/ARM - WIRE (XLPE) - 33 KV", { insHod: "PRASENJIT PATRA" }), "INSULATION")).toMatchObject({ rule: "E6", choices: [{ machine: "Sioplass-01", rate: 8 }], hold: null });
+    expect(pp(C(185))).toEqual(["Sioplass-01 15"]);
+    expect(pp(C(300))).toEqual(["Sioplass-01 12"]);
+    expect(kk(C(400, 33))).toEqual(["CCV Line 6"]);
+    expect(kk(C(400))).toEqual(["CCV Line 8"]);
+    // The HOD decides the line whatever the size; a size with no rate on that line is held for the rate (Q1).
+    expect(routeOf(item(C(300, 33), { insHod: "PRASENJIT PATRA" }), "INSULATION")).toMatchObject({ choices: [{ machine: "Sioplass-01", rate: null }], hold: { code: "Q1" } });
+    expect(routeOf(item(C(185), { insHod: "Krishna Kant Yogendra Yadav" }), "INSULATION")).toMatchObject({ choices: [{ machine: "CCV Line", rate: null }], hold: { code: "Q1" } });
+    // Another HOD or none: E3 as before.
+    expect(ms(item(C(185), { insHod: "LASER PROJECT" }), "INSULATION")).toEqual(["Sioplass-01 15"]);
+    expect(routeOf(item(C(185, 33), { insHod: null }), "INSULATION")).toMatchObject({ choices: [], hold: { code: "E2" } });
+    expect(routeOf(item(C(185, 33), { insHod: "LASER PROJECT" }), "INSULATION")).toMatchObject({ choices: [], hold: { code: "E2" } });
   });
 });
 
@@ -229,6 +245,15 @@ describe("J: the plan", () => {
     expect(q.rows.some((r) => /\(KGP\)/.test(r.machine) || r.stage === "INSULATION")).toBe(false);
     expect(q.held.find((h) => h.stage === "INSULATION")).toMatchObject({ code: "E2", left: 6, unit: "core km" });
     expect(q.held.find((h) => h.stage === "TAPING")!.text).toMatch(/^Waits for Insulation/);
+  });
+  it("E6: a 33 kV 185 sq mm order with Poly Park insulation HOD Prasenjit Patra is planned in full, insulation on Sioplass-01 at 8", () => {
+    const q = run([order("G", C(185, 33), 1, {}, { hod: "PRASENJIT PATRA" })]);
+    expect(q.held).toEqual([]);
+    const ins = q.rows.filter((r) => r.stage === "INSULATION");
+    expect(ins.length).toBeGreaterThan(0);
+    expect(ins.every((r) => r.machine === "Sioplass-01" && r.rate === 8)).toBe(true);
+    expect(ins.reduce((t, r) => t + r.qty, 0)).toBeCloseTo(3, 6);
+    expect(q.orders[0].outerEnd).not.toBeNull();
   });
   it("E2 + J4: Kharagpur HOD up to core – conductor and insulation not planned, taping starts on core taken as available", () => {
     const q = run([order("K", C11, 2, {}, { hod: "MUKESH SHARMA" })]);

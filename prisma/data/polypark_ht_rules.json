@@ -1,12 +1,12 @@
 {
   "ruleset": "Poly Park HT cable rules",
-  "version": 12,
+  "version": 13,
   "date": "2026-12-18",
   "approvedBy": "Deepak Goel (MD)",
   "plant": "Poly Park (Dhulagarh)",
   "series": "P126Y",
   "source": "docs/polypark_ht_planning_rules_12-Dec-26.md",
-  "note": "Rules of the MD, version of 12-Dec-2026, section H revised by the MD on 14-Dec-2026 with Jayanta Ghosh's Extruder 59/60/36 routing list; v7 = the MD's corrections of 14-Dec-2026 (L13–L19): no Sioplas 3 / 4 (KGP) choice in the Poly Park plan (K1 answered), no curing day before taping, taping rates only on the allowed machines, Armouring No-6 / Multistrand 6 at 15, only MD-approved lots, Ext 36 rates. Section K is to confirm: shown, never applied as final logic. v8 = the MD's corrections of 15-Dec-2026 (L20, L21): order 1037 planned part by part in its own lots as on the lot sheet (B9); Kharagpur core taken as available (J4) – the transfer-challan feed, a developer's rule, is not used. v11 = the MD's answers of 17-Dec-2026 on the Poly Park summary card's ACTION REQUIRED list (section P; K2–K4, K6–K12 answered, K5 partly). v12 (MD 18-Dec-26): DT-3 rate for AB laying 15 km/day (P16, K13 closed); LT outer sheath 8 km/day on its M6 machines (P17).",
+  "note": "Rules of the MD, version of 12-Dec-2026, section H revised by the MD on 14-Dec-2026 with Jayanta Ghosh's Extruder 59/60/36 routing list; v7 = the MD's corrections of 14-Dec-2026 (L13–L19): no Sioplas 3 / 4 (KGP) choice in the Poly Park plan (K1 answered), no curing day before taping, taping rates only on the allowed machines, Armouring No-6 / Multistrand 6 at 15, only MD-approved lots, Ext 36 rates. Section K is to confirm: shown, never applied as final logic. v8 = the MD's corrections of 15-Dec-2026 (L20, L21): order 1037 planned part by part in its own lots as on the lot sheet (B9); Kharagpur core taken as available (J4) – the transfer-challan feed, a developer's rule, is not used. v11 = the MD's answers of 17-Dec-2026 on the Poly Park summary card's ACTION REQUIRED list (section P; K2–K4, K6–K12 answered, K5 partly). v12 (MD 18-Dec-26): DT-3 rate for AB laying 15 km/day (P16, K13 closed); LT outer sheath 8 km/day on its M6 machines (P17). v13 (MD 18-Dec-26): the SFG insulation HOD decides the Poly Park insulation line of an HT order (E6): Prasenjit Patra = Cyplus 1 (Sioplass-01), Krishna = CCV Line; Sioplass-01 33 kV 185 sq mm at 8 core km/day.",
   "text": {
     "A": {
       "title": "Scope and sources",
@@ -205,11 +205,15 @@
         ],
         [
           "E4",
-          "Rates, core km per day: CCV 33 kV 6; CCV 11 kV 400 sq mm 8; Sioplass-01 above 185 sq mm 12, 185 and below 15; Sioplass Line 2 covered 20."
+          "Rates, core km per day: CCV 33 kV 6; CCV 11 kV 400 sq mm 8; Sioplass-01 above 185 sq mm 12, 185 and below 15; Sioplass Line 2 covered 20; Sioplass-01 33 kV 185 sq mm 8 (E6, MD 18-Dec-26)."
         ],
         [
           "E5",
           "Long-run rule for CCV Line, Sioplass-01, Sioplass Line 2 (MD, 12-Dec-26). NOT for Sioplas 3 / 4 at Kharagpur (Kharagpur rules there). a. Running kV takes a long run: no back and forth between 33 and 11 kV. b. Run group = kV + full conductor name in BOM (size, IS / GENERAL) + taping over conductor yes/no. IS / General from the conductor name: \"GENERAL\" = normal, \"IS\" = IS. c. A loaded run group runs in full; all ready core of that group is finished before anything else. An order is not split into two runs when its conductor is ready. d. No run is broken for another job; a job that cannot be fitted waits. e. Every change on the line (size, IS↔General, taping↔no taping) = 10 to 12 hours (planned as 0.5 day). No fixed order among them. f. Next run group after a run = the one armouring needs first. g. Line never stands idle waiting for conductor still to come: load another ready group; it also takes a full run."
+        ],
+        [
+          "E6",
+          "Insulation line by the SFG insulation HOD (MD 18-Dec-26). Prasenjit Patra's machines are Cyplus 1 (= Sioplass-01) and Cyplus 2 (= Sioplass Line 2); Cyplus 1 runs HT only. HT power cable with insulation HOD Prasenjit Patra → Sioplass-01; with insulation HOD Krishna (SFG: Krishna Kant Yogendra Yadav) → CCV Line. For these two HODs the HOD decides the line whatever the size and kV; E3 / E4 give only the rate. Covered conductor with HOD Prasenjit Patra → Sioplass Line 2 (Cyplus 2), as E3. Any other HOD, or no HOD: E3 and the product rules as before; Kharagpur HOD: E2. Rate: Sioplass-01, 33 kV 185 sq mm, 8 core km/day (orders 761, 762, 817)."
         ]
       ]
     },
@@ -1078,7 +1082,8 @@
       "KV11_LE185": "11 kV, 185 sq mm and below",
       "COVERED": "Covered conductor",
       "KV33": "33 kV",
-      "KV11": "11 kV"
+      "KV11": "11 kV",
+      "KV33_185": "33 kV, 185 sq mm"
     },
     "choice": [
       {
@@ -1167,6 +1172,11 @@
         "Sioplass Line 2",
         "COVERED",
         20
+      ],
+      [
+        "Sioplass-01",
+        "KV33_185",
+        8
       ]
     ],
     "longRun": {
@@ -1177,7 +1187,21 @@
       ],
       "changeDays": 0.5,
       "changeToConfirm": []
-    }
+    },
+    "hodLine": [
+      {
+        "code": "E6",
+        "hod": "PRASENJIT",
+        "name": "Prasenjit Patra",
+        "machine": "Sioplass-01"
+      },
+      {
+        "code": "E6",
+        "hod": "KRISHNA",
+        "name": "Krishna (Krishna Kant Yogendra Yadav)",
+        "machine": "CCV Line"
+      }
+    ]
   },
   "taping": {
     "classes": {

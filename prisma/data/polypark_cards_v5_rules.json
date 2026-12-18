@@ -642,6 +642,13 @@
       "unit": "core km/day"
     },
     {
+      "machine": "Sioplass-01",
+      "seq": 3,
+      "condition": "33 kV, 185 sq mm (E6, insulation HOD Prasenjit Patra)",
+      "value": "8",
+      "unit": "core km/day"
+    },
+    {
       "machine": "Sioplass Line 2",
       "seq": 1,
       "condition": "Covered conductor",
