@@ -1,5 +1,5 @@
 import { db } from "../db.ts";
-import { detailsOf, ranking, REJECTED } from "./rules.ts";
+import { companyName, detailsOf, ranking, REJECTED } from "./rules.ts";
 import type { Tp } from "./transporters.ts";
 import { bidLink, TEST_TRANSPORTER, whatsapp } from "./whatsapp.ts";
 
@@ -38,11 +38,11 @@ export async function loadView(id: number) {
 export async function startView() {
   const { mode } = await whatsapp();
   const [loads, all] = await Promise.all([
-    db.fdLoad.findMany({ where: { stage: "NEW", closedInSheet: false }, orderBy: { id: "asc" }, select: { id: true, reqNo: true, loading: true, unloading: true, truckType: true, trucksNeeded: true, requiredDate: true } }),
+    db.fdLoad.findMany({ where: { stage: "NEW", closedInSheet: false }, orderBy: { id: "asc" }, select: { id: true, reqNo: true, company: true, companyCode: true, loading: true, unloading: true, truckType: true, trucksNeeded: true, requiredDate: true } }),
     db.fdTransporter.findMany({ where: { active: true, name: mode === "test" ? TEST_TRANSPORTER : { not: TEST_TRANSPORTER } }, orderBy: { name: "asc" }, select: { id: true, name: true, trusted: true, routes: true, contacts: { where: { active: true }, select: { id: true } } } }),
   ]);
   const ready = all.filter((t) => t.contacts.length > 0);
-  return { whatsapp: mode, loads, transporters: ready.map((t) => ({ id: t.id, name: t.name, trusted: t.trusted, routes: t.routes })), withoutMobile: all.length - ready.length };
+  return { whatsapp: mode, loads: loads.map(({ company, companyCode, ...l }) => ({ ...l, company: companyName(companyCode, company) })), transporters: ready.map((t) => ({ id: t.id, name: t.name, trusted: t.trusted, routes: t.routes })), withoutMobile: all.length - ready.length };
 }
 
 export const transporterDetail = (id: number) =>

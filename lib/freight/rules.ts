@@ -57,5 +57,9 @@ export const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 /** How the void reason of a rejected offer begins; any other reason = a bid removed as a mistake. */
 export const REJECTED = "Offer rejected";
 
+/** Short company names for the company filter (user, 18-Dec-26); a code not listed shows the sheet's own name. */
+export const COMPANY_NAMES: Record<string, string> = { LP_S: "Laser Power", UI_S: "UIC", GM_A: "G. M. Dalui", CE_A: "Ceebuild" };
+export const companyName = (code: string, sheetName: string) => COMPANY_NAMES[code] ?? sheetName;
+
 /** Today in India, YYYY-MM-DD. */
 export const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);

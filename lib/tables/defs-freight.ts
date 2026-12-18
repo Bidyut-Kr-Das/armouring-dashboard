@@ -1,9 +1,12 @@
 import { Prisma } from "../generated/prisma/client.ts";
 import type { SqlTableDef } from "./defs.ts";
+import { COMPANY_NAMES } from "../freight/rules.ts";
 
 // Freight auction (user, 16-Dec-26): the tables of /logistics/auction, one per inner tab. Read live: a bid changes them at any
 // moment, so the page passes the definition itself (tableProps({ def })), which is not cached.
 const sqlDef = (d: SqlTableDef) => d;
+/** The company's short name, as companyName() gives it. */
+export const COMPANY_SQL = Prisma.raw(`CASE l.company_code ${Object.entries(COMPANY_NAMES).map(([k, v]) => `WHEN '${k}' THEN '${v.replace(/'/g, "''")}'`).join(" ")} ELSE l.company END`);
 const ist = (col: string) => Prisma.raw(`to_char(${col} AT TIME ZONE 'Asia/Kolkata', 'DD Mon, HH12:MI AM')`);
 
 export const FREIGHT_TABLES = {
@@ -12,7 +15,7 @@ export const FREIGHT_TABLES = {
     title: "Loads for auction",
     roles: [],
     source: () => Prisma.sql`(
-      SELECT l.id::text AS id, l.req_no AS "reqNo",
+      SELECT l.id::text AS id, l.req_no AS "reqNo", ${COMPANY_SQL} AS company,
              CASE l.stage WHEN 'NEW' THEN 'New' WHEN 'ALLOTMENT' THEN CASE WHEN x.transporters IS NULL THEN 'Accept or reject' ELSE 'Make FO' END WHEN 'FO_TRUCK' THEN 'Truck number' WHEN 'DONE' THEN 'Done' WHEN 'CANCELLED' THEN 'Cancelled'
                ELSE CASE WHEN a.starts_at > now() THEN 'Scheduled' ELSE 'Live' END END AS stage,
              l.loading, l.unloading, l.party, l.truck_type AS "truckType", l.trucks_needed AS trucks, l.required_date AS "requiredDate",
@@ -32,6 +35,7 @@ export const FREIGHT_TABLES = {
       WHERE NOT (l.stage = 'NEW' AND l.closed_in_sheet)) t`,
     columns: [
       { key: "reqNo", label: "Requisition", kind: "text", copy: true },
+      { key: "company", label: "Company", kind: "text" },
       { key: "stage", label: "Stage", kind: "text", tones: { New: "accent", Scheduled: "accent", Live: "critical", "Accept or reject": "warning", "Make FO": "warning", "Truck number": "warning", Done: "good", Cancelled: "neutral" } },
       { key: "loading", label: "Loading", kind: "text" },
       { key: "unloading", label: "Unloading", kind: "text" },

@@ -4,7 +4,8 @@ import { Gavel, MessageCircle, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import { Button, Input } from "@/components/table/ui";
-import { Checkbox, Field } from "@/components/ui/field";
+import { useRouter } from "next/navigation";
+import { Checkbox, Field, Select } from "@/components/ui/field";
 import { Empty, ErrorNote, Skeleton } from "@/components/ui/feedback";
 import { Sheet } from "@/components/ui/sheet";
 import { AUCTION } from "@/lib/freight/rules";
@@ -68,7 +69,8 @@ function useRowEvent(name: string, open: (row: Row) => void) {
   }, [name, open]);
 }
 
-export function LoadsTable({ props, mayEdit, wa }: { props: ServerDataTableProps; mayEdit: boolean; wa: WhatsApp | null }) {
+export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: ServerDataTableProps; mayEdit: boolean; wa: WhatsApp | null; companies: string[]; company: string }) {
+  const router = useRouter();
   const [load, setLoad] = useState<{ id: string; reqNo: string } | null>(null), [open, setOpen] = useState(false);
   const [start, setStart] = useState<number[] | null>(null), [starting, setStarting] = useState(false), [done, setDone] = useState(""), [waOpen, setWaOpen] = useState(false);
   const show = useCallback((r: Row) => { setLoad({ id: String(r.id), reqNo: String(r.reqNo) }); setOpen(true); }, []);
@@ -79,13 +81,19 @@ export function LoadsTable({ props, mayEdit, wa }: { props: ServerDataTableProps
       <ServerDataTable
         {...props}
         rowActions={{ header: "", width: 90, cell: (r) => <Button size="sm" onClick={(e) => { e.stopPropagation(); show(r); }}>Open</Button> }}
-        belowStats={mayEdit ? (
+        belowStats={(
           <div className="flex flex-wrap items-center gap-3">
+            <Select aria-label="Company" value={company} onChange={(e) => router.push(`?tab=loads${e.target.value ? `&company=${encodeURIComponent(e.target.value)}` : ""}`)}>
+              <option value="">All companies</option>
+              {companies.map((c) => <option key={c} value={c}>{c}</option>)}
+            </Select>
+            {mayEdit && <>
             <Button variant="primary" icon={<Gavel className="size-3.5" aria-hidden />} onClick={() => begin([])}>Start auction</Button>
             {wa && <Button icon={<MessageCircle className="size-3.5" aria-hidden />} onClick={() => setWaOpen(true)}>WhatsApp: {WA[wa.mode].label}</Button>}
             {done && <p role="status" className="text-md text-good">{done}</p>}
+            </>}
           </div>
-        ) : undefined}
+        )}
       />
       <Sheet open={open} onClose={() => setOpen(false)} title={load?.reqNo ?? "Load"} width="46rem">
         {open && load && <LoadWindow key={load.id} id={load.id} mayEdit={mayEdit} onStart={(id) => begin([id])} />}
@@ -94,7 +102,7 @@ export function LoadsTable({ props, mayEdit, wa }: { props: ServerDataTableProps
         {waOpen && wa && <WhatsAppForm wa={wa} />}
       </Sheet>
       <Sheet open={starting} onClose={() => setStarting(false)} title="Start auction" width="46rem">
-        {starting && start && <StartForm chosen={start} onDone={(m) => { setStarting(false); setDone(m); }} />}
+        {starting && start && <StartForm chosen={start} company={company} onDone={(m) => { setStarting(false); setDone(m); }} />}
       </Sheet>
     </>
   );
@@ -133,7 +141,7 @@ function WhatsAppForm({ wa }: { wa: WhatsApp }) {
 const toggle = (list: number[], id: number, on: boolean) => (on ? [...list, id] : list.filter((x) => x !== id));
 const whole = (s: string) => (s.trim() === "" ? NaN : Number(s));
 
-function StartForm({ chosen, onDone }: { chosen: number[]; onDone: (message: string) => void }) {
+function StartForm({ chosen, company, onDone }: { chosen: number[]; company: string; onDone: (message: string) => void }) {
   const { data, error, reload } = useView<StartView>("start");
   const [loads, setLoads] = useState(chosen), [out, setOut] = useState<number[]>([]);
   const [startIn, setStartIn] = useState(String(AUCTION.startInMin)), [gap, setGap] = useState(String(AUCTION.gapMin)), [mins, setMins] = useState(String(AUCTION.durationMin));
@@ -151,11 +159,12 @@ function StartForm({ chosen, onDone }: { chosen: number[]; onDone: (message: str
     >
       <fieldset>
         <legend className="mb-1 text-label font-semibold text-ink">Loads ({loads.length})</legend>
-        {data.loads.length ? (
+        {company && <p className="mb-1 text-xs text-ink-2">Only {company}'s loads, as chosen above the table.</p>}
+        {data.loads.some((l) => !company || l.company === company) ? (
           <div className="edge max-h-60 overflow-y-auto rounded-lg px-3 py-1">
-            {data.loads.map((l) => (
+            {data.loads.filter((l) => !company || l.company === company).map((l) => (
               <Checkbox key={l.id} checked={loads.includes(l.id)} onChange={(e) => setLoads((x) => toggle(x, l.id, e.target.checked))}
-                label={<span><b className="font-semibold">{l.reqNo}</b> {l.loading} to {l.unloading || "(see address)"}, {l.truckType}, {l.trucksNeeded} truck, {l.requiredDate}</span>} />
+                label={<span><b className="font-semibold">{l.reqNo}</b> <span className="text-ink-2">{l.company}</span> {l.loading} to {l.unloading || "(see address)"}, {l.truckType}, {l.trucksNeeded} truck, {l.requiredDate}</span>} />
             ))}
           </div>
         ) : <Empty>No new load is waiting.</Empty>}
