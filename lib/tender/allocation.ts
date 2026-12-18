@@ -1,11 +1,12 @@
+// Puja's rule, and only she changes it (Puja, 18-Dec-26: a rule she gives overrides anyone else's; d7deaa0, which kept every already-named
+// enquiry where it was, was reverted on her word).
 // Who gets an enquiry of the two account holders (Puja, 17-Dec-26; before that a plain round-robin, laser-tender lib/tenderAllocation.ts):
-//   0. an enquiry that already has a name is never changed by the rule (user, 18-Dec-26: a person who has followed it up keeps it); the rule only gives the ones nobody has;
-//   1. a party whose order has come to us -> ORDER_OWNER;
+//   1. a party whose order has come to us -> ORDER_OWNER, all its enquiries, also those another assignee held;
 //   2. any other party -> the assignee who already has that party (most of its enquiries; then the latest);
 //   3. a party nobody has -> the assignees (table tender_assignee) in turn, and from then on that party stays with him.
-// The one exception to 0: a name the rule gave, overwritten from outside (laser-tender's daily copy), is put back.
+// A name that is not an assignee (a marketing person put there by hand) is never replaced, nor is one chosen by hand in this app, except by rule 1.
 // Until the cut-over laser-tender still allocates in its own database and its daily copy can bring that in (lib/tender/sync/laser-db.ts): what the
-// rule set is put back; an enquiry that came in allocated there keeps that name.
+// rule set is put back, and an enquiry dated RULE_FROM or later that came in allocated there is given by the rule.
 // Run as soon as an enquiry is here (Puja, 17-Dec-26): every 5 minutes by /api/jobs/allocate-enquiries, which first reads the new Smartsheet rows, after an
 // enquiry is entered in the app or made from a mail, and by the daily job; no button (Puja, 17-Dec-26). Each change is written to audit_log.
 import type { PrismaClient } from "../generated/prisma/client.ts";
@@ -14,8 +15,8 @@ import { inTransaction, prismaDb, type Db } from "./sql.ts";
 
 /** Who looks after the parties that have given us an order (Puja, 17-Dec-26). */
 export const ORDER_OWNER = "PRITIKANA";
-
-
+/** Enquiries from this day on are the rule's, also when laser-tender allocated them first. */
+export const RULE_FROM = "2026-12-18";
 const VIA = "Allocation rule";
 
 // tenderAllocation.ts:4-6
@@ -94,6 +95,8 @@ export function planAllocation(rows: TenderAllocationRow[], turn: number, assign
   const known = new Map(assignees.map((a) => [a.trim().toUpperCase(), a]));
   const outsider = (r: TenderAllocationRow) => names(r.allocatedTo).some((n) => !known.has(n) && n !== ORDER_OWNER);
   const ordered = (r: TenderAllocationRow) => !!r.party && orderParties.has(r.party);
+  /** Allocated by laser-tender's own turn, not by this rule or a person here. */
+  const foreign = (r: TenderAllocationRow) => !r.given && !r.byHand && !!r.date && r.date >= RULE_FROM;
 
   const out: { row: TenderAllocationRow; to: string; reason: AllocationReason }[] = [], open: TenderAllocationRow[] = [];
   // Who has which party: assignee -> his enquiries of it, and the latest of them.
@@ -106,17 +109,21 @@ export function planAllocation(rows: TenderAllocationRow[], turn: number, assign
   for (const r of [...rows].sort(compareDocket)) {
     const now = names(r.allocatedTo);
     if (outsider(r)) continue;
-    if (r.given && r.allocatedTo?.trim() !== r.given && !r.byHand) {
+    if (ordered(r)) {
+      if (r.allocatedTo?.trim() !== ORDER_OWNER) out.push({ row: r, to: ORDER_OWNER, reason: r.given === ORDER_OWNER ? "restored" : "order" });
+    } else if (r.given && r.allocatedTo?.trim() !== r.given && !r.byHand) {
       out.push({ row: r, to: r.given, reason: "restored" });
       holds(r.party, r.given, r.date);
-    } else if (!now.length) open.push(r);
-    else for (const n of now) holds(r.party, known.get(n) ?? n, r.date); // already given: stays as it is
+    } else if (!now.length || foreign(r)) open.push(r);
+    else for (const n of now) holds(r.party, known.get(n)!, r.date);
   }
   const category = (c: TenderAllocationCategory) => open.filter((r) => classifyTenderPurchase(r.tenderPurchase) === c);
   for (const r of TENDER_ALLOCATION_CATEGORIES.flatMap(category)) {
     const held = [...(holders.get(r.party ?? "") ?? [])].sort(([a, x], [b, y]) => y.n - x.n || y.last.localeCompare(x.last) || a.localeCompare(b))[0]?.[0];
-    const order = ordered(r), to = order ? ORDER_OWNER : held ?? assignees[turn++ % assignees.length];
-    out.push({ row: r, to, reason: order ? "order" : held ? "party" : "new party" });
+    // laser-tender gave a new party to someone: he keeps it
+    const there = names(r.allocatedTo).map((n) => known.get(n)!)[0];
+    const to = held ?? there ?? assignees[turn++ % assignees.length];
+    if (r.allocatedTo?.trim() !== to) out.push({ row: r, to, reason: held || there ? "party" : "new party" });
     holds(r.party, to, r.date);
   }
 
