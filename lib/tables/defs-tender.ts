@@ -204,13 +204,26 @@ const GTP_FILES = `(SELECT "docketNumber" AS docket_no, json_agg(json_build_obje
 /** Each party's saved contacts (master_contact), by UTIL_KEY: one entry per person, "Name: +number, +number"; those marked Verify (user, 16-Dec-26) and
  *  those that name no person (user, 17-Dec-26) are left out. "digits": the shown numbers' last ten.
  *  Given per
- *  party name as the enquiry writes it, so the list joins on plain equality: cleaning both names for every docket and contact took 30 s on a filter (17-Dec-26). */
+ *  party name as the enquiry writes it, so the list joins on plain equality: cleaning both names for every docket and contact took 30 s on a filter (17-Dec-26).
+ *  With them, the numbers and the emails typed on any enquiry of the same party (user, 18-Dec-26): a number or an email known for a party shows on all its
+ *  enquiries, the newest enquiry's first; our own addresses (a mail forwarded inside the company) are not the party's. */
 const PARTY_PHONES = `(WITH once AS MATERIALIZED (SELECT key, array_agg(name || ': ' || numbers ORDER BY name) AS phones, string_agg(digits, ' ') AS digits FROM (
          SELECT key, name, string_agg('+' || whatsapp_no, ', ' ORDER BY whatsapp_no) AS numbers, string_agg(right(whatsapp_no, 10), ' ') AS digits
          FROM (SELECT ${UTIL_KEY("party_company")} AS key, ${personName("contact_name", "party_company")} AS name, whatsapp_no FROM master_contact WHERE match_status IS DISTINCT FROM 'Verify' OFFSET 0) m
          WHERE key <> '' AND name IS NOT NULL GROUP BY 1, 2) n GROUP BY 1),
        party AS MATERIALIZED (SELECT party_name, ${UTIL_KEY("party_name")} AS key FROM (SELECT DISTINCT party_name FROM enquiry WHERE party_name IS NOT NULL) x),
-       found AS MATERIALIZED (SELECT party.party_name, once.phones, once.digits FROM party JOIN once ON once.key = party.key)
+       said AS MATERIALIZED (SELECT p.key, e.enquiry_date AS day, coalesce(nullif(btrim(t."contactNo"), ''), e.enquiry_contact_no) AS nos, coalesce(nullif(btrim(t."emailId"), ''), e.enquiry_from_email) AS mails
+         FROM enquiry e JOIN party p ON p.party_name = e.party_name LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no) WHERE e.deleted_at IS NULL AND p.key <> ''),
+       typed AS MATERIALIZED (SELECT key, array_agg(x ORDER BY day DESC NULLS LAST, x) AS nos, string_agg(d, ' ') AS digits FROM (
+         SELECT key, right(regexp_replace(x, '\\D', '', 'g'), 10) AS d, max(btrim(x)) AS x, max(day) AS day FROM said, regexp_split_to_table(nos, '[,;/\\n]+|\\s{3,}') x
+         WHERE length(regexp_replace(x, '\\D', '', 'g')) >= 6 GROUP BY 1, 2) n GROUP BY 1),
+       mailed AS MATERIALIZED (SELECT key, array_agg(m ORDER BY day DESC NULLS LAST, m) AS mails FROM (
+         SELECT key, lower(btrim(m)) AS m, max(day) AS day FROM said, regexp_split_to_table(mails, '[,;\\s]+') m
+         WHERE m ~ '^[^@]+@[^@]+\\.[^@]+$' AND m !~* '@laserpowerinfra\\.com$' GROUP BY 1, 2) n GROUP BY 1),
+       found AS MATERIALIZED (SELECT party.party_name, mailed.mails, concat_ws(' ', once.digits, typed.digits) AS digits,
+           coalesce(once.phones, '{}') || ARRAY(SELECT x FROM unnest(typed.nos) WITH ORDINALITY u(x, i) WHERE position(right(regexp_replace(x, '\\D', '', 'g'), 10) IN coalesce(once.digits, '')) = 0 ORDER BY i) AS phones
+         FROM party LEFT JOIN once ON once.key = party.key LEFT JOIN typed ON typed.key = party.key LEFT JOIN mailed ON mailed.key = party.key
+         WHERE once.key IS NOT NULL OR typed.key IS NOT NULL OR mailed.key IS NOT NULL)
   SELECT * FROM found)`;
 /** The numbers typed on the enquiry, as a set of (x, d = last ten digits); "NA" and other text without a number are left out. */
 const OWN_PHONES = `(SELECT btrim(x) AS x, right(regexp_replace(x, '\\D', '', 'g'), 10) AS d FROM regexp_split_to_table(coalesce(nullif(btrim(t."contactNo"), ''), e.enquiry_contact_no), '[,;/\\n]+|\\s{3,}') x
@@ -218,6 +231,9 @@ const OWN_PHONES = `(SELECT btrim(x) AS x, right(regexp_replace(x, '\\D', '', 'g
 /** A docket's contact numbers: its own number first (with the name when it is a saved contact's), then the party's other contacts. */
 const CONTACT_LIST = `ARRAY(SELECT x FROM ${OWN_PHONES} WHERE position(d IN coalesce(pc.digits, '')) = 0)
              || ARRAY(SELECT ph FROM unnest(pc.phones) WITH ORDINALITY u(ph, i) ORDER BY NOT EXISTS (SELECT 1 FROM ${OWN_PHONES} WHERE position(d IN ph) > 0), i)`;
+/** A docket's emails: its own first, then the party's other ones. */
+const OWN_MAILS = `(SELECT lower(btrim(m)) AS m, i FROM regexp_split_to_table(coalesce(nullif(btrim(t."emailId"), ''), e.enquiry_from_email), '[,;\\s]+') WITH ORDINALITY x(m, i) WHERE btrim(m) <> '') o`;
+const MAIL_LIST = `ARRAY(SELECT m FROM ${OWN_MAILS} ORDER BY i) || ARRAY(SELECT m FROM unnest(pc.mails) WITH ORDINALITY u(m, i) WHERE m NOT IN (SELECT m FROM ${OWN_MAILS}) ORDER BY i)`;
 /** What a pre-approved GTP is called on the page: utility, contract, approval status and item code of its row in the sheet. */
 const PRE_NOTE = (p: string) => `concat_ws(', ', 'Pre-approved GTP', ${p}->>'Utility', nullif(${p}->>'Contract Number', ''), nullif(${p}->>'APPROVAL STATUS', ''), nullif(${p}->>'ITEM CODE', ''))`;
 /** Only an Approved row is matched by item; an Un Approved one goes by docket number and utility (lib/gtp/real-sheet.ts; user, 17-Dec-26). */
@@ -289,7 +305,7 @@ export const TENDER_TABLES = {
              CASE WHEN nullif(btrim(t."contractNo"), '') IS NOT NULL THEN 'Awarded' ELSE nullif(btrim(t."LostStillScope"), '') END AS "lostStillScope", ${ymd("e.quotation_date")} AS "quotationDate", nullif(btrim(e.account_holder), '') AS "accountHolder",
              t."allocatedTo" AS "allocatedTo", t.status AS "status",
              -- laser-tender app/page.tsx:37,775-781: Allocated To may hold several names ("A, B"); its filter offers and matches each name
-             ARRAY(SELECT btrim(x) FROM unnest(string_to_array(coalesce(t."allocatedTo", ''), ',')) x WHERE btrim(x) <> '') AS "allocatedToArr", ${edited("emailId", "enquiry_from_email")} AS "emailId",
+             ARRAY(SELECT btrim(x) FROM unnest(string_to_array(coalesce(t."allocatedTo", ''), ',')) x WHERE btrim(x) <> '') AS "allocatedToArr", ${edited("emailId", "enquiry_from_email")} AS "emailIdOwn", nullif(array_to_string(ml.list, chr(10)), '') AS "emailId", ml.list AS "emailIdArr",
              ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNoOwn",
              nullif(array_to_string(ct.list, chr(10)), '') AS "contactNo", ct.list AS "contactNoArr",
              t."reverseAuctionApplicable" AS "reverseAuction", t."cvaValue" AS "cvaValue", nullif(btrim(e.enquiry_category), '') AS "tenderPurchase",
@@ -343,6 +359,7 @@ export const TENDER_TABLES = {
       LEFT JOIN ${Prisma.raw(PM_QUOTES)} pq ON pq.docket_no = e.docket_no
       LEFT JOIN ${Prisma.raw(PARTY_PHONES)} pc ON pc.party_name = e.party_name
       CROSS JOIN LATERAL (SELECT ${Prisma.raw(CONTACT_LIST)} AS list) ct
+      CROSS JOIN LATERAL (SELECT ${Prisma.raw(MAIL_LIST)} AS list) ml
       LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
       -- each read once and joined: looked up per docket, their filters took 30 to 60 s (user, 16-Dec-26)
       LEFT JOIN (SELECT DISTINCT ON (upper(btrim(u.data->>'ENQ Docket No'))) upper(btrim(u.data->>'ENQ Docket No')) AS docket, btrim(u.data->>'Upload Costing Sheet') AS link, u.data->>'Timestamp' AS at
@@ -430,7 +447,8 @@ export const TENDER_TABLES = {
       text("costingGap", "Compare costing", { wrap: true, note: "costingDiff", group: "Costing", tones: { "Within 0.5%": "good", "Within 3%": "accent", "Over 3%": "warning", "Not read": "neutral", "No price to compare": "neutral" } }),
       { key: "costingDiff", label: "Costing differences and reasons", kind: "text", hidden: true },
       { key: "aiCostingNote", label: "AI costing revision", kind: "text", hidden: true }, { key: "teamCostingNote", label: "Team sheet uploaded", kind: "text", hidden: true },
-      text("emailId", "Email Id", { editText: true }),
+      // the docket's own email first, then the party's other ones (user, 18-Dec-26); an edit changes its own
+      text("emailId", "Email Id", { array: true, wrap: true, width: 260, editText: true, editKey: "emailIdOwn" }), { key: "emailIdOwn", label: "Email Id (own)", kind: "text", hidden: true },
       text("emailSubjectLine", "Email Subject Line", { editText: true }),
       // Item lines are nested under each docket (Puja, 15-Dec-26); its attachments open from the paperclip at its number (user, 16-Dec-26).
       { key: "itemName", label: "Item Name", kind: "text", hidden: true }, { key: "tenderQty", label: "Tender Qty", kind: "text", hidden: true },
