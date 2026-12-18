@@ -176,8 +176,10 @@
    }
   },
   "P726Y-00235": {
+   "note": "Inner sheath at KGP · then Poly Park (lot PL-007)",
+   "kgpUpto": "INNER",
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Wire 2.50",
    "ins": "XLPE",
@@ -185,13 +187,13 @@
    "types": {
     "300": "FULL",
     "150": "HALF"
-   },
-   "note": "Inner sheath at KGP · then Poly Park (lot PL-007)",
-   "kgpUpto": "INNER"
+   }
   },
   "P726Y-00311": {
+   "note": "Inner sheath at KGP · then Poly Park (lot PL-007)",
+   "kgpUpto": "INNER",
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Wire 2.50",
    "ins": "XLPE",
@@ -199,9 +201,7 @@
    "types": {
     "300": "FULL",
     "150": "HALF"
-   },
-   "note": "Inner sheath at KGP · then Poly Park (lot PL-007)",
-   "kgpUpto": "INNER"
+   }
   },
   "P726Y-00260": {
    "sh": "Extruder 51",
@@ -222,7 +222,7 @@
   },
   "P726Y-00294": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.80",
    "ins": "XLPE",
@@ -234,7 +234,7 @@
   },
   "P726Y-00297": {
    "cond": "Skip (12+7)-2",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.80",
    "ins": "PVC",
@@ -270,7 +270,7 @@
   },
   "P726Y-00309": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Wire 3.15",
    "ins": "XLPE",
@@ -296,7 +296,7 @@
   },
   "P726Y-00310": {
    "cond": "MS-11",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -352,7 +352,7 @@
   },
   "P726Y-00312": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.80 (N)",
    "ins": "XLPE",
@@ -376,7 +376,7 @@
   },
   "P726Y-00318": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.80",
    "ins": "XLPE",
@@ -388,7 +388,7 @@
   },
   "P726Y-00319": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.80",
    "ins": "XLPE",
@@ -400,7 +400,7 @@
   },
   "P726Y-00320": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -431,7 +431,7 @@
   },
   "P726Y-00323": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -442,7 +442,7 @@
   },
   "P726Y-00324": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -453,7 +453,7 @@
   },
   "P726Y-00325": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -464,7 +464,7 @@
   },
   "P726Y-00331": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -486,7 +486,7 @@
   },
   "P726Y-00327": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -497,7 +497,7 @@
   },
   "P726Y-00328": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -508,7 +508,7 @@
   },
   "P726Y-00329": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -519,7 +519,7 @@
   },
   "P726Y-00330": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -530,7 +530,7 @@
   },
   "P726Y-00332": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -541,7 +541,7 @@
   },
   "P726Y-00333": {
    "cond": "MS-14",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -552,7 +552,7 @@
   },
   "P726Y-00334": {
    "cond": "MS-11",
-   "lay": "Laying 5",
+   "lay": "DT-9",
    "sh": "Extruder 52",
    "arm": "Strip 4×0.60",
    "ins": "XLPE",
@@ -560,6 +560,179 @@
    "types": {
     "400": "FULL"
    }
+  },
+  "P726Y-00322": {
+   "cond": "MS-14",
+   "lay": "DT-9",
+   "sh": "Extruder 52",
+   "arm": "Wire 3.15",
+   "ins": "XLPE",
+   "big": true,
+   "types": {
+    "300": "FULL"
+   }
+  },
+  "P726Y-00340": {
+   "cond": "Skip 11",
+   "lay": "Laying 7",
+   "sh": "Extruder 52",
+   "arm": "Strip 4×0.60",
+   "ins": "PVC",
+   "big": false,
+   "types": {
+    "16": "FULL"
+   }
+  },
+  "P726Y-00341": {
+   "cond": "Skip 11",
+   "lay": "Laying 7",
+   "sh": "Extruder 52",
+   "arm": "Strip 4×0.60",
+   "ins": "PVC",
+   "big": false,
+   "types": {
+    "35": "FULL",
+    "16": "HALF"
+   }
+  },
+  "P726Y-00336": {
+   "cond": "Skip 11",
+   "lay": "Laying 7",
+   "sh": "Extruder 52",
+   "arm": "Strip 4×0.60",
+   "ins": "XLPE",
+   "big": false,
+   "types": {
+    "35": "FULL",
+    "16": "HALF"
+   }
+  },
+  "P726Y-00342": {
+   "cond": "Skip (12+7)-2",
+   "pcond": {
+    "FULL": "Skip (12+7)-2",
+    "HALF": "Skip 11"
+   },
+   "lay": "DT-9",
+   "sh": "Extruder 52",
+   "arm": "Strip 4×0.60",
+   "ins": "PVC",
+   "big": true,
+   "types": {
+    "70": "FULL",
+    "35": "HALF"
+   }
+  },
+  "P726Y-00335": {
+   "cond": "MS-14",
+   "lay": "DT-9",
+   "sh": "Extruder 52",
+   "arm": "Strip 4×0.60",
+   "ins": "XLPE",
+   "big": true,
+   "types": {
+    "185": "FULL"
+   }
+  },
+  "P726Y-00337": {
+   "cond": "Skip (12+7)-2",
+   "pcond": {
+    "FULL": "Skip (12+7)-2",
+    "HALF": "Skip 11"
+   },
+   "lay": "DT-9",
+   "sh": "Extruder 52",
+   "arm": "Strip 4×0.60",
+   "ins": "XLPE",
+   "big": true,
+   "types": {
+    "95": "FULL",
+    "50": "HALF"
+   }
+  },
+  "P726Y-00349": {
+   "cond": "Skip 11",
+   "lay": "Laying 7",
+   "sh": "Extruder 52",
+   "arm": "Strip 4×0.80",
+   "ins": "XLPE",
+   "big": false,
+   "types": {
+    "25": "FULL",
+    "16": "HALF"
+   }
+  },
+  "P726Y-00350": {
+   "cond": "MS-14",
+   "lay": "DT-9",
+   "sh": "Extruder 52",
+   "arm": "Strip 4×0.80",
+   "ins": "XLPE",
+   "big": true,
+   "types": {
+    "240": "FULL",
+    "120": "HALF"
+   }
+  },
+  "P726Y-00347": {
+   "cond": "Skip 11",
+   "pcond": {
+    "FULL": "Skip 11",
+    "LIGHTING": "Buncher 4",
+    "MSGR": "Skip 11"
+   },
+   "insm": "Extruder 51",
+   "lay": "ABC",
+   "sh": "Extruder 52",
+   "arm": "–",
+   "ins": "XLPE",
+   "big": false,
+   "abc": true,
+   "types": {
+    "50": "FULL",
+    "16": "LIGHTING",
+    "35": "MSGR"
+   }
+  },
+  "P726Y-00348": {
+   "cond": "Skip 11",
+   "pcond": {
+    "FULL": "Skip 11",
+    "LIGHTING": "Buncher 4",
+    "MSGR": "Skip 11"
+   },
+   "insm": "Extruder 51",
+   "lay": "ABC",
+   "sh": "Extruder 52",
+   "arm": "–",
+   "ins": "XLPE",
+   "big": false,
+   "abc": true,
+   "types": {
+    "50": "FULL",
+    "16": "LIGHTING",
+    "35": "MSGR"
+   }
+  },
+  "P726Y-00351": {
+   "cond": "Buncher 4",
+   "pcond": {
+    "FULL": "Buncher 4"
+   },
+   "lay": null,
+   "sh": null,
+   "arm": "–",
+   "ins": "XLPE",
+   "big": false,
+   "types": {
+    "4": "FULL"
+   }
+  },
+  "P726Y-00209": {
+   "sh": "Extruder 51",
+   "arm": "Wire 1.40",
+   "big": false,
+   "types": {}
   }
  },
  "notPlanned": {}
