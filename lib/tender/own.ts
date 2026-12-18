@@ -1,8 +1,9 @@
 // Is this docket, item line or file one of the person's own (lib/access/own-dockets.ts)?
+import { closedFiles, closedSets } from "../access/columns.ts";
 import { isCostingFile, ownNameOf } from "../access/own-dockets.ts";
 import type { Db } from "./sql.ts";
 
-type User = { email?: string | null } | null | undefined;
+type User = { email?: string | null; role?: string | null; pages?: Record<string, unknown> | null } | null | undefined;
 /** True for everyone who is not kept to his own dockets; for one who is, only when the docket is allocated to him. */
 export async function mayOpenDocket(db: Db, user: User, docket: unknown): Promise<boolean> {
   const name = ownNameOf(user?.email);
@@ -14,6 +15,12 @@ export async function mayOpenItem(db: Db, user: User, itemId: unknown): Promise<
   const r = (await db.query(`SELECT docket_no FROM enquiry_item WHERE id::text = $1`, [String(itemId ?? "")])).rows[0];
   return !!r && mayOpenDocket(db, user, r.docket_no);
 }
+/** A file of a kind (costing, GTP, CSD, drum drawing: by its name) whose column set this reader has not been given (lib/access/columns.ts). */
+export async function fileClosed(db: Db, user: User, id: string): Promise<boolean> {
+  const files = closedFiles(closedSets(user));
+  return !!files && (await db.query(`SELECT 1 FROM attachment WHERE id::text = $1 AND filename ~* $2`, [id, files])).rows.length > 0;
+}
+export const FILE_CLOSED = "This kind of file is not given to you. A developer gives it on Page access.";
 export async function mayOpenAttachment(db: Db, user: User, id: string): Promise<boolean> {
   if (!ownNameOf(user?.email)) return true;
   const r = (await db.query(`SELECT docket_no, filename FROM attachment WHERE id::text = $1`, [id])).rows[0];

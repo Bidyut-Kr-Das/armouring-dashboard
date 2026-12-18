@@ -148,6 +148,7 @@ const FLAG_WORDS: Record<string, string> = {
   "Not calculated: no IS table in the app for this cable, or a value it needs is missing": "AUTO could not calculate this: the app has no IS table for this cable, or a value it needs is missing.",
   "No verified IS table for this standard / voltage grade in the app: add the table or take it from the spec": "The tender gives no value and AUTO has no verified IS table for this standard and voltage grade.",
   "No source in spec, IS or Laser practice: left blank": "Neither the tender, the IS tables nor Laser practice gives this value, so it is left blank.",
+  "Not in the tender spec or IS: left blank": "Neither the tender nor the IS tables give this value, so it is left blank (no masters or earlier GTPs are used).",
   "Not Sunilji's value: check against Laser practice": "This is from Laser's masters, not Sunilji's own value: check it against Laser practice.",
   "Spec does not say strip or wire: both are permitted by IS 7098-2": "The tender does not say strip or wire armour; IS 7098-2 allows both, so check which applies.",
   "Needs overall diameter": "This needs the overall diameter, which AUTO cannot work out yet.",

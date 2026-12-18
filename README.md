@@ -11,7 +11,7 @@ npm run dev                  # http://localhost:3000
 npm test
 ```
 
-Google OAuth: add `http://localhost:3000/api/auth/callback/google` as an authorised redirect URI. Only verified `ALLOWED_GOOGLE_DOMAIN` accounts can sign in.
+Google OAuth: add `http://localhost:3000/api/auth/callback/google` as an authorised redirect URI. Any Google-verified account can sign in; a new account opens nothing until a developer gives it pages on /dev/access.
 
 Database (Prisma + Neon) is not set up yet.
 

@@ -14,7 +14,7 @@ import { readAssignedCounts } from "@/lib/tender/enquiry-edit";
 import { prismaDb } from "@/lib/tender/sql";
 import { mayWriteGtp } from "@/lib/gtp/desk";
 import { clientColumns, TABLES } from "@/lib/tables/defs";
-import { ownDocketsText, ownTable } from "@/lib/tables/own";
+import { ownDocketsText, tableFor } from "@/lib/tables/own";
 import { GTP_TABLES } from "@/lib/tables/defs-gtp";
 import { openDocket } from "./docket/open";
 import { EnquiriesReadTable, EnquiriesTable } from "./_tables";
@@ -26,7 +26,7 @@ import { TENDER_PAGES, tenderPage, type TenderStage } from "@/lib/tender/pages";
 import { requireFlowUser } from "../flow/_auth";
 import { FlowFrame } from "../flow/_frame";
 import { can } from "@/lib/access/roles";
-import { COSTING_COLUMNS } from "@/lib/access/own-dockets";
+
 import { JobButton, RefreshButton } from "./docket/_edit";
 import { compareCostingsAction, costPendingAction } from "./docket/actions";
 import { db } from "@/lib/db";
@@ -62,9 +62,14 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   const { status, allocatedTo } = sp;
   const quick = quickPicks(sp);
   const user = await requireFlowUser(`/${stage}/${slug}`);
-  // a person kept to the dockets allocated to him reads the same list, narrowed (user, 17-Dec-26; lib/access/own-dockets.ts)
-  const ownDef = user.own ? ownTable(TABLES[page.table as TableName], user.own) : undefined;
-  if (ownDef === null) notFound();
+  // a person kept to the dockets allocated to him reads the same list, narrowed (user, 17-Dec-26; lib/access/own-dockets.ts);
+  // everyone reads it without the column sets not given to him (user, 18-Dec-26; lib/access/columns.ts)
+  const fullDef = TABLES[page.table as TableName];
+  const mine = tableFor(fullDef, user);
+  if (mine === null) notFound();
+  const ownDef = mine !== fullDef ? mine : undefined; // the same for every viewer when nothing is taken out: the cached first page
+  const open = new Set(mine.columns.map((c) => c.key));
+
   if (page.roles && !page.roles.includes(user.role ?? "")) notFound(); // e.g. Asset: the roles that may view everything
   // The enquiry list (laser-tender home): the docket number opens its details in a side window; "Refresh data" for those who may edit enquiries.
   const enquiries = page.table === "tq-enquiries";
@@ -77,14 +82,14 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
     plant: "kgp",
     // ?allocatedTo= (the "Assigned tenders by person" links below): one person's enquiries; empty = the unallocated ones
     initialFilters: typeof status === "string" && status ? { status: [status] }
-      : enquiries ? { ...(typeof allocatedTo === "string" ? { allocatedTo: [allocatedTo] } : {}), ...quickFilters(quick) } : undefined,
+      : enquiries ? { ...(typeof allocatedTo === "string" ? { allocatedTo: [allocatedTo] } : {}), ...Object.fromEntries(Object.entries(quickFilters(quick)).filter(([k]) => open.has(k))) } : undefined,
     // From / To of enquiry date and quotation date (Puja, 15-Dec-26), from the filter row above the list
     initialRange: enquiries || page.table === "tq-quotations" ? dateRanges(sp) : undefined,
   };
   // Those who may edit edit in the rows, as in laser-tender's list; everyone else reads the same table.
   // "Generate" in the Auto costing column needs the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts): the admin, who may also edit.
   const mayWrite = enquiries && mayWriteEnquiry(user);
-  const below = enquiries ? <QuickFilters path={`/${stage}/${slug}`} sp={sp} picks={quick} own={user.own} /> : null;
+  const below = enquiries ? <QuickFilters path={`/${stage}/${slug}`} sp={sp} picks={quick} own={user.own} open={open} /> : null;
   // The Compare window of a line's GTP cell (./_gtp-compare.tsx)
   const diff = GTP_TABLES["gtp-compare-rows"];
   const draft = GTP_TABLES["gtp-auto-values"];
@@ -148,7 +153,7 @@ const quickPicks = (sp: Record<string, string | string[] | undefined>) =>
 const quickFilters = (picks: Record<QuickKey, string | null>) =>
   Object.fromEntries(QUICK.filter((q) => picks[q.key] != null).map((q) => [q.column, [picks[q.key]!]]));
 
-async function QuickFilters({ path, sp, picks, own }: { own: string | null; path: string; sp: Record<string, string | string[] | undefined>; picks: Record<QuickKey, string | null> }) {
+async function QuickFilters({ path, sp, picks, own, open }: { own: string | null; /** the columns this reader has */ open: Set<string>; path: string; sp: Record<string, string | string[] | undefined>; picks: Record<QuickKey, string | null> }) {
   // counts over every live docket (the table's own filters show counts under the filters in use); over his own for a person kept to them
   const mine = own ? ` AND btrim(e.docket_no) IN ${ownDocketsText("$1")}` : "";
   const { rows } = await prismaDb(db).query(`
@@ -190,7 +195,7 @@ async function QuickFilters({ path, sp, picks, own }: { own: string | null; path
       options: [{ value: ALL, label: "All", href: personHref(null) }, { value: "", label: "Unallocated", count: unallocated, href: personHref("") },
         ...people.map((p) => ({ value: p.name, label: p.name, count: p.count, href: personHref(p.name) }))],
     }]),
-    ...QUICK.filter((g) => !own || !COSTING_COLUMNS.has(g.column)).map((g) => {
+    ...QUICK.filter((g) => open.has(g.column)).map((g) => {
       const opts = (rows as { k: string; v: string; n: number }[]).filter((r) => r.k === g.key);
       const order = ORDER[g.key];
       opts.sort((a, b) => (order ? (order.indexOf(a.v) + 1 || 99) - (order.indexOf(b.v) + 1 || 99) : 0) || b.n - a.n || a.v.localeCompare(b.v));

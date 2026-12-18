@@ -4,6 +4,7 @@ import { attachment, htmlPdf } from "@/lib/cards/pdf";
 import { db } from "@/lib/db";
 import { csdPage, csdSpec } from "@/lib/tender/csd";
 import { splitNameCode } from "@/lib/gtp/auto/parse-item";
+import { hasColumns, kindSet } from "@/lib/access/columns";
 import { ownRefusal } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 
@@ -22,6 +23,10 @@ export async function GET(request: Request) {
   // a drawing of the library (saved) is of an item, not of a docket: open to all
   const refused = saved ? null : await ownRefusal(sql, user, doc ? { doc } : { item });
   if (refused) return refused;
+  // a CSD or a drum drawing, each for those given its columns (lib/access/columns.ts); the fields of ?item= are the CSD's
+  const kind = !doc ? "CSD" : (await sql.query(saved ? `SELECT kind FROM drawing_library WHERE id::text = $1` : `SELECT kind FROM item_document WHERE id::text = $1`, [doc])).rows[0]?.kind;
+  const set = kindSet(kind);
+  if (set && !hasColumns(user, set)) return Response.json({ error: "Not authorized: these columns are not given to you." }, { status: 403 });
   if (doc && /^\d+$/.test(doc)) {
     const r = saved
       ? (await sql.query(`SELECT ${sp.get("format") === "pictorial" ? "without_dimensions" : "with_dimensions"} AS content, kind || ' - ' || item_name AS file_name FROM drawing_library WHERE id::text = $1`, [doc])).rows[0]

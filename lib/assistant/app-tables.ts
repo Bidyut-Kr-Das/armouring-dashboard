@@ -6,6 +6,7 @@ import { canReadTable } from "@/lib/access/pages";
 import { getTableEnv } from "@/lib/dashboard/data";
 import { TABLES, type TableDef } from "@/lib/tables/defs";
 import { mayRead } from "@/lib/tables/handlers";
+import { tableFor } from "@/lib/tables/own";
 import { parseTableParams } from "@/lib/tables/params";
 import { fetchRows } from "@/lib/tables/query";
 
@@ -17,9 +18,11 @@ export async function listAppTables(role: () => Promise<string | null>, find?: s
   const out: { name: string; title: string; columns: string }[] = [];
   for (const d of all()) {
     if (!canReadTable(user, d.name) || !(await mayRead(d, role))) continue;
+    const mine = tableFor(d, user); // without the column sets not given to the asker (lib/access/columns.ts)
+    if (!mine) continue;
     const title = String((d as { title?: string }).title ?? d.name);
     if (find && !`${d.name} ${title}`.toLowerCase().includes(find.toLowerCase())) continue;
-    const cols = (d as { columns?: { key: string; label: string; hidden?: boolean }[] }).columns ?? [];
+    const cols = (mine as { columns?: { key: string; label: string; hidden?: boolean }[] }).columns ?? [];
     out.push({ name: d.name, title, columns: cols.filter((c) => !c.hidden).map((c) => `${c.key}: ${c.label}`).join("; ") });
   }
   return out;
@@ -27,7 +30,8 @@ export async function listAppTables(role: () => Promise<string | null>, find?: s
 
 /** Rows of one table: exact-value filters (f), "contains" text (t), date / number ranges (ge / le), sort, at most 50 rows. */
 export async function readAppTable(role: () => Promise<string | null>, a: { name: string; filters?: Record<string, string[]>; contains?: Record<string, string>; from?: Record<string, string>; to?: Record<string, string>; sort?: string; dir?: "asc" | "desc"; limit?: number }) {
-  const def = all().find((d) => d.name === a.name);
+  const full = all().find((d) => d.name === a.name);
+  const def = full && tableFor(full, (await auth())?.user);
   if (!def) return { error: `No table ${a.name}: call list_app_tables first` };
   if (!canReadTable((await auth())?.user, def.name) || !(await mayRead(def, role))) return { error: "Not allowed to read this table" };
   const sp = new URLSearchParams({ page: "1", size: String(Math.min(Math.max(a.limit ?? 20, 1), 50)), machine: "FLOW" });

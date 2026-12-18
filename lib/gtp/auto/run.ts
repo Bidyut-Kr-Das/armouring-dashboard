@@ -83,6 +83,23 @@ export const isTenderInput = (file: Pick<TenderFile, "kind">) => !!file.kind && 
 
 export interface Extracted { file: Pick<TenderFile, "name" | "kind" | "pages">; data: Extraction }
 
+// Words that do not change a requirement: "Extruded PVC outer sheath of type ST-2" and "PVC Type ST-2 as per IS 5831" ask for the same (18-Dec-26).
+const FILLER = new Set(["extruded", "outer", "inner", "sheath", "sheathing", "of", "type", "the", "a", "an", "with", "and", "shall", "be", "made", "compound", "material", "suitable", "conforming", "complying", "to", "as", "per", "in", "accordance", "is", "iec", "bs", "part", "grade", "mm", "sq"]);
+/** The words and numbers a requirement asks for: lower case, "ST 2" = "ST-2" = "ST2", 1.80 = 1.8, the standard it cites left out. */
+export function requirementWords(v: string): string[] {
+  const s = v.toLowerCase()
+    .replace(/\b(as per|conforming to|complying with|in accordance with|according to)?\s*(is|iec|bs|en)\s*[:.-]?\s*\d+(\s*\(?\s*part\s*[-:]?\s*\d+\s*\)?)?(\s*[:-]\s*\d{4})?/g, " ")
+    .replace(/(\d)([a-z])/g, "$1 $2")
+    .replace(/\b([a-z]{1,3})\s*-?\s*(\d+)\b/g, "$1$2")
+    .replace(/(\d+(?:\.\d+)?)/g, (n) => String(parseFloat(n)));
+  return [...new Set(s.split(/[^a-z0-9.]+/).filter((w) => w && w !== "." && !FILLER.has(w)))].sort();
+}
+/** Two documents ask for the same when the words and numbers they ask for are the same. */
+export const sameRequirement = (a: string, b: string) => {
+  const x = requirementWords(a), y = requirementWords(b);
+  return x.length > 0 && x.join(" ") === y.join(" ");
+};
+
 /**
  * What the tender says about one docket item: requirements that passed the quote check, by parameter.
  * `extractions` must have amendments last, so that an amendment replaces what the tender said.
@@ -102,6 +119,7 @@ export function tenderFor(index: number, extractions: Extracted[]) {
       if (!isVerified(req, file.pages)) { dropped.push(req); continue; }
       const amendment = file.kind === "AMENDMENT";
       const earlier = requirements.get(req.param);
+      if (!amendment && earlier && !disputed.has(req.param) && sameRequirement(earlier.value, req.value)) continue; // the same value in other words: no clash
       if (!amendment && (disputed.has(req.param) || (earlier && earlier.value !== req.value))) {
         // Spec v1.1 §6: when two documents disagree, neither is used; both are listed for the tech team.
         if (earlier) conflicts.push(`Tender documents disagree on ${req.param}: "${earlier.value}" (${earlier.file} p.${earlier.page}) vs "${req.value}" (${file.name} p.${req.page})`);
