@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressesFor, buildNotices, noticeSettingFrom, type BillLine } from "../../lib/sales/dispatch-notice.ts";
+import { addressesFor, buildNotices, logisticsByBill, noticeSettingFrom, type BillLine } from "../../lib/sales/dispatch-notice.ts";
 
 const d = (s: string) => new Date(`${s}T00:00:00Z`);
 const line = (billNo: string, day: string, more: Partial<BillLine> = {}): BillLine => ({
@@ -44,5 +44,24 @@ describe("buildNotices", () => {
     const n = buildNotices([line("A", "2026-12-01", { poNo: "111", contractNo: "X" })], new Map([["X", "OTHER LTD"]]), new Set(), s);
     expect(n[0].to).toEqual([]);
     expect(n[0].blocked).toMatch(/No client mail address is set for OTHER LTD/);
+  });
+});
+
+describe("logistics join", () => {
+  it("takes DI and driver from the delivery sheet, else the driver from the auction truck under the same FO", () => {
+    const lg = logisticsByBill(
+      [{ billNo: "LP26Y-04087", truckNo: "WB23F6776", foNo: "FO26N-00169" }, { billNo: "LP26Y-04103", truckNo: "MH 13 DQ 7446", foNo: "fo26n-00167" }],
+      [{ invoiceNo: "LP26Y-04087", diNo: "D126Y-1245", driverPhone: "8617576367" }, { invoiceNo: "LP26Y-04103", diNo: "D126Y-1245, D126Y-1250", driverPhone: "" }],
+      [{ foNo: "FO26N-00167", truckNo: "MH13DQ7446", driverMobile: "+91 96570 20577" }],
+    );
+    expect(lg.get("LP26Y-04087")).toEqual({ diNos: ["D126Y-1245"], driverPhone: "+91 86175 76367" });
+    expect(lg.get("LP26Y-04103")).toEqual({ diNos: ["D126Y-1245", "D126Y-1250"], driverPhone: "+91 96570 20577" });
+  });
+  it("puts the DI and driver into the client mail", () => {
+    const s = noticeSettingFrom({ to: { "7300002983": ["n@grinfra.com"] } });
+    const n = buildNotices([line("LP26Y-04087", "2026-11-29")], party, new Set(), s, new Map([["LP26Y-04087", { diNos: ["D126Y-1245"], driverPhone: "+91 86175 76367" }]]));
+    expect(n[0].diNos).toEqual(["D126Y-1245"]);
+    expect(n[0].body).toContain("Invoice no. LP26Y-04087 dated 29-Nov-2026 (against DI no. D126Y-1245)");
+    expect(n[0].body).toContain("Vehicle no.: WB23F6776   Driver: +91 86175 76367");
   });
 });

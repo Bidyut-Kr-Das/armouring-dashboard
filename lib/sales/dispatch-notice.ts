@@ -6,7 +6,13 @@
 // Sending is off until a person switches it on (setting dispatch_notice { enabled: true }), and a client gets mail only
 // at the addresses set for its party or PO in that setting: nothing is guessed. Each invoice is noticed once
 // (table dispatch_notice); a mail that fails is tried again on the next run.
-// shortcut: mail only; vehicle and driver contact from the logistics app and the WhatsApp copy to the client come next.
+//
+// The chain is joined per invoice (user, 18-Dec-26: link logistics pre-planning, the rate-chart / delivery data and supply history):
+//   invoice (sale bill sheet: contract, FO, LR, truck)
+//   -> delivery row of the transporter delivery sheet (Delivery: DI no., driver contact, delivered or not), by invoice no.
+//   -> freight auction (FdLoad -> FdAllotment -> FdFo -> FdTruck: driver mobile), by FO no. and truck no., when the delivery
+//      sheet has no driver contact.
+// shortcut: mail only; the WhatsApp copy to the client comes next.
 
 export const NOTICE_SETTING = "dispatch_notice";
 
@@ -37,6 +43,9 @@ export type BillLine = {
   poNo: string | null; transporter: string | null; lrNo: string | null; lrDate: Date | null; truckNo: string | null; toPlace: string | null;
 };
 
+/** What logistics knows of one invoice: its DI no(s) and the driver of the vehicle. */
+export type Logistics = { diNos: string[]; driverPhone: string | null };
+
 export type Notice = {
   /** One notice per PO (else contract) and invoice day. */
   key: string;
@@ -44,6 +53,8 @@ export type Notice = {
   poNo: string | null;
   billDate: string;
   bills: string[];
+  /** The DIs these invoices were made against (from logistics). */
+  diNos: string[];
   to: string[];
   cc: string[];
   subject: string;
@@ -69,7 +80,7 @@ export function addressesFor(s: NoticeSetting, party: string, poNo: string | nul
  * The notices to send for invoice lines not yet noticed. `party` gives each contract's party (from the ERP contract copy);
  * `done` holds the invoice numbers already noticed. Pure.
  */
-export function buildNotices(lines: BillLine[], party: Map<string, string>, done: Set<string>, s: NoticeSetting, sign = "Laser Power & Infra Limited"): Notice[] {
+export function buildNotices(lines: BillLine[], party: Map<string, string>, done: Set<string>, s: NoticeSetting, logistics: Map<string, Logistics> = new Map(), sign = "Laser Power & Infra Limited"): Notice[] {
   const fresh = lines.filter((l) => l.billDate && !done.has(l.billNo) && (!s.from || ymd(l.billDate) >= s.from));
   const groups = Map.groupBy(fresh, (l) => `${words(l.poNo ?? l.contractNo)}|${ymd(l.billDate!)}`);
   return [...groups].map(([key, ls]) => {
@@ -82,11 +93,12 @@ export function buildNotices(lines: BillLine[], party: Map<string, string>, done
     const perBill = bills.map((b) => {
       const bl = ls.filter((l) => l.billNo === b);
       const d = bl[0];
+      const lg = logistics.get(b);
       const items = bl.map((l) => `   - ${l.itemName ?? l.itemCode}: ${qty(l.qty)} ${l.um ?? ""}`.trimEnd()).join("\n");
       return [
-        `Invoice no. ${b} dated ${dmy(d.billDate)}`,
+        `Invoice no. ${b} dated ${dmy(d.billDate)}${lg?.diNos.length ? ` (against DI no. ${lg.diNos.join(", ")})` : ""}`,
         `   Dispatched: ${d.lrDate ? dmy(d.lrDate) : day}${d.transporter ? ` through ${d.transporter}` : ""}`,
-        `   LR no.: ${d.lrNo ?? "-"}${d.lrDate ? ` dated ${dmy(d.lrDate)}` : ""}   Vehicle no.: ${d.truckNo ?? "-"}${d.toPlace ? `   To: ${d.toPlace}` : ""}`,
+        `   LR no.: ${d.lrNo ?? "-"}${d.lrDate ? ` dated ${dmy(d.lrDate)}` : ""}   Vehicle no.: ${d.truckNo ?? "-"}${lg?.driverPhone ? `   Driver: ${lg.driverPhone}` : ""}${d.toPlace ? `   To: ${d.toPlace}` : ""}`,
         items,
       ].join("\n");
     }).join("\n\n");
@@ -96,6 +108,7 @@ export function buildNotices(lines: BillLine[], party: Map<string, string>, done
       poNo: po,
       billDate: ymd(first.billDate!),
       bills,
+      diNos: [...new Set(bills.flatMap((b) => logistics.get(b)?.diNos ?? []))].sort(),
       to,
       cc: s.cc,
       subject: `Dispatch intimation${po ? ` || PO ${po}` : ""} || Invoice ${bills.length === 1 ? `no. ${bills[0]}` : `nos. ${bills[0]} to ${bills[bills.length - 1]}`} dated ${day}`,
@@ -109,4 +122,33 @@ export function buildNotices(lines: BillLine[], party: Map<string, string>, done
       blocked: to.length ? null : `No client mail address is set for ${who || "this party"}${po ? ` / PO ${po}` : ""} (setting ${NOTICE_SETTING}).`,
     };
   }).sort((a, b) => a.billDate.localeCompare(b.billDate) || a.key.localeCompare(b.key));
+}
+
+/** "8617576367", "+91 86175 76367" -> "+91 86175 76367"; anything that is not a 10-digit Indian mobile is kept as written. */
+export function phoneText(v: string | null | undefined): string | null {
+  const d = (v ?? "").replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "");
+  return /^[6-9]\d{9}$/.test(d) ? `+91 ${d.slice(0, 5)} ${d.slice(5)}` : (v ?? "").trim() || null;
+}
+
+/**
+ * Joins invoices to logistics. Pure. `deliveries`: rows of the transporter delivery sheet; `trucks`: trucks placed in the
+ * freight auction with the FO they were placed under. The delivery sheet's driver contact wins; the auction's fills a gap.
+ */
+export function logisticsByBill(
+  lines: (Pick<BillLine, "billNo" | "truckNo"> & { foNo?: string | null })[],
+  deliveries: { invoiceNo: string | null; diNo: string | null; driverPhone: string | null }[],
+  trucks: { foNo: string; truckNo: string; driverMobile: string }[],
+): Map<string, Logistics> {
+  const plate = (s: string | null | undefined) => (s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const byInvoice = Map.groupBy(deliveries.filter((d) => d.invoiceNo), (d) => d.invoiceNo!.trim().toUpperCase());
+  const byTruck = new Map(trucks.map((t) => [`${t.foNo.trim().toUpperCase()}|${plate(t.truckNo)}`, t.driverMobile]));
+  const out = new Map<string, Logistics>();
+  for (const l of lines) {
+    if (out.has(l.billNo)) continue;
+    const ds = byInvoice.get(l.billNo.toUpperCase()) ?? [];
+    const diNos = [...new Set(ds.flatMap((d) => (d.diNo ?? "").toUpperCase().match(/D\d+Y-\d+/g) ?? []))].sort();
+    const phone = ds.map((d) => d.driverPhone).find((p) => p?.trim()) ?? byTruck.get(`${(l.foNo ?? "").trim().toUpperCase()}|${plate(l.truckNo)}`) ?? null;
+    out.set(l.billNo, { diNos, driverPhone: phoneText(phone) });
+  }
+  return out;
 }

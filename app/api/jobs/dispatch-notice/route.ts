@@ -1,6 +1,6 @@
 import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { db } from "@/lib/db";
-import { buildNotices, NOTICE_SETTING, noticeSettingFrom } from "@/lib/sales/dispatch-notice";
+import { buildNotices, logisticsByBill, NOTICE_SETTING, noticeSettingFrom } from "@/lib/sales/dispatch-notice";
 
 // Dispatch intimation to clients after invoicing (user, 18-Dec-26), for the outside scheduler with Authorization: Bearer JOB_SECRET.
 // Run it after the sale-bill sync (lib/sales/sale-bills.ts):
@@ -17,13 +17,22 @@ async function plan() {
     db.dispatchNotice.findMany({ where: { status: "sent" }, select: { billNo: true } }),
   ]);
   const party = new Map(contracts.map((c) => [c.contractNo, c.party ?? ""]));
-  return { setting, notices: buildNotices(lines, party, new Set(done.map((d) => d.billNo)), setting) };
+  // Logistics side of each invoice: delivery sheet by invoice no., auction trucks by FO no.
+  const billNos = [...new Set(lines.map((l) => l.billNo))];
+  const foNos = [...new Set(lines.map((l) => l.foNo).filter((f): f is string => !!f))];
+  const [deliveries, placed] = await Promise.all([
+    db.delivery.findMany({ where: { invoiceNo: { in: billNos } }, select: { invoiceNo: true, diNo: true, driverPhone: true } }),
+    db.fdTruck.findMany({ where: { allotment: { cancelledAt: null, fo: { foNo: { in: foNos } } } }, select: { truckNo: true, driverMobile: true, allotment: { select: { fo: { select: { foNo: true } } } } } }),
+  ]);
+  const trucks = placed.flatMap((t) => (t.allotment.fo ? [{ foNo: t.allotment.fo.foNo, truckNo: t.truckNo, driverMobile: t.driverMobile }] : []));
+  const logistics = logisticsByBill(lines, deliveries, trucks);
+  return { setting, notices: buildNotices(lines, party, new Set(done.map((d) => d.billNo)), setting, logistics) };
 }
 
 export async function GET(req: Request) {
   if (!jobAuthorized(req)) return unauthorized();
   const { setting, notices } = await plan();
-  return Response.json({ ok: true, enabled: setting.enabled, from: setting.from, sent: 0, ready: notices.filter((n) => !n.blocked), blocked: notices.filter((n) => n.blocked).map((n) => ({ key: n.key, party: n.party, poNo: n.poNo, bills: n.bills, why: n.blocked })) });
+  return Response.json({ ok: true, enabled: setting.enabled, from: setting.from, sent: 0, ready: notices.filter((n) => !n.blocked), blocked: notices.filter((n) => n.blocked).map((n) => ({ key: n.key, party: n.party, poNo: n.poNo, bills: n.bills, diNos: n.diNos, why: n.blocked })) });
 }
 
 export async function POST(req: Request) {
