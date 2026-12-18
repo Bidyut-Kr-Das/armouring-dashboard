@@ -1,6 +1,7 @@
 // "last synced …" of a tender desk page (laser-tender lib/reports.ts:232 lastSync, lib/logisticsData.ts:47 lastLogisticsSync).
 import type { PrismaClient } from "../../generated/prisma/client.ts";
 import { lastLogisticsSync } from "./logistics.ts";
+import config from "./sheets.config.json" with { type: "json" };
 
 // laser-tender lib/reports.ts REPORTS[key].from, keyed by our table name (tq-<its key>). Pages made in the app have none.
 const FROM: Record<string, string> = {
@@ -13,6 +14,9 @@ const FROM: Record<string, string> = {
 };
 // laser-tender lib/reports.ts:229 – read from their "Copy - auto sync" copies: only as fresh as the copy.
 const COPIES = new Set(["TENDER_DUMP", "PRE_APPROVED_GTP"]);
+
+/** The Google Sheet (key of sheets.config.json) a desk page's table is read from, for its "Sync" button; none for Smartsheet, LAN and mail sources. */
+export const deskSheet = (table: string): string | undefined => config.googleSheets.find((s) => s.key === FROM[table])?.key;
 
 const ist = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
 
