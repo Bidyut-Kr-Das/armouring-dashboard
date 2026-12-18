@@ -2,6 +2,7 @@ import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { db } from "@/lib/db";
 import { addressesFor, buildNotices, logisticsByBill, NOTICE_SETTING, noticeSettingFrom } from "@/lib/sales/dispatch-notice";
 import { clientContact } from "@/lib/sales/thread";
+import { switchedOff } from "@/lib/connectors";
 
 // Dispatch intimation to clients after invoicing (user, 18-Dec-26), for the outside scheduler with Authorization: Bearer JOB_SECRET.
 // Run it after the sale-bill sync (lib/sales/sale-bills.ts):
@@ -57,6 +58,8 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   if (!jobAuthorized(req)) return unauthorized();
+  const off = await switchedOff("dispatch-notice");
+  if (off) return off;
   const { setting, notices } = await plan();
   if (!setting.enabled) return Response.json({ ok: true, sent: 0, reason: `Dispatch intimation is switched off (setting ${NOTICE_SETTING}).` });
   if (!setting.from) return Response.json({ ok: false, sent: 0, reason: `Set "from" (yyyy-mm-dd) in setting ${NOTICE_SETTING} before switching on, so old dispatches are not mailed.` }, { status: 400 });

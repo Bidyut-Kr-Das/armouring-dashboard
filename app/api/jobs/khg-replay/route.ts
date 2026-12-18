@@ -6,10 +6,13 @@ import { connection } from "next/server";
 import { clearLive } from "@/lib/khg/live-read";
 import { replayJournal } from "@/lib/khg/replay";
 import { sheetIO, writeConfigured } from "@/lib/khg/sheet-io";
+import { switchedOff } from "@/lib/connectors";
 
 export const maxDuration = 120;
 
 export async function GET() {
+  const off = await switchedOff("khg-replay");
+  if (off) return off;
   await connection(); // never at build time
   if (!writeConfigured()) return Response.json({ actions: 0, reason: "not configured" });
   try {

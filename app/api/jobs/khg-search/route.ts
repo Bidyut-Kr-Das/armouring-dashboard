@@ -14,12 +14,15 @@ import { clearLive, liveTabs } from "@/lib/khg/live-read";
 import { MAX_PER_RUN, searchQueue } from "@/lib/khg/search-plan";
 import { sheetIO, writeConfigured } from "@/lib/khg/sheet-io";
 import { runWriteSet } from "@/lib/khg/write";
+import { switchedOff } from "@/lib/connectors";
 
 export const maxDuration = 300;
 /** Do not start another search after this long: one search can take up to 3 minutes. */
 const BUDGET_MS = 110_000;
 
 export async function GET() {
+  const off = await switchedOff("khg-search");
+  if (off) return off;
   await connection(); // never at build time
   const t0 = Date.now();
   if (!writeConfigured() || !searchConfigured()) return Response.json({ ran: 0, reason: "not configured" });

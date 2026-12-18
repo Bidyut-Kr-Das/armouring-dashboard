@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { allocateTenders } from "@/lib/tender/allocation";
 import { prismaDb } from "@/lib/tender/sql";
 import { syncSmartsheet } from "@/lib/tender/sync/smartsheet";
+import { switchedOff } from "@/lib/connectors";
 
 // GET /api/jobs/allocate-enquiries: the allocation rule (lib/tender/allocation.ts; Puja, 17-Dec-26), called by Vercel Cron every 5 minutes
 // (vercel.json), so an enquiry is allocated as it comes: the Smartsheet rows changed since the last read are taken in first (at most once in 3 minutes). Like /api/jobs/auto-cost it takes no input and returns only counts; a second call finds nothing left to change.
@@ -28,6 +29,8 @@ async function pull() {
 }
 
 export async function GET() {
+  const off = await switchedOff("allocate-enquiries");
+  if (off) return off;
   await connection(); // never at build time
   try {
     const enquiries = await pull();
