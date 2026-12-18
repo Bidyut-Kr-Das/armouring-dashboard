@@ -12,6 +12,7 @@ export const CONNECTORS = [
   { key: "daily-refresh-allocate", label: "Tender daily refresh and allocation", path: "/api/sync/daily-refresh-allocate", what: "Smartsheet refresh, allocation, Google Sheets, supply history, logistics, recost" },
   { key: "quote-price-move", label: "Quotation price move", path: "/api/sync/quote-price-move", what: "Aluminium price, contract close and the price-move rules" },
   { key: "enquiry-mail", label: "Enquiry mails", path: "/api/jobs/enquiry-mail", what: "New mails linked to enquiries or made pending enquiries" },
+  { key: "enquiry-mailbox", label: "Enquiry mailboxes", path: "/api/jobs/enquiry-mailbox", what: "Enquiry threads read from Laser's own mailboxes (ENQUIRY_MAILBOXES), linked to their dockets with their files" },
   { key: "enquiry-followup", label: "Enquiry WhatsApp follow-up", path: "/api/jobs/enquiry-followup", what: "One enquiry per person asked on WhatsApp, replies read" },
   { key: "tender-costing", label: "Costing sheet links", path: "/api/jobs/tender-costing", what: "Each docket's costing attachment link from Google Sheets" },
   { key: "smartsheet-attachments", label: "Smartsheet attachments", path: "/api/jobs/smartsheet-attachments", what: "Smartsheet attachments annexed to their dockets" },
