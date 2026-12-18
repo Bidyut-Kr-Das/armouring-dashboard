@@ -230,10 +230,10 @@ async function sync(db: PrismaClient, now: Date, read: () => Promise<Grids>, tri
 async function build(db: PrismaClient, { now = new Date(), note = "", name, by, clubOnly = false, sfgAt, read = readSources, readLabour = readLabourSources, readDrums = readDrumSources }: BuildOptions) {
   // Before any sync: a build of the app older than the rule set in force plans nothing (Card No. 9, 11-Dec-26).
   await assertLatestRuleSet(db);
-  const got = sfgAt ? await fromSnapshot(db, sfgAt) : await sync(db, now, read, "card", clubOnly);
-  const { tables, pull, snapshotId } = got;
+  const snap = sfgAt ? await fromSnapshot(db, sfgAt) : null;
+  const { tables, pull, snapshotId } = snap ?? (await sync(db, now, read, "card", clubOnly));
   if (sfgAt) note = [note.trim(), `SFG/ERP data of ${pull.pulledAt} (chosen); Club & Run as last synced`].filter(Boolean).join(" – ");
-  for (const f of "filled" in got ? got.filled : []) note = [note.trim(), `not in that pull, SFG lines of ${f.orders.map((o) => o.slice(-4)).join(", ")} from pull ${f.pulledAt}`].join(" – ");
+  for (const f of snap?.filled ?? []) note = [note.trim(), `not in that pull, SFG lines of ${f.orders.map((o) => o.slice(-4)).join(", ")} from pull ${f.pulledAt}`].join(" – ");
   if (clubOnly) note = [note.trim(), `Club & Run synced only; SFG/ERP balances as of ${pull.pulledAt}`].filter(Boolean).join(" – ");
   if (pull.problem) throw new Error(`Cards not built: ${pull.problem}`);
 
