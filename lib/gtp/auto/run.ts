@@ -37,7 +37,7 @@ export interface AiCache {
 }
 
 /** The value rules a draft is made by. Change it with the rules: a draft made by older rules is made again from what was already read. */
-export const GTP_RULES = "2026-12-17";
+export const GTP_RULES = "2026-12-18"; // 18-Dec-26: AACSR read as a conductor; no masters or Sunilji values (Puja)
 /** Nothing to do: no document came since the last run (Puja, 17-Dec-26). */
 export interface Unchanged { unchanged: string }
 const LEFT_OVER = /Run again|Download failed|AI could not read|cost limit|Not classified/;
