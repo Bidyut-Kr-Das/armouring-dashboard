@@ -22,6 +22,7 @@ import { DIST_TABLES } from "./defs-dist.ts";
 import { GTP_TABLES } from "./defs-gtp.ts";
 import { CONTACT_TABLES } from "./defs-contacts.ts";
 import { LOGISTICS_TABLES } from "./defs-logistics.ts";
+import { CONNECTOR_TABLES } from "./defs-connectors.ts";
 import { FREIGHT_TABLES } from "./defs-freight.ts";
 
 // The whitelist. Table names, column names and SQL sources reach the database only from this file;
@@ -330,6 +331,7 @@ export const TABLES = {
   ...FLOW_TABLES,
   ...MISC_TABLES,
   ...LOGISTICS_TABLES,
+  ...CONNECTOR_TABLES,
   ...FREIGHT_TABLES,
   ...HT_TABLES,
   ...DRUM_TABLES,

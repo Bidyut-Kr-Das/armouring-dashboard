@@ -10,6 +10,8 @@ import { syncPolyPark } from "@/lib/dhulagori/polypark-sync";
 import { syncAll } from "@/lib/dhulagori/sync";
 import { db as kgpDb } from "@/lib/db";
 import { fullAccess } from "@/lib/access/roles";
+import { runClub } from "@/lib/club/run";
+import { offConnectors, setConnector } from "@/lib/connectors";
 
 /** Sync every connected sheet and SFG now, as the scheduled job does. Data only: no card version is made. The admin and the developers only (user, 15-Dec-26). */
 export async function syncNow(): Promise<string | null> {
@@ -33,6 +35,8 @@ export async function syncNow(): Promise<string | null> {
   if (!PLANTS[plant].sources) return noSources(plant);
   try {
     await syncSources(db);
+    // As the scheduled job: the Club & Run connector lots the new orders (proposals only; the MD approves).
+    if (!(await offConnectors()).includes("club-run")) await runClub(db, "sync now");
   } catch (e) {
     // The sheets may still have been read and stored before the cards failed: show the new times anyway.
     changed();
@@ -42,3 +46,17 @@ export async function syncNow(): Promise<string | null> {
   return null;
 }
 
+
+/** One connector's On / Off cell on the Sync jobs tab (user, 18-Dec-26). The admin and the developers only. Returns an error or null. */
+export async function saveConnector(key: string, column: string, value: string): Promise<string | null> {
+  const user = (await auth())?.user;
+  if (!fullAccess(user?.role)) return "Only the admin or a developer can switch a connector.";
+  if (column !== "state" || (value !== "On" && value !== "Off")) return "Choose On or Off.";
+  try {
+    await setConnector(key, value === "On", user?.email ?? "unknown");
+  } catch (e) {
+    return (e as Error).message;
+  }
+  changed();
+  return null;
+}

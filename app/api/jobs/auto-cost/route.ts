@@ -4,6 +4,7 @@ import { todayIst } from "@/lib/tender/logistics-data";
 import { changedOutside } from "@/lib/cached";
 import { priceMoveStep } from "@/lib/tender/price-move-enquiries";
 import { prismaDb } from "@/lib/tender/sql";
+import { switchedOff } from "@/lib/connectors";
 
 // GET /api/jobs/auto-cost: one automatic AI-costing batch (pending, then quoted dockets), whether or not anyone opens the app
 // (Puja, 16-Dec-26). Called every 15 minutes by the repository's scheduled workflow (.github/workflows/auto-cost.yml) and daily by
@@ -11,6 +12,8 @@ import { prismaDb } from "@/lib/tender/sql";
 export const maxDuration = 300;
 
 export async function GET() {
+  const off = await switchedOff("auto-cost");
+  if (off) return off;
   const t0 = Date.now();
   // the MD's price-move rule on the enquiries, at most once an hour (user, 17-Dec-26): drafts for approval, mails only if auto-send is on
   const priceMove = await priceMoveStep(db, todayIst()).catch((e) => { console.error("[PriceMove] step:", e); return null; });

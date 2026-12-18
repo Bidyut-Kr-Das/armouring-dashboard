@@ -4,6 +4,7 @@ import { istToday } from "@/lib/marketing/rules";
 import { syncTenders } from "@/lib/marketing/write";
 import { prismaDb } from "@/lib/tender/sql";
 import { jobAuthorized, probe, unauthorized } from "@/lib/tender/sync/job-auth";
+import { switchedOff } from "@/lib/connectors";
 
 // Developer Guide §7 (MD mail 14-Dec-26): the office-LAN job pushes new and changed tenders of the Tender dashboard
 // here, since Vercel cannot reach 192.168.x.x. POST { "tenders": [ { source, source_id, …§3.1 fields, extraction } ] }
@@ -16,6 +17,8 @@ export const GET = probe;
 
 export async function POST(req: Request) {
   if (!jobAuthorized(req)) return unauthorized();
+  const off = await switchedOff("marketing-tenders");
+  if (off) return off;
   const body = await req.json().catch(() => null);
   try {
     const out = await syncTenders(prismaDb(db, 240_000), body?.tenders, istToday());

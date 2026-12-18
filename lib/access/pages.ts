@@ -74,6 +74,7 @@ const TABLE_PAGES: [string, string[]][] = [
   ["dg-", ["/club-run"]],
   ["sfg-", ["/connectors"]],
   ["connectors", ["/connectors"]],
+  ["sync-jobs", ["/connectors"]],
   ["master-contacts", ["/contacts"]],
   ["deliveries", ["/logistics"]],
   ["master-contacts", ["/contacts"]],

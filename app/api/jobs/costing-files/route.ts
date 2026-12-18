@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { prismaDb } from "@/lib/tender/sql";
 import { costingFilesToUpload, uploadCostingFile } from "@/lib/tender/costing-files";
 import { jobAuthorized, probe, unauthorized } from "@/lib/tender/sync/job-auth";
+import { switchedOff } from "@/lib/connectors";
 
 // The costing files on the office share, for the office scheduler (infrastructure ofelia/scripts/api/armouring-costing.sh);
 // Authorization: Bearer JOB_SECRET. Text bodies, because the scheduler has only a shell and wget, which cannot post bytes.
@@ -14,6 +15,8 @@ export const GET = probe;
 
 export async function POST(req: Request) {
   if (!jobAuthorized(req)) return unauthorized();
+  const off = await switchedOff("costing-files");
+  if (off) return off;
   const text = await req.text();
   if (!new URL(req.url).searchParams.has("upload")) {
     const picks = await costingFilesToUpload(prismaDb(db), text.split(/\r?\n/));

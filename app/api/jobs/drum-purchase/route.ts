@@ -6,6 +6,7 @@ import { syncDrumStock } from "@/lib/drum-purchase/erp-stock";
 import { syncDrumProduction } from "@/lib/drum-purchase/production";
 import { raiseAllAutoIndents } from "@/lib/drum-purchase/auto";
 import { sendFlagMail } from "@/lib/drum-purchase/flag-mail";
+import { switchedOff } from "@/lib/connectors";
 
 // Drum purchase job (Puja, 12-Dec-26), for the outside scheduler with Authorization: Bearer JOB_SECRET:
 //   POST /api/jobs/drum-purchase             ERP stock + drum production movements (SFG Data API, LAN, read only), then
@@ -23,6 +24,8 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   if (!jobAuthorized(req)) return unauthorized();
+  const off = await switchedOff("drum-purchase");
+  if (off) return off;
   const base = process.env.SFG_DATA_API_URL?.replace(/\/?$/, "/");
   const results: { step: string; ok: boolean; detail: unknown }[] = [];
   const step = async (name: string, f: () => Promise<unknown>) => {

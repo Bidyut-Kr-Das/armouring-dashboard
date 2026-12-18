@@ -13,6 +13,7 @@ import { syncMcBoms } from "@/lib/factory/mc-bom-sync";
 import { syncSaleBills } from "@/lib/sales/sale-bills";
 import { syncSales } from "@/lib/sales/sync";
 import { syncPvSheet } from "@/lib/sales/pv-sheet";
+import { switchedOff } from "@/lib/connectors";
 
 // Scheduled copy of the sales chain (phase 1c) from the SFG Data API, the ERP item master and the Bobbin Log sheet,
 // e.g. hourly from n8n. Kharagpur only, like the
@@ -24,6 +25,8 @@ export const GET = probe;
 
 export async function POST(req: Request) {
   if (!jobAuthorized(req)) return unauthorized();
+  const off = await switchedOff("order-chain");
+  if (off) return off;
   try {
     const r = await syncSales(db);
     const relinked = r.ok ? await relinkAll(db) : null;

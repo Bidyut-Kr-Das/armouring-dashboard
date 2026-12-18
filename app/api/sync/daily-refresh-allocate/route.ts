@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { runTenderDaily } from "@/lib/tender/sync/daily";
 import { jobAuthorized, probe, unauthorized } from "@/lib/tender/sync/job-auth";
+import { switchedOff } from "@/lib/connectors";
 
 // /api/sync/daily-refresh-allocate = laser-tender app/api/scheduler/daily-refresh-allocate: Smartsheet refresh, allocation, Google Sheets,
 // supply history, logistics, recost. POST with Authorization: Bearer JOB_SECRET; body {"allocate": false} = no allocation,
@@ -12,6 +13,8 @@ export const GET = probe;
 
 export async function POST(req: Request) {
   if (!jobAuthorized(req)) return unauthorized();
+  const off = await switchedOff("daily-refresh-allocate");
+  if (off) return off;
   const body = await req.json().catch(() => ({}));
   try {
     return Response.json(await runTenderDaily(db, { allocate: body?.allocate !== false, dryRun: body?.dryRun === true }));

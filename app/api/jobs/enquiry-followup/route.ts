@@ -7,6 +7,7 @@ import { readReplyQueue, withNotifier } from "@/lib/tender/notify";
 import { prismaDb } from "@/lib/tender/sql";
 import { runTargetOffers } from "@/lib/tender/target-offer";
 import { jobAuthorized as authorized } from "@/lib/tender/sync/job-auth";
+import { switchedOff } from "@/lib/connectors";
 
 // Enquiry follow-up on WhatsApp (user, 15-Dec-26; replaces laser-tender app/api/scheduler/allocation-reminder), for the office
 // scheduler with Authorization: Bearer JOB_SECRET, every 20 minutes 10 am to 7 pm. Each allocated person is asked about ONE enquiry
@@ -42,6 +43,8 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   if (!authorized(req)) return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  const off = await switchedOff("enquiry-followup");
+  if (off) return off;
   try {
     const opt = options(req);
     const sql = prismaDb(db);

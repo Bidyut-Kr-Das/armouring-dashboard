@@ -3,6 +3,7 @@ import { Prisma } from "@/lib/generated/prisma/client";
 import { plantToday } from "@/lib/club/load";
 import { db } from "@/lib/db";
 import { dueBills, reminderOn, reminders, REMINDER_SETTING } from "@/lib/dist/reminder";
+import { switchedOff } from "@/lib/connectors";
 
 // Distribution Projects daily reminder (guide phase P1; MD mail 14-Dec-26), for the outside scheduler with
 // Authorization: Bearer JOB_SECRET:
@@ -19,6 +20,8 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   if (!jobAuthorized(req)) return unauthorized();
+  const off = await switchedOff("dist-reminder");
+  if (off) return off;
   if (!reminderOn((await db.setting.findUnique({ where: { key: REMINDER_SETTING } }))?.value)) return Response.json({ ok: true, sent: 0, reason: "The daily reminder is switched off (Distribution projects → Bill follow-up)." });
   const today = plantToday();
   const key = (ownerUserId: string) => `${today}|${ownerUserId}`;
