@@ -4,6 +4,7 @@
 // Pure: used by proxy.ts, the nav, the table API and tests.
 import { SIDE_TABS, stages } from "../nav.ts";
 import { isPlant, type PlantId } from "../plants.ts";
+import { COLUMN_SETS } from "./columns.ts";
 
 export type Level = "read" | "write";
 /** One user's pages: page key -> level. A page not listed is closed. */
@@ -27,6 +28,8 @@ export const ACCESS_SECTIONS: AccessSection[] = [
   ...stages("kgp").map((s) => ({ key: s.key, label: s.label, pages: s.subs.filter((t) => !t.of).map(page) })),
   { key: "other", label: "Other pages", pages: SIDE_TABS.map(page) },
   { key: "admin", label: "Admin", pages: ADMIN },
+  // not pages: column sets of the Enquiry desk (lib/access/columns.ts), given here like a page; read and write are the same
+  { key: "columns", label: "Enquiry desk columns", pages: COLUMN_SETS.map((s) => ({ key: s.key, label: s.label, abs: true })) },
 ];
 export const ACCESS_PAGES: AccessPage[] = ACCESS_SECTIONS.flatMap((s) => s.pages);
 export const isPageKey = (k: string) => ACCESS_PAGES.some((p) => p.key === k);
@@ -106,7 +109,7 @@ export const canWrite = (user: Reader, key: string | null) => !!user && (isDevel
 
 /** Where a reader lands: the first page they may open (Kharagpur for plant pages), or null when they have none. */
 export function firstPage(user: Reader): string | null {
-  const p = ACCESS_PAGES.find((x) => canRead(user, x.key));
+  const p = ACCESS_PAGES.find((x) => x.key.startsWith("/") && canRead(user, x.key));
   return p ? (p.abs ? p.key : `/kgp${p.key === "/cards" ? "/cards/production" : p.key}`) : null;
 }
 
@@ -129,7 +132,7 @@ export const apiPageOf = (pathname: string) => (JOB_APIS.some((j) => under(pathn
 
 /** Emails review holds HR, legal and complaint mails: no role but admin starts with it (Puja, 17-Dec-26). */
 const ADMIN_ONLY = ["/emails-review"];
-const WORK = ACCESS_PAGES.filter((p) => !p.key.startsWith("/admin") && !ADMIN_ONLY.includes(p.key)).map((p) => p.key);
+const WORK = ACCESS_PAGES.filter((p) => p.key.startsWith("/") && !p.key.startsWith("/admin") && !ADMIN_ONLY.includes(p.key)).map((p) => p.key);
 const ADMIN_KEYS = [...ADMIN.map((p) => p.key), ...ADMIN_ONLY];
 const T = (read: string[], write: string[] = []) => ({ read, write });
 /** What each role starts with: the pages it opens and those it changes. The migration 20261215270000_page_access gave users these. */

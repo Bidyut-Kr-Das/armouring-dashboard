@@ -975,7 +975,6 @@ DATABASE_URL_UNPOOLED=            # for migrations
 AUTH_SECRET=
 AUTH_GOOGLE_ID=
 AUTH_GOOGLE_SECRET=
-ALLOWED_GOOGLE_DOMAIN=laserpowerinfra.com
 GOOGLE_SERVICE_ACCOUNT_EMAIL=
 GOOGLE_SERVICE_ACCOUNT_KEY=       # private key, \n-escaped
 JOB_SECRET=                       # shared with n8n

@@ -12,7 +12,8 @@ export const OWN_DOCKETS: Readonly<Record<string, string>> = {
 export const ownNameOf = (email: string | null | undefined): string | null => OWN_DOCKETS[email?.trim().toLowerCase() ?? ""] ?? null;
 
 /** Their only page, with its edits (the list's editable cells; what each may change is still its role's). */
-export const OWN_PAGES = { "/enquiry": "write" } as const;
+// with the document columns they work on (lib/access/columns.ts); never costing
+export const OWN_PAGES = { "/enquiry": "write", "col:gtp": "read", "col:csd": "read", "col:dd": "read" } as const;
 const PATHS = [/^\/enquiry$/, /^\/enquiry\/enquiries$/, /^\/enquiry\/docket\/[^/]+$/, /^\/enquiry\/(standard-csd|type-test-reports)$/,
   /^\/api\/enquiry\/(attachment|csd|standard-csd|item-doc|gtp-view|gtp-mail)$/, /^\/api\/gtp\/(auto|real|preview|compare)(\/|$)/];
 /** May they open this page or page API? */

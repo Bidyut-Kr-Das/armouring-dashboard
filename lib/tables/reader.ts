@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
 import { canReadTable } from "@/lib/access/pages";
 import type { TableDef } from "./defs";
-import { ownTable } from "./own";
+import { tableFor } from "./own";
 
 /** For /api/tables: the signed-in reader's role ("" without one), or null when not signed in. */
 export const readerRole = async (): Promise<string | null> => {
@@ -15,8 +15,8 @@ export async function tableRefusal(table: string): Promise<Response | null> {
   return canReadTable(user, table) ? null : Response.json({ error: "Unknown table" }, { status: 404, headers: { "Cache-Control": "no-store" } });
 }
 
-/** For /api/tables: a person kept to his own dockets reads each table narrowed to them (lib/tables/own.ts); everyone else reads it whole. */
+/** For /api/tables: each table as its reader may see it (lib/tables/own.ts): his own dockets, and without the column sets not given to him. */
 export const readerTable = async (def: TableDef): Promise<TableDef | null> => {
-  const own = (await auth())?.user?.own;
-  return own ? ownTable(def, own) : def;
+  return tableFor(def, (await auth())?.user);
+
 };

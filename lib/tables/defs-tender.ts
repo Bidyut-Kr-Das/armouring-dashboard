@@ -13,6 +13,7 @@ import { istToday, standardCsdCodes, typeTestedCodes } from "../tender/standard/
 import { LEDGER_TILL, validity } from "../tender/standard/type-test-validity.ts";
 import { STANDING_TONES, standingCells, DETAIL_COLUMNS, detailCells } from "./defs-standard.ts";
 import { ON_OFFICE_SERVER } from "../tender/attachment.ts";
+import { CSD_FILE, DD_FILE } from "../access/columns.ts";
 import { requiredSql } from "../tender/item-docs-rules.ts";
 import { DEFAULT_RULES, DEFAULT_SOURCE } from "../tender/price-move.ts";
 
@@ -196,7 +197,7 @@ const edited = (tCol: string, eCol: string) => Prisma.raw(`coalesce(nullif(btrim
 const drawingIn = (re: string) => `e.docket_no IN (SELECT a.docket_no FROM attachment a WHERE a.filename ~* '${re}')`;
 const madeIn = (kind: "CSD" | "DD") => `e.docket_no IN (SELECT x.docket_no FROM item_document x WHERE x.kind = '${kind}' AND x.status = 'GENERATED')`;
 const words = (test: string, yes: string, no: string) => `(CASE WHEN ${test} THEN '${yes}' ELSE '${no}' END)`;
-const CSD_FILE = "(\\mcsd\\M|cross[ ._-]?section)", DD_FILE = "drum";
+// CSD_FILE, DD_FILE: lib/access/columns.ts (the same names close those files to a reader without the columns)
 /** The files behind "Available" in the Real columns, per docket as JSON [{id, name}], newest first: the docket row links them (Puja, 16-Dec-26). */
 const filesOf = (re: string) => `(SELECT a.docket_no, json_agg(json_build_object('id', a.id::text, 'name', a.filename) ORDER BY a.uploaded_at DESC, a.id DESC)::text AS files FROM attachment a WHERE a.filename ~* '${re}' GROUP BY 1)`;
 const GTP_FILES = `(SELECT "docketNumber" AS docket_no, json_agg(json_build_object('id', "id", 'name', "name") ORDER BY "name")::text AS files FROM gtp_smartsheet_file GROUP BY 1)`;

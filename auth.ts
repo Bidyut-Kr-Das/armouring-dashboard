@@ -6,8 +6,9 @@ import { db } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
 import { apiPageOf, canRead, canWrite, firstPage, isOpenPath, pageKeyOf, type Grants } from "@/lib/access/pages";
 import { logUsage } from "@/lib/access/usage-log";
-import { domainAllowed } from "@/lib/access/domain";
+
 import { OWN_PAGES, ownMayCall, ownMayOpen, ownNameOf } from "@/lib/access/own-dockets";
+import { closedApi } from "@/lib/access/columns";
 
 const credentialsSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
@@ -52,12 +53,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   callbacks: {
     // Google accounts are linked by email, so only accept Google-verified emails.
-    // New accounts only at the company domains (lib/access/domain.ts); an email already in the users table may still come in.
+    // Any Google account whose email Google has verified (user, 18-Dec-26): a new account opens nothing until a developer gives it pages.
     async signIn({ account, profile }) {
       if (account?.provider !== "google") return true;
       if (profile?.email_verified !== true) return false;
-      const email = profile.email?.toLowerCase();
-      return domainAllowed(email) || (!!email && !!(await db.user.findUnique({ where: { email }, select: { id: true } })));
+      return true;
     },
     async jwt({ token, account }) {
       if (account?.provider === "google" && token.email) {
@@ -106,6 +106,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const user = auth?.user;
       if (!user) return api ? Response.json({ error: "Sign in first." }, { status: 401 }) : Response.redirect(new URL(`/login?callbackUrl=${encodeURIComponent(pathname + search)}`, request.nextUrl));
       if (pathname === "/") return Response.redirect(new URL(firstPage(user) ?? "/not-authorized", request.nextUrl));
+      // the APIs of a column set not given to this reader (lib/access/columns.ts)
+      if (api && closedApi(user, pathname)) return Response.json({ error: "Not authorized: these columns are not given to you." }, { status: 403 });
       if (!api && user.own && !ownMayOpen(pathname)) return request.headers.has("next-action") ? Response.json({ error: "Not authorized." }, { status: 403 }) : Response.redirect(new URL("/not-authorized", request.nextUrl));
       const change = request.method !== "GET" && request.method !== "HEAD";
       if (change ? canWrite(user, key ?? null) : canRead(user, key ?? null)) return true;

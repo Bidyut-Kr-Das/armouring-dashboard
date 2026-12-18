@@ -1,15 +1,37 @@
-// A table as a person kept to the dockets allocated to him reads it (lib/access/own-dockets.ts): his rows, without the costing columns.
+// A table as its reader may see it: a person kept to the dockets allocated to him (lib/access/own-dockets.ts) reads his rows, without the
+// costing columns; everyone reads it without the column sets he has not been given (lib/access/columns.ts).
 import { Prisma } from "../generated/prisma/client.ts";
+import { closedFiles, closedSets, COLUMN_TABLES, type ColumnSet } from "../access/columns.ts";
 import { BY_RECORD, COSTING_COLUMNS, COSTING_FILE, OWN_TABLES } from "../access/own-dockets.ts";
-import { isRowsDef, type TableDef } from "./defs.ts";
+import { isRowsDef, type SqlTableDef, type TableDef } from "./defs.ts";
 
 /** The dockets allocated to this person ("Allocated To" may hold several names), as SQL; `name` = the place of the bound name. */
 export const ownDocketsText = (name: string) =>
   `(SELECT btrim(st."docketNumber") FROM "SmartsheetTender" st WHERE EXISTS (SELECT 1 FROM unnest(string_to_array(coalesce(st."allocatedTo", ''), ',')) a WHERE upper(btrim(a)) = ${name}))`;
 const ownDocketsSql = (name: string) => { const [before, after] = ownDocketsText("?").split("?"); return Prisma.sql`${Prisma.raw(before)}${name}${Prisma.raw(after)}`; };
 
-/** The costing files taken out of a cell that lists files as JSON [{ id, name }]. */
-const noCostingFiles = (col: Prisma.Sql) => Prisma.sql`(SELECT json_agg(f)::text FROM json_array_elements(${col}::json) f WHERE coalesce(f->>'name', '') !~* ${COSTING_FILE})`;
+/** The closed files taken out of a cell that lists files as JSON [{ id, name }]. */
+const withoutFiles = (col: Prisma.Sql, files: string) => Prisma.sql`(SELECT json_agg(f)::text FROM json_array_elements(${col}::json) f WHERE coalesce(f->>'name', '') !~* ${files})`;
+
+/** The columns left when the `closed` ones are taken out: also from another column's ranges and note. */
+const openColumns = (def: SqlTableDef, closed: (key: string) => boolean) => def.columns
+  .filter((c) => !closed(c.key))
+  .map((c) => ({ ...c, ...(c.ranges && { ranges: c.ranges.filter((r) => !closed(r.key)) }), ...(c.note && closed(c.note) && { note: undefined }) }));
+
+/** The table without the `closed` columns and the `files` (a name regex) among a docket's files, its rows kept to `where`. */
+function strip(def: SqlTableDef, closed: (key: string) => boolean, files: string, where: Prisma.Sql): SqlTableDef {
+  const columns = openColumns(def, closed);
+  // Only the columns left are taken from the table, so a closed column cannot be reached by a filter or a sort either.
+  const cols = columns.flatMap((c) => {
+    const own = Prisma.raw(`own."${c.key}"`);
+    return [c.key === "attachmentFiles" && files ? Prisma.sql`${withoutFiles(own, files)} AS ${Prisma.raw(`"${c.key}"`)}` : own, ...(c.array ? [Prisma.raw(`own."${c.key}Arr"`)] : [])];
+  });
+  const file = files && def.name === "tq-docket-attachments" ? Prisma.sql`AND coalesce(own."file", '') !~* ${files}` : Prisma.empty;
+  return {
+    ...def, columns, stats: def.stats?.filter((s) => !s.filter || !closed(s.filter.key)),
+    source: (scope) => Prisma.sql`(SELECT ${Prisma.join(cols)} FROM (SELECT * FROM ${def.source(scope)}) own WHERE ${where} ${file}) t`,
+  };
+}
 
 /** null: not his to read. */
 export function ownTable(def: TableDef, name: string): TableDef | null {
@@ -17,19 +39,27 @@ export function ownTable(def: TableDef, name: string): TableDef | null {
   const docket = OWN_TABLES[def.name];
   if (docket === null) return def;
   if (isRowsDef(def)) return null; // no such table is on the list: closed rather than read whole
-  const columns = def.columns
-    .filter((c) => !COSTING_COLUMNS.has(c.key))
-    .map((c) => ({ ...c, ...(c.ranges && { ranges: c.ranges.filter((r) => !COSTING_COLUMNS.has(r.key)) }), ...(c.note && COSTING_COLUMNS.has(c.note) && { note: undefined }) }));
+  const closed = (k: string) => COSTING_COLUMNS.has(k);
   if (docket === BY_RECORD)
-    return { ...def, columns, source: (scope) => Prisma.sql`(SELECT t.* FROM ${def.source(scope)} WHERE EXISTS (SELECT 1 FROM gtp_docket g WHERE g."id" = ${scope.key ?? ""} AND btrim(g."docketNumber") IN ${ownDocketsSql(name)})) t` };
-  // Only the columns left are taken from the table, so a costing column cannot be reached by a filter or a sort either.
-  const cols = columns.flatMap((c) => {
-    const own = Prisma.raw(`own."${c.key}"`);
-    return [c.key === "attachmentFiles" ? Prisma.sql`${noCostingFiles(own)} AS ${Prisma.raw(`"${c.key}"`)}` : own, ...(c.array ? [Prisma.raw(`own."${c.key}Arr"`)] : [])];
-  });
-  const file = def.columns.some((c) => c.key === "file") ? Prisma.sql`AND coalesce(own."file", '') !~* ${COSTING_FILE}` : Prisma.empty;
-  return {
-    ...def, columns, stats: def.stats?.filter((s) => !s.filter || !COSTING_COLUMNS.has(s.filter.key)),
-    source: (scope) => Prisma.sql`(SELECT ${Prisma.join(cols)} FROM (SELECT * FROM ${def.source(scope)}) own WHERE btrim(own.${Prisma.raw(`"${docket}"`)}) IN ${ownDocketsSql(name)} ${file}) t`,
-  };
+    return { ...def, columns: openColumns(def, closed), source: (scope) => Prisma.sql`(SELECT t.* FROM ${def.source(scope)} WHERE EXISTS (SELECT 1 FROM gtp_docket g WHERE g."id" = ${scope.key ?? ""} AND btrim(g."docketNumber") IN ${ownDocketsSql(name)})) t` };
+  return strip(def, closed, COSTING_FILE, Prisma.sql`btrim(own.${Prisma.raw(`"${docket}"`)}) IN ${ownDocketsSql(name)}`);
+}
+
+/** The table without the column sets `closed` to its reader (lib/access/columns.ts); null: a table only those columns open. The same object when nothing is taken out. */
+export function columnTable(def: TableDef, closed: ColumnSet[]): TableDef | null {
+  if (!closed.length) return def;
+  if (closed.some((s) => s.tables.includes(def.name))) return null;
+  const costing = closed.some((s) => s.key === "col:costing");
+  if (isRowsDef(def)) // Business Flow's enquiries: the stored costing sheet is its only such column
+    return costing && /^flow-enquiries/.test(def.name) ? { ...def, columns: def.columns.filter((c) => c.key !== "attachment"), rows: async (scope) => (await def.rows(scope)).map((r) => ({ ...r, attachment: null })) } : def;
+  const narrowed = COLUMN_TABLES.includes(def.name);
+  if (!narrowed && def.name !== "tq-docket-attachments") return def;
+  return strip(def, (k) => narrowed && closed.some((s) => s.column.test(k)), closedFiles(closed), Prisma.sql`true`);
+}
+
+type Reader = { role?: string | null; pages?: Record<string, unknown> | null; own?: string | null } | null | undefined;
+/** The table as this reader may see it; null: not his to read. */
+export function tableFor(def: TableDef, user: Reader): TableDef | null {
+  const mine = user?.own ? ownTable(def, user.own) : def;
+  return mine && columnTable(mine, closedSets(user));
 }

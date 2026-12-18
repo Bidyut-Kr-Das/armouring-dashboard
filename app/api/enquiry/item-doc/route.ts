@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { runAuto } from "@/lib/gtp/desk";
 import { requestDocketDrawings, requestDocketGtp, requestItemDocument, savedForDocket } from "@/lib/tender/item-docs";
+import { hasColumns, kindSet } from "@/lib/access/columns";
 import { ownRefusal } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 
@@ -31,6 +32,9 @@ export async function POST(request: Request) {
   try {
     const refused = await ownRefusal(prismaDb(db), (await auth())?.user, body?.docket ? { docket: body.docket } : { item: body?.itemId });
     if (refused) return refused;
+    // a document of a column set not given to this reader (lib/access/columns.ts); { docket } without a kind makes GTPs
+    const set = kindSet(body?.kind ?? "GTP");
+    if (!set || !hasColumns((await auth())?.user, set)) return Response.json({ error: "Not authorized: these columns are not given to you." }, { status: 403 });
     if (body?.docket && (body.kind === "CSD" || body.kind === "DD")) {
       const r = await requestDocketDrawings(prismaDb(db), (await auth())?.user, body.docket, body.kind);
       if (!r.ok) return Response.json({ error: r.error }, { status: r.status });
