@@ -101,7 +101,7 @@ export async function sheetNoticeSeen(loadId: number) {
 export async function saveTransporterAction(raw: unknown) {
   const schema = z.object({
     id: id.optional(), name: z.string().trim().min(2, "Write the transporter's name.").max(120), trusted: z.boolean(), active: z.boolean(),
-    routes: z.string().max(500), truckTypes: z.string().max(300), remarks: z.string().max(500), contacts: z.array(z.object({ name: z.string().max(80), mobile: z.string().max(20) })).max(10),
+    routes: z.string().max(500), truckTypes: z.string().max(300), remarks: z.string().max(500), contacts: z.array(z.object({ name: z.string().max(80), mobile: z.string().max(20), email: z.string().max(120) })).max(10),
   });
   return act(schema, raw, saveTransporter);
 }

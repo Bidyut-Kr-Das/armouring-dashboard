@@ -11,15 +11,16 @@ const CODE_MIN = 5, CODE_TRIES = 5, CODES_PER_15_MIN = 3;
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
 
 export interface Tp { contactId: number; transporterId: number; transporter: string; mobile: string }
-export interface TransporterInput { id?: number; name: string; trusted: boolean; active: boolean; routes: string; truckTypes: string; remarks: string; contacts: { name: string; mobile: string }[] }
+export interface TransporterInput { id?: number; name: string; trusted: boolean; active: boolean; routes: string; truckTypes: string; remarks: string; contacts: { name: string; mobile: string; email?: string }[] }
 
 /** Saves a transporter with its mobile numbers. A number left out is closed and signed out, never deleted: old bids point to it. */
 export async function saveTransporter(input: TransporterInput, actor: string) {
   const name = input.name.replace(/\s+/g, " ").trim();
-  const contacts = input.contacts.filter((c) => c.name.trim() || c.mobile.trim()).map((c) => {
-    const mobile = cleanMobile(c.mobile);
+  const contacts = input.contacts.filter((c) => c.name.trim() || c.mobile.trim() || c.email?.trim()).map((c) => {
+    const mobile = cleanMobile(c.mobile), email = (c.email ?? "").trim().toLowerCase();
     if (!mobile) throw new FreightError(400, `Mobile number is wrong: ${c.mobile || "(blank)"}`);
-    return { name: c.name.trim(), mobile };
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new FreightError(400, `Email is wrong: ${c.email}`);
+    return { name: c.name.trim(), mobile, email };
   });
   const keep = contacts.map((c) => c.mobile);
   if (new Set(keep).size !== keep.length) throw new FreightError(400, "The same mobile number is written twice.");
@@ -33,7 +34,7 @@ export async function saveTransporter(input: TransporterInput, actor: string) {
     const leftOut = { transporterId: t.id, mobile: { notIn: keep } };
     await tx.fdSession.deleteMany({ where: { contact: t.active ? leftOut : { transporterId: t.id } } });
     await tx.fdContact.updateMany({ where: leftOut, data: { active: false } });
-    for (const c of contacts) await tx.fdContact.upsert({ where: { mobile: c.mobile }, create: { ...c, transporterId: t.id }, update: { name: c.name, transporterId: t.id, active: true } });
+    for (const c of contacts) await tx.fdContact.upsert({ where: { mobile: c.mobile }, create: { ...c, transporterId: t.id }, update: { name: c.name, email: c.email, transporterId: t.id, active: true } });
     await audit(tx, actor, input.id ? "TRANSPORTER_EDIT" : "TRANSPORTER_NEW", "", `${name}${input.trusted ? ", trusted" : ""}${input.active ? "" : ", closed"}`);
     return t.id;
   });

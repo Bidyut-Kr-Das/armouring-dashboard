@@ -3986,6 +3986,7 @@ model FdContact {
   transporterId Int     @map("transporter_id")
   name          String  @default("")
   mobile        String  @unique // 10 digits
+  email         String  @default("") // user, 18-Dec-26
   active        Boolean @default(true)
 
   transporter FdTransporter @relation(fields: [transporterId], references: [id])

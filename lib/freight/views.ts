@@ -46,7 +46,7 @@ export async function startView() {
 }
 
 export const transporterDetail = (id: number) =>
-  db.fdTransporter.findUnique({ where: { id }, include: { contacts: { where: { active: true }, orderBy: { id: "asc" }, select: { id: true, name: true, mobile: true } } } });
+  db.fdTransporter.findUnique({ where: { id }, include: { contacts: { where: { active: true }, orderBy: { id: "asc" }, select: { id: true, name: true, mobile: true, email: true } } } });
 
 /**
  * What one transporter may see. Built field by field: no other transporter's name, rate or count, and no party. The full

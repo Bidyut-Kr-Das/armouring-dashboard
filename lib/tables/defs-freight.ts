@@ -86,14 +86,15 @@ export const FREIGHT_TABLES = {
     title: "Transporters for auctions",
     roles: [],
     source: () => Prisma.sql`(
-      SELECT t.id::text AS id, t.name, c.mobiles, t.trusted, t.active, t.routes, t.truck_types AS "truckTypes", t.remarks,
+      SELECT t.id::text AS id, t.name, c.mobiles, c.emails, t.trusted, t.active, t.routes, t.truck_types AS "truckTypes", t.remarks,
              (SELECT count(DISTINCT auction_id)::int FROM fd_bid WHERE transporter_id = t.id) AS bids,
              (SELECT count(*)::int FROM fd_allotment WHERE transporter_id = t.id AND cancelled_at IS NULL) AS won
       FROM fd_transporter t
-      LEFT JOIN LATERAL (SELECT string_agg(mobile, ', ' ORDER BY id) AS mobiles FROM fd_contact WHERE transporter_id = t.id AND active) c ON true) t`,
+      LEFT JOIN LATERAL (SELECT string_agg(mobile, ', ' ORDER BY id) AS mobiles, nullif(string_agg(nullif(email, ''), ', ' ORDER BY id), '') AS emails FROM fd_contact WHERE transporter_id = t.id AND active) c ON true) t`,
     columns: [
       { key: "name", label: "Transporter", kind: "text" },
       { key: "mobiles", label: "Mobile numbers", kind: "text", format: "phone" },
+      { key: "emails", label: "Emails", kind: "text" },
       { key: "trusted", label: "Trusted", kind: "bool" },
       { key: "active", label: "Active", kind: "bool" },
       { key: "routes", label: "Routes", kind: "text" },

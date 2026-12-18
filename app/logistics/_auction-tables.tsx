@@ -219,24 +219,25 @@ function EditTransporter({ id, onDone }: { id: string; onDone: () => void }) {
 
 function TransporterForm({ t, onDone }: { t?: TransporterDetail; onDone: () => void }) {
   const [f, setF] = useState({ name: t?.name ?? "", trusted: t?.trusted ?? false, active: t?.active ?? true, routes: t?.routes ?? "", truckTypes: t?.truckTypes ?? "", remarks: t?.remarks ?? "" });
-  const [contacts, setContacts] = useState<{ id?: number; name: string; mobile: string }[]>(t?.contacts.length ? t.contacts : [{ name: "", mobile: "" }]);
+  const [contacts, setContacts] = useState<{ id?: number; name: string; mobile: string; email: string }[]>(t?.contacts.length ? t.contacts : [{ name: "", mobile: "", email: "" }]);
   const [code, setCode] = useState("");
   const save = useAct(), codes = useAct();
-  const set = (i: number, patch: Partial<{ name: string; mobile: string }>) => setContacts((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const set = (i: number, patch: Partial<{ name: string; mobile: string; email: string }>) => setContacts((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   return (
-    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save.run(() => saveTransporterAction({ ...f, id: t?.id, contacts: contacts.map(({ name, mobile }) => ({ name, mobile })) }), onDone); }}>
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save.run(() => saveTransporterAction({ ...f, id: t?.id, contacts: contacts.map(({ name, mobile, email }) => ({ name, mobile, email })) }), onDone); }}>
       <Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></Field>
       <fieldset className="space-y-2">
-        <legend className="mb-1 text-label font-semibold text-ink">Mobile numbers that may give rates</legend>
+        <legend className="mb-1 text-label font-semibold text-ink">People who may give rates</legend>
         {contacts.map((c, i) => (
           <div key={i} className="flex flex-wrap items-center gap-2">
             <Input className="min-w-0 flex-1" aria-label={`Person ${i + 1}`} placeholder="Person" value={c.name} onChange={(e) => set(i, { name: e.target.value })} />
             <Input className="min-w-0 flex-1" aria-label={`Mobile number ${i + 1}`} placeholder="10-digit mobile" inputMode="tel" value={c.mobile} onChange={(e) => set(i, { mobile: e.target.value })} />
+            <Input className="min-w-0 flex-1" aria-label={`Email ${i + 1}`} placeholder="Email" type="email" value={c.email} onChange={(e) => set(i, { email: e.target.value })} />
             {c.id && <Button size="sm" disabled={codes.busy} onClick={() => { setCode(""); void codes.run(() => issueLoginCode(c.id!), (r) => setCode(`Login code for ${c.mobile}: ${r.code}. Valid for ${r.minutes} minutes.`)); }}>Login code</Button>}
             <Button size="sm" variant="ghost" onClick={() => setContacts((x) => x.filter((_, j) => j !== i))}>Remove</Button>
           </div>
         ))}
-        <Button size="sm" icon={<Plus className="size-3" aria-hidden />} onClick={() => setContacts((c) => [...c, { name: "", mobile: "" }])}>Add number</Button>
+        <Button size="sm" icon={<Plus className="size-3" aria-hidden />} onClick={() => setContacts((c) => [...c, { name: "", mobile: "", email: "" }])}>Add number</Button>
         {code && <p role="status" className="rounded-sm bg-good-soft px-3 py-2 text-md font-semibold text-good">{code}</p>}
         <Alert>{codes.error}</Alert>
       </fieldset>
