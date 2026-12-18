@@ -2,16 +2,16 @@ import { scheduleLinesSql } from "../tender/schedule-tiles.ts";
 import { docketFitSql, FIT_TONES, scheduleFitSql } from "../tender/schedule-fit.ts";
 import { Prisma } from "../generated/prisma/client.ts";
 
-/** A utility name reduced for matching: lower case, the bracketed short name, punctuation and Ltd / Limited / Pvt / Private / Co dropped. */
-const UTIL_KEY = (col: string) => `btrim(regexp_replace(regexp_replace(regexp_replace(lower(coalesce(${col}, '')), '\\([^)]*\\)', ' ', 'g'), '[^a-z0-9 ]', ' ', 'g'), '\\m(ltd|limited|pvt|private|co|company|the)\\M|\\s+', ' ', 'g'))`;
+import { sameUtility, UTIL_KEY } from "./utility.ts";
 import { rolesWith } from "../access/roles.ts";
 import type { ColumnDef, RowsTableDef, SqlTableDef } from "./defs.ts";
 import type { PageSize, Row } from "./shared.ts";
 import { personName } from "./person-name.ts";
+import { CONTRACT_TABLES } from "./defs-contract.ts";
 import { anyDay } from "../marketing/sheet-day.ts";
 import { istToday, standardCsdCodes, typeTestedCodes } from "../tender/standard/index.ts";
 import { LEDGER_TILL, validity } from "../tender/standard/type-test-validity.ts";
-import { STANDING_TONES, standingCells } from "./defs-standard.ts";
+import { STANDING_TONES, standingCells, DETAIL_COLUMNS, detailCells } from "./defs-standard.ts";
 import { ON_OFFICE_SERVER } from "../tender/attachment.ts";
 import { requiredSql } from "../tender/item-docs-rules.ts";
 import { DEFAULT_RULES, DEFAULT_SOURCE } from "../tender/price-move.ts";
@@ -33,22 +33,6 @@ const dayCol = (key: string, label: string): ColumnDef => ({ key, label, kind: "
 const hidden = (key: string): ColumnDef => ({ key, label: key, kind: "number", hidden: true });
 /** A day column's value: the date as YYYY-MM-DD text. */
 const ymd = (col: string) => Prisma.raw(`to_char(${col}, 'YYYY-MM-DD')`);
-/** A number kept as text ("1,234.5", "12%"), as laser-tender app/sales-contract/page.tsx:75-81 parseNumeric; anything else NULL. */
-const textNum = (col: string) => {
-  const v = `rtrim(replace(btrim("${col}"), ',', ''), '%')`;
-  return Prisma.raw(`(CASE WHEN ${v} ~ '^-?([0-9]+(\.[0-9]*)?|\.[0-9]+)$' THEN ${v}::float8 END)`);
-};
-/** A date kept as text, "7-May-2026" / "1-June-26", as YYYY-MM-DD; anything else, or no such day, NULL (never an error). */
-const textDay = (col: string) => {
-  const part = (n: number) => `split_part(btrim("${col}"), '-', ${n})`;
-  const m = `((position(lower(left(${part(2)}, 3)) in 'janfebmaraprmayjunjulaugsepoctnovdec') + 2) / 3)`;
-  const y = `(CASE WHEN length(${part(3)}) = 2 THEN 2000 + ${part(3)}::int ELSE ${part(3)}::int END)`;
-  return Prisma.raw(`(CASE WHEN btrim("${col}") ~ '^[0-9]{1,2}-[A-Za-z]{3,9}-([0-9]{2}|(19|20)[0-9]{2})$'
-      AND position(lower(left(${part(2)}, 3)) in 'janfebmaraprmayjunjulaugsepoctnovdec') % 3 = 1 THEN
-    CASE WHEN ${part(1)}::int BETWEEN 1 AND extract(day FROM make_date(${y}, ${m}, 1) + interval '1 month - 1 day')
-      THEN to_char(make_date(${y}, ${m}, ${part(1)}::int), 'YYYY-MM-DD') END END)`);
-};
-
 const def = (d: Omit<SqlTableDef, "roles" | "defaultSize"> & { defaultSize?: PageSize; roles?: readonly string[] }): SqlTableDef => ({ defaultSize: 25, roles: [], ...d });
 const rowsDef = (d: Omit<RowsTableDef, "roles" | "defaultSize"> & { defaultSize?: PageSize; roles?: readonly string[] }): RowsTableDef => ({ defaultSize: 25, roles: [], ...d });
 /** Asset pages: laser-tender kept them to its ASSET role and admins; here the asset role and the roles that may view everything. */
@@ -233,16 +217,14 @@ const OWN_PHONES = `(SELECT btrim(x) AS x, right(regexp_replace(x, '\\D', '', 'g
 /** A docket's contact numbers: its own number first (with the name when it is a saved contact's), then the party's other contacts. */
 const CONTACT_LIST = `ARRAY(SELECT x FROM ${OWN_PHONES} WHERE position(d IN coalesce(pc.digits, '')) = 0)
              || ARRAY(SELECT ph FROM unnest(pc.phones) WITH ORDINALITY u(ph, i) ORDER BY NOT EXISTS (SELECT 1 FROM ${OWN_PHONES} WHERE position(d IN ph) > 0), i)`;
-/** A pre-approved GTP's utility is the enquiry's: matched loosely, see tq-item-docs. */
-const sameUtility = (pUtil: string, eUtil: string) => `(${UTIL_KEY(pUtil)} = ${UTIL_KEY(eUtil)}
-                   OR upper(btrim(${pUtil})) = upper(substring(${eUtil} FROM '\\(([^)]+)\\)'))
-                   OR upper(substring(${pUtil} FROM '\\(([^)]+)\\)')) = upper(coalesce(substring(${eUtil} FROM '\\(([^)]+)\\)'), btrim(${eUtil}))))`;
 /** What a pre-approved GTP is called on the page: utility, contract, approval status and item code of its row in the sheet. */
 const PRE_NOTE = (p: string) => `concat_ws(', ', 'Pre-approved GTP', ${p}->>'Utility', nullif(${p}->>'Contract Number', ''), nullif(${p}->>'APPROVAL STATUS', ''), nullif(${p}->>'ITEM CODE', ''))`;
+/** Only an Approved row is matched by item; an Un Approved one goes by docket number and utility (lib/gtp/real-sheet.ts; user, 17-Dec-26). */
+const APPROVED = (p: string) => `upper(btrim(${p}->>'APPROVAL STATUS')) = 'APPROVED'`;
 /** Dockets whose item lines have a pre-approved GTP (the same match as tq-item-docs, read once for all dockets): its lines, whether or not a GTP is required (user, 17-Dec-26), those with a pre-approved one, of these the ones whose AI GTP is ready, and the files as links. */
 const ITEM_GTPS = `(
   WITH p AS MATERIALIZED (SELECT upper(btrim(data->>'ITEM CODE')) AS code, upper(btrim(data->>'Item Name')) AS name, coalesce(data->>'Utility', '') AS util, row_no
-         FROM sheet_snapshot WHERE sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(data->>'GTP ATTACHMENT'), '') IS NOT NULL),
+         FROM sheet_snapshot WHERE sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(data->>'GTP ATTACHMENT'), '') IS NOT NULL AND ${APPROVED("data")}),
        l AS MATERIALIZED (SELECT i.id, i.docket_no, coalesce(e.utility, '') AS utility, coalesce(upper(btrim(split_part(i.propose_erp_item, '@', 2))), '') AS code, coalesce(upper(btrim(split_part(i.propose_erp_item, '@', 1))), '') AS name
          FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no AND e.deleted_at IS NULL WHERE i.deleted_at IS NULL),
        -- each utility's name is read once, then the names meet as plain equality (sameUtility says the rule): a regular expression per pair took 2 s more
@@ -658,7 +640,7 @@ export const TENDER_TABLES = {
     title: "GTP, CSD and drum drawing per item line",
     // Sunilji's GTP as a hash join over the few dockets that have one (a LATERAL per line was 15 s to count 23k lines, 15-Dec-26).
     source: () => Prisma.sql`(
-      WITH sun AS MATERIALIZED (SELECT DISTINCT ON ("docketNumber") "docketNumber" AS docket_no, "id", "name" FROM gtp_smartsheet_file ORDER BY "docketNumber", "name")
+      WITH sun AS MATERIALIZED (SELECT DISTINCT ON ("docketNumber") "docketNumber" AS docket_no, "id", "name" FROM gtp_smartsheet_file ORDER BY "docketNumber", "name"), sf AS MATERIALIZED ${Prisma.raw(GTP_FILES)}
       SELECT i.id, i.docket_no AS "docket", e.party_name AS "party", i.party_item_name AS "partyItemName", i.propose_erp_item AS "appItem",
              CASE WHEN ${Prisma.raw(requiredSql("GTP"))} THEN 'Required' ELSE 'Not required' END AS "gtpRequired",
              CASE WHEN ${Prisma.raw(requiredSql("CSD"))} THEN 'Required' ELSE 'Not required' END AS "csdRequired",
@@ -667,7 +649,7 @@ export const TENDER_TABLES = {
                   WHEN r."status" = 'done' THEN 'GENERATED' WHEN r."status" = 'failed' THEN 'FAILED' ELSE 'GENERATING' END AS "gtpStatus",
              g.gtp_record_id AS "gtpRecordId", coalesce(r."message", g.note) AS "gtpNote",
              c.status AS "csdStatus", c.id::text AS "csdDocId", d.status AS "ddStatus", d.id::text AS "ddDocId", pre.link AS "preGtp", substring(pre.link FROM '(?:/d/|[?&]id=)([A-Za-z0-9_-]{20,})') AS "preGtpFileId", coalesce(pre.note, CASE WHEN nullif(btrim(e.utility), '') IS NOT NULL THEN 'Never approved for ' || btrim(e.utility) END) AS "preGtpNote",
-             coalesce(own.docket_no, tw.docket_no) AS "sunilDocket", coalesce(own."name", tw."name") AS "sunilFile", coalesce(own."id", tw."id") AS "sunilFileId",
+             coalesce(own.docket_no, tw.docket_no) AS "sunilDocket", coalesce(own."name", tw."name") AS "sunilFile", coalesce(own."id", tw."id") AS "sunilFileId", (SELECT sf.files FROM sf WHERE sf.docket_no = coalesce(own.docket_no, tw.docket_no)) AS "sunilFiles",
              -- AI document, existing document and the differences (Puja, 15-Dec-26). GTP: the newest Compare of the line's AUTO GTP with the Real GTP.
              (SELECT 'Match ' || coalesce(gc."summary"->'counts'->>'Match', '0') || ' of ' || coalesce(gc."summary"->>'rows', '0') || ' rows'
                      || coalesce('; ' || (SELECT string_agg((x->>'reason') || ' (' || (x->>'count') || ')', '; ') FROM jsonb_array_elements(gc."summary"->'reasons') x), '')
@@ -697,7 +679,7 @@ export const TENDER_TABLES = {
                  WHEN upper(btrim(p.data->>'ITEM CODE')) = nullif(upper(btrim(split_part(i.propose_erp_item, '@', 2))), '') THEN 1
                  WHEN upper(btrim(p.data->>'Item Name')) = nullif(upper(btrim(split_part(i.propose_erp_item, '@', 1))), '') THEN 2
                  END AS tier) m
-            WHERE p.sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(p.data->>'GTP ATTACHMENT'), '') IS NOT NULL AND m.tier IS NOT NULL
+            WHERE p.sheet_key = 'PRE_APPROVED_GTP' AND nullif(btrim(p.data->>'GTP ATTACHMENT'), '') IS NOT NULL AND m.tier IS NOT NULL AND ${Prisma.raw(APPROVED("p.data"))}
               AND ${Prisma.raw(sameUtility("p.data->>'Utility'", "e.utility"))}
             ORDER BY m.tier, p.row_no DESC LIMIT 1) pre ON true
        WHERE i.deleted_at IS NULL) t`,
@@ -710,7 +692,7 @@ export const TENDER_TABLES = {
       text("ddStatus", "Drum drawing (AI)", { tones: { "NOT BUILT": "warning" } }),
       text("sunilDocket", "Sunilji's GTP: docket", { copy: true }), text("sunilFile", "Sunilji's GTP: file"),
       text("gtpDiff", "GTP: AI vs existing", { wrap: true }), text("csdFile", "Existing CSD"), text("ddFile", "Existing drum drawing"),
-      { key: "gtpRecordId", label: "gtpRecordId", kind: "text", hidden: true }, text("preGtp", "Pre-approved GTP (same utility)", { link: true, note: "preGtpNote" }), { key: "preGtpNote", label: "Pre-approved GTP note", kind: "text", hidden: true }, { key: "preGtpFileId", label: "Pre-approved GTP file", kind: "text", hidden: true }, { key: "ddDocId", label: "Drum drawing document", kind: "text", hidden: true }, { key: "sunilFileId", label: "sunilFileId", kind: "text", hidden: true },
+      { key: "gtpRecordId", label: "gtpRecordId", kind: "text", hidden: true }, text("preGtp", "Pre-approved GTP (same utility)", { link: true, note: "preGtpNote" }), { key: "preGtpNote", label: "Pre-approved GTP note", kind: "text", hidden: true }, { key: "preGtpFileId", label: "Pre-approved GTP file", kind: "text", hidden: true }, { key: "ddDocId", label: "Drum drawing document", kind: "text", hidden: true }, { key: "sunilFileId", label: "sunilFileId", kind: "text", hidden: true }, { key: "sunilFiles", label: "sunilFiles", kind: "text", hidden: true },
       { key: "csdFileId", label: "csdFileId", kind: "text", hidden: true }, { key: "ddFileId", label: "ddFileId", kind: "text", hidden: true }],
     defaultOrder: Prisma.sql`"id" DESC`,
     defaultSort: null,
@@ -875,15 +857,16 @@ export const TENDER_TABLES = {
     title: "Type test",
     columns: [
       ...TYPE_TEST_COLS.slice(0, 8).map((h) => text(keyOf(h), h)),
-      text("standing", "Validity today", { tones: STANDING_TONES, note: "covidNote" }), { key: "covidNote", label: "With Covid letter", kind: "text", hidden: true }, text("letter", "Covid letter", { link: true }),
+      text("standing", "Validity today", { tones: STANDING_TONES, note: "covidNote" }), { key: "covidNote", label: "With Covid letter", kind: "text", hidden: true }, text("letter", "Covid letter", { link: true }), ...DETAIL_COLUMNS,
       ...TYPE_TEST_COLS.slice(8).map((h) => text(keyOf(h), h)),
     ],
     defaultSort: null,
     rows: async () => {
       const [{ todayIst }, client] = await Promise.all([import("../tender/logistics-data.ts"), kgpDb()]);
       const list = await client.$queryRaw<{ data: Record<string, string> }[]>`SELECT data FROM sheet_snapshot WHERE sheet_key = 'TYPE_TEST_LEDGER' AND tab_name = 'TTR JIST' ORDER BY row_no`;
-      const today = todayIst();
-      return list.map(({ data }) => ({ ...Object.fromEntries(TYPE_TEST_COLS.map((h) => [keyOf(h), data[h] || null])), ...standingCells(validity(anyDay(data["Issued"]), anyDay(data["Expire"])), today) }));
+      const today = todayIst(), read = new Map((await client.typeTestDetail.findMany()).map((d) => [d.file, d]));
+      return list.map(({ data }) => ({ ...Object.fromEntries(TYPE_TEST_COLS.map((h) => [keyOf(h), data[h] || null])), ...standingCells(validity(anyDay(data["Issued"]), anyDay(data["Expire"])), today),
+        ...detailCells(read.get(data["Certificate file"]), anyDay(data["Issued"])) }));
     },
   }),
   "tq-approved-gtp": snap("tq-approved-gtp", "Pre-approved GTP", "PRE_APPROVED_GTP", "Pree approved GTP", ["ITEM CODE", "Item Name", "Utility", "STATE", "Country",
@@ -955,43 +938,7 @@ export const TENDER_TABLES = {
     tiebreak: Prisma.sql`"serial" ASC`,
   }),
   // ── Contract side (laser-tender Sales contract, PV, Reports → ERP lists) ──
-  "tq-sales-contract": def({
-    name: "tq-sales-contract",
-    title: "Sales contract",
-    source: () => Prisma.sql`(
-      SELECT id, "contractNumber", "quotationNumber", ${textDay("contractDate")} AS "contractDate", "customerName", "partyOrderNo",
-             ${textDay("partyOrderDate")} AS "partyOrderDate", "itemCode", "itemName", "priceBasis", ${textDay("deliveryDate")} AS "deliveryDate", "contractQty",
-             "netContractQty", rate, "mfgClrnQty", "balanceContractQty", "pendingOfferAgainstMC", "pendingDIAgainstInspection", "pendingDIAgainstContract",
-             "balanceDispatchQty", "cancelledQty", "invoiceQty",
-             -- laser-tender app/sales-contract/page.tsx:83-93 shouldShortClose: balance < 0.5 and < 2% of the contract qty
-             CASE WHEN ${textNum("balanceDispatchQty")} < 0.5 AND ${textNum("balanceDispatchQty")} < 0.02 * ${textNum("contractQty")} THEN 'TO BE SHORT CLOSED'
-               ELSE "percentBalContractQty" END AS "percentBalContractQty",
-             "closedFlag", "itemScheduleName", "ourStaffName", "accountClass",
-             round((${textNum("basicValue")} / 1e7)::numeric, 4)::float8 AS "basicValue", "createdAt"
-      FROM "SalesContract") t`,
-    columns: [
-      { key: "id", label: "id", kind: "text", hidden: true }, { key: "createdAt", label: "Added", kind: "time", hidden: true },
-      text("contractNumber", "Contract No"), text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }), dayCol("contractDate", "Contract Date"),
-      text("customerName", "Customer Name", { copy: true }), text("partyOrderNo", "Party Order No"), dayCol("partyOrderDate", "Party Order Date"),
-      text("itemCode", "Item Code"), text("itemName", "Item Name"), text("priceBasis", "Price Basis"), dayCol("deliveryDate", "Delivery Date"),
-      text("contractQty", "Contract Qty"), text("netContractQty", "Net Contract Qty"), text("rate", "Rate"),
-      text("mfgClrnQty", "Mfg Clrn Qty"), text("balanceContractQty", "Balance Contract Qty"),
-      text("pendingOfferAgainstMC", "Pending Offer MC"), text("pendingDIAgainstInspection", "Pending DI Insp"),
-      text("pendingDIAgainstContract", "Pending DI Cont"), text("balanceDispatchQty", "Balance Dispatch Qty"),
-      text("cancelledQty", "Cancelled Qty"), text("invoiceQty", "Invoice Qty"), text("percentBalContractQty", "% Bal Contract Qty"),
-      text("closedFlag", "Closed Flag"), text("itemScheduleName", "Item Schedule Name"), text("ourStaffName", "Our Staff Name"),
-      text("accountClass", "Account Class"), num("basicValue", "Basic Value (Cr.)"),
-    ],
-    defaultOrder: Prisma.sql`"createdAt" DESC`,
-    defaultSort: null,
-    tiebreak: Prisma.sql`"id" ASC`,
-    // laser-tender app/sales-contract/page.tsx:366-371: over the rows that match
-    stats: [
-      { label: "Total Records", sql: Prisma.sql`count(*)` },
-      { label: "With Rate", sql: Prisma.sql`count(*) FILTER (WHERE rate IS NOT NULL AND rate <> '')` },
-      { label: "With Balance Qty", sql: Prisma.sql`count(*) FILTER (WHERE "balanceContractQty" IS NOT NULL AND "balanceContractQty" <> '')` },
-    ],
-  }),
+  ...CONTRACT_TABLES,
   // PV PROV open contracts: our PV per unit next to the sheet's own PV VALUE (laser-tender lib/pvSheet.ts, Circulars tabs).
   "tq-pv": rowsDef({
     name: "tq-pv",

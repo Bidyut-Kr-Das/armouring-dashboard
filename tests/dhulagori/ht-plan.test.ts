@@ -114,8 +114,10 @@ describe("G, H: laying and sheathing", () => {
     expect(ms(item(C(300)), "FINISH")).toEqual(["Extruder 36 9"]);
     const steel = item(C(95, 11, "WIRE"), { armour: parseArmour("STEEL WIRE 4.00 MM (N)"), armourMaterial: "STEEL WIRE 4.00 MM (N)" });
     expect(ms(steel, "FINISH")).toEqual(["Extruder 36 4"]);
+    // 1 core 630 sq mm 33 kV aluminium wire: Extruder 60 cannot run it (H3, 33 kV single core up to 400) and P10 gives
+    // Extruder 60 only: no machine (Q2).
     const al = item("1 CORE X 630 SQ. MM. AL/ARM (XLPE) - 33 KV", { armour: { kind: "wire", aluminium: true, size: null } });
-    expect(routeOf(al, "FINISH").hold?.code).toBe("Q1");
+    expect(routeOf(al, "FINISH").hold?.code).toBe("Q2");
   });
 });
 
@@ -271,7 +273,16 @@ describe("J: the plan", () => {
     expect(ins.filter((r) => r.prodOrder !== "–").map((r) => r.prodOrder).filter((x, i, a) => x !== a[i - 1])).toEqual(["G1", "G2", "I1"]);
     const change = ins.filter((r) => r.labels.some((l) => l.startsWith("Run change")));
     expect(change.map((r) => r.share)).toEqual([0.5]);
-    expect(change[0].labels[0]).toContain("K2");
+    expect(change[0].labels[0]).toBe("Run change ½ day (E5e)");
+  });
+  it("P2 (MD 17-Dec-26, K3): after a run, a ready similar item (same kV, conductor size and type) goes first, then lot order", () => {
+    const gen = "185 SQ. MM. COMPACT CONDUCTOR - GENERAL";
+    const is = "185 SQ. MM. COMPACT CONDUCTOR - IS";
+    const taped = order("Y", C11, 1, { CONDUCTOR: 1 }, { cond: gen });
+    taped.lines.find((l) => l.stage === "CONDUCTOR")!.bom = ["Aluminium Wire Rod", "SEMI CONDUCTING TAPE"];
+    const q = run([order("G1", C11, 1, { CONDUCTOR: 1 }, { cond: gen }), order("X", C11, 1, { CONDUCTOR: 1 }, { cond: is }), taped]);
+    const ins = q.rows.filter((r) => r.machine === "Sioplass-01" && r.prodOrder !== "–");
+    expect(ins.map((r) => r.prodOrder).filter((x, i, a) => x !== a[i - 1])).toEqual(["G1", "Y", "X"]);
   });
   it("no curing day before taping (MD 14-Dec-26): Sioplass-01 core goes to taping the next day (J2)", () => {
     const q = run([order("A", C11, 1, { CONDUCTOR: 1 })]);
@@ -297,10 +308,24 @@ describe("J: the plan", () => {
     const q = run([order("A", C(400, 33), 2)]);
     expect(q.rows.find((r) => r.stage === "CONDUCTOR")).toMatchObject({ machine: "MST-1", rate: 12 });
   });
-  it("B6: aluminium armour without a size is not armoured until its IS size is worked out", () => {
-    const q = run([order("A", "1 CORE X 630 SQ. MM. AL/ARM (XLPE) - 33 KV", 2, { CONDUCTOR: 2, INSULATION: 2, TAPING: 2, INNER: 2 }, { arm: ["Aluminium Wire Rod"] })]);
+  it("P13 (MD 17-Dec-26): aluminium armour size from the Strip-Wire Count table; not there = fill the table", () => {
+    const al = (cond?: string) => order("A", "1 CORE X 630 SQ. MM. AL/ARM (XLPE) - 33 KV", 2, { CONDUCTOR: 2, INSULATION: 2, TAPING: 2, INNER: 2 }, { arm: ["Aluminium Wire Rod"], cond });
+    const q = run([al()]);
     expect(q.held.find((h) => h.stage === "ARMOURING")!.code).toBe("B6");
-    expect(q.held.find((h) => h.stage === "ARMOURING")!.text).toContain("IS 7098 Part 2");
+    expect(q.held.find((h) => h.stage === "ARMOURING")!.text).toContain("Fill the Strip-Wire Count table");
+    expect(q.held.find((h) => h.stage === "ARMOURING")!.text).toContain("Normal size needed");
+    const sizes = { "1 CORE X 630 SQ. MM. AL/ARM (XLPE) - 33 KV": { normal: "2.5", is: "3.15" } };
+    const ok = planHt({ input: { pulledAt: "x", orders: [al()] } as HtInput, lots: [{ lotNo: "PL-1", runOrder: 1, approvedByMd: true }], orders: [{ prodOrder: "A", lotNo: "PL-1", runOrderInLot: 0 }], counts: { "1 CORE X 630 SQ. MM. AL/ARM (XLPE) - 33 KV": 30 }, sizes, d0: "2026-12-12", days: 60 });
+    expect(ok.orders[0].armour).toBe("aluminium wire 2.5");
+    expect(ok.rows.some((r) => r.stage === "ARMOURING")).toBe(true);
+    const noGrade = run([al("630 SQ. MM. COMPACT CONDUCTOR")]);
+    expect(noGrade.held.find((h) => h.stage === "ARMOURING")!.code).toBe("Q3");
+  });
+  it("P10 (MD 17-Dec-26): single core above 185 sq mm with aluminium wire armour – outer sheath on Extruder 60 at 10", () => {
+    const al = item("1 CORE X 400 SQ. MM. AL/ARM (XLPE) - 33 KV", { armour: { kind: "wire", aluminium: true, size: null } });
+    expect(ms(al, "FINISH")).toEqual(["Extruder 60 10"]);
+    const laser = item("1 CORE X 300 SQ. MM. AL/ARM (XLPE) - 11 KV", { armour: { kind: "wire", aluminium: true, size: null }, party: "LASER POWER & INFRA LTD.", project: "NTPC RDSS" });
+    expect(ms(laser, "FINISH")[0]).toMatch(/^Extruder 36/);
   });
   it("B5: no wire / strip count = armouring not planned", () => {
     const q = run([order("A", C11, 2)], undefined, undefined, {});

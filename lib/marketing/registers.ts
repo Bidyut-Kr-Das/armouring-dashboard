@@ -1,6 +1,7 @@
 // The Marketing module's registers (docs/marketing/03-Developer-Guide.md §3): what a person may type into each table.
 // One description per register drives the one entry form (app/marketing/edit) and the one save (lib/marketing/write.ts
 // saveRecord). Table and column names reach SQL only from here. Pure.
+import { AWARD_CHECKS, FOLLOW_UPS, SEGMENTS } from "./awards-seed.ts";
 import { MATCH_STATUSES, QR_CATEGORIES, QR_TYPES } from "./qr.ts";
 import { EMD_MODES, EXPORT_FITS, PRICE_TYPES, PRODUCT_GROUPS, RESULTS, SOURCES, UNITS } from "./stages.ts";
 
@@ -90,6 +91,36 @@ export const REGISTERS: Record<string, Register> = {
       ...("currency" in next && next.currency === null ? { currency: "INR" } : {}),
       ...("result" in next && next.result === null ? { result: "Awaiting" } : {}),
     }),
+  },
+  // Award watch (user, 17-Dec-26). Kept as one JSON list in app_setting (lib/marketing/awards.ts), not a table of its own.
+  award: {
+    key: "award",
+    table: "market_awards",
+    title: "Award",
+    back: "/marketing/awards",
+    fields: [
+      t("contractor", "Won by (contractor, developer or owner)", { required: true }),
+      sel("segment", "Segment", SEGMENTS, { required: true }),
+      t("utility", "Utility / client"),
+      t("state", "State"),
+      t("tender_no", "Tender / LOA no."),
+      t("last_date", "Last date to submit", { type: "date" }),
+      t("consultant", "Consultant"),
+      t("contact", "Purchase / project office contact"),
+      t("project", "Project", { type: "long" }),
+      t("scope", "Cable / conductor scope and quantity", { type: "long" }),
+      t("value_cr", "Value (Rs crore)", { type: "number" }),
+      t("award_date", "Award date", { type: "date", required: true }),
+      t("link", "Source link"),
+      t("party_words", "Find the enquiry by party name containing (comma = or)", { group: "Matching with our enquiries" }),
+      t("utility_words", "and utility or mail subject containing (comma = or; blank = any)", { group: "Matching with our enquiries" }),
+      sel("check", "Checked", AWARD_CHECKS, { required: true, group: "Follow-up" }),
+      sel("follow_up", "Follow-up", FOLLOW_UPS, { group: "Follow-up" }),
+      t("owner", "Person (blank = account holder of the latest enquiry)", { group: "Follow-up" }),
+      t("cable_from", "Cable bought from", { group: "Follow-up" }),
+      t("remark", "Remark", { type: "long", group: "Follow-up" }),
+      t("found_by", "Found by", { syncOnly: true }),
+    ],
   },
   // §3.5, R7: the certificate itself comes from the tender executive database (performance_certificates); only its
   // source and verification are entered here. Verified = the signed-in person, today, with the method.

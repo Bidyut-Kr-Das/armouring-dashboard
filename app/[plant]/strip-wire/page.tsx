@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { auth } from "@/auth";
-import { clubData, cachedPpCounts } from "@/lib/cached";
+import { clubData, cachedPpCounts, cachedPpSizes } from "@/lib/cached";
 import { CLEAR_COUNT, stripWireRows } from "@/lib/tables/defs-other";
 import { plantWithTab } from "@/lib/plant-request";
 import { Shell } from "@/components/dhulagori/shell";
@@ -8,8 +8,9 @@ import { ServerTable } from "@/components/table/server-table";
 import { setStripWireCount } from "../club-run/actions";
 import { fullAccess } from "@/lib/access/roles";
 
-// Poly Park rules PCR-I-01..03: every armoured cable item, its armour from the ERP BOM, and the wire / strip count the
-// MD fills. Only the count can be changed here; the armouring machine follows from it (PCR-H).
+// Poly Park rules PCR-I-01..03 and P13 (MD 17-Dec-26): every armoured cable item, its armour from the ERP BOM, and the
+// wire / strip count and aluminium armour size (Normal, IS) from the lot sheet's Strip-Wire Count table. Only the count
+// can be changed here; the armouring machine follows from it (PCR-H).
 export const metadata = { title: "Strip-Wire Count" };
 export const instant = false;
 
@@ -28,8 +29,8 @@ async function saveCount(item: string, _column: string, value: string): Promise<
 export default async function StripWirePage({ params }: { params: Promise<{ plant: string }> }) {
   await connection();
   const plant = await plantWithTab(params, "/strip-wire");
-  const [d, counts, session] = await Promise.all([clubData(plant), cachedPpCounts(plant), auth()]);
-  const items = stripWireRows(d, counts);
+  const [d, counts, sizes, session] = await Promise.all([clubData(plant), cachedPpCounts(plant), cachedPpSizes(plant), auth()]);
+  const items = stripWireRows(d, counts, sizes);
   const open = items.filter((i) => !i.count).length;
 
   return (
@@ -37,7 +38,7 @@ export default async function StripWirePage({ params }: { params: Promise<{ plan
       plant={plant}
       active="/strip-wire"
       title="Strip-Wire Count"
-      subtitle={`Every armoured cable item still to make: ${items.length} items, ${open} without a count. The MD fills the count of wires or strips; the armouring machine is decided from it. Armour size is read from the ERP BOM.`}
+      subtitle={`Every armoured cable item still to make: ${items.length} items, ${open} without a count. Count, and the Normal / IS size of aluminium armour, are read on every sync from the lot sheet's Strip-Wire Count table (that table wins over a count saved here); the armouring machine is decided from the count. Steel armour size is read from the ERP BOM.`}
     >
       <ServerTable name="dg-strip-wire" machineCode={plant.toUpperCase()} edit={fullAccess(session?.user?.role) ? { key: "item", save: saveCount } : undefined} />
     </Shell>

@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { compareInfo, runCompare } from "@/lib/gtp/desk";
 import { driveFileBytes } from "@/lib/gtp/real-sheet";
+import { ownRefusal } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 
 // Compare on the Enquiry desk (app/enquiry/_gtp-compare.tsx): a docket's Real GTP file against its AUTO GTP draft.
@@ -19,6 +20,8 @@ const broken = (error: unknown) => {
 export async function GET(request: Request) {
   await connection(); // per request: never run at build (it reads the session and the request)
   try {
+    const refused = await ownRefusal(prismaDb(db), (await auth())?.user, { record: new URL(request.url).searchParams.get("recordId") });
+    if (refused) return refused;
     const out = await compareInfo(prismaDb(db), (await auth())?.user, new URL(request.url).searchParams.get("recordId"));
     return out.ok ? json({ compare: out.compare }) : json({ error: out.error }, out.status);
   } catch (error) {
@@ -30,6 +33,8 @@ export async function POST(request: Request) {
   await connection();
   const body = await request.json().catch(() => ({}));
   try {
+    const refused = await ownRefusal(prismaDb(db), (await auth())?.user, { record: body?.recordId });
+    if (refused) return refused;
     const out = await runCompare(prismaDb(db), (await auth())?.user, body && typeof body === "object" ? body : {}, driveFileBytes);
     return out.ok ? json({ compare: out.compare }) : json({ error: out.error }, out.status);
   } catch (error) {

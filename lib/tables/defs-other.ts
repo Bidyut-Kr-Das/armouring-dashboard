@@ -4,7 +4,7 @@ import type { Machine } from "../dhulagori/data.ts";
 import type { clubData, cachedDgCapacityLog } from "../cached.ts";
 import { BASIS_LABEL, MD_BADGE, type Basis } from "../dhulagori/capacity.ts";
 import { isStock } from "../club/insight.ts";
-import { armourText, COUNT_MAX, machineFor } from "../club/polypark.ts";
+import { armourText, COUNT_MAX, countKey, countOf, machineFor, type ArmourSizes } from "../club/polypark.ts";
 import { km } from "../format.ts";
 
 // Tables of the other pages (09-Dec-26 conversion to the server-side table). Registered in TABLES (defs.ts) by one spread.
@@ -83,12 +83,15 @@ export const CLEAR_COUNT = "Clear";
 type Club = Awaited<ReturnType<typeof clubData>>;
 
 /** Every armoured cable item still to make (PCR-I-01..03): items without a count first, then by item. */
-export function stripWireRows(d: Pick<Club, "orders" | "profiles">, counts: Record<string, number>): Row[] {
+export function stripWireRows(d: Pick<Club, "orders" | "profiles">, counts: Record<string, number>, sizes: ArmourSizes = {}): Row[] {
+  // Item names in the sheet may differ in spaces or case from SFG's: matched as the planner matches them (countKey).
+  const sizeOf = (item: string) => sizes[item] ?? Object.entries(sizes).find(([c]) => countKey(c) === countKey(item))?.[1];
   return [...Map.groupBy(d.orders.filter((o) => o.cable && !isStock(o)), (o) => o.cable!)]
     .map(([item, orders]) => {
       const ps = orders.map((o) => d.profiles.get(o.prodOrder)!);
       const armour = ps.find((p) => p.pp?.armour)?.pp?.armour ?? null;
-      const count = counts[item] ?? null;
+      const count = countOf(counts, item);
+      const size = sizeOf(item);
       const machine = armour && count ? machineFor(armour, count) : null;
       return {
         item,
@@ -96,6 +99,8 @@ export function stripWireRows(d: Pick<Club, "orders" | "profiles">, counts: Reco
         orders: orders.length,
         leftKm: ps.reduce((a, p) => a + (p.pp?.armLeftKm ?? 0), 0),
         count: count === null ? null : String(count),
+        normalSize: size?.normal ?? null,
+        isSize: size?.is ?? null,
         machine: machine ?? (count ? "No machine takes it" : "After the count"),
       };
     })
@@ -187,14 +192,17 @@ export const OTHER_TABLES = {
       { key: "orders", label: "Orders", kind: "number", format: "int" },
       { key: "leftKm", label: "Left to armour km", kind: "number", format: "km" },
       { key: "count", label: "Wires / strips", kind: "text", edit: [...Array.from({ length: COUNT_MAX }, (_, n) => String(n + 1)), CLEAR_COUNT] },
+      // P13 (MD 17-Dec-26): aluminium armour wire / strip size, Normal and IS, as read from the lot sheet's Strip-Wire Count table.
+      { key: "normalSize", label: "Size Normal (mm)", kind: "text" },
+      { key: "isSize", label: "Size IS (mm)", kind: "text" },
       { key: "machine", label: "Armouring machine", kind: "text" },
     ],
     null, // items without a count first
     25,
     async () => {
-      const { clubData, cachedPpCounts } = await import("../cached.ts");
-      const [d, counts] = await Promise.all([clubData("dhulagori"), cachedPpCounts("dhulagori")]);
-      return stripWireRows(d, counts);
+      const { clubData, cachedPpCounts, cachedPpSizes } = await import("../cached.ts");
+      const [d, counts, sizes] = await Promise.all([clubData("dhulagori"), cachedPpCounts("dhulagori"), cachedPpSizes("dhulagori")]);
+      return stripWireRows(d, counts, sizes);
     },
   ),
 } satisfies Record<string, TableDef>;

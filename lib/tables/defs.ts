@@ -12,6 +12,7 @@ import { HT_TABLES } from "./defs-ht.ts";
 import { DRUM_TABLES } from "./defs-drum.ts";
 import { CARD_ACCESS_TABLES } from "./defs-card-access.ts";
 import { KHG_TABLES } from "./defs-khg.ts";
+import { KHG_LIVE_TABLES } from "./defs-khg-live.ts";
 import { TENDER_TABLES } from "./defs-tender.ts";
 import { STANDARD_TABLES } from "./defs-standard.ts";
 import { COSTING_TABLES } from "./defs-costing.ts";
@@ -21,6 +22,7 @@ import { MARKETING_TABLES } from "./defs-marketing.ts";
 import { DIST_TABLES } from "./defs-dist.ts";
 import { GTP_TABLES } from "./defs-gtp.ts";
 import { CONTACT_TABLES } from "./defs-contacts.ts";
+import { EMAILS_REVIEW_TABLES } from "./defs-emails-review.ts";
 import { LOGISTICS_TABLES } from "./defs-logistics.ts";
 import { CONNECTOR_TABLES } from "./defs-connectors.ts";
 import { FREIGHT_TABLES } from "./defs-freight.ts";
@@ -135,11 +137,15 @@ type BaseDef = {
   defaultSize: PageSize;
   /** Who may read it through /api/tables. Absent: anyone (the dashboard is public). [] = any signed-in user; a list = only these roles. */
   roles?: readonly string[];
+  /** Columns whose filters also stand above the table as dropdowns, each narrowed by the others (components/table/quick-filters.tsx). */
+  quick?: readonly string[];
   /** The full column list, read when the table is served (e.g. headers a Google Sheet adds later); `columns` are the known ones. */
   columnsFor?: () => Promise<ColumnDef[]>;
 };
 
 export type SqlTableDef = BaseDef & {
+  /** A figure that filters is counted without its own column's filter, so the figures beside the chosen one keep their counts (user, 17-Dec-26). */
+  statsBeside?: boolean;
   /** A relation aliased `t` whose columns are the column keys, already limited to this table's fixed scope. */
   source: (scope: TableScope) => Prisma.Sql;
   /** Order when the reader has not chosen one. Constant SQL. */
@@ -337,6 +343,7 @@ export const TABLES = {
   ...DRUM_TABLES,
   ...CARD_ACCESS_TABLES,
   ...KHG_TABLES,
+  ...KHG_LIVE_TABLES,
   ...TENDER_TABLES,
   ...STANDARD_TABLES,
   ...COSTING_TABLES,
@@ -346,6 +353,7 @@ export const TABLES = {
   ...DIST_TABLES,
   ...GTP_TABLES,
   ...CONTACT_TABLES,
+  ...EMAILS_REVIEW_TABLES,
 } satisfies Record<string, TableDef>;
 
 export type TableName = keyof typeof TABLES;

@@ -322,6 +322,11 @@ export async function reconcileMailEnquiries(db: Db, today: string): Promise<{ p
 // ---------------------------------------------------------------- laser-tender lib/mailRun.ts (the app's run)
 // On globalThis as in laser-tender lib/mailRun.ts:6: a run already in progress is joined, not doubled.
 const g = globalThis as unknown as { mailRun?: Promise<MailRunResult> | null };
+/** A new enquiry is allocated at once (Puja, 17-Dec-26); a failure leaves it to the 5-minute job. */
+async function allocateNew(client: PrismaClient) {
+  const { allocateTenders } = await import("./allocation.ts");
+  await allocateTenders(client, "allocation rule").catch((e) => console.error("[Allocation]", e));
+}
 export type MailRunResult = IngestResult & { paired: string[]; ai: boolean };
 
 /** laser-tender lib/mailRun.ts:17. Read the feed, link, read with AI, create; then retire late duplicates. Fails with "... not set" without the feed settings. */
@@ -330,7 +335,9 @@ export function runMailIngest(client: PrismaClient): Promise<MailRunResult> {
     const db = prismaDb(client), today = istToday(), read = await aiReader(db, today);
     const res = await ingestMail(db, { feed: httpFeed(), today, read, maxAi: Number(process.env.MAIL_AI_MAX_PER_RUN) || 25 });
     await annexMailFiles(db);
-    return { ...res, ...(await reconcileMailEnquiries(db, today)), ai: !!read };
+    const paired = await reconcileMailEnquiries(db, today);
+    if (res.created) await allocateNew(client);
+    return { ...res, ...paired, ai: !!read };
   })().finally(() => { g.mailRun = null; });
   return g.mailRun;
 }
@@ -340,6 +347,7 @@ export async function runProcessOne(client: PrismaClient, threadId: string, forc
   const db = prismaDb(client), today = istToday();
   const r = await processOne(db, threadId, { today, read: await aiReader(db, today) }, force);
   await annexMailFiles(db);
+  await allocateNew(client);
   return r;
 }
 

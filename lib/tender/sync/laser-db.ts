@@ -10,7 +10,9 @@ import { inTransaction, type Db } from "../sql.ts";
 export const LASER_DB_JOB = "laser-db:merge";
 
 /** Tender-row fields people edit in laser-tender's list (lib/tender/enquiry-edit.ts EDIT_COLUMNS): its value wins, an emptied field too. */
-const EDITED = ["allocatedTo", "status", "LostStillScope", "contactNo", "emailId", "emailSubjectLine", "reverseAuctionApplicable"];
+const EDITED = ["status", "LostStillScope", "contactNo", "emailId", "emailSubjectLine", "reverseAuctionApplicable"];
+/** Allocated here by the rule of lib/tender/allocation.ts (Puja, 17-Dec-26): laser-tender's name only fills an empty one. */
+const OURS = ["allocatedTo"];
 /**
  * Tender-row fields its costing jobs fill and nothing here does: the costing sheet link, and what its office parsing queue reads out
  * of the costing sheet (laser-tender lib/costingMapping.mjs: CVA, item, quantity, price basis, raw-material rates). Its value when
@@ -64,7 +66,7 @@ export async function syncLaserDb(src: Db, db: Db, opts: { dryRun?: boolean } = 
       const ours = await columns(db, t);
       common[t] = (await columns(src, t)).filter((c) => ours.includes(c));
     }
-    const tenders = (await src.query(`SELECT row_to_json(x) AS j FROM (SELECT "docketNumber", ${[...EDITED, ...FILLED].map(q).join(", ")} FROM "SmartsheetTender" WHERE "docketNumber" IS NOT NULL) x`)).rows.map((r) => r.j);
+    const tenders = (await src.query(`SELECT row_to_json(x) AS j FROM (SELECT "docketNumber", ${[...EDITED, ...OURS, ...FILLED].map(q).join(", ")} FROM "SmartsheetTender" WHERE "docketNumber" IS NOT NULL) x`)).rows.map((r) => r.j);
     const assignees = await rowsOf(src, "tender_assignee");
     const source: Record<string, unknown[]> = {};
     for (const { table } of ADD) source[table] = await rowsOf(src, table);
@@ -78,8 +80,8 @@ export async function syncLaserDb(src: Db, db: Db, opts: { dryRun?: boolean } = 
     const ROLLBACK = new Error("dry run");
     await inTransaction(db, async () => {
       // By docket: a row's id differs between the two databases.
-      const next = (c: string) => (EDITED.includes(c) ? `r.${q(c)}` : `coalesce(r.${q(c)}, t.${q(c)})`);
-      const all = [...EDITED, ...FILLED];
+      const next = (c: string) => (EDITED.includes(c) ? `r.${q(c)}` : OURS.includes(c) ? `coalesce(nullif(btrim(t.${q(c)}), ''), r.${q(c)})` : `coalesce(r.${q(c)}, t.${q(c)})`);
+      const all = [...EDITED, ...OURS, ...FILLED];
       counts.tenderRows = (await db.query(
         `WITH up AS (UPDATE "SmartsheetTender" t SET ${all.map((c) => `${q(c)} = ${next(c)}`).join(", ")}
            FROM json_populate_recordset(null::"SmartsheetTender", $1::text::json) AS r

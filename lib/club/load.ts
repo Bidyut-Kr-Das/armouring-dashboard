@@ -1,6 +1,6 @@
 // Loads everything the Club & Run plan view, lot checks and new-order inbox need, in one place.
 import type { PrismaClient } from "../generated/prisma/client.ts";
-import { countOf, lotMachine, machineFor, PP_COUNTS, PP_RULESET, ppExtra, ppMergeHints } from "./polypark.ts";
+import { countOf, lotMachine, machineFor, PP_COUNTS, PP_RULESET, ppExtra, ppMergeHints, type ArmourSizes } from "./polypark.ts";
 import { dayOf, expectedDates, isStock, lotViews, profileOf, type Eta, type LineIn, type PlanIn, type Profile } from "./insight.ts";
 import { PP_HT_LOTS, type SheetLots } from "../dhulagori/lot-sheet.ts";
 import { orderParts, splitOrders } from "../dhulagori/order-parts.ts";
@@ -40,7 +40,7 @@ export async function loadClub(db: PrismaClient, now = new Date()) {
     orders = split.orders;
     profiles = split.profiles;
   }
-  const counts = polyPark ? await ppCounts(db) : {};
+  const [counts, sizes] = polyPark ? await Promise.all([ppCounts(db), ppSizes(db)]) : [{}, {}];
   if (polyPark)
     for (const o of orders) {
       const p = profiles.get(o.prodOrder)!;
@@ -49,7 +49,7 @@ export async function loadClub(db: PrismaClient, now = new Date()) {
       const base = o.prodOrder.replace(/\s*\(part \d+\)$/i, "");
       const cond = lines.filter((l) => l.prodOrder === base && l.stage === "CONDUCTOR").sort((a, b) => b.netQty - a.netQty)[0];
       const fg = lines.find((l) => l.prodOrder === base && l.fgType)?.fgType ?? null;
-      p.pp = ppExtra(o.mcNo, p, countOf(counts, o.cable), cond?.sfgItem ?? null, { fg, cable: o.cable });
+      p.pp = ppExtra(o.mcNo, p, countOf(counts, o.cable), cond?.sfgItem ?? null, { fg, cable: o.cable, sizes });
     }
   const etas: Map<string, Eta> = expectedDates(orders, lots, profiles, plan, today);
   const views = lotViews(lots, orders, profiles, etas, plan, today);
@@ -66,8 +66,18 @@ export async function loadClub(db: PrismaClient, now = new Date()) {
 
 export type ClubData = Awaited<ReturnType<typeof loadClub>>;
 
-/** Wire / strip count per armoured cable item (the cable's name), as the MD filled them. */
-export const ppCounts = async (db: Pick<PrismaClient, "setting">) => ((await db.setting.findUnique({ where: { key: PP_COUNTS } }))?.value ?? {}) as Record<string, number>;
+/** The Strip-Wire Count table of the lot sheet, as the last sync read it (P13, MD 17-Dec-26). */
+const ppSheetTable = async (db: Pick<PrismaClient, "setting">) => ((await db.setting.findUnique({ where: { key: PP_HT_LOTS }, select: { value: true } }))?.value as SheetLots | undefined)?.stripWire;
+/**
+ * Wire / strip count per armoured cable item (the cable's name): the app's Strip-Wire Count, and over it the lot sheet's
+ * Strip-Wire Count table – the table the MD named the source on 17-Dec-26 (P13).
+ */
+export const ppCounts = async (db: Pick<PrismaClient, "setting">) => {
+  const [app, sheet] = await Promise.all([db.setting.findUnique({ where: { key: PP_COUNTS } }).then((r) => (r?.value ?? {}) as Record<string, number>), ppSheetTable(db)]);
+  return { ...app, ...(sheet?.counts ?? {}) };
+};
+/** Normal / IS wire / strip size per cable item from the lot sheet's Strip-Wire Count table (P13). */
+export const ppSizes = async (db: Pick<PrismaClient, "setting">): Promise<ArmourSizes> => (await ppSheetTable(db))?.sizes ?? {};
 
 /**
  * Poly Park, when a lot comes up for approval (PCR-I-01, I-02): every item's wire / strip count is asked first; with
@@ -79,7 +89,7 @@ export async function ppLotMachine(db: PrismaClient, lotNo: string): Promise<{ m
   const mine = d.orders.filter((o) => o.lotNo === lotNo && !isStock(o) && d.profiles.get(o.prodOrder)?.armoured !== false);
   if (!mine.length) return { machine: null };
   const ask = [...new Set(mine.filter((o) => !countOf(counts, o.cable)).map((o) => o.cable ?? o.prodOrder))];
-  if (ask.length) return { error: `How many wires or strips? Fill the count on the Strip-Wire Count tab for: ${ask.join("; ")}.` };
+  if (ask.length) return { error: `Fill the Strip-Wire Count table (wire / strip count) for: ${ask.join("; ")}. Then the Club & Run can be made.` };
   const machines = mine.map((o) => {
     const a = d.profiles.get(o.prodOrder)?.pp?.armour;
     return { o, machine: a ? machineFor(a, countOf(counts, o.cable)!) : null };

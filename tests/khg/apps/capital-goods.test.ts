@@ -132,7 +132,7 @@ describe("small helpers", () => {
     expect(appHref("https://claude.ai/artifact/Unknown1")).toBe("https://claude.ai/artifact/Unknown1");
   });
   it("the source's hard-coded lists are whole", () => {
-    expect(Object.keys(RFQ)).toHaveLength(8);
+    expect(Object.keys(RFQ)).toHaveLength(11); // 17-Dec-26 version: + Geared Motor 15 HP, Precast Boundary Wall, PEB Shed (lean-to)
     for (const k of Object.values(RFQ)) expect(SPEC[k], k).toBeTruthy();
     expect(ITEMS).toHaveLength(23);
     expect(GPTS).toHaveLength(6);
@@ -298,7 +298,7 @@ describe("call list job and the whole read", () => {
     expect(isStopped("Running")).toBe(false);
   });
   it("assembles the app's data; a tab the sheet does not have is null; nothing is invented when the read fails", () => {
-    const raw: RawRead = { at: "15-Dec-2026 14:05", log: LOG, ov: OV, pi: [{ ID: "P01", "Pending item": "Approve crane RFQ", Status: "Open" }, { ID: "", "Pending item": "blank id" }], qf: QF, mc: [{ ID: "G01", Part: "Given by MD", Item: "x", "Ticked (MD)": "Yes" }], site: [{ "Requirement (as shown in app)": "Geared Motor 25 HP", "Plant / site": "Kharagpur" }], alerts: [], vendorTabs: { "Geared Motors": [["Company", "City"], ["Alpha Gears", "Kolkata"]] }, call: null };
+    const raw: RawRead = { at: "15-Dec-2026 14:05", log: LOG, ov: OV, pi: [{ ID: "P01", "Pending item": "Approve crane RFQ", Status: "Open" }, { ID: "", "Pending item": "blank id" }], qf: QF, mc: [{ ID: "G01", Part: "Given by MD", Item: "x", "Ticked (MD)": "Yes" }], site: [{ "Requirement (as shown in app)": "Geared Motor 25 HP", "Plant / site": "Kharagpur" }], alerts: [], vendorTabs: { "Geared Motors": [["Company", "City"], ["Alpha Gears", "Kolkata"]] }, call: null, mgr: emptyData("").mgr };
     const d = assemble(raw);
     expect(d.error).toBe("");
     expect(d.vendors).toHaveLength(5);

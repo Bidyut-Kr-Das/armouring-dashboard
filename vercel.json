@@ -1,3 +1,32 @@
 {
-  "crons": [{ "path": "/api/jobs/auto-cost", "schedule": "30 1 * * *" }]
+  "crons": [
+    {
+      "path": "/api/jobs/auto-cost",
+      "schedule": "30 1 * * *"
+    },
+    {
+      "path": "/api/jobs/market-awards",
+      "schedule": "0 2 * * *"
+    },
+    {
+      "path": "/api/jobs/khg-search",
+      "schedule": "15 4-12 * * *"
+    },
+    {
+      "path": "/api/jobs/maker-supplies",
+      "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/jobs/allocate-enquiries",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/jobs/tender-winners",
+      "schedule": "40 * * * *"
+    },
+    {
+      "path": "/api/jobs/khg-replay",
+      "schedule": "5,20,35,50 * * * *"
+    }
+  ]
 }

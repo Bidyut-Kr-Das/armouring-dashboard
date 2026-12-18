@@ -3,16 +3,18 @@
 
 /** The only sheets the apps may open (docs/khg-apps-rules.md section 3). */
 export const KHG_SHEETS = {
-  CAPGOODS: "1P3jGiGkRa4I_MLQy1l4OEd8cq5tOSa3tdZywUzscdD0",
-  CALLLIST: "174Ba3ki1kPju6G8zBIA8-RZ122hPlJAaRmjjsZFPN2I",
-  MASTER: "1Z4slaGeYNXHO0glHS5lZZvkIzJuZLKemWgB5myIfvPo",
-  CCVBLDG: "1fH7tO6RNUlNsraVkMd5z3sPUEh-LzeY8e6n9QQYLDN8",
-  EXTRUDER: "1RJXMlI7NsO7Out5jFXDyEMMPJdDrGHeXm0ETG6DIkPI",
-  LANDFILL: "1U_iSHSeLGB8F7cBdZ1k80p_9jenkPCBv91ea55My64o",
-  WALL: "1NgEAbIgtXvXDNQ4e_A6eegPMLV5Ryb3gT8ZscOz8FoQ",
-  CAGES: "1gdGL6EyRxwMEH_vsffEFro1eByzE4yZP82EWYyXzI34",
-  LINTUCIV: "1TWv282SHUIrbRtLKLhG3CMEzEt14qGH4bKHFCWTU2lI",
-  LINTUBOQ: "1chnAnSd2vqUUJlolHmkQkEu3INlDRmTPrXd6pNu1T2Q",
+  CAPGOODS: "1LWcP7_0QCSUl6i8ufg_iBpVX_yiNU7BBi9D0jWKYQ2Q",
+  CALLLIST: "1-4_9qiWp5YVPXW5NUWJ3vpCeIt4SXU6G8fwrAGnhzPI",
+  MASTER: "14Z7OlHB8lFNSLZ7G2kxRwZWnU4UVGUuzPI5Jq7aNQNc",
+  CCVBLDG: "1Sceal6xrvf5iAxWeMABHtQE-148lOqaXclgKABVIYnQ",
+  EXTRUDER: "1e6Ujd9VEtYZe2bL2g5vk6uVlg3N98HppHhPc9_7fBE0",
+  LANDFILL: "1yH8hWjz0Ivtwo5aZDVc19tX5PWJOQvIhJQAjHAI76bk",
+  WALL: "144DJTyNPOiCu9c0owxf8amMTQAgtkSdFybHtj_ByMec",
+  CAGES: "1jYCjXSt4IK0Fl7y_MZLNZVOTp1kvZFQx18VZNzizRHo",
+  LINTUCIV: "1KZPmSOR2HDpsBgg5g2ZKyTEQSJABdnWnjxpzj0v8eKg",
+  LINTUBOQ: "1PgpgUk_c5VWr6d7yWUXXXQXqkssJAhz54mVAJAliDuo",
+  /** Project Purchase Execution Tracking – Power BI Data: read only, its ERP purchase parties mark a found vendor as existing (MD 17-Dec-26). */
+  PURCHASE: "1tufqtvLbTRmdfyHYRLBuZwp6Lb-Hst_iFlsMwRnwTRQ",
 } as const;
 export type KhgSheet = keyof typeof KHG_SHEETS;
 

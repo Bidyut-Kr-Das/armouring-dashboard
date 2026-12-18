@@ -23,8 +23,8 @@ export const QUESTIONS: { head: string; text: string }[] = [
 ];
 export const QUESTIONS_NOTE = "These are not sent to anyone. Answer in the chat and the sheets get updated.";
 export const LINKS: { label: string; href: string }[] = [
-  { label: "Land filling sheet", href: "https://docs.google.com/spreadsheets/d/1U_iSHSeLGB8F7cBdZ1k80p_9jenkPCBv91ea55My64o/edit" },
-  { label: "Boundary wall sheet", href: "https://docs.google.com/spreadsheets/d/1NgEAbIgtXvXDNQ4e_A6eegPMLV5Ryb3gT8ZscOz8FoQ/edit" },
+  { label: "Land filling sheet", href: "https://docs.google.com/spreadsheets/d/1yH8hWjz0Ivtwo5aZDVc19tX5PWJOQvIhJQAjHAI76bk/edit" },
+  { label: "Boundary wall sheet", href: "https://docs.google.com/spreadsheets/d/144DJTyNPOiCu9c0owxf8amMTQAgtkSdFybHtj_ByMec/edit" },
   { label: "Precast wall drawing", href: "https://drive.google.com/file/d/1lL9mEq6Toaa3Cnt4gBwIfSZnY8IVRcIK/view" },
 ];
 /** Activities the "next review" list leaves out of its late points (they are in the fixed points). */

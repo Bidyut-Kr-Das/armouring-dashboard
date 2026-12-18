@@ -48,7 +48,7 @@ export const SUBJECTS: Subject[] = [
     no: "3.3",
     title: "CCV line extruder assembly",
     links: [
-      { label: "CCV Line Extruder Assembly Tracker (sheet)", url: "https://docs.google.com/spreadsheets/d/1RJXMlI7NsO7Out5jFXDyEMMPJdDrGHeXm0ETG6DIkPI" },
+      { label: "CCV Line Extruder Assembly Tracker (sheet)", url: "https://docs.google.com/spreadsheets/d/1e6Ujd9VEtYZe2bL2g5vk6uVlg3N98HppHhPc9_7fBE0" },
       { label: "Extruder assembly tracker (app)", url: "https://claude.ai/artifact/HZwiZ46t1jvV5Ais9351MF" },
     ],
     lines: [
@@ -74,8 +74,8 @@ export const SUBJECTS: Subject[] = [
     title: "Land filling, barricading of filled area, boundary wall",
     links: [
       { label: "Land filling and barricading (app)", url: "https://claude.ai/artifact/JhhuH9TbJotZYxfRhZxjnV" },
-      { label: "Land Filling and Landscaping Tracker (LF01–LF21)", url: "https://docs.google.com/spreadsheets/d/1U_iSHSeLGB8F7cBdZ1k80p_9jenkPCBv91ea55My64o" },
-      { label: "Boundary Wall Assessment (Sun City side)", url: "https://docs.google.com/spreadsheets/d/1NgEAbIgtXvXDNQ4e_A6eegPMLV5Ryb3gT8ZscOz8FoQ" },
+      { label: "Land Filling and Landscaping Tracker (LF01–LF21)", url: "https://docs.google.com/spreadsheets/d/1yH8hWjz0Ivtwo5aZDVc19tX5PWJOQvIhJQAjHAI76bk" },
+      { label: "Boundary Wall Assessment (Sun City side)", url: "https://docs.google.com/spreadsheets/d/144DJTyNPOiCu9c0owxf8amMTQAgtkSdFybHtj_ByMec" },
     ],
     lines: [
       ["Boundary wall", "Bose precast 8 ft × 557 ft, Rs 8.96 L + GST; Mallick brick Rs 30.29 L. Precast RFQ mailed 13-Dec to 14 vendors, due 23-Dec."],
@@ -87,7 +87,7 @@ export const SUBJECTS: Subject[] = [
     no: "3.6",
     title: "Drum storage cages A, B, C, M",
     links: [
-      { label: "Drum Storage Cage Tracker (sheet)", url: "https://docs.google.com/spreadsheets/d/1gdGL6EyRxwMEH_vsffEFro1eByzE4yZP82EWYyXzI34" },
+      { label: "Drum Storage Cage Tracker (sheet)", url: "https://docs.google.com/spreadsheets/d/1jYCjXSt4IK0Fl7y_MZLNZVOTp1kvZFQx18VZNzizRHo" },
       { label: "Drum storage cages (app)", url: "https://claude.ai/artifact/KugnB8Dg6WozMzCJSVE82k" },
     ],
     lines: [

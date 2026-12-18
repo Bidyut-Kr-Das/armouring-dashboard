@@ -59,7 +59,7 @@ export default async function FollowupPage({ params }: { params: Promise<{ token
               save={editFromFollowup.bind(null, token)}
             />
           </Panel>
-          {row && detail && <EnquiryDetails t={row} detail={detail} />}
+          {row && detail && <EnquiryDetails t={row} detail={detail} costing={false} />}
         </FlowPage>
       )}
     </div>

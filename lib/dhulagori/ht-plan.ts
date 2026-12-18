@@ -8,11 +8,11 @@ import { createHash } from "node:crypto";
 import type { PrismaClient } from "../generated/prisma/client.ts";
 import { addDays } from "../cards/calendar.ts";
 import { doneOf, lineKey, stageOf, type Clone } from "../cards/clone.ts";
-import { countOf, parseArmour, type Armour } from "../club/polypark.ts";
+import { armourSizeOf, countOf, gradeOf, parseArmour, type Armour, type ArmourSizes } from "../club/polypark.ts";
 import { PP_SERIES } from "./club-sync.ts";
 import type { CoreTransfer } from "./kgp-transfers.ts";
 import { otherRoutes, productOf } from "./other-routes.ts";
-import { conductorTaped, coresOf, HOLD, isOfItem, HOLD_TEXT, HT_RULES, HT_STAGES, htRoutes, kgpHod, kvOf, sqmmOf, STAGE_LABEL, unitOf, CORE_STAGES, type HtItem, type HtStage, type Route } from "./ht-rules.ts";
+import { conductorTaped, coresOf, HOLD, HOLD_TEXT, HT_RULES, HT_STAGES, htRoutes, kgpHod, kvOf, sqmmOf, STAGE_LABEL, unitOf, CORE_STAGES, type HtItem, type HtStage, type Route } from "./ht-rules.ts";
 
 /** Settings key of the HT plan input, stored by the Poly Park sync from a fresh SFG read (A2). */
 export const PP_HT_INPUT = "pp_ht_input";
@@ -31,7 +31,7 @@ const LEFTOVER = 0.01;
 const EPS = 1e-6;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** SFG stages the plan runs; CONDUCTING TAPE is done with the conductor (C12) and is not taken. */
+/** SFG stages the plan runs; CONDUCTING TAPE is no stage of its own (C12): on the conductor it is done with the conductor; on the insulated core its tapes go into the taping job (P15). */
 const SFG_STAGE: Record<string, HtStage> = { CONDUCTOR: "CONDUCTOR", INSULATION: "INSULATION", TAPING: "TAPING", LAYING: "LAYING", INNER: "INNER", ARMOURING: "ARMOURING", FINISH: "FINISH" };
 
 /**
@@ -46,8 +46,13 @@ export function htInputFromClone(c: Clone): HtInput {
   for (const [prodOrder, rs] of Map.groupBy(rows, (r) => text(r.PORD_NO))) {
     if (rs.some((x) => L4_MC.test(text(x.MC_NO)))) continue; // A1: L4 series MCs are never taken
     const lines = new Map<string, HtLine & { codes: Set<string> }>();
+    /** P15 (MD 17-Dec-26): tapes of a CONDUCTING TAPE stage laid on the insulated core go on the taping machine together
+     *  with the taping-stage tapes (one pass), so they belong to the taping job's BOM. */
+    const coreTapes: string[] = [];
     for (const r of rs) {
-      const stage = SFG_STAGE[stageOf(text(r.SFG_LEVEL_3_NAME), text(r.SFG_LEVEL_4_NAME))];
+      const raw = stageOf(text(r.SFG_LEVEL_3_NAME), text(r.SFG_LEVEL_4_NAME));
+      if (/CONDUCT.*TAPE/i.test(raw) && /\bCORE\b/i.test(text(r.SFG_NAME))) coreTapes.push(...(bom.get(text(r.SFG_BOM)) ?? []).map((b) => text(b.RM_NAME)).filter(Boolean));
+      const stage = SFG_STAGE[raw];
       if (!stage) continue;
       const net = num(r.SFG_NET_ORD_QTY);
       let done = doneOf(r, c, inputs);
@@ -66,6 +71,8 @@ export function htInputFromClone(c: Clone): HtInput {
         l.hod ??= hod;
       }
     }
+    const tap = lines.get("TAPING");
+    if (tap && coreTapes.length) tap.bom = [...new Set([...tap.bom, ...coreTapes])];
     const r = rs[0];
     // O4 (MD 16-Dec-26): covered conductor is cured on Boiler 2 between insulation and rewinding. SFG has no curing
     // line, so the curing step is the insulation quantity; what is rewound (finish done) has been cured.
@@ -119,7 +126,8 @@ export type HtPlan = { d0: string; days: number; pulledAt: string; lots: string[
 /** `made`: what the plan made of the stage, each lot of it with the first day the next stage may use it (J2). */
 type Made = { q: number; from: number; machine: string; day: string };
 type St = { stage: HtStage; net: number; done: number; planned: number; made: Made[]; route: Route | null; prev: HtStage | null; k: number };
-type O = { meta: PlanMeta; lot: PlanLot; inp: HtOrderIn; item: HtItem; st: Map<HtStage, St>; chain: HtStage[]; armKey: string | null; group: string | null; kgpCore: boolean;
+type O = { meta: PlanMeta; lot: PlanLot; inp: HtOrderIn; item: HtItem; st: Map<HtStage, St>; chain: HtStage[]; armKey: string | null; group: string | null;
+  /** General / IS conductor from the conductor name in SFG (P13 picks the Normal or IS armour size by it). */ grade: "General" | "IS" | null; kgpCore: boolean;
   /** Kharagpur core of the order already at Poly Park by transfer challan (core km), when the transfers have been read. */
   atPP: { km: number; challan: CoreTransfer["last"] | null } | null; view: HtOrderView };
 
@@ -130,6 +138,8 @@ const LONG_LINES = new Set(LONG.lines);
 const WAIT_DAYS = 1;
 const ARM_ORDER = ["Armouring No-1", "Armouring No-4", "Armouring No-6", "Multistrand 6"];
 const EXTRUDER_STAGES = new Set<HtStage>(["INNER", "FINISH"]);
+/** P12 (MD 17-Dec-26): the stage order of HT AB cable – outer sheath before laying (and rewinding). */
+const AB_HT_ORDER: readonly HtStage[] = ["CONDUCTOR", "INSULATION", "CURING", "TAPING", "INNER", "ARMOURING", "FINISH", "LAYING"];
 /** D9: the MST-1 jobs that come first (61 strands, HT 37–61). */
 const MST1_FIRST = (r: Route | null) => !!r?.classes.some((c) => c === "S61" || c === "HT_37_61");
 /** B8: the project of a Laser Power & Infra row is the text in brackets of its "Party Ref No." ("N926Y-00014 (KESCO - RDSS - KANPUR)"). */
@@ -147,6 +157,8 @@ const EXT36 = "Extruder 36";
  * ticked "Approved by MD" only (A5; MD 14-Dec-26: no switch to plan other lots).
  */
 export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[]; counts: Record<string, number>; d0: string; days?: number;
+  /** P13 (MD 17-Dec-26): Normal / IS aluminium armour size per cable item from the Strip-Wire Count table. */
+  sizes?: ArmourSizes;
   /** Kharagpur HT core sent to Poly Park per core item (ERP STOCK TRANSFER); without it Kharagpur core is taken as available (J4). */
   transfers?: Record<string, CoreTransfer> | null;
 }): HtPlan {
@@ -180,7 +192,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     .sort((a, b) => lots.get(a.lotNo!)!.runOrder - lots.get(b.lotNo!)!.runOrder || (a.runOrderInLot ?? 1e9) - (b.runOrderInLot ?? 1e9) || (a.prodOrder < b.prodOrder ? -1 : 1));
   const notPlanned: NotPlanned[] = metas.flatMap((m) => {
     const o = byNo.get(m.prodOrder);
-    if (!o) return [{ ...m, code: HOLD.K6, text: `Not an open order in SFG of a product the rules cover (HT, LT, AB, covered conductor). ${HOLD_TEXT.K6}` }];
+    if (!o) return [{ ...m, code: HOLD.noMachine, text: "Not an open order in SFG of a product the rules cover (HT, LT, AB, covered conductor)." }];
     return o.approved ? [] : [{ ...m, code: "A1", text: "Not approved in ERP: goes into no lot." }];
   });
 
@@ -190,7 +202,11 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     const armBom = lines.get("ARMOURING")?.bom ?? [];
     // B7: "Aluminium Wire Rod" = aluminium wire armour (no size); aluminium strip; steel wire / strip with size as written.
     const material = armBom.find((b) => /STRIP|WIRE/i.test(b) && !/ROD/i.test(b)) ?? armBom.find((b) => /ALUMIN.*ROD/i.test(b)) ?? null;
-    const armour = material && /ALUMIN.*ROD/i.test(material) ? { kind: "wire" as const, aluminium: true, size: null } : parseArmour(material);
+    const parsed: Armour | null = material && /ALUMIN.*ROD/i.test(material) ? { kind: "wire", aluminium: true, size: null } : parseArmour(material);
+    // P13 (MD 17-Dec-26): aluminium armour size from the Strip-Wire Count table – Normal or IS size by the conductor in SFG.
+    const grade = gradeOf(lines.get("CONDUCTOR")?.item);
+    const tableSize = parsed?.aluminium && !parsed.size ? armourSizeOf(p.sizes ?? {}, inp.cable, grade) : null;
+    const armour = parsed && tableSize ? { ...parsed, size: tableSize } : parsed;
     // Covered conductor is single core; its item name says no "CORE" (MD rules O, 16-Dec-26).
     const cores = coresOf(inp.cable) ?? (productOf(inp.category ?? "HT POWER CABLE", inp.cable) === "COVERED" ? 1 : null);
     const item: HtItem = {
@@ -203,7 +219,8 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     const hod = product === "HT" ? ([lines.get("CONDUCTOR")?.hod, lines.get("INSULATION")?.hod].find((h) => kgpHod(h)) ?? null) : null;
     const stages = new Set([...lines.keys()].filter((s) => !(hod && (s === "CONDUCTOR" || s === "INSULATION"))));
     const routes = product === "HT" ? htRoutes(item, stages) : otherRoutes(product, item, stages, lines.get("CONDUCTOR")?.item ?? null);
-    const chain = HT_STAGES.filter((s) => routes.some((r) => r.stage === s));
+    // P12 (MD 17-Dec-26): HT AB cable – core, taping, outer sheath, then laying and rewinding.
+    const chain = (product === "AB_HT" ? AB_HT_ORDER : HT_STAGES).filter((s) => routes.some((r) => r.stage === s));
     // J3: core km ↔ cable km by the order's own net quantities.
     const cableNet = (["FINISH", "ARMOURING", "INNER", "LAYING"] as HtStage[]).map((s) => lines.get(s)?.net ?? 0).find((n) => n > 0) ?? 0;
     const st = new Map<HtStage, St>();
@@ -219,7 +236,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
       prodOrder: meta.prodOrder, lotNo, party: partyText(inp.party, inp.partyRef), cable: inp.cable ?? "", kv: item.kv, sqmm: item.sqmm, cores,
       armour: armourKey(armour) ?? material, core: hod ? `Kharagpur (HOD ${hod})` : "Poly Park", routes, outerEnd: null,
     };
-    return { meta, lot: lots.get(lotNo)!, inp, item, st, chain, armKey: armourKey(armour), group, kgpCore: !!hod, atPP: null, view };
+    return { meta, lot: lots.get(lotNo)!, inp, item, st, chain, armKey: armourKey(armour), group, grade, kgpCore: !!hod, atPP: null, view };
   });
 
   // Kharagpur core at Poly Park (Puja 12-Dec-26, ERP STOCK TRANSFER): per core item, core sent less what Poly Park has
@@ -253,9 +270,13 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     if (o.view.cores === null) for (const s of o.chain) holdOf.set(holdKey(o, s), { code: HOLD.noData, text: `${HOLD_TEXT[HOLD.noData]} Cores not in the item name.` });
     for (const x of o.st.values()) {
       if (x.route?.hold) holdOf.set(holdKey(o, x.stage), x.route.hold);
-      // B1 / I2: lots and the size campaign go by armour size; aluminium armour size comes from the IS (B6).
+      // B1 / I2: lots and the size campaign go by armour size; aluminium armour size from the Strip-Wire Count table (P13).
       else if (x.stage === "ARMOURING" && !o.armKey)
-        holdOf.set(holdKey(o, x.stage), o.item.armour?.aluminium ? { code: HOLD.B6, text: `${HOLD_TEXT.B6} IS of the item (B6a): ${isOfItem(o.inp.cable) ?? "not mapped from the item name"}. BOM: ${o.item.armourMaterial ?? "–"}.` } : { code: HOLD.noData, text: `${HOLD_TEXT[HOLD.noData]} Armour size not in the armouring BOM.` });
+        holdOf.set(holdKey(o, x.stage), !o.item.armour?.aluminium
+          ? { code: HOLD.noData, text: `${HOLD_TEXT[HOLD.noData]} Armour size not in the armouring BOM.` }
+          : o.grade
+            ? { code: HOLD.B6, text: `${HOLD_TEXT.B6} Item: ${o.inp.cable ?? "–"} – ${o.grade === "IS" ? "IS" : "Normal"} size needed.` }
+            : { code: HOLD.noData, text: `${HOLD_TEXT[HOLD.noData]} General / IS not in the conductor name, so the Normal or IS armour size cannot be picked (P13).` });
     }
   }
   const held_ = (o: O, s: HtStage) => holdOf.has(holdKey(o, s));
@@ -343,7 +364,9 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     }
 
     // E5: each long-run line keeps its run group while that group has ready core; then the next group with ready core –
-    // the same kV first (E5a), then lot order (E5f, K3) – with a change of half a day (E5e). Never idle waiting (E5g).
+    // a ready item similar to the running one (same kV, conductor size and type) first (P2, MD 17-Dec-26), then the same
+    // kV (E5a), then the lot that started first on the sheet (lot order, P2) – with a change of half a day (E5e, 10–12 h,
+    // P1). Never idle waiting (E5g).
     for (const line of LONG_LINES) {
       const mine = os.filter((o) => {
         const x = o.st.get("INSULATION");
@@ -352,9 +375,10 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
       const cur = runGroup.get(line);
       if (cur && mine.some((o) => o.group === cur)) continue;
       const kv = cur ? cur.split(" · ")[0] : null;
-      const next = mine.find((o) => kv && o.group!.startsWith(`${kv} ·`)) ?? mine[0];
+      const similar = cur ? cur.split(" · ").slice(0, 2).join(" · ") : null;
+      const next = mine.find((o) => similar && o.group!.startsWith(`${similar} ·`)) ?? mine.find((o) => kv && o.group!.startsWith(`${kv} ·`)) ?? mine[0];
       if (!next) continue;
-      if (cur) fixed(line, Math.min(LONG.changeDays, cap(line)), `${cur} → ${next.group}`, LONG.changeToConfirm.includes(line) ? "Run change ½ day (E5e) · change time to confirm (K2)" : "Run change ½ day (E5e)");
+      if (cur) fixed(line, Math.min(LONG.changeDays, cap(line)), `${cur} → ${next.group}`, "Run change ½ day (E5e)");
       runGroup.set(line, next.group!);
     }
 

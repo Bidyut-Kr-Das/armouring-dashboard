@@ -16,6 +16,8 @@ export type TableDeps = {
   extra?: (table: string) => Promise<TableDef | null>;
   /** The reader's role: "" when signed in without one, null when not signed in. Needed for tables with `roles`. */
   role?: () => Promise<string | null>;
+  /** The table as this reader may see it (lib/tables/own.ts): narrowed, or null when it is not his to read. */
+  narrow?: (def: TableDef) => Promise<TableDef | null>;
 };
 
 /** May this reader see the table? A restricted table reads as unknown to anyone else, so its name leaks nothing either. */
@@ -30,7 +32,8 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 
 async function guarded(table: string, deps: TableDeps, run: (def: TableDef) => Promise<unknown>): Promise<Response> {
   try {
-    const def = isTableName(table) ? TABLES[table] : ((await deps.extra?.(table)) ?? null);
+    const full = isTableName(table) ? TABLES[table] : ((await deps.extra?.(table)) ?? null);
+    const def = full && deps.narrow ? await deps.narrow(full) : full;
     if (!def || !(await mayRead(def, deps.role))) return json({ error: "Unknown table" }, 404);
     const out = await run(await withColumns(def));
     return out instanceof Response ? out : json(out);

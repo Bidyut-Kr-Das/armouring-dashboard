@@ -1,6 +1,7 @@
 // Enquiry follow-up asks and WhatsApp replies (user, 15-Dec-26). Each person is asked about ONE docket (readFollowups) and the next
 // is asked after a reply that a small model judges a real answer, or at once when a newer enquiry gets its quotation number: the
-// latest always goes first, the unanswered older one comes back in its turn (user, 17-Dec-26). Every ask is a row of enquiry_followup (the record). Each
+// latest always goes first, the unanswered older one comes back in its turn (user, 17-Dec-26). A docket allocated to several people goes
+// to one of them, and to nobody else until that person replies (user, 17-Dec-26). Every ask is a row of enquiry_followup (the record). Each
 // job run re-sends a waiting ask once 20 minutes have passed with no reply; when that second message also has no reply for 20
 // minutes the manager is told once, and the same message keeps going to the person every 20 minutes, headed "escalated to your
 // manager", until they reply or the Status is filled (user, 16-Dec-26; before: dropped for the next docket).
@@ -107,7 +108,7 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   const skip = new Map<string, Set<string>>();
   for (const r of (await d.db.query(`SELECT person, docket FROM enquiry_followup WHERE state = 'closed' AND test = $1 AND escalation_note = $2`, [test, NO_REPLY])).rows as { person: string; docket: string }[])
     skip.set(r.person, (skip.get(r.person) ?? new Set()).add(r.docket));
-  const due = (await followupMessages(d.db, new Map([...asks].map(([p, a]) => [p, a.docket])), skip, hold)).filter((m) => !opt.only || m.name === opt.only);
+  const due = (await followupMessages(d.db, new Map([...asks].map(([p, a]) => [p, a.docket])), skip, hold, opt.only)).filter((m) => !opt.only || m.name === opt.only);
   const run = { people: due.length, sent: [] as string[], waiting: [] as string[], escalated, failed: [] as string[], noPhone: [] as string[], noQuotation: [] as string[] };
   for (const m of due) {
     let ask = asks.get(m.name);

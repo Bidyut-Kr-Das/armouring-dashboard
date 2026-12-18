@@ -6,7 +6,7 @@ import { isTypedValue, istStamp, mayWrite, nextId, runWriteSet, STALE, type Shee
 
 const LOG_HEAD = ["Date & time", "Tab", "Key", "What changed", "Old", "New"];
 function fake(init: Record<string, string[][]>, failOn?: (sheet: string, tab: string, n: number) => boolean) {
-  const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ "CAPGOODS/App – Change Log": [LOG_HEAD], ...init }));
+  const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ "CAPGOODS/Dashboard – Change Log": [LOG_HEAD], ...init }));
   let n = 0;
   const io: SheetIO = withAppend({
     read: async (sheet, tab) => JSON.parse(JSON.stringify(data[`${sheet}/${tab}`] ?? [])),
@@ -32,14 +32,14 @@ describe("KHG write engine", () => {
     expect(await run(io, [set("Sent")])).toEqual({ ok: true, already: false, written: 1 });
     expect(data["CAPGOODS/App – Pending Items"][2][2]).toBe("Sent");
     expect(data["CAPGOODS/App – Pending Items"][1][2]).toBe("Open");
-    expect(data["CAPGOODS/App – Change Log"][1]).toEqual(["15-Dec-2026 14:05", "App – Pending Items", "P02", "Status [by deepak@laserpowerinfra.com; action a1]", "Open", "Sent"]);
+    expect(data["CAPGOODS/Dashboard – Change Log"][1]).toEqual(["15-Dec-2026 14:05", "App – Pending Items", "P02", "Status [by deepak@laserpowerinfra.com; action a1]", "Open", "Sent"]);
   });
   it("the same action id a second time writes nothing", async () => {
     const { io, data } = fake({ "CAPGOODS/App – Pending Items": PENDING });
     await run(io, [set("Sent")]);
     expect(await run(io, [set("Dropped")])).toEqual({ ok: true, already: true, written: 0 });
     expect(data["CAPGOODS/App – Pending Items"][2][2]).toBe("Sent");
-    expect(data["CAPGOODS/App – Change Log"]).toHaveLength(2);
+    expect(data["CAPGOODS/Dashboard – Change Log"]).toHaveLength(2);
   });
   it("refuses when the row changed since the page loaded, a key that is missing or there twice, and a column that is not there", async () => {
     const twice = [...PENDING, ["P02", "again", "Open", ""]];
@@ -79,7 +79,7 @@ describe("KHG write engine", () => {
     expect(r).toMatchObject({ ok: false, reason: "failed" });
     expect(data["CAPGOODS/App – Pending Items"]).toEqual(PENDING);
     expect(data["CAPGOODS/App – MD Checklist"][1][1]).toBe("");
-    expect(data["CAPGOODS/App – Change Log"]).toHaveLength(1);
+    expect(data["CAPGOODS/Dashboard – Change Log"]).toHaveLength(1);
   });
   it("a key-value tab (Control) is changed by its label, with the stale check", async () => {
     const control = [["Call list switch (only Deepak ji can change)", "Running"], ["Changed on", ""], ["Changed by", ""]];
@@ -88,21 +88,21 @@ describe("KHG write engine", () => {
     expect((await run(io, [op("Stopped")])).ok).toBe(false);
     expect(await run(io, [op("Running")])).toMatchObject({ ok: true, written: 1 });
     expect(data["CALLLIST/Control"][0][1]).toBe("Stopped");
-    expect(data["CAPGOODS/App – Change Log"][1][1]).toBe("CALLLIST › Control");
+    expect(data["CAPGOODS/Dashboard – Change Log"][1][1]).toBe("CALLLIST › Control");
   });
   it("the log is written last and in one go: a failed log leaves no action id behind, so a retry really saves", async () => {
     let fail = true;
-    const { io, data } = fake({ "CAPGOODS/App – Pending Items": PENDING }, (_s, tab) => tab === "App – Change Log" && fail);
+    const { io, data } = fake({ "CAPGOODS/App – Pending Items": PENDING }, (_s, tab) => tab === "Dashboard – Change Log" && fail);
     expect(await run(io, [set("Sent")], "r1")).toMatchObject({ ok: false, reason: "failed" });
     expect(data["CAPGOODS/App – Pending Items"]).toEqual(PENDING);
-    expect(data["CAPGOODS/App – Change Log"].filter((r) => r.some((c) => c))).toHaveLength(1);
+    expect(data["CAPGOODS/Dashboard – Change Log"].filter((r) => r.some((c) => c))).toHaveLength(1);
     fail = false;
     expect(await run(io, [set("Sent")], "r1")).toEqual({ ok: true, already: false, written: 1 });
     expect(data["CAPGOODS/App – Pending Items"][2][2]).toBe("Sent");
   });
   it("a new row is added by the sheet, not at a row number read earlier; a failed later step blanks it again", async () => {
     const add: WriteOp = { kind: "append", sheet: "CAPGOODS", tab: "App – Pending Items", key: { header: "ID", value: "P03" }, row: { ID: "P03", Status: "Open" } };
-    const { io, data } = fake({ "CAPGOODS/App – Pending Items": PENDING }, (_s, tab) => tab === "App – Change Log");
+    const { io, data } = fake({ "CAPGOODS/App – Pending Items": PENDING }, (_s, tab) => tab === "Dashboard – Change Log");
     expect((await run(io, [add], "n1")).ok).toBe(false);
     expect(data["CAPGOODS/App – Pending Items"].filter((r) => r.some((c) => c))).toEqual(PENDING);
   });
@@ -129,7 +129,7 @@ describe("KHG write engine", () => {
     expect(mayWrite("CAPGOODS", "App – Pending Items")).toBe(true);
     expect(mayWrite("OTHER", "Tracker")).toBe(false);
     const { io } = fake({});
-    for (const tab of ["Mail Log", "App – Change Log"]) expect((await run(io, [{ kind: "set", sheet: "CAPGOODS", tab, key: { header: "ID", value: "x" }, set: {} }])).ok).toBe(false);
+    for (const tab of ["Mail Log", "App – Change Log", "Dashboard – Change Log", "Dashboard – Journal"]) expect((await run(io, [{ kind: "set", sheet: "CAPGOODS", tab, key: { header: "ID", value: "x" }, set: {} }])).ok).toBe(false);
   });
   it("new ids are the next free number, never count + 1", () => {
     expect(nextId(["P01", "P02", "P07"], "P")).toBe("P08");

@@ -80,6 +80,7 @@ const TABLE_PAGES: [string, string[]][] = [
   ["master-contacts", ["/contacts"]],
   ["offers-", ["/factory/offers"]],
   ["factory-", ACCESS_SECTIONS.flatMap((s) => s.pages).filter((p) => p.key.startsWith("/factory")).map((p) => p.key)],
+  ["emails-", ["/emails-review"]],
   ["admin-users", ["/admin/users"]],
   ["admin-assistant", ["/admin/assistant"]],
   ["admin-usage", ["/admin/usage"]],
@@ -126,8 +127,10 @@ const JOB_APIS = ["/api/gtp/docket", "/api/marketing/tenders/sync", "/api/enquir
 /** The page an API path is checked as; undefined = not one page's API: the route checks its caller itself (tables, jobs, assistant). */
 export const apiPageOf = (pathname: string) => (JOB_APIS.some((j) => under(pathname, j)) ? undefined : API_PAGES.find(([api]) => under(pathname, api))?.[1]);
 
-const WORK = ACCESS_PAGES.filter((p) => !p.key.startsWith("/admin")).map((p) => p.key);
-const ADMIN_KEYS = ADMIN.map((p) => p.key);
+/** Emails review holds HR, legal and complaint mails: no role but admin starts with it (Puja, 17-Dec-26). */
+const ADMIN_ONLY = ["/emails-review"];
+const WORK = ACCESS_PAGES.filter((p) => !p.key.startsWith("/admin") && !ADMIN_ONLY.includes(p.key)).map((p) => p.key);
+const ADMIN_KEYS = [...ADMIN.map((p) => p.key), ...ADMIN_ONLY];
 const T = (read: string[], write: string[] = []) => ({ read, write });
 /** What each role starts with: the pages it opens and those it changes. The migration 20261215270000_page_access gave users these. */
 const ROLE_PAGES: Record<string, { read: string[]; write: string[] }> = {

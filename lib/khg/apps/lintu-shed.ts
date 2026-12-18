@@ -111,8 +111,8 @@ export const DECIDED: readonly string[] = [
 ];
 
 export const LINKS: readonly { label: string; href: string }[] = [
-  { label: "Kharagpur Expansion tracker", href: "https://docs.google.com/spreadsheets/d/1Z4slaGeYNXHO0glHS5lZZvkIzJuZLKemWgB5myIfvPo/edit" },
-  { label: "Civil quotes item-wise", href: "https://docs.google.com/spreadsheets/d/1TWv282SHUIrbRtLKLhG3CMEzEt14qGH4bKHFCWTU2lI/edit" },
+  { label: "Kharagpur Expansion tracker", href: "https://docs.google.com/spreadsheets/d/14Z7OlHB8lFNSLZ7G2kxRwZWnU4UVGUuzPI5Jq7aNQNc/edit" },
+  { label: "Civil quotes item-wise", href: "https://docs.google.com/spreadsheets/d/1KZPmSOR2HDpsBgg5g2ZKyTEQSJABdnWnjxpzj0v8eKg/edit" },
   { label: "Utkarsh revised offer mail", href: "https://mail.google.com/mail/?authuser=deepak@laserpowerinfra.com#all/thread-f:1884270081649921081" },
   { label: "Civil quotes mail (Gautam)", href: "https://mail.google.com/mail/?authuser=deepak@laserpowerinfra.com#all/thread-f:1884271994215471732" },
   { label: "PEB enquiry to Avirup", href: "https://mail.google.com/mail/?authuser=deepak@laserpowerinfra.com#all/thread-f:1884272372783292519" },

@@ -127,7 +127,7 @@ export async function runTenderDaily(client: PrismaClient, opts: { allocate?: bo
         const plan = await allocateTenders(client, "scheduler");
         const perPerson = Object.fromEntries(plan.assignees.map((a) => [a, Object.values(plan.byCategory).reduce((sum, b) => sum + b[a], 0)]));
         result.allocate = { status: "ok", updated: plan.totalUpdated, matched: plan.totalMatched, perPerson };
-        console.log(`[TenderDaily] Allocation done: ${plan.totalUpdated} of ${plan.totalMatched} unallocated tenders assigned`);
+        console.log(`[TenderDaily] Allocation done: ${plan.totalUpdated} of ${plan.totalMatched} tenders allocated`);
       } catch (err) {
         allocationFailed = true;
         result.allocate = { status: "failed", reason: msg(err) };

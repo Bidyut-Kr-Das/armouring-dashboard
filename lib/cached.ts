@@ -131,6 +131,14 @@ export async function cachedPpCounts(plant: PlantId) {
   return ppCounts(dbFor(plant));
 }
 
+/** Normal / IS aluminium armour size per cable item from the lot sheet's Strip-Wire Count table (P13). */
+export async function cachedPpSizes(plant: PlantId) {
+  "use cache: remote";
+  life();
+  const { ppSizes } = await import("@/lib/club/load");
+  return ppSizes(dbFor(plant));
+}
+
 /** Dhulagori capacity change log: every machine confirmation and rule-input change (the dg-capacity-log table). */
 export async function cachedDgCapacityLog() {
   "use cache: remote";

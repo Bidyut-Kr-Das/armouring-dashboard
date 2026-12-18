@@ -7,7 +7,7 @@ import { runWriteSet, STALE, type SheetIO, type WriteOp } from "../../lib/khg/wr
 
 const LOG_HEAD = ["Date & time", "Tab", "Key", "What changed", "Old", "New"];
 function fake(init: Record<string, string[][]>) {
-  const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ "CAPGOODS/App – Change Log": [LOG_HEAD], ...init }));
+  const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ "CAPGOODS/Dashboard – Change Log": [LOG_HEAD], ...init }));
   const io: SheetIO = withAppend({
     read: async (sheet, tab) => JSON.parse(JSON.stringify(data[`${sheet}/${tab}`] ?? [])),
     write: async (sheet, tab, row, cells) => {
@@ -96,8 +96,8 @@ describe("Extruder assembly – Save for an activity (Tracker, row by Activity I
     const row = data[T][1];
     expect([row[col("Responsible Person")], row[col("Actual Start")], row[col("Remarks")]]).toEqual(["Suresh", "14-Dec-26", "Started"]);
     expect(data[T][2]).toEqual(TRACKER()[2]); // the other row is untouched
-    expect(data["CAPGOODS/App – Change Log"]).toHaveLength(4);
-    expect(data["CAPGOODS/App – Change Log"][1].slice(1, 3)).toEqual(["EXTRUDER › Tracker", "G1-01"]);
+    expect(data["CAPGOODS/Dashboard – Change Log"]).toHaveLength(4);
+    expect(data["CAPGOODS/Dashboard – Change Log"][1].slice(1, 3)).toEqual(["EXTRUDER › Tracker", "G1-01"]);
   });
   it("finds the row by its key even when the rows have moved", async () => {
     const moved = [TH, TRACKER()[2], trow({}), TRACKER()[1]];
@@ -178,7 +178,7 @@ describe("Extruder assembly – Save for an activity (Tracker, row by Activity I
     const ops = () => planActivity("G1-01", s, { ...s, remarks: "Once" });
     await run(io, ops());
     expect(await run(io, ops())).toEqual({ ok: true, already: true, written: 0 });
-    expect(data["CAPGOODS/App – Change Log"]).toHaveLength(2);
+    expect(data["CAPGOODS/Dashboard – Change Log"]).toHaveLength(2);
   });
 });
 

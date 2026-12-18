@@ -83,7 +83,7 @@ describe("contract, logistics and asset desks (laser-tender merge, part 2)", () 
     const sql = d.source({ machine: "FLOW", since: new Date() }).sql;
     expect(sql).toContain("'TO BE SHORT CLOSED'");
     expect(sql).toContain("< 0.02 *");
-    expect(d.stats?.map((s) => s.label)).toEqual(["Total Records", "With Rate", "With Balance Qty"]);
+    expect(d.stats?.map((s) => s.label)).toEqual(["Contract lines", "MC to issue", "To offer for inspection", "Inspection pending", "DI to issue", "To dispatch", "Completed"]);
   });
 
   it("exports the shown columns with their labels; numbers stay numbers, yes/no in the column's words", () => {
@@ -135,7 +135,10 @@ describe("enquiry list against the database (PGlite)", () => {
       INSERT INTO item_document (item_id, docket_no, kind, status) VALUES (1, 'ENQ-1', 'GTP', 'GENERATED');
       INSERT INTO gtp_smartsheet_file ("id", "docketNumber", "name") VALUES ('F', 'ENQ-3', 'own.docx');`);
     await pg.query(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES ('PRE_APPROVED_GTP', 'Pree approved GTP', 2, $1)`,
-      [JSON.stringify({ "ITEM CODE": "FA1", "Item Name": "Cable A", Utility: "Power Utility Limited", "GTP ATTACHMENT": "https://drive.example/g" })]);
+      [JSON.stringify({ "ITEM CODE": "FA1", "Item Name": "Cable A", Utility: "Power Utility Limited", "GTP ATTACHMENT": "https://drive.example/g", "APPROVAL STATUS": "Approved" })]);
+    // an Un Approved row is never matched by its item (user, 17-Dec-26)
+    await pg.query(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES ('PRE_APPROVED_GTP', 'Pree approved GTP', 3, $1)`,
+      [JSON.stringify({ "ITEM CODE": "FA1", "Item Name": "Cable A", Utility: "Power Utility Limited", "GTP ATTACHMENT": "https://drive.example/unapproved", "APPROVAL STATUS": "Un Approved" })]);
     const env = { client: { $queryRaw: async <T,>(q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows as T }, since: new Date() };
     const read = async (t: "tq-enquiries" | "tq-item-docs") => (await fetchRows(TENDER_TABLES[t], defaultParams(TENDER_TABLES[t], "FLOW"), env)).rows;
     const dockets = Object.fromEntries((await read("tq-enquiries")).map((r) => [r.docketNumber, [r.realGtp, r.gtpItems, r.gtpItemsPre, r.gtpItemsReady, r.realGtpFiles ? "own file" : null, r.preGtpFiles && JSON.parse(String(r.preGtpFiles)).map((f: { href: string }) => f.href)]]));

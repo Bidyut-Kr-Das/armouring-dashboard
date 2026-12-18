@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { realGtpFile } from "@/lib/gtp/desk";
-import { driveFileBytes } from "@/lib/gtp/real-sheet";
+import { driveFileBytes, NotShared } from "@/lib/gtp/real-sheet";
 import { prismaDb } from "@/lib/tender/sql";
 
 // GET /api/gtp/real?id=<Drive file id>: downloads one Real GTP file. The Drive folder is shared only with the app's service
@@ -27,6 +27,8 @@ export async function GET(request: Request) {
       },
     });
   } catch (error) {
+    // Not shared with the app's account: Drive itself opens it for a person who has access (user's Pre-approved GTP sheet, 17-Dec-26).
+    if (error instanceof NotShared) return Response.redirect(`https://drive.google.com/open?id=${encodeURIComponent(id)}`, 302);
     console.error("[GTP] real:", error);
     return Response.json({ error: error instanceof Error ? error.message : "The file could not be read from Drive" }, { status: 502 });
   }

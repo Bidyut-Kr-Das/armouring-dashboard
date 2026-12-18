@@ -5,6 +5,7 @@ import { buttonClass } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select } from "@/components/ui/field";
 import { can, NO_PERMISSION } from "@/lib/access/roles";
 import { db } from "@/lib/db";
+import { readAward } from "@/lib/marketing/awards";
 import { readRow } from "@/lib/marketing/read";
 import { REGISTERS, type FieldDef } from "@/lib/marketing/registers";
 import { prismaDb } from "@/lib/tender/sql";
@@ -46,7 +47,7 @@ export default async function MarketingEditPage({ params, searchParams }: { para
   if (!reg || (id === "new" && reg.noCreate)) notFound();
   const user = await requireFlowUser(`/marketing/edit/${register}/${raw}`);
   const sp = await searchParams;
-  const row = id === "new" ? null : await readRow(prismaDb(db), reg.table, reg.pk ?? "id", id);
+  const row = id === "new" ? null : reg.key === "award" ? await readAward(prismaDb(db), id) : await readRow(prismaDb(db), reg.table, reg.pk ?? "id", id);
   if (id !== "new" && !row && !reg.upsert) notFound();
   const fields = reg.fields.filter((f) => !f.syncOnly);
   const groups = [...new Set(fields.map((f) => f.group ?? reg.title))];

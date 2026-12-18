@@ -30,6 +30,14 @@ const CORE_STAGE = new Set<HtStage>(["CONDUCTOR", "INSULATION", "CURING", "TAPIN
 /** The finish line of covered conductor and AB cable is rewinding or laying, not an outer sheath (rules O5, N3). */
 const finishJob = (machine: string) => (/^Rewinding/.test(machine) ? "Rewinding" : /^(Skip 1600|DT-)/.test(machine) ? "Laying" : null);
 
+/** A stage's name on the card for one order: the finish of covered conductor and AB cable is rewinding or laying (O5, N3). */
+function stageName(plan: HtPlan, prodOrder: string, s: HtStage) {
+  if (s !== "FINISH") return STAGE_LABEL[s];
+  const r = plan.orders.find((o) => o.prodOrder === prodOrder)?.routes.find((x) => x.stage === "FINISH");
+  const m = r?.choices[0]?.machine;
+  return (m && finishJob(m)) || (/^(N3|P11|O5)/.test(r?.rule ?? "") ? "Laying" : STAGE_LABEL[s]);
+}
+
 /** The feed of a row as the card's structured feed list. */
 function feedsOf(r: HtRow): Feed[] {
   const [item, ...rest] = r.feed.split(" · ");
@@ -67,7 +75,7 @@ export function cardRows(plan: HtPlan, input: HtInput): { rows: PlanRow[]; halts
 export function notPlannedRows(plan: HtPlan) {
   const held = [...Map.groupBy(plan.held, (h) => h.prodOrder)].map(([po, hs]) => {
     const own = hs.find((h) => h.code !== "–") ?? hs[0];
-    return { customer: hs[0].party.split(" · ")[0] || "–", orders: `${po} ${hs.map((h) => STAGE_LABEL[h.stage].toLowerCase()).join(", ")}`, lot: hs[0].lotNo, reasonCode: own.code === "–" ? null : own.code, crQty: null, sfgQty: null };
+    return { customer: hs[0].party.split(" · ")[0] || "–", orders: `${po} ${hs.map((h) => stageName(plan, po, h.stage).toLowerCase()).join(", ")}`, lot: hs[0].lotNo, reasonCode: own.code === "–" ? null : own.code, crQty: null, sfgQty: null };
   });
   const not = plan.notPlanned.map((n) => ({ customer: "–", orders: n.prodOrder, lot: n.lotNo ?? "–", reasonCode: n.code, crQty: null, sfgQty: null }));
   return [...held, ...not];
@@ -77,7 +85,7 @@ export function notPlannedRows(plan: HtPlan) {
 export function toConfirmRows(plan: HtPlan) {
   const out: { machine: string; orderRef: string; field: string; valueUsed: string; who: string }[] = HT_RULES.toConfirm.map(([code, text]) => ({ machine: "–", orderRef: code, field: String(text), valueUsed: "to confirm", who: "MD" }));
   for (const [code, hs] of Map.groupBy(plan.held.filter((h) => /^(Q|B6)/.test(h.code) && !h.text.startsWith("Waits for")), (h) => h.code))
-    out.push({ machine: [...new Set(hs.map((h) => STAGE_LABEL[h.stage]))].join(" · "), orderRef: [...new Set(hs.map((h) => h.prodOrder))].join(", "), field: HOLD_TEXT[code]?.split(":")[0] ?? code, valueUsed: "not planned", who: "MD" });
+    out.push({ machine: [...new Set(hs.map((h) => stageName(plan, h.prodOrder, h.stage)))].join(" · "), orderRef: [...new Set(hs.map((h) => h.prodOrder))].join(", "), field: HOLD_TEXT[code]?.split(":")[0] ?? code, valueUsed: "not planned", who: "MD" });
   return out.map((t, i) => ({ seq: i + 1, ...t }));
 }
 

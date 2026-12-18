@@ -1,5 +1,6 @@
 // Standard CSD and type test report masters (user, 16-Dec-26): shown on the Masters desk and under 1 Enquiry. Read from lib/tender/standard.
 import { COVID_LETTER, standing, validity } from "../tender/standard/type-test-validity.ts";
+import type { TypeTestDetail } from "../generated/prisma/client.ts";
 import type { ColumnDef, RowsTableDef } from "./defs.ts";
 
 const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...o });
@@ -10,6 +11,20 @@ const dmy = (d: string) => d.split("-").reverse().join("-");
 export function standingCells(v: { till: string | null; covidTill: string | null }, today: string) {
   const till = v.till ? `till ${dmy(v.till)}` : null;
   return { standing: standing(v, today), covidNote: v.covidTill ? `${till}; with the Covid letter till ${dmy(v.covidTill)}` : till, letter: v.covidTill ? COVID_LETTER.url : null };
+}
+
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+/** Date of type test and special construction, on both type test pages (user, 17-Dec-26); the cell is the last day of testing, so it sorts and filters. */
+export const DETAIL_COLUMNS: ColumnDef[] = [
+  { key: "testDate", label: "Date of type test", kind: "day", note: "testDateNote", width: 170 }, text("testDateNote", "Date of type test: note", { hidden: true }),
+  text("special", "Special construction", { wrap: true, note: "specialNote", width: 260 }), text("specialNote", "Special construction: the report's words", { hidden: true }),
+];
+/** What the AI read in the report (type_test_detail), as the two columns; `issued` (yyyy-mm-dd) only marks a test date later than it. */
+export function detailCells(d: TypeTestDetail | undefined, issued: string | null) {
+  if (!d) return { testDate: null, testDateNote: "Report not read", special: null, specialNote: "Report not read" };
+  const from = d.testFrom && ymd(d.testFrom), to = d.testTo && ymd(d.testTo);
+  const notes = !to ? ["Not stated in the report"] : [from !== to && `Tested ${dmy(from!)} to ${dmy(to)}`, issued && to > issued && "After the issue date: check the report"].filter(Boolean);
+  return { testDate: to, testDateNote: notes.join(". ") || null, special: d.specialConstruction ?? "None named", specialNote: d.specialWords && `Page ${d.specialPage}: ${d.specialWords}` };
 }
 
 export const STANDARD_TABLES = {
@@ -37,19 +52,19 @@ export const STANDARD_TABLES = {
     defaultSort: { key: "issued", dir: "desc" },
     columns: [
       text("certNo", "Report no.", { copy: true, note: "lab", width: 190 }), text("lab", "Laboratory", { hidden: true }), text("code", "Item code", { copy: true, width: 130 }), text("name", "Item name", { wrap: true, width: 220 }),
-      text("type", "Item type", { width: 140 }), text("file", "Report", { link: true, width: 90 }), text("tests", "Tests included (page)", { wrap: true, width: 640 }), text("standards", "Standard", { width: 110 }),
+      text("type", "Item type", { width: 140 }), text("file", "Report", { link: true, width: 90 }), text("tests", "Tests included (page)", { wrap: true, width: 640 }), text("standards", "Standard", { width: 110 }), ...DETAIL_COLUMNS,
       // the note is the last valid day; the header's filter takes the issue date
       text("standing", "Validity today", { tones: STANDING_TONES, note: "covidNote", rangeOf: "issued", width: 150 }), text("covidNote", "Valid till", { hidden: true }), { key: "issued", label: "Issued", kind: "day", hidden: true },
       text("remarks", "To check", { wrap: true, width: 200 }),
     ],
     rows: async () => {
-      const [{ TYPE_TEST_REPORTS }, { todayIst }] = await Promise.all([import("../tender/standard/index.ts"), import("../tender/logistics-data.ts")]);
-      const today = todayIst();
+      const [{ TYPE_TEST_REPORTS }, { todayIst }, { db }] = await Promise.all([import("../tender/standard/index.ts"), import("../tender/logistics-data.ts"), import("../db.ts")]);
+      const today = todayIst(), read = new Map((await db.typeTestDetail.findMany()).map((d) => [d.file, d]));
       return TYPE_TEST_REPORTS.map((t) => {
         const { standing: word, covidNote } = standingCells(validity(t.issued, t.expire), today), opens = t.result !== "File does not open";
         return {
           certNo: t.certNo, lab: t.lab, code: t.code, name: t.name, type: t.type || null, file: opens ? t.url : null, tests: t.tests.map((x) => `${x.name} (${x.page})`).join(", ") || null,
-          standards: t.standards.join(", ") || null, standing: word, covidNote, issued: t.issued, remarks: [...(opens ? [] : ["File does not open: upload it again"]), ...t.remarks].join("; ") || null,
+          standards: t.standards.join(", ") || null, standing: word, covidNote, issued: t.issued, ...detailCells(read.get(t.url), t.issued), remarks: [...(opens ? [] : ["File does not open: upload it again"]), ...t.remarks].join("; ") || null,
         };
       });
     },

@@ -19,3 +19,9 @@ The QR check (`lib/marketing/qr-write.ts`) reads these reports with the Type Tes
 (`corrected.ts`, places in `title-block.json`); the source files are never changed. Names and dates left blank in a file stay blank. Where the file is
 of another item, the app draws the CSD from the ERP name (up to 5 cores); AB, concentric and many-core control cables wait for a drawing. The standard
 CSD is the Real CSD of every enquiry line of its item code, and each line shows one valid type test: CPRI / ERDA first, then the most tests.
+
+**Date of type test and special construction (17-Dec-26).** Read by the AI from each report (`type-test-read.ts`, table `type_test_detail`) for both pages, Type test
+reports and the Type test ledger: `npm run read:type-tests` on an office machine reads the reports not read yet. The date is the testing period as the report
+states it, never the issue or receipt date; not stated = left blank. Special construction is listed only when the report names it for the sample (FR, FRLS, FRLSH,
+LSZH, fire survival, HR-85, water blocking, anti-termite / rodent, UV, anti-tracking, oil resistant, greased, AL clad steel core, HTLS, trapezoidal); a test done is
+not a construction. The report's words and page are kept and shown. The list of what counts as special is the app's own: no written rule for it was found.

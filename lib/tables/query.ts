@@ -68,15 +68,19 @@ export async function fetchRows(def: TableDef, p: TableParams, env: QueryEnv): P
   const where = buildWhere(def, p);
   const columns = Prisma.join(def.columns.map((c) => ident(def, c.key)));
   const stats = def.stats?.map((st, i) => Prisma.sql`, (${st.sql})::float8 AS ${Prisma.raw(`"s${i}"`)}`) ?? [];
-  const [rows, [counted]] = await Promise.all([
+  // The figures of a filtered column, counted without that column's own filter (def.statsBeside).
+  const beside = def.statsBeside ? [...new Set((def.stats ?? []).flatMap((st) => (st.filter && p.filters[st.filter.key]?.length ? [st.filter.key] : [])))] : [];
+  const [rows, [counted], ...besides] = await Promise.all([
     env.client.$queryRaw<Record<string, unknown>[]>(
       Prisma.sql`SELECT ${columns} FROM ${source} WHERE ${where} ORDER BY ${buildOrderBy(def, p)} LIMIT ${p.size} OFFSET ${(p.page - 1) * p.size}`,
     ),
     env.client.$queryRaw<Record<string, number>[]>(Prisma.sql`SELECT count(*)::int AS n ${stats.length ? Prisma.join(stats, "") : Prisma.empty} FROM ${source} WHERE ${where}`),
+    ...beside.map((k) => env.client.$queryRaw<Record<string, number>[]>(Prisma.sql`SELECT 1 AS n ${Prisma.join(stats, "")} FROM ${source} WHERE ${buildWhere(def, p, k)}`)),
   ]);
+  const countOf = (st: NonNullable<SqlTableDef["stats"]>[number], i: number) => Number((besides[beside.indexOf(st.filter?.key ?? "")]?.[0] ?? counted)[`s${i}`] ?? 0);
   const n = counted.n;
   return {
-    ...(def.stats ? { stats: def.stats.map((st, i) => ({ label: st.label, value: Number(counted[`s${i}`] ?? 0), ...(st.note && { note: st.note }), ...(st.filter && { filter: st.filter }) })) } : {}),
+    ...(def.stats ? { stats: def.stats.map((st, i) => ({ label: st.label, value: countOf(st, i), ...(st.note && { note: st.note }), ...(st.filter && { filter: st.filter }) })) } : {}),
     rows: rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : typeof v === "bigint" ? bigintValue(v) : (v as Row[string])]))),
     total: n,
   };

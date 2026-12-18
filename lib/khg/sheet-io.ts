@@ -4,7 +4,7 @@
 import "server-only";
 import { google } from "googleapis";
 import { KHG_SHEETS, type KhgSheet } from "./live.ts";
-import { LOG, mayWrite, type SheetIO } from "./write.ts";
+import { JOURNAL, LOG, mayWrite, type SheetIO } from "./write.ts";
 
 /** Can the server write at all? (No service account = every write control says "Not configured".) */
 export const writeConfigured = () => !!process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL && !!process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
@@ -23,7 +23,7 @@ export function sheetIO(): SheetIO {
   const auth = new google.auth.JWT({ email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL, key, scopes: ["https://www.googleapis.com/auth/spreadsheets"] });
   const s = google.sheets({ version: "v4", auth });
   const check = (sheet: KhgSheet, tab: string) => {
-    if (!mayWrite(sheet, tab) && !(sheet === LOG.sheet && tab === LOG.tab)) throw new Error(`${sheet} › ${tab} is not on the allow-list`);
+    if (!mayWrite(sheet, tab) && !(sheet === LOG.sheet && tab === LOG.tab) && !(sheet === JOURNAL.sheet && tab === JOURNAL.tab)) throw new Error(`${sheet} › ${tab} is not on the allow-list`);
   };
   return {
     async read(sheet, tab) {

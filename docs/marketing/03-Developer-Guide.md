@@ -298,3 +298,24 @@ Dates in the sheet are mixed formats (e.g. `31-Jul-2023` and `31/07/2023`) – p
 3. Which company's credentials count for QR – MD.
 4. Owner of the certificate collection drive – MD.
 5. Definition of "usable" for the 10-tender trial – MD with Puja.
+
+
+## 15. Market intelligence (user, 17-Dec-26)
+
+`/marketing/awards`: projects won by others, matched with the enquiries on read (`awardRows` in `lib/tables/defs-marketing.ts`).
+The list is one JSON value in `app_setting` (`market_awards`); until the first change the seed of `lib/marketing/awards-seed.ts` shows.
+The page is output only: new rows come from the daily job `GET /api/jobs/market-awards` (Vercel Cron, Claude web search; Distribution EPC
+daily, the other segments every third day). Found rows are "To check"; the reviews count every row but those marked Not relevant.
+Rule `award_missed_days` (Marketing rules): after how many days without an enquiry an award is Missed. No contractor is written to from here.
+
+### 15.1 Competitors' buyers (user, 17-Dec-26)
+
+`GET /api/jobs/maker-supplies` (Vercel Cron, every 15 minutes, at most 600 documents a day, twelve sites opened and eight documents read at a time, the makers in turn) reads the public websites of the makers in `lib/marketing/makers.ts`; the whole process is
+described at the top of `lib/marketing/supplies.ts`. Walk the site (robots.txt, 30 pages, 2 links deep), queue supply lists, client pages and certificates, read each (text, or scanned
+pages as pictures) with Claude Haiku into buyer, product, km, year, project, order no. and the buyer's office contact. Kept in `app_setting`: `maker_supplies` (rows) and
+`maker_supplies_state` (queue, what was read). Tabs "By competitor" (one row per maker), "Competitors' buyers" (one row per buyer, matched with enquiries) and "Their supplies". To add a maker: one line in `makers.ts`.
+No person's name is stored, and nothing is sent to a buyer from here.
+
+### 15.2 Who won our tenders (user, 17-Dec-26)
+
+`lib/marketing/tender-winners.ts`, tab "Who won our tenders" (`mkt-tender-winners`), job `/api/jobs/tender-winners` every hour. Contractors' enquiries of type Tender of the last 540 days are put together when most items have the same quantity (ERP quotation lines, else the enquiry's lines) or the tender number is the same. Winner: a contract with us, the award list, the web search (4 tenders a run, 24 a day, from 30 days after the last enquiry, at most 3 tries); else a party that later sent a Purchase enquiry for the same utility and item is "Likely". JSON in `app_setting`: `market_tender_winners` (the list), `market_tender_winner_web`.

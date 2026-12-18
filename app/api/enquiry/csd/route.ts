@@ -4,6 +4,7 @@ import { attachment, htmlPdf } from "@/lib/cards/pdf";
 import { db } from "@/lib/db";
 import { csdPage, csdSpec } from "@/lib/tender/csd";
 import { splitNameCode } from "@/lib/gtp/auto/parse-item";
+import { ownRefusal } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 
 // GET /api/enquiry/csd?doc=<id>: a drawn CSD or drum drawing as a printable page (Print / Save as PDF).
@@ -14,9 +15,13 @@ export const maxDuration = 60;
 
 export async function GET(request: Request) {
   await connection();
-  if (!(await auth())?.user) return Response.json({ error: "Sign in first" }, { status: 401 });
+  const user = (await auth())?.user;
+  if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
   const sp = new URL(request.url).searchParams, sql = prismaDb(db);
   const saved = sp.get("saved"), doc = saved ?? sp.get("doc"), item = sp.get("item");
+  // a drawing of the library (saved) is of an item, not of a docket: open to all
+  const refused = saved ? null : await ownRefusal(sql, user, doc ? { doc } : { item });
+  if (refused) return refused;
   if (doc && /^\d+$/.test(doc)) {
     const r = saved
       ? (await sql.query(`SELECT ${sp.get("format") === "pictorial" ? "without_dimensions" : "with_dimensions"} AS content, kind || ' - ' || item_name AS file_name FROM drawing_library WHERE id::text = $1`, [doc])).rows[0]

@@ -6,7 +6,7 @@ import { answeredFollowUps, choiceOps, decisionOps, dropOps, mdRequestOps, merge
 import { runWriteSet, STALE, type SheetIO, type WriteOp } from "../../lib/khg/write.ts";
 
 const LOG_HEAD = ["Date & time", "Tab", "Key", "What changed", "Old", "New"];
-const PI_TAB = "CAPGOODS/App – Pending Items", MC_TAB = "CAPGOODS/App – MD Checklist", OV_TAB = "CAPGOODS/App – RFQ Vendors", LOG_TAB = "CAPGOODS/App – Change Log";
+const PI_TAB = "CAPGOODS/App – Pending Items", MC_TAB = "CAPGOODS/App – MD Checklist", OV_TAB = "CAPGOODS/App – RFQ Vendors", LOG_TAB = "CAPGOODS/Dashboard – Change Log";
 function fake(init: Record<string, string[][]>, failOn?: (sheet: string, tab: string, n: number) => boolean) {
   const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ [LOG_TAB]: [LOG_HEAD], ...init }));
   let n = 0;

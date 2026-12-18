@@ -1,6 +1,6 @@
 {
   "version": "pp-cards-v3",
-  "date": "2026-12-15",
+  "date": "2026-12-18",
   "note_for_devs": "Poly Park (Dhulagori) machines in the Kharagpur card rule format (lib/cards/v5/rules.ts), for the Poly Park card issue made from the HT plan (lib/dhulagori/cards.ts). Rates from the MD's HT rules (prisma/data/polypark_ht_rules.json). Names, shifts and men not given yet: to confirm.",
   "sections": [
     {
@@ -906,6 +906,146 @@
       "condition": "Strip armouring",
       "value": "15",
       "unit": "cable km/day"
+    },
+    {
+      "machine": "Skip 6",
+      "seq": 7,
+      "condition": "Covered conductor, 7 strands, plain aluminium or alloy only (P5)",
+      "value": "50",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Extruder 60",
+      "seq": 3,
+      "condition": "LT insulation above 150 sq mm (P6)",
+      "value": "40",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Extruder 60",
+      "seq": 4,
+      "condition": "Outer sheath, single core above 185 sq mm, aluminium wire armour (P10)",
+      "value": "10",
+      "unit": "cable km/day"
+    },
+    {
+      "machine": "Extruder 24",
+      "seq": 1,
+      "condition": "LT insulation up to 150 sq mm (P6)",
+      "value": "20",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Extruder 24",
+      "seq": 2,
+      "condition": "Small AB insulation (P6)",
+      "value": "20",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Extruder 40",
+      "seq": 1,
+      "condition": "Small AB insulation (P6)",
+      "value": "25",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Extruder 23",
+      "seq": 1,
+      "condition": "Small AB insulation (P6)",
+      "value": "25",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Extruder 41",
+      "seq": 1,
+      "condition": "Small AB insulation (P6)",
+      "value": "25",
+      "unit": "core km/day"
+    },
+    {
+      "machine": "Boiler 2",
+      "seq": 1,
+      "condition": "Covered conductor curing (P6)",
+      "value": "20",
+      "unit": "km/day"
+    },
+    {
+      "machine": "Skip 1600",
+      "seq": 1,
+      "condition": "Small AB laying, up to 5 cores up to 120 sq mm (P6)",
+      "value": "25",
+      "unit": "cable km/day"
+    },
+    {
+      "machine": "DT-7",
+      "seq": 1,
+      "condition": "Small AB laying, above 5 cores up to 95 sq mm (P6)",
+      "value": "36",
+      "unit": "cable km/day"
+    },
+    {
+      "machine": "Rewinding 24",
+      "seq": 1,
+      "condition": "Covered conductor rewinding (P6)",
+      "value": "25",
+      "unit": "km/day"
+    },
+    {
+      "machine": "Rewinding 15",
+      "seq": 1,
+      "condition": "AB rewinding (P6)",
+      "value": "15",
+      "unit": "km/day"
+    },
+    {
+      "machine": "Rewinding 17",
+      "seq": 1,
+      "condition": "AB rewinding (P6)",
+      "value": "15",
+      "unit": "km/day"
+    },
+    {
+      "machine": "Rewinding 2",
+      "seq": 1,
+      "condition": "AB rewinding (P6)",
+      "value": "15",
+      "unit": "km/day"
+    },
+    {
+      "machine": "Rewinding 20",
+      "seq": 1,
+      "condition": "AB rewinding (P6)",
+      "value": "15",
+      "unit": "km/day"
+    },
+    {
+      "machine": "DT-3",
+      "seq": 3,
+      "condition": "AB cable laying (P16)",
+      "value": "15",
+      "unit": "cable km/day"
+    },
+    {
+      "machine": "Extruder 60",
+      "seq": 5,
+      "condition": "LT outer sheath (P17)",
+      "value": "8",
+      "unit": "cable km/day"
+    },
+    {
+      "machine": "Extruder 59",
+      "seq": 5,
+      "condition": "LT outer sheath (P17)",
+      "value": "8",
+      "unit": "cable km/day"
+    },
+    {
+      "machine": "Extruder 36",
+      "seq": 5,
+      "condition": "LT outer sheath (P17)",
+      "value": "8",
+      "unit": "cable km/day"
     }
   ],
   "loadStatus": [
@@ -1011,19 +1151,15 @@
     },
     {
       "code": "Q5",
-      "label": "Wire / strip count to confirm (B5)"
+      "label": "Fill the Strip-Wire Count table – wire / strip count (B5)"
     },
     {
       "code": "B6",
-      "label": "Aluminium armour size from IS (B6)"
+      "label": "Fill the Strip-Wire Count table – aluminium armour size (P13)"
     },
     {
       "code": "E2",
       "label": "Kharagpur core only through the HOD rule (E2)"
-    },
-    {
-      "code": "K6",
-      "label": "K6 – rate not given yet (LT / AB / covered conductor machine)"
     },
     {
       "code": "A5",
@@ -1032,22 +1168,6 @@
     {
       "code": "A1",
       "label": "Not approved in ERP"
-    },
-    {
-      "code": "K8",
-      "label": "K8 – Skip 3 / Skip 4 names to confirm"
-    },
-    {
-      "code": "K9",
-      "label": "K9 – LT inner sheath / laying machine not given"
-    },
-    {
-      "code": "K10",
-      "label": "K10 – LT conductor of 8 to 11 strands not covered"
-    },
-    {
-      "code": "K12",
-      "label": "K12 – HT AB rewinding / drum to confirm"
     }
   ],
   "orderDecisionReasonCodes": [],
@@ -1055,88 +1175,8 @@
     {
       "seq": 1,
       "machine": "–",
-      "orderRef": "K2",
-      "field": "E5e: change time on Sioplass-01 and Sioplass Line 2 (CCV given as 10–12 hours).",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 2,
-      "machine": "–",
-      "orderRef": "K3",
-      "field": "E5f: \"armouring needs first\" – currently taken as lot order of the sheet.",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 3,
-      "machine": "–",
-      "orderRef": "K4",
-      "field": "H3: how to recognise pressure inner sheath (not in BOM).",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 4,
-      "machine": "–",
       "orderRef": "K5",
-      "field": "Kharagpur core arrival dates at Poly Park.",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 5,
-      "machine": "–",
-      "orderRef": "K6",
-      "field": "LT / AB / covered conductor: routing given (M, N, O, MD 16-Dec-26). Still to give: the rate (km/day) of every LT / AB / covered conductor machine, incl. Skip 6 for 7-strand covered conductor, Extruder 24 / 40 / 23 / 41, Skip 1600, DT-7, Boiler 2 and the Rewinding machines.",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 6,
-      "machine": "–",
-      "orderRef": "K7",
-      "field": "Covered conductor: 2nd machine when Skip 6 is busy (Jayanta's question).",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 7,
-      "machine": "–",
-      "orderRef": "K8",
-      "field": "\"Skip 3 / Skip 4\" in Jayanta's LT and AB lists: are these Skip (12+7)-3 and Skip (12+7)-4?",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 8,
-      "machine": "–",
-      "orderRef": "K9",
-      "field": "LT multi-core: inner sheath and laying machines not given (Jayanta's question: follow HT – inner Ext 59 / 60 / 36, laying DT-3 up to 300, DT-4 above?).",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 9,
-      "machine": "–",
-      "orderRef": "K10",
-      "field": "LT conductor with 8 to 11 strands: not covered (Skip 3 / Skip 4?).",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 10,
-      "machine": "–",
-      "orderRef": "K11",
-      "field": "Small AB, up to 5 cores but above 120 sq mm: which machine (DT-7 or DT-3)?",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 11,
-      "machine": "–",
-      "orderRef": "K12",
-      "field": "HT AB: is the outer sheath before or after rewinding? \"Drum 2000 size\" = drum flange 2000 mm?",
+      "field": "Kharagpur core arrival: 5 days after take-up in the running Kharagpur plan (P4, MD 17-Dec-26); the MD gives the plan number at card time – the app's link to the Kharagpur plan is still to be built, so Kharagpur core is still taken as available (J4).",
       "valueUsed": "to confirm",
       "who": "MD"
     }

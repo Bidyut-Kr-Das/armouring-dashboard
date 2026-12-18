@@ -1,7 +1,7 @@
 // Pure rules for loading the Capital Goods Vendor Master (Google Sheet, read only) into schema khg (the MD's KHG website
 // database, 14-Dec-26). No I/O here; lib/khg/sync.ts reads the sheet and writes the database.
 
-export const CG_SHEET_ID = "1P3jGiGkRa4I_MLQy1l4OEd8cq5tOSa3tdZywUzscdD0";
+export const CG_SHEET_ID = "1LWcP7_0QCSUl6i8ufg_iBpVX_yiNU7BBi9D0jWKYQ2Q";
 
 /** Tabs that are not vendor tabs: app/working tabs, the Mail Log, and retired working lists (sheet_map "(retired)"). */
 export const NON_VENDOR_TABS = new Set(["Mail Log", "Call List – Avirup", "Email Found – Batch 2", "No Email – 72", "Extruder Service Engineers", "Trade Fairs"]);

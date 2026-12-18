@@ -5,12 +5,16 @@
 //   - Before each update the row is read again: if a cell the page showed has changed since, the action is refused.
 //   - No duplicates: a row is appended only when a fresh read shows its key absent; the same action id twice writes nothing.
 //   - Only allow-listed sheets and tabs; Mail Log is never written (rule L8: n8n only).
-//   - Every write is logged in CAPGOODS 'App – Change Log': time IST, sheet › tab, row key, field, user, action id, old, new.
+//   - Every write is logged in CAPGOODS 'Dashboard – Change Log': time IST, sheet › tab, row key, field, user, action id, old, new.
+//   - Every write-set is also kept in CAPGOODS 'Dashboard – Journal' (MD 18-Dec-26). The website works on COPIES of the
+//     Claude-side sheets, refreshed one way from the originals every 15 minutes by n8n, which overwrites the copied tabs;
+//     the replay job (lib/khg/replay.ts) then applies the journal again, so what is done on the website stays on the
+//     website and never reaches the Claude side. Both 'Dashboard –' tabs exist only in the copy (the refresh skips them).
 import { KHG_SHEETS, type KhgSheet } from "./live.ts";
 
 /** The tabs the apps may write (docs/khg-sheet-map.md names, en dash kept). Anything else is refused. */
 export const WRITE_TABS: Record<KhgSheet, readonly string[]> = {
-  CAPGOODS: ["App – RFQ Vendors", "App – Pending Items", "App – MD Checklist", "App – Requirement Site", "App – Alerts", "App – Change Log"],
+  CAPGOODS: ["App – RFQ Vendors", "App – Pending Items", "App – MD Checklist", "App – Requirement Site", "App – Alerts", "App – Manager Runs", "App – New Requirements", "App – Closed Cards", "App – Search Vendor Decisions"],
   CALLLIST: ["Call Log", "Control"],
   MASTER: ["Tracker", "Meeting Updates"],
   CCVBLDG: [],
@@ -20,8 +24,13 @@ export const WRITE_TABS: Record<KhgSheet, readonly string[]> = {
   CAGES: ["Cage Work"],
   LINTUCIV: [],
   LINTUBOQ: [],
+  PURCHASE: [],
 };
-export const LOG = { sheet: "CAPGOODS", tab: "App – Change Log" } as const;
+export const LOG = { sheet: "CAPGOODS", tab: "Dashboard – Change Log" } as const;
+export const JOURNAL = { sheet: "CAPGOODS", tab: "Dashboard – Journal" } as const;
+export const JOURNAL_HEAD = ["Date & time", "Action", "User", "Ops"] as const;
+/** A sheet cell holds at most 50,000 characters: a write-set whose journal line is longer is refused (nothing written). */
+export const JOURNAL_MAX = 49_000;
 export const LOG_HEAD = ["Date & time", "Tab", "Key", "What changed", "Old", "New"] as const;
 
 export type OutCell = { col: number; value: string; entered?: boolean };
@@ -56,7 +65,14 @@ export type AppendOp = Target & { kind: "append"; key: { header: string; value: 
 export type KvOp = { kind: "kv"; sheet: KhgSheet; tab: string; label: string; value: string; expect?: string };
 export type WriteOp = SetOp | AppendOp | KvOp;
 
-export type WriteSet = { actionId: string; user: string; ops: WriteOp[]; now?: Date };
+export type WriteSet = {
+  actionId: string;
+  user: string;
+  ops: WriteOp[];
+  now?: Date;
+  /** Replay of a journal line after a refresh (lib/khg/replay.ts): no stale check, no log, no journal, no "done before". */
+  replay?: boolean;
+};
 export type WriteResult =
   | { ok: true; already: boolean; written: number; /** Saved, but something needs a look (a key now there twice). */ warning?: string }
   | { ok: false; reason: "refused" | "stale" | "failed"; message: string };
@@ -85,6 +101,8 @@ export function nextId(ids: readonly string[], prefix: string, minPad = 2): stri
 
 /** Is this target on the allow-list? (Mail Log and every tab not listed are refused.) */
 export const mayWrite = (sheet: string, tab: string) => Object.hasOwn(KHG_SHEETS, sheet) && (WRITE_TABS[sheet as KhgSheet] ?? []).includes(tab);
+/** The journal line of a write-set: its ops without the stale checks (a replay applies them over a fresh copy). */
+export const journalOps = (ops: readonly WriteOp[]) => JSON.stringify(ops.map((o) => { const rest: Record<string, unknown> = { ...o }; delete rest.expect; return rest; }));
 
 type Cell = { sheet: KhgSheet; tab: string; row: number; col: number; old: string; value: string; key: string; field: string; typed?: boolean };
 /** A new row of an append op: its cells (their `row` is only where the plan pictures it) and how to find it again. */
@@ -165,7 +183,10 @@ const keyCount = (rows: string[][], op: AppendOp) => {
  */
 export async function runWriteSet(io: SheetIO, ws: WriteSet): Promise<WriteResult> {
   if (!ws.actionId.trim() || !ws.user.trim()) return refuse("No action id or user.");
-  for (const op of ws.ops) if (!mayWrite(op.sheet, op.tab) || op.tab === LOG.tab) return refuse(`${op.sheet} › ${op.tab} is not a tab the apps may write.`);
+  for (const op of ws.ops) if (!mayWrite(op.sheet, op.tab) || op.tab === LOG.tab || op.tab === JOURNAL.tab) return refuse(`${op.sheet} › ${op.tab} is not a tab the apps may write.`);
+  const journal = ws.replay ? "" : journalOps(ws.ops);
+  if (journal.length > JOURNAL_MAX) return refuse("This change is too long to save. Nothing was written.");
+  if (ws.replay) ws = { ...ws, ops: JSON.parse(journalOps(ws.ops)) as WriteOp[] };
   const tabs = new Map<string, string[][]>();
   const pictured = new Map<string, Set<number>>();
   const read = async (sheet: KhgSheet, tab: string) => {
@@ -175,12 +196,14 @@ export async function runWriteSet(io: SheetIO, ws: WriteSet): Promise<WriteResul
   };
   let sets: Cell[] = [];
   const news: NewRow[] = [];
-  let log: string[][];
+  let log: string[][] = [];
   try {
-    log = await read(LOG.sheet, LOG.tab);
-    const what = headCols(log, 0).get("What changed");
-    if (what === undefined) return refuse("The change log has no 'What changed' column.");
-    if (log.some((r) => (r[what] ?? "").includes(`action ${ws.actionId}]`))) return { ok: true, already: true, written: 0 };
+    if (!ws.replay) {
+      log = await read(LOG.sheet, LOG.tab);
+      const what = headCols(log, 0).get("What changed");
+      if (what === undefined) return refuse("The change log has no 'What changed' column.");
+      if (log.some((r) => (r[what] ?? "").includes(`action ${ws.actionId}]`))) return { ok: true, already: true, written: 0 };
+    }
     for (const op of ws.ops) {
       const k = `${op.sheet}\n${op.tab}`;
       const rows = await read(op.sheet, op.tab);
@@ -220,6 +243,7 @@ export async function runWriteSet(io: SheetIO, ws: WriteSet): Promise<WriteResul
       await io.write(group[0].sheet, group[0].tab, group[0].row, group.map((c) => out(c)));
     }
     for (const n of news) added.push({ n, row: await io.append(n.op.sheet, n.op.tab, [n.cells.map((c) => out(c))]) });
+    if (ws.replay) return { ok: true, already: false, written: cells.length };
     const stamp = istStamp(ws.now ?? new Date());
     const cols = headCols(log, 0);
     const lines = cells.map((c) => {
@@ -227,6 +251,7 @@ export async function runWriteSet(io: SheetIO, ws: WriteSet): Promise<WriteResul
       return LOG_HEAD.filter((h) => cols.has(h)).map((h) => ({ col: cols.get(h)!, value: line[h] }));
     });
     await io.append(LOG.sheet, LOG.tab, lines);
+    await io.append(JOURNAL.sheet, JOURNAL.tab, [[stamp, ws.actionId, ws.user, journal].map((value, col) => ({ col, value }))]);
   } catch {
     let restored = true;
     const back = async (f: () => Promise<void>) => {

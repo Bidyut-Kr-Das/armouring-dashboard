@@ -32,14 +32,14 @@ export type KhgSection = {
 };
 
 const T = {
-  expansion: { name: "Kharagpur Expansion – Capacity Enhancement Tracker", sheetId: "1Z4slaGeYNXHO0glHS5lZZvkIzJuZLKemWgB5myIfvPo", shared: false },
-  building: { name: "CCV Line Building Tracker (civil)", sheetId: "1fH7tO6RNUlNsraVkMd5z3sPUEh-LzeY8e6n9QQYLDN8", shared: false },
-  extruder: { name: "CCV Line Extruder Assembly Tracker", sheetId: "1RJXMlI7NsO7Out5jFXDyEMMPJdDrGHeXm0ETG6DIkPI", shared: false },
-  landfill: { name: "Land Filling and Landscaping Tracker", sheetId: "1U_iSHSeLGB8F7cBdZ1k80p_9jenkPCBv91ea55My64o", shared: false },
-  wall: { name: "KHG – Boundary Wall Assessment (Sun City side)", sheetId: "1NgEAbIgtXvXDNQ4e_A6eegPMLV5Ryb3gT8ZscOz8FoQ", shared: false },
-  cages: { name: "Kharagpur – Drum Storage Cage Tracker", sheetId: "1gdGL6EyRxwMEH_vsffEFro1eByzE4yZP82EWYyXzI34", shared: false },
-  calls: { name: "Vendor Call List", sheetId: "174Ba3ki1kPju6G8zBIA8-RZ122hPlJAaRmjjsZFPN2I", shared: false },
-  vendorMaster: { name: "Capital Goods Vendor Master", sheetId: "1P3jGiGkRa4I_MLQy1l4OEd8cq5tOSa3tdZywUzscdD0", shared: true },
+  expansion: { name: "Kharagpur Expansion – Capacity Enhancement Tracker", sheetId: "14Z7OlHB8lFNSLZ7G2kxRwZWnU4UVGUuzPI5Jq7aNQNc", shared: false },
+  building: { name: "CCV Line Building Tracker (civil)", sheetId: "1Sceal6xrvf5iAxWeMABHtQE-148lOqaXclgKABVIYnQ", shared: false },
+  extruder: { name: "CCV Line Extruder Assembly Tracker", sheetId: "1e6Ujd9VEtYZe2bL2g5vk6uVlg3N98HppHhPc9_7fBE0", shared: false },
+  landfill: { name: "Land Filling and Landscaping Tracker", sheetId: "1yH8hWjz0Ivtwo5aZDVc19tX5PWJOQvIhJQAjHAI76bk", shared: false },
+  wall: { name: "KHG – Boundary Wall Assessment (Sun City side)", sheetId: "144DJTyNPOiCu9c0owxf8amMTQAgtkSdFybHtj_ByMec", shared: false },
+  cages: { name: "Kharagpur – Drum Storage Cage Tracker", sheetId: "1jYCjXSt4IK0Fl7y_MZLNZVOTp1kvZFQx18VZNzizRHo", shared: false },
+  calls: { name: "Vendor Call List", sheetId: "1-4_9qiWp5YVPXW5NUWJ3vpCeIt4SXU6G8fwrAGnhzPI", shared: false },
+  vendorMaster: { name: "Capital Goods Vendor Master", sheetId: "1LWcP7_0QCSUl6i8ufg_iBpVX_yiNU7BBi9D0jWKYQ2Q", shared: true },
 } as const satisfies Record<string, Tracker>;
 
 export const KHG_SECTIONS: readonly KhgSection[] = [
