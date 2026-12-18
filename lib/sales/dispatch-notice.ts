@@ -24,7 +24,14 @@ export type NoticeSetting = {
   cc: string[];
   /** Client addresses, keyed by party name or PO no. as the ERP writes them (case and spacing ignored). */
   to: Record<string, string[]>;
+  /** Only contracts whose account holder (ERP Our Staff Name) is one of these (user, 18-Dec-26: Puja's and Touhid's). */
+  owners: string[];
+  /** Account classes never mailed (SC report "Account Class"; user, 18-Dec-26: no government clients). */
+  skipClasses: string[];
 };
+
+export const DEFAULT_OWNERS = ["PUJA AGARWAL", "SK TOUHID ALAM"];
+export const DEFAULT_SKIP_CLASSES = ["GOV. PARTIES", "RAILWAYS"];
 
 const words = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, "");
 const mails = (v: unknown) => (Array.isArray(v) ? v : typeof v === "string" ? v.split(/[,;\s]+/) : []).map((s) => String(s).trim()).filter((s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s));
@@ -35,7 +42,8 @@ export function noticeSettingFrom(value: unknown): NoticeSetting {
   const to: Record<string, string[]> = {};
   if (v.to && typeof v.to === "object") for (const [k, list] of Object.entries(v.to as Record<string, unknown>)) if (words(k)) to[words(k)] = mails(list);
   const from = typeof v.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.from) ? v.from : null;
-  return { enabled: v.enabled === true, from, cc: mails(v.cc), to };
+  const list = (x: unknown, d: string[]) => (Array.isArray(x) ? x.map((y) => String(y).trim().toUpperCase()).filter(Boolean) : d);
+  return { enabled: v.enabled === true, from, cc: mails(v.cc), to, owners: list(v.owners, DEFAULT_OWNERS), skipClasses: list(v.skipClasses, DEFAULT_SKIP_CLASSES) };
 }
 
 export type BillLine = {
@@ -80,8 +88,20 @@ export function addressesFor(s: NoticeSetting, party: string, poNo: string | nul
  * The notices to send for invoice lines not yet noticed. `party` gives each contract's party (from the ERP contract copy);
  * `done` holds the invoice numbers already noticed. Pure.
  */
-export function buildNotices(lines: BillLine[], party: Map<string, string>, done: Set<string>, s: NoticeSetting, logistics: Map<string, Logistics> = new Map(), sign = "Laser Power & Infra Limited"): Notice[] {
-  const fresh = lines.filter((l) => l.billDate && !done.has(l.billNo) && (!s.from || ymd(l.billDate) >= s.from));
+/** What the ERP says of each contract: account holder and account class (SC report). */
+export type ContractMeta = { owner: string | null; accountClass: string | null };
+
+/** Whether a contract is mailed at all: its account holder is listed and its class is not skipped. Null = yes. */
+export function outOfScope(s: NoticeSetting, m: ContractMeta | undefined): string | null {
+  const owner = (m?.owner ?? "").trim().toUpperCase();
+  if (s.owners.length && !s.owners.includes(owner)) return `account holder ${owner || "unknown"}`;
+  const cls = (m?.accountClass ?? "").trim().toUpperCase();
+  if (s.skipClasses.includes(cls)) return `account class ${cls}`;
+  return null;
+}
+
+export function buildNotices(lines: BillLine[], party: Map<string, string>, done: Set<string>, s: NoticeSetting, logistics: Map<string, Logistics> = new Map(), meta: Map<string, ContractMeta> = new Map(), sign = "Laser Power & Infra Limited"): Notice[] {
+  const fresh = lines.filter((l) => l.billDate && !done.has(l.billNo) && (!s.from || ymd(l.billDate) >= s.from) && (!meta.size || !outOfScope(s, meta.get(l.contractNo))));
   const groups = Map.groupBy(fresh, (l) => `${words(l.poNo ?? l.contractNo)}|${ymd(l.billDate!)}`);
   return [...groups].map(([key, ls]) => {
     const first = ls[0];
@@ -119,7 +139,9 @@ export function buildNotices(lines: BillLine[], party: Map<string, string>, done
         "Kindly arrange to receive the material at site, and share the signed and stamped delivery challan and the material receipt (MRC/GRN) once received.",
         `Regards,\n${sign}\n(automatic dispatch intimation)`,
       ].join("\n\n"),
-      blocked: to.length ? null : `No client mail address is set for ${who || "this party"}${po ? ` / PO ${po}` : ""} (setting ${NOTICE_SETTING}).`,
+      blocked: !to.length ? `No client mail address is set for ${who || "this party"}${po ? ` / PO ${po}` : ""} (setting ${NOTICE_SETTING}).`
+        : meta.size && !(meta.get(first.contractNo)?.accountClass ?? "").trim() ? `Account class of ${first.contractNo} is not in the SC report, so it is not known whether ${who || "the party"} is a government client.`
+        : null,
     };
   }).sort((a, b) => a.billDate.localeCompare(b.billDate) || a.key.localeCompare(b.key));
 }

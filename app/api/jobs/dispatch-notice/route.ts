@@ -14,7 +14,7 @@ async function plan() {
   const setting = noticeSettingFrom((await db.setting.findUnique({ where: { key: NOTICE_SETTING } }))?.value);
   const [lines, contracts, done] = await Promise.all([
     db.saleBillLine.findMany({ where: setting.from ? { billDate: { gte: new Date(`${setting.from}T00:00:00Z`) } } : undefined }),
-    db.salesContractLine.findMany({ select: { contractNo: true, party: true, quotationNo: true }, distinct: ["contractNo"] }),
+    db.salesContractLine.findMany({ select: { contractNo: true, party: true, quotationNo: true, owner: true }, distinct: ["contractNo"] }),
     db.dispatchNotice.findMany({ where: { status: "sent" }, select: { billNo: true } }),
   ]);
   const party = new Map(contracts.map((c) => [c.contractNo, c.party ?? ""]));
@@ -37,7 +37,16 @@ async function plan() {
     const email = clientContact(enquiries, c.quotationNo).email;
     if (email && l.poNo) setting.to[l.poNo.toUpperCase().replace(/[^A-Z0-9]+/g, "")] = [email];
   }
-  return { setting, notices: buildNotices(lines, party, new Set(done.map((d) => d.billNo)), setting, logistics) };
+  // Account class per contract from the SC report sheet (government clients are not mailed).
+  const sc = await db.sheetSnapshot.findMany({ where: { sheet_key: "SC_MC_IC", tab_name: "SC REPORT" }, select: { data: true } });
+  const cls = new Map<string, string>();
+  for (const r of sc) {
+    const d = r.data as Record<string, unknown>;
+    const c = String(d["Contract Number"] ?? "").trim().toUpperCase(), k = String(d["Account Class"] ?? "").trim();
+    if (c && k && k !== "0") cls.set(c, k);
+  }
+  const meta = new Map(contracts.map((c) => [c.contractNo, { owner: c.owner, accountClass: cls.get(c.contractNo.toUpperCase()) ?? null }]));
+  return { setting, notices: buildNotices(lines, party, new Set(done.map((d) => d.billNo)), setting, logistics, meta) };
 }
 
 export async function GET(req: Request) {

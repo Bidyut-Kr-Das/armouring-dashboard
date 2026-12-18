@@ -10,7 +10,7 @@ const party = new Map([["S426Y-00084", "G.R.INFRAPROJECTS LTD."]]);
 
 describe("dispatch notice setting", () => {
   it("is off with no addresses by default", () => {
-    expect(noticeSettingFrom(undefined)).toEqual({ enabled: false, from: null, cc: [], to: {} });
+    expect(noticeSettingFrom(undefined)).toEqual({ enabled: false, from: null, cc: [], to: {}, owners: ["PUJA AGARWAL", "SK TOUHID ALAM"], skipClasses: ["GOV. PARTIES", "RAILWAYS"] });
   });
   it("keeps only valid mail addresses, keyed loosely", () => {
     const s = noticeSettingFrom({ enabled: true, from: "2026-12-18", cc: "a@laserpowerinfra.com, junk", to: { "7300002983": ["naveen.kumar6@grinfra.com", "x"] } });
@@ -63,5 +63,20 @@ describe("logistics join", () => {
     expect(n[0].diNos).toEqual(["D126Y-1245"]);
     expect(n[0].body).toContain("Invoice no. LP26Y-04087 dated 29-Nov-2026 (against DI no. D126Y-1245)");
     expect(n[0].body).toContain("Vehicle no.: WB23F6776   Driver: +91 86175 76367");
+  });
+});
+
+describe("who is mailed", () => {
+  const s = noticeSettingFrom({ to: { "7300002983": ["n@grinfra.com"], "111": ["x@y.com"] } });
+  const lines = [line("A", "2026-12-01"), line("B", "2026-12-01", { contractNo: "GOVT", poNo: "111" }), line("C", "2026-12-02", { contractNo: "OTHER", poNo: "111" }), line("D", "2026-12-03", { contractNo: "NOCLASS", poNo: "111" })];
+  const meta = new Map([
+    ["S426Y-00084", { owner: "PUJA AGARWAL", accountClass: "PROJECT" }],
+    ["GOVT", { owner: "SK TOUHID ALAM", accountClass: "GOV. PARTIES" }],
+    ["OTHER", { owner: "ANIRUDDHA BANERJEE", accountClass: "PRIVATE PARTIES" }],
+    ["NOCLASS", { owner: "SK TOUHID ALAM", accountClass: null }],
+  ]);
+  it("only Puja's and Touhid's contracts, never government ones; an unknown class is held", () => {
+    const n = buildNotices(lines, party, new Set(), s, new Map(), meta);
+    expect(n.map((x) => [x.bills[0], x.blocked ? "held" : "goes"])).toEqual([["A", "goes"], ["D", "held"]]);
   });
 });
