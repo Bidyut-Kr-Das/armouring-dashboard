@@ -20,7 +20,7 @@ export type ThreadStage = (typeof THREAD_STAGES)[number];
 /** Document no. as the mail trail keys it: upper-case, no spaces. */
 export const docKey = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, "").toUpperCase();
 
-export type ThreadDocs = { stage: ThreadStage; no: string }[];
+export type ThreadDocs = { stage: ThreadStage; no: string; note?: string }[];
 
 /** Every document number of one item, stage by stage, without repeats. */
 export function threadDocs(p: {

@@ -255,18 +255,32 @@ export const FACTORY_B_BUILD: Record<string, Build> = {
     ]);
     const lg = logisticsByBill(bills, deliveries, placed.flatMap((t) => (t.allotment.fo ? [{ foNo: t.allotment.fo.foNo, truckNo: t.truckNo, driverMobile: t.driverMobile }] : [])));
     const delivered = new Map(deliveries.map((x) => [x.invoiceNo ?? "", x.status === "delivered" ? (x.deliveredOn ? `Delivered ${ymd(x.deliveredOn)}` : "Delivered") : "In transit"]));
-    const docs = threadDocs({
-      quotationNo: line.quotationNo, contractNo: line.contractNo, poNo: line.poNo, mcNos: chain.mcs.map((m) => m.mcNo), prodOrders: chain.prodOrders.map((p) => p.prodOrder),
-      offerNos: chain.offers.map((o) => o.offerNo), inspectionNos: [...chain.inspections.map((i) => i.inspectionNo), ...inspections.map((i) => i.inspectionNo)],
-      diNos: [...lg.values()].flatMap((x) => x.diNos), billNos: bills.map((b) => b.billNo),
+    // The SC / MC / IC report sheet: contract -> MC (contract + item + party) -> production orders and offers -> inspection -> DI.
+    const { scMcIcChains, chainFor } = await import("../sales/sc-mc-ic.ts");
+    const snap = await d.sheetSnapshot.findMany({
+      where: { sheet_key: "SC_MC_IC", OR: [{ data: { path: ["Contract Number"], equals: line.contractNo } }, { data: { path: ["Contract No"], equals: line.contractNo } }] },
+      select: { tab_name: true, data: true },
     });
+    const tabRows = (t: string) => snap.filter((r) => r.tab_name === t).map((r) => r.data as Record<string, unknown>);
+    const sheet = chainFor(scMcIcChains(tabRows("SC REPORT"), tabRows("MC REPORT"), tabRows("IC REPORT")).chains, line.contractNo, line.itemCode);
+    // Production branch: where each production order stands, at Kharagpur or Dhulagori.
+    const { loadOrders } = await import("../factory/data.ts");
+    const stageOf = new Map<string, string>();
+    for (const [name, pdb] of [["Kharagpur", d], ["Dhulagori", await db("dhulagori")]] as const)
+      for (const o of (await loadOrders(pdb).catch(() => ({ rows: [] }))).rows) stageOf.set(o.prodOrder, `${name}: ${o.stage}${o.kmLeft > 0.001 ? `, ${Math.round(o.kmLeft * 1000) / 1000} km left` : ""}`);
+    const docs = threadDocs({
+      quotationNo: line.quotationNo ?? sheet?.quotationNo ?? null, contractNo: line.contractNo, poNo: line.poNo, mcNos: [...chain.mcs.map((m) => m.mcNo), ...(sheet?.mcs.map((m) => m.mcNo) ?? [])],
+      prodOrders: [...chain.prodOrders.map((p) => p.prodOrder), ...(sheet?.prodOrders ?? [])],
+      offerNos: [...chain.offers.map((o) => o.offerNo), ...(sheet?.offerNos ?? [])], inspectionNos: [...chain.inspections.map((i) => i.inspectionNo), ...inspections.map((i) => i.inspectionNo), ...(sheet?.inspNos ?? [])],
+      diNos: [...(sheet?.diNos ?? []), ...[...lg.values()].flatMap((x) => x.diNos)], billNos: bills.map((b) => b.billNo),
+    }).map((x) => ({ ...x, note: x.stage === "Production order" ? (stageOf.get(x.no) ?? "Not in either plant's plan") : undefined }));
     const keys = docs.map((x) => docKey(x.no));
     const [trail, mcMails] = await Promise.all([
       d.flowMailTrail.findMany({ where: { orderKey: { in: keys }, goneAt: null }, select: { orderKey: true, mailDate: true, subject: true, sender: true, docType: true, link: true, driveLink: true, fileName: true } }),
       d.mcMail.findMany({ where: { OR: [{ contractNos: { has: line.contractNo } }, { mcNos: { hasSome: chain.mcs.map((m) => m.mcNo) } }, { prodOrders: { hasSome: chain.prodOrders.map((p) => p.prodOrder) } }, { offerNos: { hasSome: chain.offers.map((o) => o.offerNo) } }] } }),
     ]);
     return {
-      "factory-item-thread": docs.map((x) => ({ stage: x.stage, no: x.no })),
+      "factory-item-thread": [...docs.map((x) => ({ stage: x.stage, no: x.no, note: x.note ?? "" })), ...(sheet?.flags ?? []).map((f) => ({ stage: "Check", no: "", note: f }))],
       "factory-item-thread-mails": threadMails(docs, trail, mcMails, mailUrl),
       "factory-item-calls": callRows(chain.offers, chain.requests),
       "factory-item-mcs": mcDetail.map((m) => ({ mc: `${m.mcNo} / ${m.slno}`, qty: m.qty, stock: m.stock, offered: m.qtyOffered, inspected: m.qtyInspected, di: m.qtyDi, billed: m.qtyBilled })),
@@ -555,7 +569,7 @@ export const FACTORY_B_TABLES = {
     t("delivery", "Delivery", { tones: { "In transit": "warning", "Not in the delivery sheet": "neutral" } }),
     t("toPlace", "To"),
   ], { key: "date", dir: "desc" }, 10),
-  "factory-item-thread": def("factory-item-thread", "item", "Documents", [t("stage", "Stage"), t("no", "Document no.")], null, 50),
+  "factory-item-thread": def("factory-item-thread", "item", "Documents", [t("stage", "Stage", { tones: { Check: "warning" } }), t("no", "Document no."), t("note", "Where it stands")], null, 50),
   "factory-item-thread-mails": def("factory-item-thread-mails", "item", "Mails on this item", [
     t("stage", "Stage"),
     t("doc", "Document no."),

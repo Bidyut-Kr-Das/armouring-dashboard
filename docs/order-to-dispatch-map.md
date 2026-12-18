@@ -3,6 +3,17 @@
 Every step below happens on mail. Each mail is tagged to the contract it belongs to, by the document no. it carries
 (lib/sales/thread.ts, flow_mail_trail, mc_mails, order_mails).
 
+**Three tracks run side by side, and stay so:** the ERP (documents and quantities), the mails (every conversation),
+and the manual follow-up (calls, reminders, sheets like pre-planning). The app does not replace any of them; it tracks
+all three against each contract line.
+
+**Kharagpur and Dhulagori stay separate in the app** (each plant's pages as they are). Only the backend joins them:
+a contract's production orders are looked up in both plants' plans, because it is one company.
+
+**Spine of the ERP track:** the "SC / MC / IC REPORT" sheet (lib/sales/sc-mc-ic.ts): contract line (Contract + Item Code)
+-> MC (Contract + Item Code + same party) -> two branches: production orders on the MC, and inspection offers (MC + Item Code)
+-> inspection entry -> DI -> invoice (sale bill sheet) -> delivery (delivery sheet, freight auction).
+
 **Standing rule for every mail the app sends or replies:** reply in the client's own thread and keep every address that
 was in To / CC. Never drop one. Only exception: a competitor's address that was copied by mistake.
 
