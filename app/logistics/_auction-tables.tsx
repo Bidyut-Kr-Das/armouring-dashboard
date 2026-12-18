@@ -159,7 +159,7 @@ function StartForm({ chosen, company, onDone }: { chosen: number[]; company: str
     >
       <fieldset>
         <legend className="mb-1 text-label font-semibold text-ink">Loads ({loads.length})</legend>
-        {company && <p className="mb-1 text-xs text-ink-2">Only {company}'s loads, as chosen above the table.</p>}
+        {company && <p className="mb-1 text-xs text-ink-2">Only the loads of {company}, as chosen above the table.</p>}
         {data.loads.some((l) => !company || l.company === company) ? (
           <div className="edge max-h-60 overflow-y-auto rounded-lg px-3 py-1">
             {data.loads.filter((l) => !company || l.company === company).map((l) => (
