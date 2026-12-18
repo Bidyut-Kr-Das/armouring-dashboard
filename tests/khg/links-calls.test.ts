@@ -18,7 +18,7 @@ const DUE = [
 const OLD = ["14-Dec-2026 11:20", "t-1", "Alpha Cranes", "EOT cranes", "98300 11111", "Not reachable", "", "", "Avirup (a@laserpowerinfra.com)", "Yes"];
 
 function fake(init: Record<string, string[][]>, failOn?: (sheet: string, tab: string) => boolean) {
-  const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ "CAPGOODS/App – Change Log": [LOG_HEAD], "CALLLIST/Calls Due": DUE, "CALLLIST/Call Log": [CALL_HEAD, OLD], ...init }));
+  const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ "CAPGOODS/Dashboard – Change Log": [LOG_HEAD], "CALLLIST/Calls Due": DUE, "CALLLIST/Call Log": [CALL_HEAD, OLD], ...init }));
   const io: SheetIO = withAppend({
     read: async (sheet, tab) => JSON.parse(JSON.stringify(data[`${sheet}/${tab}`] ?? [])),
     write: async (sheet, tab, row, cells) => {
@@ -57,7 +57,7 @@ describe("Vendor call list – Save result (L9)", () => {
     expect(log(f)[1]).toEqual(OLD);
     expect(f.data["CALLLIST/Calls Due"]).toEqual(DUE);
     // every cell is in the change log with the user and the action id
-    expect(f.data["CAPGOODS/App – Change Log"].slice(1).every((l) => l[1] === "CALLLIST › Call Log" && l[3].includes(`[by ${USER}; action a1]`))).toBe(true);
+    expect(f.data["CAPGOODS/Dashboard – Change Log"].slice(1).every((l) => l[1] === "CALLLIST › Call Log" && l[3].includes(`[by ${USER}; action a1]`))).toBe(true);
   });
 
   it("is one append to CALLLIST 'Call Log' and no other op", () => {
@@ -151,7 +151,7 @@ describe("Vendor call list – Save result (L9)", () => {
   });
 
   it("all or none: when the change log cannot be written the Call Log row is taken back", async () => {
-    const f = fake({}, (_s, tab) => tab === "App – Change Log");
+    const f = fake({}, (_s, tab) => tab === "Dashboard – Change Log");
     expect(await press(f, save(), "a1")).toMatchObject({ ok: false, reason: "failed" });
     expect(log(f).slice(0, 2)).toEqual([CALL_HEAD, OLD]);
     expect((log(f)[2] ?? []).every((c) => c === "")).toBe(true);

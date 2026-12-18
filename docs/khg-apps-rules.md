@@ -48,12 +48,12 @@ each app. These rules are binding on the code (server side, not only the UI).
 
 ## 3. Sheets
 
-- Allow-list (the API refuses any other id or tab): CAPGOODS 1P3jGiGkRa4I_MLQy1l4OEd8cq5tOSa3tdZywUzscdD0,
-  CALLLIST 174Ba3ki1kPju6G8zBIA8-RZ122hPlJAaRmjjsZFPN2I, MASTER 1Z4slaGeYNXHO0glHS5lZZvkIzJuZLKemWgB5myIfvPo,
-  CCVBLDG 1fH7tO6RNUlNsraVkMd5z3sPUEh-LzeY8e6n9QQYLDN8, EXTRUDER 1RJXMlI7NsO7Out5jFXDyEMMPJdDrGHeXm0ETG6DIkPI,
-  LANDFILL 1U_iSHSeLGB8F7cBdZ1k80p_9jenkPCBv91ea55My64o, WALL 1NgEAbIgtXvXDNQ4e_A6eegPMLV5Ryb3gT8ZscOz8FoQ,
-  CAGES 1gdGL6EyRxwMEH_vsffEFro1eByzE4yZP82EWYyXzI34, LINTUCIV 1TWv282SHUIrbRtLKLhG3CMEzEt14qGH4bKHFCWTU2lI,
-  LINTUBOQ 1chnAnSd2vqUUJlolHmkQkEu3INlDRmTPrXd6pNu1T2Q. Tabs: only those the apps use (docs/khg-sheet-map.md).
+- Allow-list (the API refuses any other id or tab): CAPGOODS 1LWcP7_0QCSUl6i8ufg_iBpVX_yiNU7BBi9D0jWKYQ2Q,
+  CALLLIST 1-4_9qiWp5YVPXW5NUWJ3vpCeIt4SXU6G8fwrAGnhzPI, MASTER 14Z7OlHB8lFNSLZ7G2kxRwZWnU4UVGUuzPI5Jq7aNQNc,
+  CCVBLDG 1Sceal6xrvf5iAxWeMABHtQE-148lOqaXclgKABVIYnQ, EXTRUDER 1e6Ujd9VEtYZe2bL2g5vk6uVlg3N98HppHhPc9_7fBE0,
+  LANDFILL 1yH8hWjz0Ivtwo5aZDVc19tX5PWJOQvIhJQAjHAI76bk, WALL 144DJTyNPOiCu9c0owxf8amMTQAgtkSdFybHtj_ByMec,
+  CAGES 1jYCjXSt4IK0Fl7y_MZLNZVOTp1kvZFQx18VZNzizRHo, LINTUCIV 1KZPmSOR2HDpsBgg5g2ZKyTEQSJABdnWnjxpzj0v8eKg,
+  LINTUBOQ 1PgpgUk_c5VWr6d7yWUXXXQXqkssJAhz54mVAJAliDuo. Tabs: only those the apps use (docs/khg-sheet-map.md).
 - Column headers come from docs/khg-sheet-map.md, never guessed column letters. Tab names keep the en dash
   ("App – …").
 - No new sheets or trackers are made. Change log for CAPGOODS: 'App – Change Log'; other sheets use their own
@@ -200,3 +200,21 @@ tile of each RFQ / legend colour. Every value must equal the source; mismatches 
   Purchase Execution Tracking – Power BI Data, tab "ONE PAGER - Party", read only) is marked "Existing vendor" with the
   ERP party and code. Matching ignores case, punctuation, "M/s", "Pvt", "Ltd", "Limited", "India"; a partial match needs
   at least two words and 8 letters. That tab is a Power BI snapshot (9-Dec-26) of project purchase parties only.
+
+## The website works on copies (MD, 18-Dec-26)
+
+- "What the Claude app does is copied into the website; what we do on the website must not show on the Claude side."
+- lib/khg/live.ts KHG_SHEETS now holds COPIES of the 10 Cable mfg unit new sheets (made 18-Dec-26, owned by
+  deepak@, shared only with puja.agarwal@ for n8n and the website's service account; protections removed in the copies
+  only). The Claude-side chat apps, the Claude purchase manager runs and every n8n workflow keep the ORIGINALS.
+- n8n "KHG dashboard copies – one-way refresh" (ZgoufvtbDSEqIGaL) copies every tab of each changed original into its
+  copy at :00/:15/:30/:45 (formulas and dates kept, new tabs added). It never writes an original. Tabs named
+  "Dashboard – …" exist only in the copies and are never touched by it.
+- Every website write-set goes to its copy as before, and is also kept in CAPGOODS copy 'Dashboard – Journal'; the
+  website's change log is 'Dashboard – Change Log'. GET /api/jobs/khg-replay (Vercel Cron at :05/:20/:35/:50) applies
+  the journal again after each refresh (lib/khg/replay.ts), so website changes stay on the website. Between a refresh
+  and its replay (up to 5 minutes) a website change can briefly show as before.
+- The website sends nothing: its Yes / Send / Use presses are recorded in the copies only (MD 18-Dec-26 "record only").
+- Original -> copy IDs: CAPGOODS 1P3jGiGk… -> 1LWcP7_0…, CALLLIST 174Ba3ki… -> 1-4_9qiW…, MASTER 1Z4slaGe… -> 14Z7OlHB…,
+  CCVBLDG 1fH7tO6R… -> 1Sceal6x…, EXTRUDER 1RJXMlI7… -> 1e6Ujd9V…, LANDFILL 1U_iSHSe… -> 1yH8hWjz…, WALL 1NgEAbIg… ->
+  144DJTyN…, CAGES 1gdGL6Ey… -> 1jYCjXSt…, LINTUCIV 1TWv282S… -> 1KZPmSOR…, LINTUBOQ 1chnAnSd… -> 1PgpgUk_….

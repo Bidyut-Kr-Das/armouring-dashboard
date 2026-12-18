@@ -90,7 +90,8 @@ export function vendorDecision(o: { company: string; search: string; decision: D
 export { RESULT_RUN, nrKey };
 
 /** A sheet cell holds at most 50,000 characters. */
-const CELL = 45_000;
+// 30,000: the write-set also goes into the journal (one cell, at most 49,000 characters with the JSON around it).
+const CELL = 30_000;
 
 /**
  * A prompt run on the website: its answer as a new 'App – Manager Runs' row (for the manager to merge into the vendor

@@ -26,7 +26,7 @@ Agreed at the kick-off review on 16-Nov-2026 (MD, Akshat, Devesh):
 - **Bottlenecks in order**: laying → armouring → inner/outer sheathing → HT testing (a lab at Kharagpur to be finalised).
 - Capacity assessment first, then decide phase by phase what goes into A, B and C.
 
-**Master tracker:** [Kharagpur Expansion – Capacity Enhancement Tracker](https://docs.google.com/spreadsheets/d/1Z4slaGeYNXHO0glHS5lZZvkIzJuZLKemWgB5myIfvPo)
+**Master tracker:** [Kharagpur Expansion – Capacity Enhancement Tracker](https://docs.google.com/spreadsheets/d/14Z7OlHB8lFNSLZ7G2kxRwZWnU4UVGUuzPI5Jq7aNQNc)
 **Kick-off transcript:** project file `knowledge/meetings/2026-11-16 Kharagpur Expansion Kick-off Review – Transcript.md`
 
 ### Review structure (decided 10-Dec-2026)
@@ -64,7 +64,7 @@ Five meeting series, each fixing its next date at the end of the meeting, all af
 - **Next:** Crane follow-up meeting **Wed 16-Dec-2026, 12:00**.
 
 ### 3.3 CCV line extruder assembly
-- **Tracker:** [CCV Line Extruder Assembly Tracker](https://docs.google.com/spreadsheets/d/1RJXMlI7NsO7Out5jFXDyEMMPJdDrGHeXm0ETG6DIkPI) · **App:** [Extruder assembly tracker](https://claude.ai/artifact/HZwiZ46t1jvV5Ais9351MF)
+- **Tracker:** [CCV Line Extruder Assembly Tracker](https://docs.google.com/spreadsheets/d/1e6Ujd9VEtYZe2bL2g5vk6uVlg3N98HppHhPc9_7fBE0) · **App:** [Extruder assembly tracker](https://claude.ai/artifact/HZwiZ46t1jvV5Ais9351MF)
 - Idle extruder to be assembled from stock: screw barrels (supplier Coatwell, ordered ~1.5 years ago), gearboxes and frames.
 - **Decided:** screw barrel assembly at Polypark under Sumit; gearboxes + frames move to Polypark. Current phase items: I01 screw barrel, I02 gearbox, I03 base frame.
 - **Open:** extruder sizes (80/150/80 vs other) — confirm from order copy + PI (Nikhilesh, due 14-Dec); gearbox modifications; heater type; service engineers list.
@@ -78,13 +78,13 @@ Five meeting series, each fixing its next date at the end of the meeting, all af
 
 ### 3.5 Land filling, barricading of filled area, boundary wall
 - **App:** [Land filling and barricading](https://claude.ai/artifact/JhhuH9TbJotZYxfRhZxjnV)
-- **Trackers:** [Land Filling and Landscaping Tracker](https://docs.google.com/spreadsheets/d/1U_iSHSeLGB8F7cBdZ1k80p_9jenkPCBv91ea55My64o) (LF01–LF21) · [Boundary Wall Assessment (Sun City side)](https://docs.google.com/spreadsheets/d/1NgEAbIgtXvXDNQ4e_A6eegPMLV5Ryb3gT8ZscOz8FoQ)
+- **Trackers:** [Land Filling and Landscaping Tracker](https://docs.google.com/spreadsheets/d/1yH8hWjz0Ivtwo5aZDVc19tX5PWJOQvIhJQAjHAI76bk) (LF01–LF21) · [Boundary Wall Assessment (Sun City side)](https://docs.google.com/spreadsheets/d/144DJTyNPOiCu9c0owxf8amMTQAgtkSdFybHtj_ByMec)
 - **Boundary wall:** Bose precast 8 ft × 557 ft, Rs 8.96 L + GST; Mallick brick Rs 30.29 L. Precast RFQ mailed 13-Dec to 14 vendors, due **23-Dec**.
 - **Barricading quotes:** Arya Rs 1,300/post (344 posts), Bose Rs 1,658.78/post.
 - **Open:** Bose wall approval; LF11 drawing not approved; land filling dates passed; ready precast drain vendors (LF20).
 
 ### 3.6 Drum storage cages A, B, C, M (separate subject)
-- **Tracker:** [Drum Storage Cage Tracker](https://docs.google.com/spreadsheets/d/1gdGL6EyRxwMEH_vsffEFro1eByzE4yZP82EWYyXzI34) · **App:** [Drum storage cages](https://claude.ai/artifact/KugnB8Dg6WozMzCJSVE82k)
+- **Tracker:** [Drum Storage Cage Tracker](https://docs.google.com/spreadsheets/d/1jYCjXSt4IK0Fl7y_MZLNZVOTp1kvZFQx18VZNzizRHo) · **App:** [Drum storage cages](https://claude.ai/artifact/KugnB8Dg6WozMzCJSVE82k)
 - **Status:** A done (01-Dec), M done (~10-Dec), C handover 14-Dec, B fabrication in progress (handover 15–18 Dec).
 - **Open:** damaged cages — cage holder responsible for repairs, show cause to whoever caused it.
 - **Next:** Review **Tue 15-Dec-2026, 3 PM**.

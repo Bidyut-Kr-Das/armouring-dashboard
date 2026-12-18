@@ -8,7 +8,7 @@ import { runWriteSet, STALE, type SheetIO, type WriteOp } from "../../lib/khg/wr
 
 const LOG_HEAD = ["Date & time", "Tab", "Key", "What changed", "Old", "New"];
 function fake(init: Record<string, string[][]>, failOn?: (sheet: string, tab: string, n: number) => boolean) {
-  const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ "CAPGOODS/App – Change Log": [LOG_HEAD], ...init }));
+  const data: Record<string, string[][]> = JSON.parse(JSON.stringify({ "CAPGOODS/Dashboard – Change Log": [LOG_HEAD], ...init }));
   let n = 0;
   const io: SheetIO = withAppend({
     read: async (sheet, tab) => JSON.parse(JSON.stringify(data[`${sheet}/${tab}`] ?? [])),
@@ -56,7 +56,7 @@ describe("vendor sheet – Save to sheet", () => {
     expect(r.slice(0, 12)).toEqual([T1, "EOT Cranes (CCV building)", "Acme Cranes", "Offer received", "1250000", "", "asked span", "15-Dec-2026", "Purchase app", "12-Dec-2026 10:30", "8 weeks", "30% advance"]);
     expect(r[13]).toBe("Ravi – 98300 00000"); // not a cell of the form: untouched
     expect(data["CAPGOODS/App – RFQ Vendors"]).toHaveLength(2);
-    expect(data["CAPGOODS/App – Change Log"].some((l) => l[2] === T1 && l[3].startsWith(`Our status [by ${USER}`) && l[4] === "Query – our reply due" && l[5] === "Offer received")).toBe(true);
+    expect(data["CAPGOODS/Dashboard – Change Log"].some((l) => l[2] === T1 && l[3].startsWith(`Our status [by ${USER}`) && l[4] === "Query – our reply due" && l[5] === "Offer received")).toBe(true);
   });
   it("adds the row only when the thread id is absent – and never twice", async () => {
     const { io, data } = fake({ "CAPGOODS/App – RFQ Vendors": VROWS });

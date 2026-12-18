@@ -5,7 +5,7 @@ import { records, tabOf, type LiveRead } from "../live";
 import { liveTabs } from "../live-read";
 
 export const CAGE_TAB = "Cage Work";
-export const SHEET_URL = "https://docs.google.com/spreadsheets/d/1gdGL6EyRxwMEH_vsffEFro1eByzE4yZP82EWYyXzI34/edit";
+export const SHEET_URL = "https://docs.google.com/spreadsheets/d/1jYCjXSt4IK0Fl7y_MZLNZVOTp1kvZFQx18VZNzizRHo/edit";
 
 /** Typed into the source app (not in the sheet): tile colour, handover date and note of each cage. Goes stale. */
 export type Cage = { id: string; c: string; ho: string; note: string };

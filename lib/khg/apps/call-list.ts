@@ -5,7 +5,7 @@
 import { isIndiamartVirtual } from "../parse.ts";
 
 /** The sheet "Purchase – Vendor Call List" and the tabs the app reads. */
-export const CALLLIST_URL = "https://docs.google.com/spreadsheets/d/174Ba3ki1kPju6G8zBIA8-RZ122hPlJAaRmjjsZFPN2I/edit";
+export const CALLLIST_URL = "https://docs.google.com/spreadsheets/d/1-4_9qiWp5YVPXW5NUWJ3vpCeIt4SXU6G8fwrAGnhzPI/edit";
 export const CALLLIST_TABS = ["Calls Due", "Call Log", "How to use", "Not Responding", "To Verify"] as const;
 
 /** The disabled writes of this pass (docs/khg-apps-rules.md: Task 1 is read only). */
