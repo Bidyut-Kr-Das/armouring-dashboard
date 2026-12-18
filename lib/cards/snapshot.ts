@@ -57,32 +57,3 @@ export const SFG_PICK_DAYS = 2;
 export async function snapshotAt(db: Db, at: Date) {
   return db.sourceSnapshot.findFirst({ where: { takenAt: { lte: at } }, orderBy: { takenAt: "desc" } });
 }
-
-/**
- * Orders of approved lots that a chosen (older) SFG pull does not hold, taken from the next pull that does: their lines,
- * SFG order row, BOM and drum (MD 18-Dec-26: P126Y HT orders came in only after the CR-B-04 HOD fix, so a card on
- * 17-Dec 16:42 data had none of them). Returns the tables with them added and, per pull used, the orders filled.
- */
-export function fillMissing(base: Tables, need: string[], later: { sfgPulledAt: string | null; tables: Tables }[]) {
-  const have = new Set(base.lines.map((l) => l.prodOrder));
-  let todo = need.filter((o) => !have.has(o));
-  const out: Tables = { ...base, lines: [...base.lines], sfgOrders: [...base.sfgOrders], bom: [...base.bom], drums: [...base.drums] };
-  const filled: { pulledAt: string; orders: string[] }[] = [];
-  for (const snap of later) {
-    if (!todo.length) break;
-    const t = snap.tables;
-    const got = todo.filter((o) => t.lines.some((l) => l.prodOrder === o));
-    if (!got.length) continue;
-    const g = new Set(got);
-    const lines = t.lines.filter((l) => g.has(l.prodOrder));
-    out.lines.push(...lines);
-    out.sfgOrders.push(...t.sfgOrders.filter((o) => g.has(o.prodOrder) && !out.sfgOrders.some((x) => x.prodOrder === o.prodOrder)));
-    const boms = new Set(lines.flatMap((l) => (l.sfgBom ? [l.sfgBom] : [])));
-    const known = new Set(out.bom.map((b) => b.sfgBom));
-    out.bom.push(...t.bom.filter((b) => boms.has(b.sfgBom) && !known.has(b.sfgBom)));
-    out.drums.push(...t.drums.filter((d) => g.has(d.prodOrder) && !out.drums.some((x) => x.prodOrder === d.prodOrder)));
-    filled.push({ pulledAt: snap.sfgPulledAt ?? "", orders: got });
-    todo = todo.filter((o) => !g.has(o));
-  }
-  return { tables: out, filled };
-}
