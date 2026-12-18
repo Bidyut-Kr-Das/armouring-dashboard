@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { InnerTabs } from "@/components/flow/page";
 import { ServerTable } from "@/components/table/server-table";
 import { NotConnected } from "@/components/ui/not-connected";
 import { Panel } from "@/components/ui/panel";
@@ -27,7 +28,7 @@ const STEPS: { title: string; subtitle: string; table: TableName; scopeKey?: str
  * shortcut: the in-app assistant ("Ask") does not answer about Distribution Projects – its questions and tools are the plant's (lib/assistant); add them once the data is live and the tally is confirmed.
  * shortcut: the steps are filtered by the project's name, so two projects with one name would show together; give the tables a project scope if that happens.
  */
-export default async function DistProjectPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function DistProjectPage({ params, searchParams }: PageProps<"/dist/project/[id]">) {
   await connection();
   const raw = (await params).id;
   let id = raw;
@@ -38,6 +39,11 @@ export default async function DistProjectPage({ params }: { params: Promise<{ id
   const project = await db.distProject.findUnique({ where: { id }, select: { id: true, name: true, state: true, client: true } }).catch(() => null);
   if (!project) notFound();
   const fresh = await distFresh(["dist_project", "dist_bill"]);
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "loa", label: "1. Order won (LOA)" }, ...STEPS.map((s) => ({ id: s.table, label: s.title }))];
+  const sp = await searchParams;
+  const tab = tabs.find((t) => t.id === sp.tab)?.id ?? "loa";
+  const step = STEPS.find((s) => s.table === tab);
   return (
     <DistFrame
       title={project.name}
@@ -45,14 +51,16 @@ export default async function DistProjectPage({ params }: { params: Promise<{ id
       updated={fresh.updated}
       back={{ href: "/dist", label: "Distribution projects" }}
     >
-      <Panel id="loa" title="1. Order won (LOA)" subtitle="LOA value, billed so far, balance to bill, outstanding and retention">
-        <ServerTable name="dist-projects" machineCode="DIST" plant="kgp" initialFilters={{ id: [project.id] }} />
-      </Panel>
-      {STEPS.map((s) => (
-        <Panel key={s.table} id={s.table} title={s.title} subtitle={s.subtitle}>
-          <ServerTable name={s.table} machineCode="DIST" plant="kgp" scopeKey={s.scopeKey} initialFilters={{ project: [project.name] }} />
+      <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}`} />
+      {step ? (
+        <Panel key={step.table} id={step.table} title={step.title} subtitle={step.subtitle}>
+          <ServerTable name={step.table} machineCode="DIST" plant="kgp" scopeKey={step.scopeKey} initialFilters={{ project: [project.name] }} />
         </Panel>
-      ))}
+      ) : (
+        <Panel id="loa" title="1. Order won (LOA)" subtitle="LOA value, billed so far, balance to bill, outstanding and retention">
+          <ServerTable name="dist-projects" machineCode="DIST" plant="kgp" initialFilters={{ id: [project.id] }} />
+        </Panel>
+      )}
       <NotConnected message="Not connected: production orders, dispatch and cost centres of this project">
         The link from an EPC project to the cable / conductor production orders made for it, their dispatch, and its cost centres (purchase, logistics, raw material, consumables) needs a key that joins the two – the
         project&apos;s code on the production order or the cost centre. The extract does not carry one yet, so nothing is shown here and nothing is guessed.

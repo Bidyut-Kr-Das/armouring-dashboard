@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { InnerTabs } from "@/components/flow/page";
 import { ServerTable } from "@/components/table/server-table";
 import { Badge, Panel, Stat } from "@/components/ui/panel";
 import { can, rolesWith } from "@/lib/access/roles";
@@ -23,7 +24,7 @@ const SOURCES = ["dist_project", "dist_bill"];
  * unowned bills to an owner here, or one bill at a time on the bill's page.
  * shortcut: the stage strip and the table's stage filter stand in for a drag-and-drop Kanban; build that if the MD wants cards.
  */
-export default async function DistFollowupPage() {
+export default async function DistFollowupPage({ searchParams }: PageProps<"/dist/followup">) {
   await connection();
   const user = await requireDistUser("/dist/followup");
   const page = distPage("followup")!;
@@ -46,6 +47,10 @@ export default async function DistFollowupPage() {
   ]);
   const on = reminderOn(setting?.value);
   const mails = reminders(due, today);
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [...(can(user, "edit.distFollowup") ? [{ id: "mine", label: "Your bills" }] : []), { id: "bills", label: "Open bills" }, { id: "reminder", label: "Daily reminder" }];
+  const sp = await searchParams;
+  const tab = tabs.find((t) => t.id === sp.tab)?.id ?? tabs[0].id;
   return (
     <DistFrame
       title={page.label}
@@ -63,15 +68,18 @@ export default async function DistFollowupPage() {
           return <Stat key={s} label={s} value={int(c?.bills ?? 0)} note={c ? money(c.os) : undefined} tone={s === STAGES[0] && c ? "critical" : undefined} />;
         })}
       </div>
-      {can(user, "edit.distFollowup") && (
+      <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}`} />
+      {tab === "mine" && (
         <Panel id="mine" title="Your bills" subtitle="Open bills you are the follow-up owner of">
           <ServerTable name="dist-bills" machineCode="DIST" plant="kgp" scopeKey={user.id} />
         </Panel>
       )}
-      <Panel id="bills" title="Open bills" subtitle="Every bill with a balance, oldest first. Open a bill to log a contact and move its stage">
-        <ServerTable name="dist-bills" machineCode="DIST" plant="kgp" />
-      </Panel>
-      {assign && (
+      {tab === "bills" && (
+        <Panel id="bills" title="Open bills" subtitle="Every bill with a balance, oldest first. Open a bill to log a contact and move its stage">
+          <ServerTable name="dist-bills" machineCode="DIST" plant="kgp" />
+        </Panel>
+      )}
+      {tab === "bills" && assign && (
         <Panel id="assign" title="Assign owners" subtitle="Gives every open bill of the project that has no owner to one owner. Owners are users with the Projects role (Admin → Users). One bill at a time: on the bill's page">
           {unowned.length ? (
             <AssignProject projects={unowned.map((p) => ({ id: p.id, label: p.name }))} owners={owners.map((o) => ({ id: o.id, label: o.name ?? o.email }))} />
@@ -80,25 +88,27 @@ export default async function DistFollowupPage() {
           )}
         </Panel>
       )}
-      {assign && (
+      {tab === "bills" && assign && (
         <Panel id="hod" title="Project HOD" subtitle="The HOD of a project may follow up all its bills and gets its flags. HODs are users with the Projects role (Admin → Users). Every change is logged">
           <HodEntry projects={projects.map((x) => ({ id: x.id, label: x.name, hodUserId: x.hodUserId }))} owners={owners.map((o) => ({ id: o.id, label: o.name ?? o.email }))} />
         </Panel>
       )}
-      <Panel
-        id="reminder"
-        title="Daily reminder"
-        subtitle="Each morning an owner gets one mail listing his bills due today: next date today or past, or follow-up not started. It goes only while switched on here, through the scheduled job, and every mail is logged. WhatsApp reminders and escalation are to confirm."
-        aside={<Badge tone={on ? "good" : "neutral"}>{on ? "Switched on" : "Switched off"}</Badge>}
-      >
-        <p className="mb-3 text-label text-ink-2">
-          Due today: {int(due.length)} {due.length === 1 ? "bill" : "bills"} with {int(mails.length)} {mails.length === 1 ? "owner" : "owners"}. Bills without an owner get no reminder.
-        </p>
-        {can(user, "edit.settings") && <ReminderSwitch on={on} />}
-        <div className="mt-4">
-          <ServerTable name="dist-changes" machineCode="DIST" plant="kgp" scopeKey="reminder,setting" />
-        </div>
-      </Panel>
+      {tab === "reminder" && (
+        <Panel
+          id="reminder"
+          title="Daily reminder"
+          subtitle="Each morning an owner gets one mail listing his bills due today: next date today or past, or follow-up not started. It goes only while switched on here, through the scheduled job, and every mail is logged. WhatsApp reminders and escalation are to confirm."
+          aside={<Badge tone={on ? "good" : "neutral"}>{on ? "Switched on" : "Switched off"}</Badge>}
+        >
+          <p className="mb-3 text-label text-ink-2">
+            Due today: {int(due.length)} {due.length === 1 ? "bill" : "bills"} with {int(mails.length)} {mails.length === 1 ? "owner" : "owners"}. Bills without an owner get no reminder.
+          </p>
+          {can(user, "edit.settings") && <ReminderSwitch on={on} />}
+          <div className="mt-4">
+            <ServerTable name="dist-changes" machineCode="DIST" plant="kgp" scopeKey="reminder,setting" />
+          </div>
+        </Panel>
+      )}
       <Gaps items={["Kanban cards by stage: the stage strip above and the table's Follow-up stage filter stand in for them."]} />
     </DistFrame>
   );

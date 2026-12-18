@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import Link from "next/link";
-import { FlowPage } from "@/components/flow/page";
+import { FlowPage, InnerTabs } from "@/components/flow/page";
 import { ServerTable, tableProps } from "@/components/table/server-table";
 import { buttonClass } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select } from "@/components/ui/field";
@@ -30,7 +30,7 @@ const dmy = (d: string) => d.split("-").reverse().join("-");
 const pctOf = (f: number) => Math.round(f * 10000) / 100;
 const row = "flex flex-wrap items-end gap-3";
 
-export default async function PriceMovePage({ searchParams }: { searchParams: Promise<{ id?: string; error?: string; ok?: string }> }) {
+export default async function PriceMovePage({ searchParams }: { searchParams: Promise<{ id?: string; error?: string; ok?: string; tab?: string }> }) {
   await connection();
   const sp = await searchParams;
   const user = await requireFlowUser(PATH);
@@ -41,6 +41,9 @@ export default async function PriceMovePage({ searchParams }: { searchParams: Pr
   const enquiry = admin ? await readEnquirySettings(db) : null;
   const picked = quotes.find((q) => String(q.id) === sp.id);
   const table = await tableProps({ name: "tq-price-move", machineCode: "FLOW", plant: "kgp" });
+  // One table per tab: stacked tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "quotes", label: "Quotations" }, ...(picked ? [{ id: "mix", label: `Quotation ${picked.id}: RM mix` }, { id: "events", label: `Quotation ${picked.id}: triggers` }] : [])];
+  const tab = tabs.find((t) => t.id === sp.tab)?.id ?? (picked ? "mix" : "quotes");
 
   return (
     <FlowFrame>
@@ -121,18 +124,23 @@ export default async function PriceMovePage({ searchParams }: { searchParams: Pr
           </Panel>
         )}
 
-        {picked && <Query q={picked} al={al} today={today} rules={rules} />}
+        {tabs.length > 1 && <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?${picked ? `id=${picked.id}&` : ""}tab=${t.id}`} />}
+        {picked && tab !== "quotes" && <Query q={picked} al={al} today={today} rules={rules} table={tab} />}
 
-        <QuotesTable props={table} />
+        {tab === "quotes" && (
+          <>
+            <QuotesTable props={table} />
 
-        <AddForm today={today} />
+            <AddForm today={today} />
+          </>
+        )}
       </FlowPage>
     </FlowFrame>
   );
 }
 
 /** The on-demand query (section 7). laser page.tsx:127-157; the key-value list is record fields, the mix and the log the shared table. */
-async function Query({ q, al, today, rules }: { q: Quote; al: number | null; today: string; rules: Rules }) {
+async function Query({ q, al, today, rules, table }: { q: Quote; al: number | null; today: string; rules: Rules; table: string }) {
   const c = calculation(q, al, rules.lifeMonths), d = al == null ? null : decide(q, al, today, rules);
   const mm = mixMove(await itemMix(db, q.erp_code, q.bom_id, q.quote_date, today));
   const fields: [string, string][] = [
@@ -160,8 +168,7 @@ async function Query({ q, al, today, rules }: { q: Quote; al: number | null; tod
           RM mix since {dmy(q.quote_date)}: <b>{mm == null ? "no rates" : pctText(mm)}</b>. Shown only: the trigger runs on aluminium. Rates from the costing&apos;s rate tab (synced copy); a line with no rate is
           left out of the total.
         </p>
-        <ServerTable name="tq-price-move-mix" machineCode="FLOW" plant="kgp" scopeKey={String(q.id)} />
-        <ServerTable name="tq-price-move-events" machineCode="FLOW" plant="kgp" scopeKey={String(q.id)} />
+        {table === "mix" ? <ServerTable name="tq-price-move-mix" machineCode="FLOW" plant="kgp" scopeKey={String(q.id)} /> : <ServerTable name="tq-price-move-events" machineCode="FLOW" plant="kgp" scopeKey={String(q.id)} />}
       </div>
     </Panel>
   );

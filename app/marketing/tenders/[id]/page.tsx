@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { FlowPage } from "@/components/flow/page";
+import { FlowPage, InnerTabs } from "@/components/flow/page";
 import { buttonClass } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { Badge, Panel } from "@/components/ui/panel";
@@ -12,6 +12,7 @@ import { readRow, ready } from "@/lib/marketing/read";
 import { REGISTERS, type Values } from "@/lib/marketing/registers";
 import { daysLeft, dueBand, istToday } from "@/lib/marketing/rules";
 import { DECISION_STAGES, gmailLink, PRE_BID_STAGES, TRANSITIONS, type Stage } from "@/lib/marketing/stages";
+import { TABLES, type TableName } from "@/lib/tables/defs";
 import { NotConnected } from "@/components/ui/not-connected";
 import { ENQUIRY_STAGES, readRules } from "@/lib/marketing/write";
 import { prismaDb } from "@/lib/tender/sql";
@@ -75,8 +76,12 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
   // Phase 3 likewise (migration 20261214200000_marketing_bg_emd).
   const costing = await ready(d, "mkt_costing_check");
   const hasCosting = costing && (await d.query("SELECT 1 FROM mkt_costing_check WHERE tender_id = $1::bigint", [id])).rows.length > 0;
-  const back = <input type="hidden" name="back" value={path} />;
   const tid = <input type="hidden" name="id" value={id} />;
+  // One table per tab: stacked tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const names: TableName[] = [...(qr ? ["mkt-qr-lines", "mkt-qr-reports"] as const : []), "mkt-tender-certs", ...(costing ? ["mkt-costing"] as const : []), ...(qr ? ["mkt-viability"] as const : []), "mkt-tender-history"];
+  const tabs = [{ id: "overview", label: "Overview" }, ...names.map((n) => ({ id: n, label: TABLES[n].title }))];
+  const tab = tabs.find((x) => x.id === one(sp.tab))?.id ?? "overview";
+  const back = <input type="hidden" name="back" value={tab === "overview" ? path : `${path}?tab=${tab}`} />;
 
   return (
     <FlowFrame>
@@ -94,6 +99,9 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
           <Badge tone="neutral">Result: {show(t.result)}</Badge>
         </p>
 
+        <InnerTabs label="Tables" tabs={tabs} current={tab} href={(x) => `?tab=${x.id}`} />
+        {tab === "overview" && (
+          <>
         <Panel id="summary" title="Summary">
           <Facts rows={[...facts(["source", "company", "tender_type", "work_description", "product_group", "quantity", "unit", "country", "funding", "export_fit", "owner", "document_link", "last_submission_date", "opening_date", "tender_fee", "emd_amount", "estimated_cost", "currency", "bid_validity_days", "contract_period_days", "price_type", "costing_attached"])]} />
         </Panel>
@@ -130,38 +138,6 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
           </div>
         </Panel>
 
-        {/* QR & Fit (guide §10): the lines, the check (§5.2), the missing documents (§5.3) and the issued reports (R4). */}
-        {qr && (
-          <>
-            <MarketingTable panel={{ table: "mkt-qr-lines", edit: "qr-line", add: may ? { register: "qr-line", label: "Add QR line", preset: { tender_id: id, mandatory: "true" } } : undefined,
-              note: "Supply, order value, type test, turnover and net worth lines are checked against the ERP sale bills, the Type Test ledger and the Credentials Master. Other lines are set by hand." }} scopeKey={id}>
-              {may && (
-                <div className="mb-3 flex flex-wrap gap-3">
-                  <form action={runQrCheckAction}>{tid}{back}<button type="submit" className={buttonClass("primary")}>Run QR check</button></form>
-                  <form action={issueQrReportAction}>{tid}{back}<button type="submit" className={buttonClass()}>Issue QR report</button></form>
-                </div>
-              )}
-              {missing.length > 0 && (
-                <div className="mb-3 rounded-panel border border-line-2 bg-surface p-4">
-                  <p className="text-label font-semibold">Missing documents</p>
-                  <ul className="mt-1 list-disc pl-5 text-label text-ink-2">{missing.map((m) => <li key={m}>{m}</li>)}</ul>
-                </div>
-              )}
-            </MarketingTable>
-            <MarketingTable panel={{ table: "mkt-qr-reports", note: "Each report keeps the lines and the fit as they were when it was issued. Use the table's Excel export for a copy." }} scopeKey={id} />
-          </>
-        )}
-
-        <MarketingTable panel={{ table: "mkt-tender-certs", note: "Only a certificate verified with the customer, with verifier and date on record, can be added." }} scopeKey={id}>
-          {may && (
-            <form action={attachCertificateAction} className="mb-3 flex flex-wrap items-end gap-3">
-              {tid}{back}
-              <Field label="Certificate serial (Certificates page)"><Input name="serial" required inputMode="numeric" className="w-40" /></Field>
-              <button type="submit" className={buttonClass()}>Add to this bid</button>
-            </form>
-          )}
-        </MarketingTable>
-
         <Panel id="submission" title="Submission and result" subtitle="Once submitted, the figures of that day are frozen. A later change shows as the current status beside them.">
           <Facts rows={[...facts(["submitted_on", "emd_mode", "emd_ref"]), ["Submission mail", t.submission_mail_id ? gmailLink(String(t.submission_mail_id)) : null], ...facts(["result", "result_date", "our_price", "l1_price"]), ["Order received", t.order_received]]} />
           {snap && (
@@ -170,16 +146,6 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
             </p>
           )}
         </Panel>
-
-        {/* Costing checks (guide §3.9, §5.7). */}
-        {costing && (
-          <MarketingTable panel={{ table: "mkt-costing", edit: "costing", add: may && !hasCosting ? { register: "costing", label: "Add costing check", preset: { tender_id: id } } : undefined,
-            note: `Drum and inspection cost quoted against the standard: flagged when the difference is above ${rules.cost_variance_pct}% of the standard. The standards are typed here.` }} scopeKey={id}>
-            <div className="mb-3">
-              <NotConnected message="Blocked prices are not checked automatically.">The master sheet of the 4 prices that are not to be quoted has not been given, so a blocked price is ticked by hand on the costing check and nothing is stopped.</NotConnected>
-            </div>
-          </MarketingTable>
-        )}
 
         {/* Hand-over (guide §9): the enquiry made from this tender and the ERP contract it became, same tender ref. */}
         <Panel id="handover" title="Enquiry and contract" subtitle="A bid-approved tender becomes an enquiry with the same tender ref. The ERP sales contract no. is noted when the tender moves to Contract.">
@@ -198,15 +164,59 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
             )}
           </div>
         </Panel>
+          </>
+        )}
 
-        {qr && (
+        {/* QR & Fit (guide §10): the lines, the check (§5.2), the missing documents (§5.3) and the issued reports (R4). */}
+        {tab === "mkt-qr-lines" && (
+            <MarketingTable panel={{ table: "mkt-qr-lines", edit: "qr-line", add: may ? { register: "qr-line", label: "Add QR line", preset: { tender_id: id, mandatory: "true" } } : undefined,
+              note: "Supply, order value, type test, turnover and net worth lines are checked against the ERP sale bills, the Type Test ledger and the Credentials Master. Other lines are set by hand." }} scopeKey={id}>
+              {may && (
+                <div className="mb-3 flex flex-wrap gap-3">
+                  <form action={runQrCheckAction}>{tid}{back}<button type="submit" className={buttonClass("primary")}>Run QR check</button></form>
+                  <form action={issueQrReportAction}>{tid}{back}<button type="submit" className={buttonClass()}>Issue QR report</button></form>
+                </div>
+              )}
+              {missing.length > 0 && (
+                <div className="mb-3 rounded-panel border border-line-2 bg-surface p-4">
+                  <p className="text-label font-semibold">Missing documents</p>
+                  <ul className="mt-1 list-disc pl-5 text-label text-ink-2">{missing.map((m) => <li key={m}>{m}</li>)}</ul>
+                </div>
+              )}
+            </MarketingTable>
+        )}
+        {tab === "mkt-qr-reports" && <MarketingTable panel={{ table: "mkt-qr-reports", note: "Each report keeps the lines and the fit as they were when it was issued. Use the table's Excel export for a copy." }} scopeKey={id} />}
+
+        {tab === "mkt-tender-certs" && (
+        <MarketingTable panel={{ table: "mkt-tender-certs", note: "Only a certificate verified with the customer, with verifier and date on record, can be added." }} scopeKey={id}>
+          {may && (
+            <form action={attachCertificateAction} className="mb-3 flex flex-wrap items-end gap-3">
+              {tid}{back}
+              <Field label="Certificate serial (Certificates page)"><Input name="serial" required inputMode="numeric" className="w-40" /></Field>
+              <button type="submit" className={buttonClass()}>Add to this bid</button>
+            </form>
+          )}
+        </MarketingTable>
+        )}
+
+        {/* Costing checks (guide §3.9, §5.7). */}
+        {tab === "mkt-costing" && (
+          <MarketingTable panel={{ table: "mkt-costing", edit: "costing", add: may && !hasCosting ? { register: "costing", label: "Add costing check", preset: { tender_id: id } } : undefined,
+            note: `Drum and inspection cost quoted against the standard: flagged when the difference is above ${rules.cost_variance_pct}% of the standard. The standards are typed here.` }} scopeKey={id}>
+            <div className="mb-3">
+              <NotConnected message="Blocked prices are not checked automatically.">The master sheet of the 4 prices that are not to be quoted has not been given, so a blocked price is ticked by hand on the costing check and nothing is stopped.</NotConnected>
+            </div>
+          </MarketingTable>
+        )}
+
+        {tab === "mkt-viability" && (
           <MarketingTable panel={{ table: "mkt-viability", edit: "viability", add: may ? { register: "viability", label: "Add viability review", preset: { tender_id: id, ...(t.price_type ? { price_type: String(t.price_type) } : {}) } } : undefined,
             note: "Post-participation assessment: viable or not viable, firm and variable price separately, with the reason." }} scopeKey={id}>
             {may && <p className="mb-3"><Link href={`/marketing/edit/trial/new?tender_id=${id}`} className="text-label font-medium text-accent-ink hover:underline">Log this tender in the QR trial</Link></p>}
           </MarketingTable>
         )}
 
-        <MarketingTable panel={{ table: "mkt-tender-history", links: ["mail"] }} scopeKey={id} />
+        {tab === "mkt-tender-history" && <MarketingTable panel={{ table: "mkt-tender-history", links: ["mail"] }} scopeKey={id} />}
       </FlowPage>
     </FlowFrame>
   );

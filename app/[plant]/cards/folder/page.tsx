@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { auth } from "@/auth";
 import { MainNav } from "@/components/dash/main-nav";
+import { InnerTabs } from "@/components/flow/page";
 import { PageHeader } from "@/components/ui/page-header";
 import { Panel } from "@/components/ui/panel";
 import { DownloadButton } from "@/components/ui/download";
@@ -115,10 +116,14 @@ export default async function ProductionCardsFolder({ params, searchParams }: { 
   const shown = PARTS.filter((p) => allowed.has(p.key)).flatMap((p) => (plant === "dhulagori" && p.key === "6" ? [{ ...p, name: "Part 6 – HT Insulation" }, { ...p, key: "6A", no: 61, name: "Part 6A – HT Taping" }] : [p]));
   const withdrawn = (i: (typeof issues)[number]) => i.checks?.withdrawn ?? null;
   const entry = (i: (typeof issues)[number]) => `KHG – ${cardTitle(i)} · ${ddMonYy(i.issueDate)} · Rev ${i.rev}`;
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "cards", label: "Cards" }, ...(editor ? [{ id: "access", label: "Who sees which parts" }, { id: "access-log", label: "Access changes" }] : [])];
+  const tab = tabs.find((t) => t.id === sp.tab)?.id ?? "cards";
 
   return shell(
     <>
-      {issue && data ? (
+      {tabs.length > 1 && <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?${q({ ...(typeof sp.issue === "string" ? { issue: sp.issue } : {}), tab: t.id })}`} />}
+      {tab === "cards" && (issue && data ? (
         <Panel
           id="issue"
           title={entry(issue)}
@@ -163,8 +168,8 @@ export default async function ProductionCardsFolder({ params, searchParams }: { 
         </Panel>
       ) : (
         <p className="text-md">No Production Card has been issued yet.</p>
-      )}
-      {issues.length > 0 && (
+      ))}
+      {tab === "cards" && issues.length > 0 && (
         <Panel id="versions" title="Version list" subtitle="Newest on top. Only the latest issue opens by default.">
           <ul className="space-y-1">
             {issues.map((i) => (
@@ -178,16 +183,16 @@ export default async function ProductionCardsFolder({ params, searchParams }: { 
           </ul>
         </Panel>
       )}
-      {editor && (
-        <>
+      {tab === "access" && (
           <Panel id="access" title="Who sees which parts" subtitle="Each person signs in with the email ID below and sees only these parts. A person not in the list sees nothing; the admin and directors see all.">
             <ServerTable name="card-access" machineCode="ALL" />
             <AccessForm parts={PARTS.map((p) => ({ key: p.key, name: p.no === 3 ? `Part 3 – ${forPlant(plant, p.name)}` : p.name }))} />
           </Panel>
+      )}
+      {tab === "access-log" && (
           <Panel id="access-log" title="Access changes" subtitle="Every change, with its date and who made it.">
             <ServerTable name="card-access-log" machineCode="ALL" />
           </Panel>
-        </>
       )}
     </>,
   );

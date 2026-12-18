@@ -95,7 +95,7 @@ export default async function FactoryHomePage({ params }: PageProps<"/[plant]/fa
             <Count n={mcN("Requested")} href={`/${plant}/factory/mc?status=Requested`} tone="critical">waiting for approval</Count>
             <Count n={mcN("Approved")} href={`/${plant}/factory/mc?status=Approved`}>approved, no MC yet</Count>
             <Count n={mcN("MC issued")} href={`/${plant}/factory/mc?status=${encodeURIComponent("MC issued")}`}>MC issued, no production order</Count>
-            <Count n={mc.noProdOrder.length} href={`/${plant}/factory/mc#no-prod-order`}>ERP MCs with no production order</Count>
+            <Count n={mc.noProdOrder.length} href={`/${plant}/factory/mc?tab=no-prod-order`}>ERP MCs with no production order</Count>
           </Counts>
         </Panel>
       )}
@@ -115,9 +115,9 @@ export default async function FactoryHomePage({ params }: PageProps<"/[plant]/fa
       {di && (
         <Panel id="di" title="Inspection to DI" subtitle="Inspected lots no DI was asked for, and DI requests waiting for finance or marketing approval.">
           <Counts>
-            <Count n={di.notRequested.length} href={`/${plant}/factory/di#not-requested`} tone="critical">inspected, DI not requested</Count>
+            <Count n={di.notRequested.length} href={`/${plant}/factory/di?tab=not-requested`} tone="critical">inspected, DI not requested</Count>
             <Count n={diWaiting.filter((r) => r.status === "Requested").length} href={`/${plant}/factory/di?status=Requested`}>waiting for both approvals</Count>
-            <Count n={diApproval1} href={`/${plant}/factory/di#requests`}>waiting for one approval</Count>
+            <Count n={diApproval1} href={`/${plant}/factory/di?tab=requests`}>waiting for one approval</Count>
           </Counts>
         </Panel>
       )}

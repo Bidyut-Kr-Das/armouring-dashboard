@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
+import { InnerTabs } from "@/components/flow/page";
 import { Panel, Stat } from "@/components/ui/panel";
 import { ServerTable } from "@/components/table/server-table";
 import { dbFor } from "@/lib/db";
@@ -18,6 +19,9 @@ export default async function McPage({ params, searchParams }: PageProps<"/[plan
   const { requests, noProdOrder, mailsRead, lastMailAt } = await loadMcGap(dbFor(plant));
   const open = requests.filter((r) => r.status !== "Production order raised");
   const initialFilters = typeof sp.status === "string" ? { status: [sp.status] } : undefined;
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "requests", label: "MC requests" }, { id: "no-prod-order", label: "ERP MCs with no production order" }];
+  const tab = sp.tab === "no-prod-order" ? "no-prod-order" : "requests";
   return (
     <FactoryShell plant={plant} page="/mc" title="MC to production order" updated={lastMailAt ? dateTime(lastMailAt) : "–"} subtitle={`MC requests read from the order mailbox (${int(mailsRead)} MC mails; the time above is the newest), followed through the ERP to the production order.`}>
       <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4">
@@ -26,12 +30,16 @@ export default async function McPage({ params, searchParams }: PageProps<"/[plan
         <Stat label="MC issued, no production order (mails)" value={int(open.filter((r) => r.status === "MC issued").length)} tone={open.some((r) => r.status === "MC issued") ? "warning" : undefined} />
         <Stat label="ERP MCs with no production order" value={int(noProdOrder.length)} tone={noProdOrder.length ? "warning" : undefined} />
       </div>
-      <Panel id="requests" title="MC requests" subtitle="One row per mail thread that names a contract: Requested, Approved, MC issued, Production order raised. The mail's kind is read from its words; check it in the mailbox.">
-        <ServerTable name="factory-mc-requests" machineCode={plant.toUpperCase()} initialFilters={initialFilters} />
-      </Panel>
-      <Panel id="no-prod-order" title="ERP MCs with no production order">
-        <ServerTable name="factory-mc-no-prod-order" machineCode={plant.toUpperCase()} />
-      </Panel>
+      <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}`} />
+      {tab === "requests" ? (
+        <Panel id="requests" title="MC requests" subtitle="One row per mail thread that names a contract: Requested, Approved, MC issued, Production order raised. The mail's kind is read from its words; check it in the mailbox.">
+          <ServerTable name="factory-mc-requests" machineCode={plant.toUpperCase()} initialFilters={initialFilters} />
+        </Panel>
+      ) : (
+        <Panel id="no-prod-order" title="ERP MCs with no production order">
+          <ServerTable name="factory-mc-no-prod-order" machineCode={plant.toUpperCase()} />
+        </Panel>
+      )}
     </FactoryShell>
   );
 }

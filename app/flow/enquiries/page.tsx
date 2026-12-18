@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import type { FlowList } from "@/components/flow/data-shapes";
 import { DeskLink } from "@/components/flow/lan-link";
 import { deskLinks } from "@/lib/flow/types";
-import { FlowPage, LinkSwitch } from "@/components/flow/page";
+import { FlowPage, InnerTabs, LinkSwitch } from "@/components/flow/page";
 import { inPeriod, one, periodOf, periodOptions, periodStart } from "@/components/flow/period";
 import { syncHeader } from "@/components/flow/sync-strip";
 import { Empty } from "@/components/ui/feedback";
@@ -74,6 +74,9 @@ export default async function FlowEnquiriesPage({ searchParams }: { searchParams
   const [table, waitingTable] = await Promise.all([flowProps("flow-enquiries", { period }, initialFilters), flowProps("flow-enquiries-waiting", { period })]);
   const sync = syncHeader(["enquiries"], data.lastSynced);
   const missing = flowNotConnected("enquiries", data.lastSynced);
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "enquiries", label: shown }, { id: "waiting", label: `Waiting for a person (${int(waiting.length)})` }];
+  const tab = tabs.find((t) => t.id === one(sp, "tab"))?.id ?? "enquiries";
 
   return (
     <FlowFrame side={{ [PATH]: { children: views } }}>
@@ -95,15 +98,17 @@ export default async function FlowEnquiriesPage({ searchParams }: { searchParams
           </NotConnected>
         ) : (
         <>
+        <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?${new URLSearchParams({ ...(period !== "12m" ? { period } : {}), ...initialFilters, tab: t.id })}`} />
+        {tab === "enquiries" ? (
         <Panel
           id="enquiries"
           title={initialFilters.allocatedTo && initialFilters.allocatedTo !== UNALLOCATED ? `Allocated to ${shown}` : shown}
-          subtitle="Doubtful enquiry mails are not counted here; they wait for a person below."
+          subtitle="Doubtful enquiry mails are not counted here; they wait for a person in the Waiting for a person tab."
           aside={<span className="num text-label text-ink-2">{int(withQuotation)} of {int(enquiries.length)} with a quotation</span>}
         >
           <FlowTable props={{ ...table, rowLink: { path: "/enquiry/docket", key: "docketNo" } }} chain={{ docketNo: "docketNo", quotationNo: "quotationNo", contractNo: "contractNo" }} />
         </Panel>
-
+        ) : (
         <Panel
           id="waiting"
           title={`Waiting for a person (${int(waiting.length)})`}
@@ -112,6 +117,7 @@ export default async function FlowEnquiriesPage({ searchParams }: { searchParams
         >
           {waiting.length ? <FlowTable props={waitingTable} /> : <Empty>No enquiry mails are waiting for a person.</Empty>}
         </Panel>
+        )}
         </>
         )}
       </FlowPage>

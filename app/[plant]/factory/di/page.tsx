@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
+import { InnerTabs } from "@/components/flow/page";
 import { Panel, Stat } from "@/components/ui/panel";
 import { ServerTable } from "@/components/table/server-table";
 import { dbFor } from "@/lib/db";
@@ -18,6 +19,9 @@ export default async function DiPage({ params, searchParams }: PageProps<"/[plan
   const { requests, notRequested, mailsRead, lastMailAt } = await loadDiGap(dbFor(plant));
   const waiting = requests.filter((r) => r.status !== "DI entered");
   const initialFilters = typeof sp.status === "string" ? { status: [sp.status] } : undefined;
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "not-requested", label: "Inspected, DI not requested" }, { id: "requests", label: "DI requests" }];
+  const tab = sp.tab === "requests" || (!sp.tab && initialFilters) ? "requests" : "not-requested";
   return (
     <FactoryShell plant={plant} page="/di" title="Inspection to DI" updated={lastMailAt ? dateTime(lastMailAt) : "–"} subtitle={`DI requests read from the order mailbox (${int(mailsRead)} DI mails; the time above is the newest). A DI needs finance and marketing approval before it is entered.`}>
       <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4">
@@ -26,12 +30,16 @@ export default async function DiPage({ params, searchParams }: PageProps<"/[plan
         <Stat label="Waiting for one approval" value={int(waiting.filter((r) => r.status === "Finance approved" || r.status === "Marketing approved").length)} />
         <Stat label="Approved, DI not entered" value={int(waiting.filter((r) => r.status === "Approved").length)} />
       </div>
-      <Panel id="not-requested" title="Inspected, DI not requested" subtitle="Inspections with DI pending in the ERP and no DI mail naming their inspection, offer, MC or contract.">
-        <ServerTable name="factory-di-not-requested" machineCode={plant.toUpperCase()} />
-      </Panel>
-      <Panel id="requests" title="DI requests" subtitle="One row per mail thread: Requested, then finance and marketing approval, then DI entered (the ERP shows no DI pending on its inspections).">
-        <ServerTable name="factory-di-requests" machineCode={plant.toUpperCase()} initialFilters={initialFilters} />
-      </Panel>
+      <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}${typeof sp.status === "string" ? `&status=${encodeURIComponent(sp.status)}` : ""}`} />
+      {tab === "not-requested" ? (
+        <Panel id="not-requested" title="Inspected, DI not requested" subtitle="Inspections with DI pending in the ERP and no DI mail naming their inspection, offer, MC or contract.">
+          <ServerTable name="factory-di-not-requested" machineCode={plant.toUpperCase()} />
+        </Panel>
+      ) : (
+        <Panel id="requests" title="DI requests" subtitle="One row per mail thread: Requested, then finance and marketing approval, then DI entered (the ERP shows no DI pending on its inspections).">
+          <ServerTable name="factory-di-requests" machineCode={plant.toUpperCase()} initialFilters={initialFilters} />
+        </Panel>
+      )}
     </FactoryShell>
   );
 }

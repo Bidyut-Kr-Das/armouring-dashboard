@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import type { FlowList } from "@/components/flow/data-shapes";
 import { DeskLink } from "@/components/flow/lan-link";
 import { deskLinks } from "@/lib/flow/types";
-import { FlowPage, LinkSwitch } from "@/components/flow/page";
+import { FlowPage, InnerTabs, LinkSwitch } from "@/components/flow/page";
 import { inPeriod, one, periodOf, periodOptions, periodStart, sum } from "@/components/flow/period";
 import { syncHeader } from "@/components/flow/sync-strip";
 import { Panel, Stat } from "@/components/ui/panel";
@@ -33,6 +33,9 @@ export default async function FlowQuotationsPage({ searchParams }: { searchParam
   const [table, check] = await Promise.all([flowProps("flow-quotations", { period }), flowProps("flow-costing-check")]);
 
   const sync = syncHeader(["erpQuotations"], data.lastSynced);
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "quotations", label: "Quotation lines" }, { id: "costing-check", label: "Costing check" }];
+  const tab = tabs.find((t) => t.id === one(sp, "tab"))?.id ?? "quotations";
 
   return (
     <FlowFrame>
@@ -54,16 +57,20 @@ export default async function FlowQuotationsPage({ searchParams }: { searchParam
           <Stat label="Became a contract" value={int(toContract.size)} />
           <Stat label="No contract yet" value={int(numbers.size - toContract.size)} />
         </div>
-        <Panel id="quotations" title="Quotation lines">
-          <FlowTable props={table} chain={{ quotationNo: "quotationNo", tenderVrno: "tenderVrno", contractNo: "contractNo" }} lan={{ docsKey: "quotationNo" }} />
-        </Panel>
-        <Panel
-          id="costing-check"
-          title="Costing check – VA band and validity"
-          subtitle={`${vaBandsText()}. Validity: firm 15 days, PV 30 days, or what the enquiry asks. Not sent and past validity: recost draft at today's DAILY RM RATES; a sent offer is never touched. ${RULES_STATUS}.`}
-        >
-          <FlowTable props={check} />
-        </Panel>
+        <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => (period === "12m" ? `?tab=${t.id}` : `?period=${period}&tab=${t.id}`)} />
+        {tab === "quotations" ? (
+          <Panel id="quotations" title="Quotation lines">
+            <FlowTable props={table} chain={{ quotationNo: "quotationNo", tenderVrno: "tenderVrno", contractNo: "contractNo" }} lan={{ docsKey: "quotationNo" }} />
+          </Panel>
+        ) : (
+          <Panel
+            id="costing-check"
+            title="Costing check – VA band and validity"
+            subtitle={`${vaBandsText()}. Validity: firm 15 days, PV 30 days, or what the enquiry asks. Not sent and past validity: recost draft at today's DAILY RM RATES; a sent offer is never touched. ${RULES_STATUS}.`}
+          >
+            <FlowTable props={check} />
+          </Panel>
+        )}
       </FlowPage>
     </FlowFrame>
   );

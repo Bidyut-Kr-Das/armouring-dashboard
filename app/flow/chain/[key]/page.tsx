@@ -4,7 +4,8 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 import type { FlowChainData } from "@/components/flow/data-shapes";
 import { DeskLink, DocsLink, LanLink } from "@/components/flow/lan-link";
-import { FlowPage } from "@/components/flow/page";
+import { FlowPage, InnerTabs } from "@/components/flow/page";
+import { one } from "@/components/flow/period";
 import { syncHeader } from "@/components/flow/sync-strip";
 import { Empty } from "@/components/ui/feedback";
 import { Badge, Panel } from "@/components/ui/panel";
@@ -34,7 +35,7 @@ const t = (v: string | null | undefined) => v || "–";
  * One item's golden thread (baseline): Tender ref. → Docket (ENQ) → Quotation no. → SC line → the plant's MC and
  * production order chain, with the mails mapped to the order. Opened by any of those numbers.
  */
-export default async function FlowChainPage({ params }: { params: Promise<{ key: string }> }) {
+export default async function FlowChainPage({ params, searchParams }: { params: Promise<{ key: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
   const key = decode((await params).key);
   await requireFlowUser(`/flow/chain/${encodeURIComponent(key)}`);
@@ -48,6 +49,17 @@ export default async function FlowChainPage({ params }: { params: Promise<{ key:
     ...[...byContract.keys()].map((contract) => flowProps("flow-chain-lines", { chain: key, contract })),
   ]);
   const quoteTables = await Promise.all([...byQuotation.keys()].map((quotation) => flowProps("flow-chain-quote-lines", { chain: key, quotation })));
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [
+    { id: "chain", label: "Chain" },
+    ...[...byQuotation.keys()].map((no) => ({ id: `quotation-${no}`, label: `Quotation ${no}` })),
+    ...[...byContract.keys()].map((no) => ({ id: `contract-${no}`, label: `Contract ${no}` })),
+    { id: "mails", label: `Mail trail (${int(mails.length)})` },
+  ];
+  const sp = await searchParams;
+  const tab = tabs.find((x) => x.id === one(sp, "tab"))?.id ?? "chain";
+  const quoteNo = [...byQuotation.keys()].find((no) => tab === `quotation-${no}`);
+  const contractNo = [...byContract.keys()].find((no) => tab === `contract-${no}`);
 
   const sync = syncHeader(["erpTenders", "tenderDashboard", "enquiries", "erpQuotations", "erpContracts", "mailTrail"], chain.lastSynced, { erpContracts: "SFG (live ERP) – contract lines" });
 
@@ -71,6 +83,8 @@ export default async function FlowChainPage({ params }: { params: Promise<{ key:
         }
       >
 
+        <InnerTabs label="Tables" tabs={tabs} current={tab} href={(x) => `?tab=${encodeURIComponent(x.id)}`} />
+        {tab === "chain" && (
         <ol className="space-y-3">
           <Stage n={0} name="Tender" linked={!!tender}>
             {tender && (
@@ -121,11 +135,7 @@ export default async function FlowChainPage({ params }: { params: Promise<{ key:
                   ["Value", rupees(lines.reduce((a, l) => a + (l.value ?? 0), 0))],
                   ["Tender (ERP)", t(lines[0].tenderVrno)],
                 ]}
-              >
-                <div className="mt-2">
-                  <FlowTable props={quoteTables[[...byQuotation.keys()].indexOf(no)]} chain={{ contractNo: "contractNo" }} />
-                </div>
-              </Doc>
+              />
             ))}
           </Stage>
 
@@ -142,25 +152,34 @@ export default async function FlowChainPage({ params }: { params: Promise<{ key:
                   ["Quotation no.", t(lines[0].quotationNo)],
                   ["Customer", t(lines[0].customerCode)],
                 ]}
-              >
-                <div className="mt-2">
-                  <FlowTable props={lineTables[[...byContract.keys()].indexOf(no)]} />
-                </div>
-              </Doc>
+              />
             ))}
           </Stage>
 
           <li className="border-l-2 border-dashed border-line pl-4">
             <div className="text-label text-ink-2">
               <span className="font-semibold text-ink">Stages 4–5 · MC and production order</span> are on the plant pages: a contract line&apos;s
-              &ldquo;MC → production order&rdquo; link above opens them (open lines, Kharagpur).
+              &ldquo;MC → production order&rdquo; link in its Contract tab opens them (open lines, Kharagpur).
             </div>
           </li>
         </ol>
+        )}
 
-        <Panel id="mails" title={`Mail trail (${int(mails.length)})`} subtitle="Mails mapped to this order, newest first.">
-          {mails.length ? <FlowTable props={mailTable} external={["link"]} /> : <Empty>No mails mapped to this order yet.</Empty>}
-        </Panel>
+        {quoteNo !== undefined && (
+          <Panel id="quotation" title={`Quotation ${quoteNo}`} subtitle="Its lines.">
+            <FlowTable props={quoteTables[[...byQuotation.keys()].indexOf(quoteNo)]} chain={{ contractNo: "contractNo" }} />
+          </Panel>
+        )}
+        {contractNo !== undefined && (
+          <Panel id="contract" title={`Sales contract ${contractNo}`} subtitle="Its lines.">
+            <FlowTable props={lineTables[[...byContract.keys()].indexOf(contractNo)]} />
+          </Panel>
+        )}
+        {tab === "mails" && (
+          <Panel id="mails" title={`Mail trail (${int(mails.length)})`} subtitle="Mails mapped to this order, newest first.">
+            {mails.length ? <FlowTable props={mailTable} external={["link"]} /> : <Empty>No mails mapped to this order yet.</Empty>}
+          </Panel>
+        )}
       </FlowPage>
     </FlowFrame>
   );

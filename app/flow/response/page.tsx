@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import type { FlowClocksData } from "@/components/flow/data-shapes";
-import { FlowPage, LinkSwitch } from "@/components/flow/page";
+import { FlowPage, InnerTabs, LinkSwitch } from "@/components/flow/page";
 import { one } from "@/components/flow/period";
 import { syncHeader } from "@/components/flow/sync-strip";
 import { Panel, Stat } from "@/components/ui/panel";
@@ -36,6 +36,9 @@ export default async function FlowResponsePage({ searchParams }: { searchParams:
   const sync = syncHeader(["erpTenders", "tenderDashboard", "enquiries", "erpQuotations", "erpContracts"], data.lastSynced, { erpContracts: "SFG (live ERP) – contract lines" });
 
   const enquiriesMissing = flowNotConnected("enquiries", data.lastSynced);
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "by-person", label: "By person" }, { id: "limits", label: "Stage limits" }, { id: "steps", label: "Enquiry to quotation steps" }, { id: "gaps", label: "Gaps" }];
+  const tab = tabs.find((t) => t.id === one(sp, "tab"))?.id ?? "by-person";
 
   return (
     <FlowFrame>
@@ -54,26 +57,32 @@ export default async function FlowResponsePage({ searchParams }: { searchParams:
           <Stat label="Open, ball with us" value={int(openWithUs.length)} note="We have to act" />
         </div>
 
-        <div className="grid items-start gap-5 lg:grid-cols-2">
+        <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => (ball === "all" ? `?tab=${t.id}` : `?ball=${ball}&tab=${t.id}`)} />
+        {tab === "by-person" && (
           <Panel id="by-person" title="Enquiry → quotation by person, this month" subtitle="Slowest first. Median and the time 90% of quotations went out within.">
             <FlowTable props={people} />
           </Panel>
+        )}
+        {tab === "limits" && (
           <Panel id="limits" title="Stage limits" subtitle="Standard days, owner, backup and HOD per stage. Read-only for now; blanks are for the MD to give.">
             <FlowTable props={limits} />
           </Panel>
-        </div>
-        <Panel id="steps" title="Enquiry → quotation steps" subtitle={`Owner and limit per step; the enquiry → quotation limit is their sum in working days (Mon–Sat, HR holidays stop the timer). ${RULES_STATUS}.`}>
-          <FlowTable props={steps} />
-        </Panel>
-
-        <Panel
-          id="gaps"
-          title="Gaps"
-          subtitle="Tender due → bid submitted, enquiry → quotation (our response time to the customer), quotation → contract (the customer's)."
-          aside={<LinkSwitch label="Ball with" current={ball} options={BALL.map((b) => ({ value: b.value, label: b.label, href: b.value === "all" ? "/flow/response#gaps" : `/flow/response?ball=${b.value}#gaps` }))} />}
-        >
-          <FlowTable props={gaps} chain={{ key: "key" }} />
-        </Panel>
+        )}
+        {tab === "steps" && (
+          <Panel id="steps" title="Enquiry → quotation steps" subtitle={`Owner and limit per step; the enquiry → quotation limit is their sum in working days (Mon–Sat, HR holidays stop the timer). ${RULES_STATUS}.`}>
+            <FlowTable props={steps} />
+          </Panel>
+        )}
+        {tab === "gaps" && (
+          <Panel
+            id="gaps"
+            title="Gaps"
+            subtitle="Tender due → bid submitted, enquiry → quotation (our response time to the customer), quotation → contract (the customer's)."
+            aside={<LinkSwitch label="Ball with" current={ball} options={BALL.map((b) => ({ value: b.value, label: b.label, href: b.value === "all" ? "/flow/response?tab=gaps" : `/flow/response?ball=${b.value}&tab=gaps` }))} />}
+          >
+            <FlowTable props={gaps} chain={{ key: "key" }} />
+          </Panel>
+        )}
       </FlowPage>
     </FlowFrame>
   );

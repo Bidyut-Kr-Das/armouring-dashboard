@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { InnerTabs } from "@/components/flow/page";
 import { Panel } from "@/components/ui/panel";
 import { ServerTable } from "@/components/table/server-table";
 import { dbFor } from "@/lib/db";
@@ -13,11 +14,14 @@ import { DrumShell } from "../_shell";
 export const metadata = { title: "Drum purchase – Wrong entries" };
 export const instant = false;
 
-export default async function DrumFlagsPage({ params }: { params: Promise<{ plant: string }> }) {
+export default async function DrumFlagsPage({ params, searchParams }: { params: Promise<{ plant: string }>; searchParams: Promise<{ tab?: string | string[] }> }) {
   await connection();
   const plant = await plantOf(params);
   const [s, last] = await Promise.all([dpSettings(), dbFor("kgp").setting.findUnique({ where: { key: FLAG_MAIL_LAST } })]);
   const sent = last?.value as { from?: string; to?: string; sentAt?: string; count?: number } | null;
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "flags", label: "Flagged days" }, { id: "wrong-bom", label: "Wrong BOM" }];
+  const tab = (await searchParams).tab === "wrong-bom" ? "wrong-bom" : "flags";
   return (
     <DrumShell
       plant={plant}
@@ -25,12 +29,16 @@ export default async function DrumFlagsPage({ params }: { params: Promise<{ plan
       subtitle="Both plants, from the ERP stock movements (drum production receipts against flanges issued to drum assembly, matched by flange). These lists go every week in one mail to the recipients below; fix the entry in ERP and the line drops off after the next ERP read."
       updated={`Weekly mail to ${s.flagMailTo.join(", ") || "– (no recipients)"} · ${sent?.sentAt ? `last sent ${sent.sentAt.slice(0, 10)} for ${sent.from} to ${sent.to} (${sent.count ?? 0} lines)` : "not sent yet"}`}
     >
+      <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}`} />
+      {tab === "flags" ? (
       <Panel id="flags" title="Flagged days" subtitle="Entered at the other plant · Flanges not issued (or BOM per drum to confirm) · Production entry missing">
         <ServerTable name="dp-flags" machineCode="ALL" plant={plant} />
       </Panel>
+      ) : (
       <Panel id="wrong-bom" title="Wrong BOM" subtitle="Drum codes made this year whose flange the drum BOM does not give: Sambhu to confirm the BOM">
         <ServerTable name="dp-production-unmapped" machineCode="ALL" plant={plant} />
       </Panel>
+      )}
     </DrumShell>
   );
 }

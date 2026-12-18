@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import type { FlowAccountabilityData } from "@/components/flow/data-shapes";
-import { FlowPage } from "@/components/flow/page";
+import { FlowPage, InnerTabs } from "@/components/flow/page";
 import { one } from "@/components/flow/period";
 import { syncHeader } from "@/components/flow/sync-strip";
 import { MD_TO_GIVE } from "@/components/flow/words";
@@ -43,11 +43,22 @@ export default async function FlowAccountabilityPage({ searchParams }: { searchP
     flowProps("flow-held-items", view),
   ]);
   const chain = { key: "key" };
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [
+    { id: "people", label: "By person" },
+    { id: "functions", label: "By function" },
+    { id: "unheld", label: "No one holds this" },
+    { id: "between-functions", label: "Waiting between functions" },
+    { id: "between-positions", label: "Waiting between positions" },
+    { id: "items", label: "All open items" },
+  ];
+  const tab = tabs.find((t) => t.id === one(sp, "tab"))?.id ?? "people";
   const sync = syncHeader(["erpTenders", "tenderDashboard", "enquiries", "erpQuotations", "erpContracts"], data.lastSynced, { erpContracts: "SFG (live ERP) – contract lines" });
 
   // Person and function narrow the page: one compact filter in the header (they are filters, not views).
   const filters = (
     <form action="/flow/accountability" className="flex flex-wrap items-center gap-2">
+      <input type="hidden" name="tab" value={tab} />
       <label>
         <span className="sr-only">Person</span>
         <Select name="person" defaultValue={person ?? ""} className="min-w-40">
@@ -105,41 +116,47 @@ export default async function FlowAccountabilityPage({ searchParams }: { searchP
           <p className="flex flex-wrap items-center gap-2 rounded-control bg-warning-bg px-3 py-2 text-label text-warning">
             <span aria-hidden className="font-bold">!</span>
             Owner, backup and HOD per stage: {MD_TO_GIVE}. Until they are set, escalation stops at the holder.
-            <Link href="/flow/response#limits" className="font-medium underline">
+            <Link href="/flow/response?tab=limits" className="font-medium underline">
               Stage limits
             </Link>
           </p>
         )}
 
-        <div className="grid items-start gap-5 xl:grid-cols-2">
+        <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?${new URLSearchParams({ ...(person ? { person } : {}), ...(fn ? { function: fn } : {}), tab: t.id })}`} />
+        {tab === "people" && (
           <Panel id="people" title="By person">
             {data.people.length ? <FlowTable props={people} query={{ column: "name", path: "/flow/accountability", param: "person" }} /> : <Empty>Nothing held yet.</Empty>}
           </Panel>
+        )}
+        {tab === "functions" && (
           <Panel id="functions" title="By function">
             {data.functions.length ? <FlowTable props={functions} query={{ column: "name", path: "/flow/accountability", param: "function" }} /> : <Empty>Nothing held yet.</Empty>}
           </Panel>
-        </div>
-
-        <Panel id="unheld" title={`No one holds this (${int(data.unheld.length)})`} subtitle="Open items without a holder: each needs a name.">
-          {data.unheld.length ? (
-            <FlowTable props={unheld} chain={chain} />
-          ) : (
-            <Empty>Every open item has a holder.</Empty>
-          )}
-        </Panel>
-
-        <div className="grid items-start gap-5 xl:grid-cols-2">
+        )}
+        {tab === "unheld" && (
+          <Panel id="unheld" title={`No one holds this (${int(data.unheld.length)})`} subtitle="Open items without a holder: each needs a name.">
+            {data.unheld.length ? (
+              <FlowTable props={unheld} chain={chain} />
+            ) : (
+              <Empty>Every open item has a holder.</Empty>
+            )}
+          </Panel>
+        )}
+        {tab === "between-functions" && (
           <Panel id="between-functions" title="Waiting between functions" subtitle="e.g. Sales → Planning. Longest wait first.">
             <FlowTable props={betweenFunctions} chain={chain} />
           </Panel>
+        )}
+        {tab === "between-positions" && (
           <Panel id="between-positions" title="Waiting between positions" subtitle="e.g. executive → APP / APS / APM approver → HOD → MD. Longest wait first.">
             <FlowTable props={betweenPositions} chain={chain} />
           </Panel>
-        </div>
-
-        <Panel id="items" title="All open items and their holders">
-          <FlowTable props={items} chain={chain} />
-        </Panel>
+        )}
+        {tab === "items" && (
+          <Panel id="items" title="All open items and their holders">
+            <FlowTable props={items} chain={chain} />
+          </Panel>
+        )}
       </FlowPage>
     </FlowFrame>
   );

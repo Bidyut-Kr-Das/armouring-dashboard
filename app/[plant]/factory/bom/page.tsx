@@ -1,5 +1,6 @@
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
+import { InnerTabs } from "@/components/flow/page";
 import { Panel, Stat } from "@/components/ui/panel";
 import { ServerTable } from "@/components/table/server-table";
 import { loadBomChecks } from "@/lib/factory/bom-data";
@@ -18,6 +19,9 @@ export default async function BomPage({ params, searchParams }: PageProps<"/[pla
   const db = dbFor(plant);
   const [checks, changes] = await Promise.all([loadBomChecks(db), db.mcBomChange.findMany({ orderBy: { at: "desc" } })]);
   const initialFilters = typeof sp.flag === "string" ? { flag: [sp.flag] } : undefined;
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "orders", label: "Production orders" }, { id: "changes", label: "MC-stage BOM changes" }];
+  const tab = sp.tab === "changes" ? "changes" : "orders";
   return (
     <FactoryShell plant={plant} page="/bom" title="BOM: MC stage to production" subtitle="The non-chain BOM fixed at MC stage (BOM sheet) against the chain BOM each production order is made with, per unit of the cable.">
       <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4">
@@ -26,12 +30,16 @@ export default async function BomPage({ params, searchParams }: PageProps<"/[pla
         <Stat label="Weight more than MC BOM" value={int(checks.filter((c) => c.changed.some((m) => m.diff > 0)).length)} tone="critical" />
         <Stat label="MC BOM / drum / packing changes logged" value={int(changes.length)} tone={changes.length ? "warning" : undefined} />
       </div>
-      <Panel id="orders" title="Production orders" subtitle="Weights in kg per unit of the cable. A material counts as moved when it changes by more than 2 %.">
-        <ServerTable name="factory-bom-checks" machineCode={plant.toUpperCase()} initialFilters={initialFilters} />
-      </Panel>
-      <Panel id="changes" title="MC-stage BOM changes" subtitle="Seen between two copies of the BOM sheet: BOM, drum or packing length.">
-        <ServerTable name="factory-bom-changes" machineCode={plant.toUpperCase()} />
-      </Panel>
+      <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}${typeof sp.flag === "string" ? `&flag=${encodeURIComponent(sp.flag)}` : ""}`} />
+      {tab === "orders" ? (
+        <Panel id="orders" title="Production orders" subtitle="Weights in kg per unit of the cable. A material counts as moved when it changes by more than 2 %.">
+          <ServerTable name="factory-bom-checks" machineCode={plant.toUpperCase()} initialFilters={initialFilters} />
+        </Panel>
+      ) : (
+        <Panel id="changes" title="MC-stage BOM changes" subtitle="Seen between two copies of the BOM sheet: BOM, drum or packing length.">
+          <ServerTable name="factory-bom-changes" machineCode={plant.toUpperCase()} />
+        </Panel>
+      )}
     </FactoryShell>
   );
 }

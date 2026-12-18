@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { FactoryShell } from "@/components/factory/shell";
+import { InnerTabs } from "@/components/flow/page";
 import { Empty } from "@/components/ui/feedback";
 import { Panel, Stat } from "@/components/ui/panel";
 import { ServerTable, tableProps } from "@/components/table/server-table";
@@ -29,7 +30,7 @@ const d = (v: Date | null) => (v ? ymd(v) : null);
 const q = (v: number) => (Math.round(v * 1000) / 1000).toLocaleString("en-IN");
 
 /** One ordered item and its whole chain: enquiry → quotation → party PO → contract → MC → production → inspection → DI → bill. */
-export default async function FactoryItemPage({ params }: PageProps<"/[plant]/factory/items/[item]">) {
+export default async function FactoryItemPage({ params, searchParams }: PageProps<"/[plant]/factory/items/[item]">) {
   await connection();
   const plant = await plantOf(params);
   const id = parseItemId(decode((await params).item));
@@ -46,6 +47,17 @@ export default async function FactoryItemPage({ params }: PageProps<"/[plant]/fa
   const foCount = new Set(bills.map((b) => b.foNo).filter(Boolean)).size;
   // Every list below is a table scoped to this item (lib/tables/defs-factory-b.ts).
   const scoped = { machineCode: plant.toUpperCase(), scopeKey: itemId(line.contractNo, line.slno) };
+  // One table per tab: tables stacked, each sized to the window, and the page jumped (user, 17-Dec-26).
+  const tabs = [
+    { id: "overview", label: "Chain and PV" },
+    { id: "inspection", label: "Inspection calls" },
+    { id: "mcs", label: "MC lines" },
+    { id: "order-copy", label: "Order copy" },
+    { id: "mc-requests", label: "MC requests" },
+    { id: "invoices", label: "Invoices" },
+  ];
+  const asked = (await searchParams).tab;
+  const tab = tabs.find((t) => t.id === asked)?.id ?? "overview";
 
   return (
     <FactoryShell plant={plant} page="/items" title={`${line.contractNo} / ${line.slno}`} back={{ href: `/${plant}/factory/items`, label: "All ordered items" }}>
@@ -59,83 +71,99 @@ export default async function FactoryItemPage({ params }: PageProps<"/[plant]/fa
         <Stat label="PV" value={view.pv} tone={view.pvCheck ? "warning" : undefined} />
       </div>
 
-      <Panel id="chain" title="Chain" subtitle="From the ERP, through SFG. Read-only.">
-        <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <Step label="Enquiry" value={line.enquiryNo} note={d(line.enquiryDate)} />
-          <Step label="Our quotation" value={line.quotationNo} note={d(line.quotationDate)} />
-          <Step label="Party PO" value={line.poNo} note={d(line.poDate)} />
-          <Step label="Contract" value={`${line.contractNo} / ${line.slno}`} note={[d(line.contractDate), line.owner].filter(Boolean).join(" · ")} />
-          <Step label="MC (sales order)" value={chain.mcs.map((m) => `${m.mcNo} / ${m.slno}`).join(", ") || null} />
-          <Step
-            label="Production orders"
-            value={
-              chain.prodOrders.length ? (
-                <span className="flex flex-wrap gap-x-2">
-                  {chain.prodOrders.map((p) =>
-                    orders.has(p.prodOrder) ? (
-                      <Link key={p.prodOrder} href={`/${plant}/factory/orders/${encodeURIComponent(p.prodOrder)}`} className="text-primary hover:underline">
-                        {p.prodOrder}
-                      </Link>
-                    ) : (
-                      <span key={p.prodOrder}>{p.prodOrder}</span>
-                    ),
-                  )}
-                </span>
-              ) : null
-            }
-            note={view.stage ? `${view.stage}${view.kmLeft ? ` · ${km(view.kmLeft, 2)} km left` : ""}` : undefined}
-          />
-          <Step label="Offered / inspected" value={`${q(line.qtyOffered)} / ${q(line.qtyInspected)} ${unit}`} />
-          <Step label="DI / billed" value={`${q(line.qtyDi)} / ${q(line.qtyBilled)} ${unit}`} note={chain.inspections.some((i) => i.qtyDiPending > 0) ? `Inspected, DI pending: ${chain.inspections.map((i) => i.inspectionNo).join(", ")}` : undefined} />
-        </ol>
-      </Panel>
+      <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}`} />
 
-      <Panel id="inspection" title="Inspection calls">
-        {chain.offers.length + chain.requests.length ? (
-          <ServerTable name="factory-item-calls" {...scoped} />
-        ) : (
-          <Empty>No open inspection offer or request in the ERP for this item.</Empty>
-        )}
-      </Panel>
+      {tab === "overview" && (
+        <>
+          <Panel id="chain" title="Chain" subtitle="From the ERP, through SFG. Read-only.">
+            <ol className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <Step label="Enquiry" value={line.enquiryNo} note={d(line.enquiryDate)} />
+              <Step label="Our quotation" value={line.quotationNo} note={d(line.quotationDate)} />
+              <Step label="Party PO" value={line.poNo} note={d(line.poDate)} />
+              <Step label="Contract" value={`${line.contractNo} / ${line.slno}`} note={[d(line.contractDate), line.owner].filter(Boolean).join(" · ")} />
+              <Step label="MC (sales order)" value={chain.mcs.map((m) => `${m.mcNo} / ${m.slno}`).join(", ") || null} />
+              <Step
+                label="Production orders"
+                value={
+                  chain.prodOrders.length ? (
+                    <span className="flex flex-wrap gap-x-2">
+                      {chain.prodOrders.map((p) =>
+                        orders.has(p.prodOrder) ? (
+                          <Link key={p.prodOrder} href={`/${plant}/factory/orders/${encodeURIComponent(p.prodOrder)}`} className="text-primary hover:underline">
+                            {p.prodOrder}
+                          </Link>
+                        ) : (
+                          <span key={p.prodOrder}>{p.prodOrder}</span>
+                        ),
+                      )}
+                    </span>
+                  ) : null
+                }
+                note={view.stage ? `${view.stage}${view.kmLeft ? ` · ${km(view.kmLeft, 2)} km left` : ""}` : undefined}
+              />
+              <Step label="Offered / inspected" value={`${q(line.qtyOffered)} / ${q(line.qtyInspected)} ${unit}`} />
+              <Step label="DI / billed" value={`${q(line.qtyDi)} / ${q(line.qtyBilled)} ${unit}`} note={chain.inspections.some((i) => i.qtyDiPending > 0) ? `Inspected, DI pending: ${chain.inspections.map((i) => i.inspectionNo).join(", ")}` : undefined} />
+            </ol>
+          </Panel>
 
-      <Panel id="pv" title="Price variation" subtitle="Index month = the month the index date falls in (monthly IEEMA), to be confirmed. The app has no index values yet, so it shows the dates, not the amount.">
-        <p className="mb-3 text-md text-ink">{view.pvText}</p>
-        <dl className="grid gap-x-6 gap-y-3 text-label sm:grid-cols-2 lg:grid-cols-3">
-          <Field label="Rate type" value={line.rateType} />
-          <Field label="PV code" value={line.pvType} />
-          <Field label="PV days" value={line.pvDays == null ? null : String(line.pvDays)} />
-          <Field label="Base date" value={line.pvBaseDate} />
-          <Field label="Circular" value={line.pvCircular} />
-          <Field label="RATE_BASIS_PV (meaning not confirmed)" value={line.pvRateBasis} />
-          <Field label="Delivery terms" value={line.deliveryTerms} />
-          <Field label="Planned schedule" value={parseSchedule(line.planSchedule).map((s) => `${ymd(s.date)}: ${s.qty}`).join(" · ") || line.planSchedule} />
-          <Field label="Schedule end" value={view.scheduleEnd} />
-        </dl>
-      </Panel>
+          <Panel id="pv" title="Price variation" subtitle="Index month = the month the index date falls in (monthly IEEMA), to be confirmed. The app has no index values yet, so it shows the dates, not the amount.">
+            <p className="mb-3 text-md text-ink">{view.pvText}</p>
+            <dl className="grid gap-x-6 gap-y-3 text-label sm:grid-cols-2 lg:grid-cols-3">
+              <Field label="Rate type" value={line.rateType} />
+              <Field label="PV code" value={line.pvType} />
+              <Field label="PV days" value={line.pvDays == null ? null : String(line.pvDays)} />
+              <Field label="Base date" value={line.pvBaseDate} />
+              <Field label="Circular" value={line.pvCircular} />
+              <Field label="RATE_BASIS_PV (meaning not confirmed)" value={line.pvRateBasis} />
+              <Field label="Delivery terms" value={line.deliveryTerms} />
+              <Field label="Planned schedule" value={parseSchedule(line.planSchedule).map((s) => `${ymd(s.date)}: ${s.qty}`).join(" · ") || line.planSchedule} />
+              <Field label="Schedule end" value={view.scheduleEnd} />
+            </dl>
+          </Panel>
+        </>
+      )}
 
-      <Panel id="mcs" title="MC lines" subtitle="Stock booked to each MC, and what was offered, inspected, DI'd and billed on it.">
-        <ServerTable name="factory-item-mcs" {...scoped} />
-      </Panel>
+      {tab === "inspection" && (
+        <Panel id="inspection" title="Inspection calls">
+          {chain.offers.length + chain.requests.length ? (
+            <ServerTable name="factory-item-calls" {...scoped} />
+          ) : (
+            <Empty>No open inspection offer or request in the ERP for this item.</Empty>
+          )}
+        </Panel>
+      )}
 
-      <Panel id="order-copy" title="Order copy" subtitle="Order-copy mails traced to its production orders.">
-        {mails.length ? (
-          <LinkTable {...await tableProps({ name: "factory-item-mails", ...scoped })} links={{ subject: "url" }} />
-        ) : (
-          <Empty>No order-copy mail is traced to this item yet.</Empty>
-        )}
-      </Panel>
+      {tab === "mcs" && (
+        <Panel id="mcs" title="MC lines" subtitle="Stock booked to each MC, and what was offered, inspected, DI'd and billed on it.">
+          <ServerTable name="factory-item-mcs" {...scoped} />
+        </Panel>
+      )}
 
-      <Panel id="mc-requests" title="MC requests" subtitle="MC mails naming this contract, from the order mailbox, followed through the ERP to the production order.">
-        {mcReqs.length ? (
-          <LinkTable {...await tableProps({ name: "factory-item-mc-requests", ...scoped })} links={{ prodOrders: "/factory/orders" }} />
-        ) : (
-          <p className="text-label text-ink-2">No MC mail names this contract yet.</p>
-        )}
-      </Panel>
+      {tab === "order-copy" && (
+        <Panel id="order-copy" title="Order copy" subtitle="Order-copy mails traced to its production orders.">
+          {mails.length ? (
+            <LinkTable {...await tableProps({ name: "factory-item-mails", ...scoped })} links={{ subject: "url" }} />
+          ) : (
+            <Empty>No order-copy mail is traced to this item yet.</Empty>
+          )}
+        </Panel>
+      )}
 
-      <Panel id="invoices" title="Invoices, FO and dispatch" subtitle="From the sale bill sheet." aside={<span className="num text-md text-ink-2">{`${q(billed)} ${unit} invoiced · ${foCount} freight order(s)`}</span>}>
-        <ServerTable name="factory-item-bills" {...scoped} />
-      </Panel>
+      {tab === "mc-requests" && (
+        <Panel id="mc-requests" title="MC requests" subtitle="MC mails naming this contract, from the order mailbox, followed through the ERP to the production order.">
+          {mcReqs.length ? (
+            <LinkTable {...await tableProps({ name: "factory-item-mc-requests", ...scoped })} links={{ prodOrders: "/factory/orders" }} />
+          ) : (
+            <p className="text-label text-ink-2">No MC mail names this contract yet.</p>
+          )}
+        </Panel>
+      )}
+
+      {tab === "invoices" && (
+        <Panel id="invoices" title="Invoices, FO and dispatch" subtitle="From the sale bill sheet." aside={<span className="num text-md text-ink-2">{`${q(billed)} ${unit} invoiced · ${foCount} freight order(s)`}</span>}>
+          <ServerTable name="factory-item-bills" {...scoped} />
+        </Panel>
+      )}
     </FactoryShell>
   );
 }

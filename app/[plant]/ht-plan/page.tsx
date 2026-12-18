@@ -19,6 +19,9 @@ const VIEWS = [
   { key: "held", label: "To confirm" },
   { key: "routes", label: "Machine per order" },
   { key: "rules", label: "Rules (MD, v7 14-Dec-26)" },
+  // One table per view: the two rule tables stacked, each sized to the window, and the page jumped (user, 17-Dec-26).
+  { key: "choices", label: "Machine and order of choice" },
+  { key: "rates", label: "Daily rate" },
 ] as const;
 type View = (typeof VIEWS)[number]["key"];
 const DG = "DHULAGORI";
@@ -31,6 +34,7 @@ export default async function HtPlanPage({ params, searchParams }: { params: Pro
   const count: Partial<Record<View, number>> = { plan: p?.rows.length, held: p ? p.held.length + p.notPlanned.length : undefined, routes: p?.orders.length };
   const views: SideItem[] = VIEWS.map((v) => ({ label: v.label, path: "/ht-plan", href: `/${plant}/ht-plan${v.key === "plan" ? "" : `?view=${v.key}`}`, current: v.key === view, count: count[v.key] }));
   const realLots = p?.lots.length ?? 0;
+  const ruleView = view === "rules" || view === "choices" || view === "rates";
   const lotsText = `lots approved by the MD only (A5): ${d.lots.approved} of ${d.lots.total}`;
 
   return (
@@ -75,12 +79,12 @@ export default async function HtPlanPage({ params, searchParams }: { params: Pro
         </div>
       }
     >
-      {!p && view !== "rules" && (
+      {!p && !ruleView && (
         <Panel title="Not planned yet">
           <p className="text-body">The Poly Park sync has not stored the HT input yet. Run it on the office LAN: npm run sync:polypark.</p>
         </Panel>
       )}
-      {p && realLots === 0 && view !== "rules" && (
+      {p && realLots === 0 && !ruleView && (
         <Panel title="No lot to plan">
           <p className="text-body">{`No lot is ticked "Approved by MD" (column K, A5) – ${d.lots.total} lots. Only the MD ticks a lot; the plan follows.`}</p>
         </Panel>
@@ -101,52 +105,54 @@ export default async function HtPlanPage({ params, searchParams }: { params: Pro
         </Panel>
       )}
       {view === "rules" && (
-        <>
-          <Panel title={`${HT_RULES.ruleset} · version ${HT_RULES.version}`} subtitle={`${HT_RULES.note} Source: ${HT_RULES.approvedBy}, ${HT_RULES.date} (${HT_RULES.source}).`}>
-            <div className="grid gap-6 text-body lg:grid-cols-2">
-              {Object.entries(HT_RULES.text).map(([k, sec]) => (
-                <section key={k}>
-                  <h3 className="text-label font-medium">
-                    {k}. {sec.title}
-                  </h3>
-                  <ul className="mt-1 space-y-1">
-                    {sec.rules.map(([code, t]) => (
-                      <li key={code}>
-                        <span className="num font-medium">{code}</span> {t}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-              <section>
-                <h3 className="text-label font-medium">K. To confirm with the MD – not built in as final logic</h3>
+        <Panel title={`${HT_RULES.ruleset} · version ${HT_RULES.version}`} subtitle={`${HT_RULES.note} Source: ${HT_RULES.approvedBy}, ${HT_RULES.date} (${HT_RULES.source}).`}>
+          <div className="grid gap-6 text-body lg:grid-cols-2">
+            {Object.entries(HT_RULES.text).map(([k, sec]) => (
+              <section key={k}>
+                <h3 className="text-label font-medium">
+                  {k}. {sec.title}
+                </h3>
                 <ul className="mt-1 space-y-1">
-                  {HT_RULES.toConfirm.map(([code, t]) => (
+                  {sec.rules.map(([code, t]) => (
                     <li key={code}>
                       <span className="num font-medium">{code}</span> {t}
                     </li>
                   ))}
                 </ul>
-                <h3 className="mt-4 text-label font-medium">Q. Shown when the rules or SFG do not give a value</h3>
-                <ul className="mt-1 space-y-1">
-                  {Object.entries(HOLD_TEXT)
-                    .filter(([c]) => c.startsWith("Q"))
-                    .map(([code, t]) => (
-                      <li key={code}>
-                        <span className="num font-medium">{code}</span> {t}
-                      </li>
-                    ))}
-                </ul>
               </section>
-            </div>
-          </Panel>
-          <Panel title="Machine and order of choice (C, E3, F3, G2, H3, H4)">
-            <ServerTable name="dg-ht-choices" machineCode={DG} />
-          </Panel>
-          <Panel title="Daily rate (D, E4, F3, G4, H3, H4, I1)">
-            <ServerTable name="dg-ht-rates" machineCode={DG} />
-          </Panel>
-        </>
+            ))}
+            <section>
+              <h3 className="text-label font-medium">K. To confirm with the MD – not built in as final logic</h3>
+              <ul className="mt-1 space-y-1">
+                {HT_RULES.toConfirm.map(([code, t]) => (
+                  <li key={code}>
+                    <span className="num font-medium">{code}</span> {t}
+                  </li>
+                ))}
+              </ul>
+              <h3 className="mt-4 text-label font-medium">Q. Shown when the rules or SFG do not give a value</h3>
+              <ul className="mt-1 space-y-1">
+                {Object.entries(HOLD_TEXT)
+                  .filter(([c]) => c.startsWith("Q"))
+                  .map(([code, t]) => (
+                    <li key={code}>
+                      <span className="num font-medium">{code}</span> {t}
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          </div>
+        </Panel>
+      )}
+      {view === "choices" && (
+        <Panel title="Machine and order of choice (C, E3, F3, G2, H3, H4)">
+          <ServerTable name="dg-ht-choices" machineCode={DG} />
+        </Panel>
+      )}
+      {view === "rates" && (
+        <Panel title="Daily rate (D, E4, F3, G4, H3, H4, I1)">
+          <ServerTable name="dg-ht-rates" machineCode={DG} />
+        </Panel>
       )}
     </Shell>
   );

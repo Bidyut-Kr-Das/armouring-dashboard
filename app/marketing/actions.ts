@@ -16,7 +16,9 @@ import { prismaDb, type Db } from "@/lib/tender/sql";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 /** Where the form came from: only a Marketing page is taken (the value comes from the browser). */
-const backOf = (f: FormData) => (/^\/marketing(\/[\w\-/]*)?$/.test(text(f, "back")) ? text(f, "back") : "/marketing");
+// A page and, at most, its inner tab (?tab=), so a form sends the user back to the tab it was on.
+const backOf = (f: FormData) => (/^\/marketing(\/[\w\-/]*)?(\?tab=[\w-]+)?$/.test(text(f, "back")) ? text(f, "back") : "/marketing");
+const sep = (back: string) => (back.includes("?") ? "&" : "?");
 
 async function run(back: string, permission: Permission, fn: (d: Db, actor: string, today: string) => Promise<string | void>) {
   let to = back;
@@ -27,8 +29,8 @@ async function run(back: string, permission: Permission, fn: (d: Db, actor: stri
     to = (await fn(prismaDb(db), user.email ?? user.id ?? "unknown", istToday())) ?? back;
     changed();
   } catch (e) {
-    if ((e as { code?: string })?.code === "42P01") redirect(`${back}?error=${encodeURIComponent("The marketing tables are not in this database yet.")}`);
-    redirect(`${back}?error=${encodeURIComponent(e instanceof Error ? e.message : "Could not save")}`);
+    if ((e as { code?: string })?.code === "42P01") redirect(`${back}${sep(back)}error=${encodeURIComponent("The marketing tables are not in this database yet.")}`);
+    redirect(`${back}${sep(back)}error=${encodeURIComponent(e instanceof Error ? e.message : "Could not save")}`);
   }
   redirect(to);
 }
@@ -52,7 +54,7 @@ export async function transitionAction(f: FormData) {
 /** Guide §9: the bid-approved tender becomes an enquiry of the Enquiry desk ("edit.tender" also passes that desk's own rule). */
 export async function createEnquiryAction(f: FormData) {
   const back = backOf(f);
-  await run(back, "edit.tender", async (d, actor) => `${back}?ok=${encodeURIComponent(`Enquiry ${await createEnquiryFromTender(d, text(f, "id"), actor)} created`)}`);
+  await run(back, "edit.tender", async (d, actor) => `${back}${sep(back)}ok=${encodeURIComponent(`Enquiry ${await createEnquiryFromTender(d, text(f, "id"), actor)} created`)}`);
 }
 
 export async function proposeBidAction(f: FormData) {
@@ -83,11 +85,11 @@ export async function runQrCheckAction(f: FormData) {
   const back = backOf(f);
   await run(back, "edit.tender", async (d, actor, today) => {
     const { fit, missing } = await runQrCheck(d, text(f, "id"), actor, today);
-    return `${back}?ok=${encodeURIComponent(`QR check done: ${fit}${missing.length ? `. Missing: ${missing.join(" | ")}` : ""}`.slice(0, 600))}`;
+    return `${back}${sep(back)}ok=${encodeURIComponent(`QR check done: ${fit}${missing.length ? `. Missing: ${missing.join(" | ")}` : ""}`.slice(0, 600))}`;
   });
 }
 
 export async function issueQrReportAction(f: FormData) {
   const back = backOf(f);
-  await run(back, "edit.tender", async (d, actor) => `${back}?ok=${encodeURIComponent(`QR report no. ${await issueQrReport(d, text(f, "id"), actor)} issued`)}`);
+  await run(back, "edit.tender", async (d, actor) => `${back}${sep(back)}ok=${encodeURIComponent(`QR report no. ${await issueQrReport(d, text(f, "id"), actor)} issued`)}`);
 }

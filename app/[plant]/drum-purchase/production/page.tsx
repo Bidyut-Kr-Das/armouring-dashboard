@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { InnerTabs } from "@/components/flow/page";
 import { Panel } from "@/components/ui/panel";
 import { ServerTable } from "@/components/table/server-table";
 import { loadProductionCheck } from "@/lib/drum-purchase/production";
@@ -11,7 +12,7 @@ import { DrumShell } from "../_shell";
 export const metadata = { title: "Drum purchase – Production entry" };
 export const instant = false;
 
-export default async function DrumProductionPage({ params }: { params: Promise<{ plant: string }> }) {
+export default async function DrumProductionPage({ params, searchParams }: { params: Promise<{ plant: string }>; searchParams: Promise<{ tab?: string | string[] }> }) {
   await connection();
   const plant = await plantOf(params);
   const dp: DpPlant = plant === "dhulagori" ? "dhulagori" : "kgp";
@@ -22,6 +23,9 @@ export default async function DrumProductionPage({ params }: { params: Promise<{
   const noFlange = -sum("Flanges not issued");
   const other = check.rows.filter((r) => r.status === "Entered at the other plant").length;
   const unmappedDrums = Math.round(check.unmapped.reduce((a, u) => a + u.drums, 0));
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "check", label: "Drums vs flanges issued" }, { id: "wrong-bom", label: "Wrong BOM" }];
+  const tab = check.unmapped.length > 0 && (await searchParams).tab === "wrong-bom" ? "wrong-bom" : "check";
   return (
     <DrumShell
       plant={plant}
@@ -29,11 +33,13 @@ export default async function DrumProductionPage({ params }: { params: Promise<{
       subtitle="Every wooden drum assembled takes its flanges out of the store with a production issue and comes into stock with a drum production receipt (ERP STK_MOVEMENT_FY). Per flange and day, drums entered should equal flanges issued ÷ flanges per drum (drum BOM, else 2). A shortfall is drums assembled without a production entry; an excess is drums entered without their flanges issued; when the two plants' differences cancel on a day, the drum was entered in one plant's godown and the flanges issued from the other's."
       updated={check.asOf ? `ERP movements read ${check.asOf.slice(0, 16).replace("T", " ")} UTC (npm run sync:drum-stock)` : "ERP movements not read yet: npm run sync:drum-stock on the LAN"}
     >
-      <Panel id="check" title="Drums vs flanges issued, per day" subtitle={`This financial year: about ${missing} drums without a production entry · ${noFlange} drums entered without flanges issued · ${other} days entered at the other plant`}>
-        <ServerTable name="dp-production" machineCode={code} initialFilters={{ status: ["Production entry missing", "Flanges not issued", "Entered at the other plant"] }} />
-      </Panel>
-      {check.unmapped.length > 0 && (
-        <Panel id="wrong-bom" title="Wrong BOM" subtitle={`${check.unmapped.length} drum codes (${unmappedDrums} drums entered) whose flange the drum BOM does not give. Where the flanges issued on the days they were made point to one flange, they are counted on it above; Sambhu to confirm the BOM`}>
+      {check.unmapped.length > 0 && <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}`} />}
+      {tab === "check" ? (
+        <Panel id="check" title="Drums vs flanges issued, per day" subtitle={`This financial year: about ${missing} drums without a production entry · ${noFlange} drums entered without flanges issued · ${other} days entered at the other plant`}>
+          <ServerTable name="dp-production" machineCode={code} initialFilters={{ status: ["Production entry missing", "Flanges not issued", "Entered at the other plant"] }} />
+        </Panel>
+      ) : (
+        <Panel id="wrong-bom" title="Wrong BOM" subtitle={`${check.unmapped.length} drum codes (${unmappedDrums} drums entered) whose flange the drum BOM does not give. Where the flanges issued on the days they were made point to one flange, they are counted on it in the per-day check; Sambhu to confirm the BOM`}>
           <ServerTable name="dp-production-unmapped" machineCode={code} />
         </Panel>
       )}

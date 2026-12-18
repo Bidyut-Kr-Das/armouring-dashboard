@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { InnerTabs } from "@/components/flow/page";
 import { ServerTable } from "@/components/table/server-table";
 import { Badge, Panel, Stat } from "@/components/ui/panel";
 import { db } from "@/lib/db";
@@ -18,13 +19,17 @@ const tiles = "grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line
  * by state, by category and by project. Actual OS and Net investment are "to confirm" (guide section 4): the review's
  * own figures do not follow the proposed formulas (tests/dist/formulas.test.ts), so no figure is put in their place.
  */
-export default async function DistOverviewPage() {
+export default async function DistOverviewPage({ searchParams }: PageProps<"/dist">) {
   await connection();
   await requireDistUser("/dist");
   const fresh = await distFresh(SOURCES);
   const ok = fresh.has(SOURCES);
   const t = ok ? await distTotals(db) : null;
   const yetPct = t ? sharePct(t.yetToDoOs, t.billWiseOs) : null;
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "by-state", label: "Outstanding by state" }, { id: "by-category", label: "Outstanding by category" }, { id: "projects", label: "Projects" }];
+  const sp = await searchParams;
+  const tab = tabs.find((x) => x.id === sp.tab)?.id ?? "by-state";
   return (
     <DistFrame
       title="Distribution projects"
@@ -55,15 +60,22 @@ export default async function DistOverviewPage() {
       )}
       {ok && (
         <>
-          <Panel id="by-state" title="Outstanding by state">
-            <ServerTable name="dist-os-by" machineCode="DIST" plant="kgp" scopeKey="state" />
-          </Panel>
-          <Panel id="by-category" title="Outstanding by category">
-            <ServerTable name="dist-os-by" machineCode="DIST" plant="kgp" scopeKey="category" />
-          </Panel>
-          <Panel id="projects" title="Projects" subtitle="Biggest bill-wise outstanding first" aside={<Badge tone="warning">Advance with client: not in the extract yet</Badge>}>
-            <ServerTable name="dist-projects" machineCode="DIST" plant="kgp" />
-          </Panel>
+          <InnerTabs label="Tables" tabs={tabs} current={tab} href={(x) => `?tab=${x.id}`} />
+          {tab === "by-state" && (
+            <Panel id="by-state" title="Outstanding by state">
+              <ServerTable name="dist-os-by" machineCode="DIST" plant="kgp" scopeKey="state" />
+            </Panel>
+          )}
+          {tab === "by-category" && (
+            <Panel id="by-category" title="Outstanding by category">
+              <ServerTable name="dist-os-by" machineCode="DIST" plant="kgp" scopeKey="category" />
+            </Panel>
+          )}
+          {tab === "projects" && (
+            <Panel id="projects" title="Projects" subtitle="Biggest bill-wise outstanding first" aside={<Badge tone="warning">Advance with client: not in the extract yet</Badge>}>
+              <ServerTable name="dist-projects" machineCode="DIST" plant="kgp" />
+            </Panel>
+          )}
         </>
       )}
       <Gaps

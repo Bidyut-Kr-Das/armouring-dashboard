@@ -1,4 +1,5 @@
 import { connection } from "next/server";
+import { InnerTabs } from "@/components/flow/page";
 import { Panel } from "@/components/ui/panel";
 import { ServerTable } from "@/components/table/server-table";
 import { loadBoard } from "@/lib/drum-purchase/data";
@@ -12,7 +13,7 @@ import { DrumShell } from "./_shell";
 export const metadata = { title: "Drum purchase – Requirement" };
 export const instant = false;
 
-export default async function DrumRequirementPage({ params }: { params: Promise<{ plant: string }> }) {
+export default async function DrumRequirementPage({ params, searchParams }: { params: Promise<{ plant: string }>; searchParams: Promise<{ tab?: string | string[] }> }) {
   await connection();
   const plant = await plantOf(params);
   const dp: DpPlant = plant === "dhulagori" ? "dhulagori" : "kgp";
@@ -20,6 +21,9 @@ export default async function DrumRequirementPage({ params }: { params: Promise<
   const short = board.rows.filter((r) => r.purchase > 0).length;
   const awaiting = board.rows.reduce((a, r) => a + r.awaitingNos.length, 0);
   const s = board.settings;
+  // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
+  const tabs = [{ id: "board", label: "Flange requirement" }, { id: "wrong-bom", label: "Wrong BOM" }];
+  const tab = board.missing.length > 0 && (await searchParams).tab === "wrong-bom" ? "wrong-bom" : "board";
   return (
     <DrumShell
       plant={plant}
@@ -33,11 +37,13 @@ export default async function DrumRequirementPage({ params }: { params: Promise<
       }
       updated={`Card ${board.issue ?? "– (no drum requirement on this plant's cards yet)"} · ERP stock ${board.stockAsOf ? board.stockAsOf.slice(0, 16).replace("T", " ") + " UTC" : "not read yet"}`}
     >
-      <Panel id="board" title="Flange requirement" subtitle={`${board.rows.length} flanges · ${short} still to arrange · ${awaiting} system indents awaiting approval (Requisitions)`}>
-        <ServerTable name="dp-board" machineCode={dp.toUpperCase()} />
-      </Panel>
-      {board.missing.length > 0 && (
-        <Panel id="wrong-bom" title="Wrong BOM" subtitle="Drums on the card whose flange the drum BOM does not give: not counted above until the BOM is confirmed">
+      {board.missing.length > 0 && <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}`} />}
+      {tab === "board" ? (
+        <Panel id="board" title="Flange requirement" subtitle={`${board.rows.length} flanges · ${short} still to arrange · ${awaiting} system indents awaiting approval (Requisitions)`}>
+          <ServerTable name="dp-board" machineCode={dp.toUpperCase()} />
+        </Panel>
+      ) : (
+        <Panel id="wrong-bom" title="Wrong BOM" subtitle="Drums on the card whose flange the drum BOM does not give: not counted in the flange requirement until the BOM is confirmed">
           <ServerTable name="dp-missing" machineCode={dp.toUpperCase()} />
         </Panel>
       )}

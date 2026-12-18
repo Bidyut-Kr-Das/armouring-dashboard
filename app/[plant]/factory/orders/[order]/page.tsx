@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { ChevronRight } from "lucide-react";
 import { CuringPanel } from "@/components/factory/curing-panel";
 import { FactoryShell } from "@/components/factory/shell";
+import { InnerTabs } from "@/components/flow/page";
 import { curingForOrders } from "@/lib/curing/source";
 import { Empty } from "@/components/ui/feedback";
 import { Badge, Panel, Stat } from "@/components/ui/panel";
@@ -38,7 +40,8 @@ export default async function FactoryOrderPage({ params, searchParams }: PagePro
   await connection();
   const plant = await plantOf(params);
   const prodOrder = decode((await params).order);
-  const asked = (await searchParams).stage;
+  const sp = await searchParams;
+  const asked = sp.stage;
   const kgp = plant === "kgp";
   const [data, mails, items] = await Promise.all([
     loadOrder(dbFor(plant), prodOrder),
@@ -60,6 +63,19 @@ export default async function FactoryOrderPage({ params, searchParams }: PagePro
   // Every list below is a table scoped to this order (lib/tables/defs-factory-b.ts).
   const scoped = { machineCode: plant.toUpperCase(), scopeKey: order.prodOrder };
   const linked = async (name: TableName, links: Record<string, string>) => <LinkTable {...await tableProps({ name, ...scoped })} links={links} />;
+  // One table per tab: tables stacked, each sized to the window, and the page jumped (user, 17-Dec-26). The stage bar stays on the Stage tab.
+  const tabs = [
+    { id: "stage", label: "Stage" },
+    ...(kgp ? [{ id: "ordered-for", label: "Ordered for" }] : []),
+    { id: "order-copy", label: "Order copy" },
+    ...(/XLPE/i.test(order.insulation ?? "") ? [{ id: "curing", label: "Curing and hot set" }] : []),
+    { id: "coils", label: "Steel coils" },
+    ...(cost ? [{ id: "cost", label: "Stage cost" }] : []),
+    ...(bomCheck ? [{ id: "bom", label: "BOM" }] : []),
+    ...(kgp ? [{ id: "mc-mails", label: "MC mails" }] : []),
+    { id: "drawings", label: "Drawings" },
+  ];
+  const tab = tabs.find((t) => t.id === sp.tab)?.id ?? "stage";
 
   return (
     <FactoryShell
@@ -79,50 +95,54 @@ export default async function FactoryOrderPage({ params, searchParams }: PagePro
         <Stat label="Lot" value={order.lotNo ?? "–"} />
       </div>
 
-      <StageBar bar={bar} open={open} base={base} />
+      <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?stage=${encodeURIComponent(open)}&tab=${t.id}`} />
 
-      <Panel id="stage" title={stage.label} subtitle={stageSubtitle(stage)}>
-        <StageDetail stage={stage} scoped={scoped} />
-        {sampleStage && (
-          <p className="mt-4 flex flex-wrap items-center gap-2 text-label">
-            <span className="font-medium text-ink">Cut-section sampling:</span>
-            {sampled ? (
-              <>
-                <Badge tone={sampled.status === "Accepted" ? "good" : sampled.status === "Rejected" ? "critical" : "warning"}>{sampled.status}</Badge>
-                <span className="text-ink-2">
-                  {sampled.sampled} of {sampled.sample} sampled, {sampled.defective} defective ({sampled.edition})
-                </span>
-                <Link href={`/${plant}/factory/samples/${sampled.id}`} className="text-primary hover:underline">
-                  Open
-                </Link>
-              </>
-            ) : (
-              <>
-                <span className="text-ink-2">{order.lotNo ? `lot ${order.lotNo} not sampled at this stage yet.` : "the order has no lot yet."}</span>
-                {order.lotNo && (
-                  <Link href={`/${plant}/factory/samples`} className="text-primary hover:underline">
-                    Sample it
+      {tab === "stage" && <StageBar bar={bar} open={open} base={base} />}
+
+      {tab === "stage" && (
+        <Panel id="stage" title={stage.label} subtitle={stageSubtitle(stage)}>
+          <StageDetail stage={stage} scoped={scoped} />
+          {sampleStage && (
+            <p className="mt-4 flex flex-wrap items-center gap-2 text-label">
+              <span className="font-medium text-ink">Cut-section sampling:</span>
+              {sampled ? (
+                <>
+                  <Badge tone={sampled.status === "Accepted" ? "good" : sampled.status === "Rejected" ? "critical" : "warning"}>{sampled.status}</Badge>
+                  <span className="text-ink-2">
+                    {sampled.sampled} of {sampled.sample} sampled, {sampled.defective} defective ({sampled.edition})
+                  </span>
+                  <Link href={`/${plant}/factory/samples/${sampled.id}`} className="text-primary hover:underline">
+                    Open
                   </Link>
-                )}
-              </>
-            )}
-          </p>
-        )}
-        {stage.key === "insulation" && /XLPE/i.test(order.insulation ?? "") && (
-          <div className="mt-4 space-y-2">
-            <h3 className="text-label font-medium text-ink">Curing and hot set, as entered in the Curing dashboard</h3>
-            <CuringPanel rows={await curingForOrders([order.prodOrder])} prodOrders={[order.prodOrder]} plant={plant} />
-          </div>
-        )}
-        {stage.key === "armouring" && (
-          <div className="mt-4 space-y-2">
-            <h3 className="text-label font-medium text-ink">Steel coils on this lot&apos;s bobbins</h3>
-            <ServerTable name="factory-order-coils" {...scoped} />
-          </div>
-        )}
-      </Panel>
+                </>
+              ) : (
+                <>
+                  <span className="text-ink-2">{order.lotNo ? `lot ${order.lotNo} not sampled at this stage yet.` : "the order has no lot yet."}</span>
+                  {order.lotNo && (
+                    <Link href={`/${plant}/factory/samples`} className="text-primary hover:underline">
+                      Sample it
+                    </Link>
+                  )}
+                </>
+              )}
+            </p>
+          )}
+        </Panel>
+      )}
 
-      {kgp && (
+      {tab === "curing" && (
+        <Panel id="curing" title="Curing and hot set" subtitle="As entered in the Curing dashboard.">
+          <CuringPanel rows={await curingForOrders([order.prodOrder])} prodOrders={[order.prodOrder]} plant={plant} />
+        </Panel>
+      )}
+
+      {tab === "coils" && (
+        <Panel id="coils" title="Steel coils" subtitle="Steel coils on this lot's bobbins (armouring).">
+          <ServerTable name="factory-order-coils" {...scoped} />
+        </Panel>
+      )}
+
+      {kgp && tab === "ordered-for" && (
         <Panel id="ordered-for" title="Ordered for" subtitle="The contract items this order is made for, traced back to the enquiry. From the ERP, read-only.">
           {items.length ? (
             <ServerTable name="factory-order-items" {...scoped} />
@@ -132,25 +152,27 @@ export default async function FactoryOrderPage({ params, searchParams }: PagePro
         </Panel>
       )}
 
-      <Panel id="order-copy" title="Order copy" subtitle="The customer's order mail this order was traced back to. Read-only from the order mailbox.">
-        {mails.length ? (
-          await linked("factory-order-mails", { subject: "url" })
-        ) : (
-          <Empty
-            action={
-              plant === "kgp" ? (
-                <Link href={`/${plant}/factory/mails?match=Unmatched`} className="text-label font-medium text-primary hover:underline">
-                  See unmatched mails
-                </Link>
-              ) : undefined
-            }
-          >
-            {plant === "kgp" ? "No order-copy mail is traced to this order yet." : "Order mails are read for Kharagpur only."}
-          </Empty>
-        )}
-      </Panel>
+      {tab === "order-copy" && (
+        <Panel id="order-copy" title="Order copy" subtitle="The customer's order mail this order was traced back to. Read-only from the order mailbox.">
+          {mails.length ? (
+            await linked("factory-order-mails", { subject: "url" })
+          ) : (
+            <Empty
+              action={
+                plant === "kgp" ? (
+                  <Link href={`/${plant}/factory/mails?match=Unmatched`} className="text-label font-medium text-primary hover:underline">
+                    See unmatched mails
+                  </Link>
+                ) : undefined
+              }
+            >
+              {plant === "kgp" ? "No order-copy mail is traced to this order yet." : "Order mails are read for Kharagpur only."}
+            </Empty>
+          )}
+        </Panel>
+      )}
 
-      {cost && (
+      {cost && tab === "cost" && (
         <Panel
           id="cost"
           title="Stage cost"
@@ -161,9 +183,9 @@ export default async function FactoryOrderPage({ params, searchParams }: PagePro
         </Panel>
       )}
 
-      {bomCheck && (
+      {bomCheck && tab === "bom" && (
         <Panel id="bom" title="BOM: MC stage to production" subtitle="The non-chain BOM fixed at MC stage against the chain BOM this order is made with. Weights per unit of the cable.">
-          <p className="num mb-3 text-md text-ink">{`MC BOM ${bomCheck.mcBom ?? "–"} → chain BOM ${bomCheck.orderChain ?? "–"}${bomCheck.expectedChain.length ? ` (predefined: ${bomCheck.expectedChain.join(", ")})` : ""}`}</p>
+          <p className="num mb-3 text-md text-ink">{`MC BOM ${bomCheck.mcBom ?? "–"}, chain BOM ${bomCheck.orderChain ?? "–"}${bomCheck.expectedChain.length ? ` (predefined: ${bomCheck.expectedChain.join(", ")})` : ""}`}</p>
           {bomFlagsHere.length ? (
             <ul className="mb-3 space-y-1 text-label">
               {bomFlagsHere.map((f) => (
@@ -182,7 +204,7 @@ export default async function FactoryOrderPage({ params, searchParams }: PagePro
         </Panel>
       )}
 
-      {kgp && (
+      {kgp && tab === "mc-mails" && (
         <Panel id="mc-mails" title="MC mails" subtitle="MC request, approval and MC-no. mails of this order's MCs and contracts (ERP links), from the order mailbox.">
           {mcMails.length ? (
             await linked("factory-order-mc-mails", { subject: "url" })
@@ -192,21 +214,23 @@ export default async function FactoryOrderPage({ params, searchParams }: PagePro
         </Panel>
       )}
 
-      <Panel id="drawings" title="Drawings" subtitle="Linked automatically by FG item code or cable name. Nothing is linked by hand.">
-        {drawings.length ? (
-          await linked("factory-order-drawings", { title: "url" })
-        ) : (
-          <Empty
-            action={
-              <Link href={`/${plant}/factory/drawings`} className="text-label font-medium text-primary hover:underline">
-                Add a drawing
-              </Link>
-            }
-          >
-            No drawing matches this order&apos;s FG item code or cable yet.
-          </Empty>
-        )}
-      </Panel>
+      {tab === "drawings" && (
+        <Panel id="drawings" title="Drawings" subtitle="Linked automatically by FG item code or cable name. Nothing is linked by hand.">
+          {drawings.length ? (
+            await linked("factory-order-drawings", { title: "url" })
+          ) : (
+            <Empty
+              action={
+                <Link href={`/${plant}/factory/drawings`} className="text-label font-medium text-primary hover:underline">
+                  Add a drawing
+                </Link>
+              }
+            >
+              No drawing matches this order&apos;s FG item code or cable yet.
+            </Empty>
+          )}
+        </Panel>
+      )}
     </FactoryShell>
   );
 }
@@ -226,7 +250,7 @@ function StageBar({ bar, open, base }: { bar: StageView[]; open: string; base: s
           const on = s.key === open;
           return (
             <li key={s.key} className="flex items-center gap-1.5">
-              {i > 0 && <span aria-hidden className="text-ink-3">→</span>}
+              {i > 0 && <ChevronRight aria-hidden className="size-4 text-ink-3" />}
               <Link
                 href={`${base}?stage=${s.key}`}
                 scroll={false}
