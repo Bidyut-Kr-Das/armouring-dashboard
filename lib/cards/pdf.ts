@@ -18,8 +18,9 @@ export async function browser() {
   return browser();
 }
 
-// At most this many card pages print at once, across all requests: serverless Chromium has little memory.
-const MAX_PAGES = Number(process.env.PDF_PAGES) || 6;
+// At most this many card pages print at once, across all requests: serverless Chromium has little memory. On Vercel 2: the
+// signed-in card page loads the whole app, and 6 at once ran the function out of memory on the cards ZIP (user, 18-Dec-26).
+const MAX_PAGES = Number(process.env.PDF_PAGES) || (process.env.VERCEL ? 2 : 6);
 let running = 0;
 const waiting: (() => void)[] = [];
 async function slot<T>(fn: () => Promise<T>) {
