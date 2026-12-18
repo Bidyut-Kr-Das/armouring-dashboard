@@ -54,6 +54,12 @@ describe("Club & Run refresh from SFG", () => {
     expect(parseFgItem("ACSR RACCOON")).toEqual({ cores: null, sizeSqmm: null, insulation: null });
   });
 
+  it("CR-B-04: adds a P126Y order whose SFG HOD is Mukesh / Kamlesh (HT core made at Kharagpur), not on Poly Park (MD 18-Dec-26)", () => {
+    const o = (prodOrder: string, kgpHod: boolean) => ({ prodOrder, mcNo: null, party: "X", fgItem: "1 CORE X 630 SQ. MM. AL - XLPE - 33 KV", orderDate: null, approved: "Yes", kgpHod });
+    expect(newOrders([o("P126Y-01276", true), o("P126Y-09999", false)], new Set()).map((x) => x.prodOrder)).toEqual(["P126Y-01276"]);
+    expect(newOrders([o("P126Y-01276", true)], new Set(), false)).toEqual([]);
+  });
+
   it("totals lots and closes an approved, sent lot with nothing left", () => {
     const lots = [
       { lotNo: "L1", runOrder: 1, approvedByMd: true, sentToPlant: true, status: "Approved" },
