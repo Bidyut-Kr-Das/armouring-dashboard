@@ -164,7 +164,7 @@ export function planCard3(t: Tables, d0: Day, r: Rules, sfgAsOf: string, routes:
       const i = one("INSULATION");
       const size = sizeOf(i?.sfgItem ?? c?.sfgItem ?? String(o.sizeSqmm ?? ""));
       const kv = routes.ht[o.prodOrder]?.kv ?? (/33\s*KV/i.test(`${i?.sfgItem ?? ""} ${o.insulation ?? ""}`) ? 33 : 11);
-      ht.push({ ...head, cable: `3C×${size} XLPE ${kv} kV`, kv, sz: `${size} sq mm`, C: condBal(c), I: condBal(i), bomC: bomOf(c), bomI: bomOf(i), ...(c ? { cn: c.sfgItem } : {}) });
+      ht.push({ ...head, cable: `${o.cores ?? (/^\s*1\s*CORE/i.test(o.cable ?? "") ? 1 : 3)}C×${size} XLPE ${kv} kV`, kv, sz: `${size} sq mm`, C: condBal(c), I: condBal(i), bomC: bomOf(c), bomI: bomOf(i), ...(c ? { cn: c.sfgItem } : {}) });
       continue;
     }
     if (isAcsr) {
