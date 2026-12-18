@@ -212,6 +212,7 @@ export function planHt(p: { input: HtInput; lots: PlanLot[]; orders: PlanMeta[];
     const item: HtItem = {
       cable: inp.cable, kv: kvOf(inp.cable), sqmm: sqmmOf(inp.cable), cores,
       bom: Object.fromEntries(inp.lines.map((l) => [l.stage, l.bom])), armour, armourMaterial: material, count: countOf(p.counts, inp.cable), party: inp.party, project: projectOf(inp.partyRef),
+      insHod: lines.get("INSULATION")?.hod ?? null,
     };
     // C7, M, N, O (MD 16-Dec-26): covered conductor, LT and AB cable have their own routing; HT power cable as before.
     const product = productOf(inp.category ?? "HT POWER CABLE", inp.cable) ?? "HT";

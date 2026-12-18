@@ -137,6 +137,8 @@ export type HtItem = {
   party?: string | null;
   /** Project of a Laser Power & Infra order, from its Party Ref No. (B8); absent = not known. */
   project?: string | null;
+  /** SFG HOD of the insulation line (E6); absent = not known. */
+  insHod?: string | null;
 };
 
 /** A7: wires of an HT cable conductor – up to 150 sq mm 19, 185 to 300 37, 400 and above 61. */
@@ -162,14 +164,26 @@ const conductorRoute = (it: HtItem): Route => {
 
 /** E3 + E4. */
 export function insulationClasses(kv: number, sqmm: number) {
-  if (kv === 33) return ["KV33", sqmm < 240 ? "KV33_LT240" : sqmm <= 400 ? "KV33_240_400" : "KV33_GT400"];
+  if (kv === 33) return ["KV33", sqmm < 240 ? "KV33_LT240" : sqmm <= 400 ? "KV33_240_400" : "KV33_GT400", ...(sqmm === 185 ? ["KV33_185"] : [])];
   if (kv === 11) return ["KV11", sqmm > 400 ? "KV11_GT400" : sqmm === 400 ? "KV11_400" : "KV11_LT400", sqmm > 185 ? "KV11_GT185" : "KV11_LE185"];
   return [];
 }
-/** E3 (MD 14-Dec-26): Sioplas 3 / 4 (KGP) are no choice in the Poly Park plan; an item made only on Sioplas 4 comes in through E2. */
+/** E6 (MD 18-Dec-26): the Poly Park insulation line of an HT order fixed by its SFG insulation HOD; null = another HOD or none. */
+export function hodLineOf(hod: string | null | undefined) {
+  return rules.insulation.hodLine.find((h) => new RegExp(`\\b${h.hod}\\b`, "i").test(hod ?? "")) ?? null;
+}
+/**
+ * E6 first: insulation HOD Prasenjit Patra → Sioplass-01, Krishna → CCV Line, whatever the size and kV (the size gives
+ * only the rate). E3 otherwise (MD 14-Dec-26): Sioplas 3 / 4 (KGP) are no choice; an item made only on Sioplas 4 comes in through E2.
+ */
 const insulationRoute = (it: HtItem): Route => {
   if (it.kv === null || it.sqmm === null) return { stage: "INSULATION", classes: [], rule: "E3", choices: [], hold: hold(HOLD.noData, "kV or size not in the item name.") };
   const classes = insulationClasses(it.kv, it.sqmm);
+  const byHod = hodLineOf(it.insHod);
+  if (byHod) {
+    const r = rateOf(rules.insulation, byHod.machine, classes);
+    return { stage: "INSULATION", classes, rule: byHod.code, choices: [{ machine: byHod.machine, ...r }], hold: r.rate === null ? hold(HOLD.noRate, `${byHod.machine}: ${r.why}.`) : null };
+  }
   const r = route("INSULATION", rules.insulation, classes);
   const kgp = (rules.insulation.choice as Table["choice"]).filter((c) => c.kgpOnly && c.classes.some((x) => classes.includes(x)));
   return !r.choices.length && kgp.length ? { ...r, rule: kgp.map((c) => c.code).join(" + "), hold: hold(HOLD.E2) } : r;
@@ -296,5 +310,6 @@ export function rateRows() {
 /** Machine-choice rows of every table, for the rules page. */
 export function choiceRows() {
   const t = (stage: string, tbl: Table) => tbl.choice.map((r) => ({ stage, rule: r.code, item: r.classes.map((c) => tbl.classes[c] ?? c).join(" · "), machines: r.machines.join(" → "), over: r.over?.join(", ") ?? null }));
-  return [...t("Conductor", rules.conductor), ...t("Insulation", rules.insulation), ...t("Taping", rules.taping), ...t("Laying", rules.laying), ...t("Inner sheath", rules.inner), ...t("Outer sheath", rules.outer)];
+  const hodRows = rules.insulation.hodLine.map((h) => ({ stage: "Insulation", rule: h.code, item: `HT, SFG insulation HOD ${h.name}`, machines: h.machine, over: "E3" }));
+  return [...t("Conductor", rules.conductor), ...t("Insulation", rules.insulation), ...hodRows, ...t("Taping", rules.taping), ...t("Laying", rules.laying), ...t("Inner sheath", rules.inner), ...t("Outer sheath", rules.outer)];
 }
