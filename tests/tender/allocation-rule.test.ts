@@ -5,6 +5,7 @@ import type { Db } from "../../lib/tender/sql.ts";
 import { schemaSql } from "./_schema.ts";
 
 // The allocation rule (Puja, 17-Dec-26): a party that has given us an order goes to Pritikana; any other party stays with who has it; a new one in turn.
+// Only the enquiries nobody has: one that already has a name is never moved (user, 18-Dec-26).
 let pg: PGlite, db: Db;
 const enquiry = async (docket: string, party: string, to: string | null, date = "2026-12-01", holder = "PUJA AGARWAL", quotation: string | null = null) => {
   await pg.query(`INSERT INTO enquiry (docket_no, party_name, enquiry_date, quotation_no) VALUES ($1, $2, $3, $4)`, [docket, party, date, quotation]);
@@ -42,30 +43,31 @@ it("knows the parties whose order has come, not our own company", async () => {
   expect([...(await readOrderParties(db))].sort()).toEqual(["cesc", "jakson", "won quote party"]);
 });
 
-it("gives order parties to Pritikana, other parties to who has them, new ones in turn; the second run changes nothing", async () => {
+it("gives the enquiries nobody has: order parties to Pritikana, other parties to who has them, new ones in turn; one already given stays; the second run changes nothing", async () => {
   const r = await run();
-  expect(await who()).toEqual({ E1: "PRITIKANA", E2: "PRITIKANA", E3: "ANISH KUKREJA", E4: "AKASH", E5: "TASHMITA", E6: "TASHMITA", E7: "AKASH", E8: "TASHMITA",
-    E9: "AKASH", F1: "PRITIKANA", F2: "AKASH", F3: "PRITIKANA" });
-  expect(r.totalUpdated).toBe(7);
-  const log = (await pg.query<{ pk: string; changes: { allocatedTo: { old: string | null } } }>(`SELECT pk, changes FROM audit_log WHERE pk = 'E1'`)).rows;
-  expect(log[0].changes.allocatedTo.old).toBe("RITWICK, AKASH");
+  expect(await who()).toEqual({ E1: "RITWICK, AKASH", E2: "PRITIKANA", E3: "ANISH KUKREJA", E4: "AKASH", E5: "TASHMITA", E6: "TASHMITA", E7: "AKASH", E8: "TASHMITA",
+    E9: "AKASH", F1: "PRITIKANA", F2: "AKASH", F3: "AKASH" }); // E1 and F3 are order parties already with someone: not moved
+  expect(r.totalUpdated).toBe(5);
+  const log = (await pg.query<{ pk: string; changes: { allocatedTo: { old: string | null } } }>(`SELECT pk, changes FROM audit_log WHERE pk = 'E2'`)).rows;
+  expect(log[0].changes.allocatedTo.old).toBeNull();
+  expect((await pg.query(`SELECT 1 FROM audit_log WHERE pk IN ('E1', 'F3')`)).rows).toHaveLength(0);
   expect((await run()).totalUpdated).toBe(0);
 });
 
-it("puts back what laser-tender's copy changed without logging it again, and gives a new docket it allocated to who has the party", async () => {
+it("puts back what laser-tender's copy changed without logging it again; a docket that came in with a name keeps it", async () => {
   await pg.exec(`UPDATE "SmartsheetTender" SET "allocatedTo" = 'RITWICK' WHERE id IN ('E1', 'E8')`);
   await enquiry("G1", "VIKRAN ENGINEERING", "RITWICK", "2026-12-19");
   await enquiry("G2", "NEW PARTY THREE", "RITWICK", "2026-12-19");
   const before = (await pg.query(`SELECT 1 FROM audit_log`)).rows.length;
   await run();
-  expect(await who()).toMatchObject({ E1: "PRITIKANA", E8: "TASHMITA", G1: "TASHMITA", G2: "RITWICK" });
-  expect((await pg.query(`SELECT 1 FROM audit_log`)).rows.length).toBe(before + 1);
+  expect(await who()).toMatchObject({ E1: "RITWICK", E8: "TASHMITA", G1: "RITWICK", G2: "RITWICK" }); // E8 was the rule's: put back; E1 never was
+  expect((await pg.query(`SELECT 1 FROM audit_log`)).rows.length).toBe(before);
   expect((await run()).totalUpdated).toBe(0);
 });
 
-it("never changes what a person chose here, except for an order party", () => {
+it("never changes an enquiry that has a name, order party or not; gives the one nobody has", () => {
   const row = (id: string, party: string, to: string | null, x: Partial<TenderAllocationRow> = {}): TenderAllocationRow => ({ id, docketNumber: id, accountHolder: "PUJA AGARWAL", tenderPurchase: "Tender", allocatedTo: to, party, date: "2026-12-20", ...x });
-  const plan = planAllocation([row("1", "a", "AKASH"), row("2", "a", "AKASH"), row("3", "a", "RITWICK", { byHand: true }), row("4", "b", "RITWICK", { byHand: true })], 0, ["AKASH", "PRITIKANA", "RITWICK"], new Set(["b"]));
-  expect(plan.rows.map((r) => [r.docketNumber, r.after.allocatedTo, r.reason])).toContainEqual(["4", "PRITIKANA", "order"]);
-  expect(plan.rows.find((r) => r.docketNumber === "3")).toBeUndefined();
+  const plan = planAllocation([row("1", "a", "AKASH"), row("2", "a", "AKASH"), row("3", "a", "RITWICK", { byHand: true }), row("4", "b", "RITWICK", { byHand: true }), row("5", "b", null), row("6", "b", "AKASH")], 0, ["AKASH", "PRITIKANA", "RITWICK"], new Set(["b"]));
+  expect(plan.rows.map((r) => [r.docketNumber, r.after.allocatedTo, r.reason])).toEqual([["5", "PRITIKANA", "order"]]);
+
 });
