@@ -48,8 +48,8 @@ describe("column access", () => {
     expect(hasColumns({ role: "user", pages: { "col:gtp": "read" } }, "col:gtp")).toBe(true);
     expect(firstPage({ role: "viewer", pages: { "col:gtp": "read" } })).toBeNull(); // not a page to land on
     // the people kept to their own dockets: their one page, the document sets given to them, never costing
-    expect(ownPages({ "/quotation": "write", "col:gtp": "read", "col:costing": "read" })).toEqual({ "/enquiry": "write", "col:gtp": "read" });
-    expect(closedSets({ role: "user", pages: ownPages({}) })).toHaveLength(4);
+    expect(ownPages({ "/quotation": "write", "col:gtp": "read", "col:costing": "read" })).toEqual({ "/enquiry": "write", "col:gtp": "read", "col:csd": "read", "col:dd": "read" });
+    expect(closedSets({ role: "user", pages: ownPages({}) }).map((s) => s.key)).toEqual(["col:costing"]); // GTP, CSD, drum drawing always (Puja, 18-Dec-26)
   });
 
   it("takes exactly its own columns out of the enquiry list", () => {
@@ -95,9 +95,10 @@ describe("column access", () => {
     const OWN = { role: "user", own: "PRITIKANA", pages: ownPages({ "col:gtp": "read", "col:costing": "read" }) };
     const mine = (await read("tq-enquiries", OWN)).rows[0];
     expect(mine).toHaveProperty("lineGtp");
-    for (const k of ["lineCsd", "lineDd", "aiCosting", "attachment", "cvaValue"]) expect(mine, k).not.toHaveProperty(k);
-    expect(JSON.parse(String(mine.attachmentFiles)).map((f: { name: string }) => f.name).sort()).toEqual(["GTP 33kV.pdf", "Spec.pdf"]);
-    expect((await read("tq-docket-attachments", OWN)).total).toBe(2);
+    for (const k of ["lineCsd", "lineDd"]) expect(mine, k).toHaveProperty(k);
+    for (const k of ["aiCosting", "attachment", "cvaValue"]) expect(mine, k).not.toHaveProperty(k);
+    expect(JSON.parse(String(mine.attachmentFiles)).map((f: { name: string }) => f.name).sort()).toEqual(["CSD 3C.pdf", "Drum drawing.pdf", "GTP 33kV.pdf", "Spec.pdf"]);
+    expect((await read("tq-docket-attachments", OWN)).total).toBe(4);
     expect((await read("tq-enquiries", { ...OWN, own: "TASHMITA" })).total).toBe(0);
   }, 60_000);
 
