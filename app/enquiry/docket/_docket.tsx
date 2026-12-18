@@ -55,7 +55,7 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
       <EnquiryDetails
         t={t}
         detail={detail}
-        costing={!own}
+        costing={!own && hasColumns(user, "col:costing")}
         costingFile={!own && hasColumns(user, "col:costing")}
         actions={
           // TenderDetailSheet.tsx:313-317: shown when the enquiry sheet holds the docket (the edit page reads that row); the page itself says who may change what

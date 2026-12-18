@@ -1,6 +1,8 @@
 "use server";
 
 import { auth } from "@/auth";
+import { deskSheet } from "@/lib/tender/sync/freshness";
+import { runGsheetsSync } from "@/lib/tender/sync/gsheets";
 import { changed } from "@/lib/cached";
 import { allocateTenders } from "@/lib/tender/allocation";
 import { db } from "@/lib/db";
@@ -139,4 +141,14 @@ export async function ignoreMailAction(threadId: string) {
     if (!r[0]) throw new Error("Only a mail that is waiting or in review can be ignored");
     return "Ignored";
   });
+}
+
+/** "Sync" on a desk page read from a Google Sheet (user, 18-Dec-26): that page's sheet is copied now. The sheet is only read, so any signed-in user may. */
+export async function syncSheetAction(table: string): Promise<{ success: boolean; text: string }> {
+  if (!(await auth())?.user) return { success: false, text: "Sign in first." };
+  const key = deskSheet(table);
+  if (!key) return { success: false, text: "This page is not read from a Google Sheet." };
+  const r = await runGsheetsSync(prismaDb(db, 300_000), key);
+  changed();
+  return r.failed.length ? { success: false, text: `Sheet: ${r.tabs} tabs copied, failed: ${r.failed.join(", ")}.${r.failed.some((f) => f.includes("/")) ? ` The sheet must be shared with ${process.env.TENDER_GOOGLE_CLIENT_EMAIL} (Viewer).` : ""}` } : { success: true, text: `Sheet refreshed: ${r.tabs} tabs.` };
 }

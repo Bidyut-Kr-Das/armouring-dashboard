@@ -226,7 +226,7 @@ it("the WhatsApp log keeps each message sent, and never stops a send", async () 
   await pg.exec(schemaSql());
   const db = pg as unknown as Db;
   await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '98306 00932')`);
-  const m = (id: string, to: string, text: string) => ({ id, version: 1 as const, notification_platform: "whatsapp" as const, type: "whatsapp_text" as const, recipient: { to }, text });
+  const m = (id: string, to: string, text: string) => ({ id, version: 1 as const, notification_platform: "whatsapp" as const, type: "whatsapp_text" as const, sender: "reminder_engine" as const, recipient: { to }, text });
   await logSent(db, m("s1", "919830600932", "*Follow-up needed: ENQ-21945-25-26*"), true, "918820044755");
   await logSent(db, m("s2", "918820044755", "ENQ-1-25-26 and ENQ-2-25-26"), false, "918820044755");
   expect((await db.query(`SELECT person, docket, ok FROM whatsapp_log ORDER BY id`)).rows).toEqual([{ person: "ASMITA", docket: "ENQ-21945-25-26", ok: true }, { person: "Manager", docket: null, ok: false }]);

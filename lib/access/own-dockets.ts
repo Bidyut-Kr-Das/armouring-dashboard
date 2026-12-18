@@ -12,9 +12,10 @@ export const OWN_DOCKETS: Readonly<Record<string, string>> = {
 export const ownNameOf = (email: string | null | undefined): string | null => OWN_DOCKETS[email?.trim().toLowerCase() ?? ""] ?? null;
 
 /** Their only page, with its edits (the list's editable cells; what each may change is still its role's). */
-/** With the document column sets given to them on /dev/access (lib/access/columns.ts): never costing, whatever is saved. */
+/** With the document column sets (lib/access/columns.ts): GTP, CSD and drum drawing always (Puja, 18-Dec-26), never costing, whatever is saved on /dev/access. */
+export const OWN_SETS = { "col:gtp": "read", "col:csd": "read", "col:dd": "read" } as const;
 export const ownPages = (saved: Record<string, "read" | "write">): Record<string, "read" | "write"> =>
-  ({ ...Object.fromEntries(Object.entries(saved).filter(([k]) => k.startsWith("col:") && k !== "col:costing")), ...OWN_PAGES });
+  ({ ...Object.fromEntries(Object.entries(saved).filter(([k]) => k.startsWith("col:") && k !== "col:costing")), ...OWN_SETS, ...OWN_PAGES });
 export const OWN_PAGES = { "/enquiry": "write" } as const;
 const PATHS = [/^\/enquiry$/, /^\/enquiry\/enquiries$/, /^\/enquiry\/docket\/[^/]+$/, /^\/enquiry\/(standard-csd|type-test-reports)$/,
   /^\/api\/enquiry\/(attachment|csd|standard-csd|item-doc|gtp-view|gtp-mail)$/, /^\/api\/gtp\/(auto|real|preview|compare)(\/|$)/];
@@ -37,6 +38,10 @@ export const COSTING_COLUMNS: ReadonlySet<string> = new Set(["priceMove", "price
   "attachment"]);
 /** A costing sheet among a docket's files, by its name. */
 export const COSTING_FILE = "(cost|(^|[^a-z])bom([^a-z]|$)|rate[ _-]*(sheet|calc))";
+/** SQL: a costing file that names another docket's number (Puja, 18-Dec-26: a docket shows only its own costings, each revision with its date).
+ *  `f` the file name, `d` the docket number (ENQ-22325-25-26 -> 22325; five digits, so a year is not taken for one). A costing file with no docket number in its name stays. */
+export const otherDocketCosting = (f: string, d: string) =>
+  `(${f} ~* '${COSTING_FILE}' AND ${f} ~ '(^|[^0-9])[0-9]{5}([^0-9]|$)' AND ${f} !~ ('(^|[^0-9])' || coalesce(substring(${d} FROM '[0-9]{5}'), 'x') || '([^0-9]|$)'))`;
 export const isCostingFile = (name: string | null | undefined) => new RegExp(COSTING_FILE, "i").test(name ?? "");
 /** A costing field of the enquiry sheet, by its label. */
 export const isCostingField = (label: string) =>

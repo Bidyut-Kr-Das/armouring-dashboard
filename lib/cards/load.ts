@@ -14,7 +14,7 @@ import { latestRules, rulesToConfirm } from "./rules.ts";
 import { notPlannedRows, toConfirmRows } from "./v5/lists.ts";
 import { assertLatestRuleSet, loadR2 } from "./v5/rules.ts";
 import { liveInputs } from "./v5/data.ts";
-import { snapshotAt, snapshotData, storeSnapshot, type SnapshotData } from "./snapshot.ts";
+import { fillMissing, snapshotAt, snapshotData, storeSnapshot, type SnapshotData } from "./snapshot.ts";
 import { parseCardPlan, parseDrumAssembly, parseDrumNeed, parseDrumStock, parseLabour, parseSpareMen, parseVersion } from "./sheet.ts";
 
 export type CardTabs = Record<"plan" | "labour" | "spare" | "need" | "assembly" | "stock", unknown[][]>;
@@ -168,8 +168,20 @@ async function fromSnapshot(db: PrismaClient, at: Date) {
   const old = last.data as SnapshotData;
   const lots = (await db.kgpLot.findMany()).map((l) => ({ ...l, sentToPlant: l.sentToPlant ?? false }));
   const sfgOrders = old.tables.sfgOrders.map((o) => ({ ...o, orderDate: o.orderDate ? new Date(o.orderDate) : null })); // JSON kept the dates as text
-  const tables: Tables = { ...old.tables, sfgOrders, lots, orders: await db.kgpOrder.findMany() };
-  return { tables, pull: { pulledAt: last.sfgPulledAt ?? "", problem: null }, snapshotId: last.id };
+  const orders = await db.kgpOrder.findMany();
+  let tables: Tables = { ...old.tables, sfgOrders, lots, orders };
+  // Orders of approved, sent lots this pull does not hold: from the next pull that has them (MD 18-Dec-26).
+  const live = new Set(lots.filter((l) => l.approvedByMd && l.sentToPlant !== false).map((l) => l.lotNo));
+  const need = orders.filter((o) => o.lotNo && live.has(o.lotNo)).map((o) => o.prodOrder);
+  const have = new Set(old.tables.lines.map((l) => l.prodOrder));
+  let filled: { pulledAt: string; orders: string[] }[] = [];
+  if (need.some((o) => !have.has(o))) {
+    const later = await db.sourceSnapshot.findMany({ where: { takenAt: { gt: last.takenAt } }, orderBy: { takenAt: "asc" }, take: 40, select: { sfgPulledAt: true, data: true } });
+    const r = fillMissing(tables, need, later.map((x) => ({ sfgPulledAt: x.sfgPulledAt, tables: (x.data as SnapshotData).tables })));
+    tables = r.tables;
+    filled = r.filled;
+  }
+  return { tables, pull: { pulledAt: last.sfgPulledAt ?? "", problem: null }, snapshotId: last.id, filled };
 }
 
 async function sync(db: PrismaClient, now: Date, read: () => Promise<Grids>, trigger: "sync" | "card", clubOnly = false) {
@@ -218,8 +230,10 @@ async function sync(db: PrismaClient, now: Date, read: () => Promise<Grids>, tri
 async function build(db: PrismaClient, { now = new Date(), note = "", name, by, clubOnly = false, sfgAt, read = readSources, readLabour = readLabourSources, readDrums = readDrumSources }: BuildOptions) {
   // Before any sync: a build of the app older than the rule set in force plans nothing (Card No. 9, 11-Dec-26).
   await assertLatestRuleSet(db);
-  const { tables, pull, snapshotId } = sfgAt ? await fromSnapshot(db, sfgAt) : await sync(db, now, read, "card", clubOnly);
+  const snap = sfgAt ? await fromSnapshot(db, sfgAt) : null;
+  const { tables, pull, snapshotId } = snap ?? (await sync(db, now, read, "card", clubOnly));
   if (sfgAt) note = [note.trim(), `SFG/ERP data of ${pull.pulledAt} (chosen); Club & Run as last synced`].filter(Boolean).join(" – ");
+  for (const f of snap?.filled ?? []) note = [note.trim(), `not in that pull, SFG lines of ${f.orders.map((o) => o.slice(-4)).join(", ")} from pull ${f.pulledAt}`].join(" – ");
   if (clubOnly) note = [note.trim(), `Club & Run synced only; SFG/ERP balances as of ${pull.pulledAt}`].filter(Boolean).join(" – ");
   if (pull.problem) throw new Error(`Cards not built: ${pull.problem}`);
 

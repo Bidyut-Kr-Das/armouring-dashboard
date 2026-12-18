@@ -14,6 +14,7 @@ import { LEDGER_TILL, validity } from "../tender/standard/type-test-validity.ts"
 import { STANDING_TONES, standingCells, DETAIL_COLUMNS, detailCells } from "./defs-standard.ts";
 import { ON_OFFICE_SERVER } from "../tender/attachment.ts";
 import { CSD_FILE, DD_FILE } from "../access/columns.ts";
+import { COSTING_FILE, otherDocketCosting } from "../access/own-dockets.ts";
 import { PHONE_SPLIT } from "../tender/party-contacts.ts";
 import { requiredSql } from "../tender/item-docs-rules.ts";
 import { DEFAULT_RULES, DEFAULT_SOURCE } from "../tender/price-move.ts";
@@ -200,7 +201,8 @@ const madeIn = (kind: "CSD" | "DD") => `e.docket_no IN (SELECT x.docket_no FROM 
 const words = (test: string, yes: string, no: string) => `(CASE WHEN ${test} THEN '${yes}' ELSE '${no}' END)`;
 // CSD_FILE, DD_FILE: lib/access/columns.ts (the same names close those files to a reader without the columns)
 /** The files behind "Available" in the Real columns, per docket as JSON [{id, name}], newest first: the docket row links them (Puja, 16-Dec-26). */
-const filesOf = (re: string) => `(SELECT a.docket_no, json_agg(json_build_object('id', a.id::text, 'name', a.filename) ORDER BY a.uploaded_at DESC, a.id DESC)::text AS files FROM attachment a WHERE a.filename ~* '${re}' GROUP BY 1)`;
+// Another docket's costing file is never listed on a docket (Puja, 18-Dec-26).
+const filesOf = (re: string) => `(SELECT a.docket_no, json_agg(json_build_object('id', a.id::text, 'name', a.filename) ORDER BY a.uploaded_at DESC, a.id DESC)::text AS files FROM attachment a WHERE a.filename ~* '${re}' AND NOT ${otherDocketCosting("a.filename", "a.docket_no")} GROUP BY 1)`;
 const GTP_FILES = `(SELECT "docketNumber" AS docket_no, json_agg(json_build_object('id', "id", 'name', "name") ORDER BY "name")::text AS files FROM gtp_smartsheet_file GROUP BY 1)`;
 /** Each party's contacts as the database keeps them (party_name, party_contact; lib/tender/party-contacts.ts; user, 18-Dec-26), per party name as the enquiry writes it,
  *  so the list joins on plain equality: cleaning both names for every docket and contact took 30 s on a filter (17-Dec-26).
@@ -583,18 +585,22 @@ export const TENDER_TABLES = {
     title: "Docket attachments",
     source: () => Prisma.sql`(
       SELECT a.id::text AS id, a.docket_no AS "docket", e.party_name AS "party", a.filename AS "file", a.kind AS "kind",
+             -- a costing file: its revision on this docket, oldest first, with its date (Puja, 18-Dec-26)
+             CASE WHEN a.filename ~* '${Prisma.raw(COSTING_FILE)}' THEN 'Rev ' || row_number() OVER (PARTITION BY a.docket_no, a.filename ~* '${Prisma.raw(COSTING_FILE)}' ORDER BY a.uploaded_at, a.id)
+               || ', ' || to_char(a.uploaded_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY') END AS "costingRev",
              CASE WHEN a.item_id IS NULL THEN 'Docket' ELSE 'Item line' END AS "attachedTo",
              i.party_item_name AS "item", CASE a.source WHEN 'smartsheet' THEN 'Smartsheet' WHEN 'upload' THEN 'Upload' ELSE a.source END AS "source",
              round(a.bytes / 1024.0)::float8 AS "kb", a.uploaded_by AS "by", to_char(a.uploaded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "added",
              '/api/enquiry/attachment?id=' || a.id || '&preview=1' AS "href" -- shown in the browser, not downloaded (user, 18-Dec-26)
         FROM attachment a LEFT JOIN enquiry e ON e.docket_no = a.docket_no LEFT JOIN enquiry_item i ON i.id = a.item_id
+       WHERE NOT ${Prisma.raw(otherDocketCosting("a.filename", "a.docket_no"))}
       UNION ALL
       -- Sunilji's GTP of this docket (Real GTP list, from the GTP sheet's Drive links): only the docket's own (Puja, 15-Dec-26)
-      SELECT 'R' || f."id", e.docket_no, e.party_name, f."name", 'GTP (factory)', 'Docket', NULL, 'Sunilji GTP', NULL, NULL, NULL,
+      SELECT 'R' || f."id", e.docket_no, e.party_name, f."name", 'GTP (factory)', NULL, 'Docket', NULL, 'Sunilji GTP', NULL, NULL, NULL,
              '/api/gtp/real?id=' || f."id"
         FROM gtp_smartsheet_file f JOIN enquiry e ON f."docketNumber" IN (e.docket_no, e.smartsheet_docket_no) AND e.deleted_at IS NULL) t`,
     columns: [hidden("id"), text("docket", "Docket", { copy: true }), text("party", "Party"), text("file", "File"),
-      text("kind", "Type"), text("attachedTo", "Attached to"), text("item", "Item line"),
+      text("kind", "Type"), text("costingRev", "Costing revision"), text("attachedTo", "Attached to"), text("item", "Item line"),
       text("source", "Source"), num("kb", "Size (KB)"), text("by", "Added by"), dayCol("added", "Added on"), hidden("href")],
     defaultOrder: Prisma.sql`"docket" DESC, "id"`,
     defaultSort: null,

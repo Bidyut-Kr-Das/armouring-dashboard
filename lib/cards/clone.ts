@@ -122,7 +122,8 @@ export function doneOf(r: Row, c: Pick<Clone, "inputs" | "ed" | "splits">, input
 }
 
 /**
- * Card 1 sources with the clone laid over the sheets. Orders: every P7 order with a line still open (> 0.05), every
+ * Card 1 sources with the clone laid over the sheets. Orders: every P7 order, and every order with HOD Mukesh / Kamlesh
+ * on a line (CR-B-04), with a line still open (> 0.05), every
  * order Club & Run lists (`clubOrders`, so the P1 HT core orders of an approved lot come too – guide v4, 1.1), and the
  * other orders the sheet holds, refreshed from the clone while still open. An order the clone does not hold keeps its sheet lines.
  */
@@ -133,7 +134,12 @@ export function withClone(sheet: Tables, c: Clone, clubOrders: Set<string> = new
   const lines: Tables["lines"] = [];
   const sfgOrders: Tables["sfgOrders"] = [];
   for (const [o, rows] of byOrder) {
-    if (!o.startsWith("P7") && !sheetOrders.has(o) && !clubOrders.has(o)) continue;
+    // CR-B-04 (MD 18-Dec-26): an order with HOD Mukesh / Kamlesh on any line is Kharagpur's too (P126Y HT core made here up to curing).
+    const kgpHod = rows.some((r) => {
+      const k = lineKey(r);
+      return plantOf(inputs.get(k)?.hod) === "KHARAGPUR" || (c.splits[k] ?? []).some((s) => plantOf(s.hod) === "KHARAGPUR");
+    });
+    if (!o.startsWith("P7") && !kgpHod && !sheetOrders.has(o) && !clubOrders.has(o)) continue;
     const ls = new Map(
       rows.map((r) => {
         const netQty = num(r.SFG_NET_ORD_QTY), doneQty = doneOf(r, c, inputs);
@@ -150,7 +156,7 @@ export function withClone(sheet: Tables, c: Clone, clubOrders: Set<string> = new
     lines.push(...ls.values());
     const r = rows[0];
     const d = /^\d{4}-\d{2}-\d{2}/.exec(text(r.PORD_DATE));
-    sfgOrders.push({ prodOrder: o, mcNo: text(r.MC_NO) || null, orderDate: d ? new Date(`${d[0]}T00:00:00Z`) : null, party: text(r.ACC_NAME).slice(0, 28) || null, fgItem: text(r.FG_ITEM_NAME) || null, approved: text(r.APPROVE_STATUS) === "APPROVED" ? "Yes" : "No", fgNet: num(r.FG_NET_ORDERQTY), fgDone: num(r.FG_PRODUCTION_QTY) });
+    sfgOrders.push({ prodOrder: o, mcNo: text(r.MC_NO) || null, orderDate: d ? new Date(`${d[0]}T00:00:00Z`) : null, party: text(r.ACC_NAME).slice(0, 28) || null, fgItem: text(r.FG_ITEM_NAME) || null, approved: text(r.APPROVE_STATUS) === "APPROVED" ? "Yes" : "No", fgNet: num(r.FG_NET_ORDERQTY), fgDone: num(r.FG_PRODUCTION_QTY), kgpHod });
   }
   // Sheet orders the clone does not hold at all: kept as the sheet has them.
   const kept = sheet.lines.filter((l) => !byOrder.has(l.prodOrder));

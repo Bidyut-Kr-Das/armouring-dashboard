@@ -2,6 +2,7 @@
 // alone keeps Club & Run (user). A sync only refreshes what the system owns: stage balances, "pending from", lot totals
 // and new Kharagpur orders. It never touches Lot no, Run order, Approved by MD or Supply from.
 import { Prisma, type PrismaClient } from "../generated/prisma/client.ts";
+import { PP_RULESET } from "./polypark.ts";
 
 /** Settings key: Kharagpur orders in SFG not yet approved in ERP (shown apart, never lotted). */
 export const CLUB_UNAPPROVED = "club_unapproved";
@@ -9,8 +10,13 @@ export const CLUB_UNAPPROVED = "club_unapproved";
 /** SFG stages in process order: what the MD can mark Complete on an order (CR-B-08). */
 export const ORDER_STAGES = ["CONDUCTOR", "INSULATION", "LAYING", "INNER", "ARMOURING", "FINISH"] as const;
 export const SUPPLY_FROM =["Manufacture", "Dead stock", "Old stock", "Free stock"] as const;
-/** Kharagpur orders; P126Y is Poly Park. The series alone decides the plant. */
+/**
+ * Kharagpur orders: the P726Y series, or (CR-B-04 / CR-B-06, MD 18-Dec-26) any order whose SFG line HOD is Mukesh or
+ * Kamlesh, e.g. a P126Y HT core order that Kharagpur makes up to curing before Poly Park (`SfgOrder.kgpHod`).
+ */
 export const KGP_SERIES = "P726Y";
+/** CR-B-04: P7 series, or HOD Mukesh / Kamlesh on any SFG line of the order. */
+export const isKgpOrder = (o: Pick<SfgOrder, "prodOrder" | "kgpHod">) => o.prodOrder.startsWith(KGP_SERIES) || !!o.kgpHod;
 
 export const STAGE_FIELD = {
   CONDUCTOR: "conductorBalCoreKm",
@@ -33,7 +39,7 @@ const PENDING_NAME: Record<BalField, string> = {
 export type Bal = Record<BalField, number>;
 
 type Line = { prodOrder: string; stage: string; balance: number; fgType?: string | null; sfgItem?: string | null };
-export type SfgOrder = { prodOrder: string; mcNo: string | null; party: string | null; fgItem: string | null; orderDate: Date | null; approved: string | null; fgNet?: number; fgDone?: number };
+export type SfgOrder = { prodOrder: string; mcNo: string | null; party: string | null; fgItem: string | null; orderDate: Date | null; approved: string | null; fgNet?: number; fgDone?: number; /** An SFG line of the order has HOD Mukesh / Kamlesh (Kharagpur), CR-B-04. */ kgpHod?: boolean };
 type OrderRow = { prodOrder: string; toConfirm?: unknown; pendingFrom?: string | null } & Partial<Record<BalField, number | null>>;
 type LotRow = { lotNo: string; approvedByMd: boolean; sentToPlant: boolean | null; status: string | null; runOrder: number };
 
@@ -76,7 +82,7 @@ export const pendingFrom = (b: Partial<Record<BalField, number | null>>) => {
 // shortcut: "big difference" = more than 2 km and more than 20 % of our figure; tune once the MD names a limit.
 export const bigJump = (ours: number | null | undefined, sfg: number) => Math.abs(sfg - (ours ?? 0)) > Math.max(2, 0.2 * (ours ?? 0));
 
-/** New balances for each order. A big jump keeps our figure and parks the SFG one in toConfirm for the MD. */
+/** New balances for each order. A big jump from a figure we had keeps ours and parks the SFG one in toConfirm for the MD; a new order (no figure yet) takes SFG's. */
 export function refreshOrders(orders: OrderRow[], lines: Line[]) {
   const sfg = sfgBalances(lines);
   return orders.map((o) => {
@@ -84,7 +90,9 @@ export function refreshOrders(orders: OrderRow[], lines: Line[]) {
     const data: Partial<Bal> = {};
     const toConfirm: Partial<Bal> = {};
     for (const f of BAL_FIELDS) {
-      if (bigJump(o[f], s[f])) toConfirm[f] = s[f];
+      // A field we never had a figure for (a new order) takes SFG's at once: there is nothing of ours to protect
+      // (MD 18-Dec-26: P126Y-01222 came in, 26.7 core km was held as "to confirm" and the order showed Done).
+      if (o[f] !== null && o[f] !== undefined && bigJump(o[f], s[f])) toConfirm[f] = s[f];
       else data[f] = s[f];
     }
     const merged = { ...o, ...data };
@@ -105,10 +113,10 @@ export function parseFgItem(item: string | null) {
 }
 
 /** Kharagpur orders approved in ERP that we do not have yet. They come with no lot and Supply from blank. */
-export function newOrders(sfg: SfgOrder[], known: Set<string>) {
+export function newOrders(sfg: SfgOrder[], known: Set<string>, byHod = true) {
   return sfg
-    // CR-B-07: never ABJ Syndicates.
-    .filter((o) => o.prodOrder.startsWith(KGP_SERIES) && !known.has(o.prodOrder) && /^yes$/i.test(o.approved ?? "") && !/ABJ/i.test(o.party ?? ""))
+    // CR-B-04: P7 series or HOD Mukesh / Kamlesh (the HOD part only on the Kharagpur dashboard). CR-B-07: never ABJ Syndicates.
+    .filter((o) => (byHod ? isKgpOrder(o) : o.prodOrder.startsWith(KGP_SERIES)) && !known.has(o.prodOrder) && /^yes$/i.test(o.approved ?? "") && !/ABJ/i.test(o.party ?? ""))
     .map((o) => ({ prodOrder: o.prodOrder, mcNo: o.mcNo, party: o.party, cable: o.fgItem, orderDate: o.orderDate, approved: o.approved, ...parseFgItem(o.fgItem), addedAt: new Date() }));
 }
 
@@ -164,8 +172,10 @@ export async function refreshClub(tx: Prisma.TransactionClient, lines: Line[], s
   // Orders the MD removed are not brought back (plan 1.2: removed only on the MD's word).
   const removed = (await tx.clubChange.findMany({ where: { tbl: "order", field: "removed" }, select: { key: true } })).map((c) => c.key);
   const known = new Set([...(await tx.kgpOrder.findMany({ select: { prodOrder: true } })).map((o) => o.prodOrder), ...removed]);
-  const added = newOrders(sfg, known);
-  const unapproved = sfg.filter((o) => o.prodOrder.startsWith(KGP_SERIES) && !known.has(o.prodOrder) && !/^yes$/i.test(o.approved ?? ""));
+  // The HOD rule is Kharagpur's (CR-B-04); a Poly Park dashboard keeps the series alone.
+  const kgp = !(await tx.setting.findUnique({ where: { key: PP_RULESET }, select: { key: true } }));
+  const added = newOrders(sfg, known, kgp);
+  const unapproved = sfg.filter((o) => (kgp ? isKgpOrder(o) : o.prodOrder.startsWith(KGP_SERIES)) && !known.has(o.prodOrder) && !/^yes$/i.test(o.approved ?? ""));
   const value = unapproved.map((o) => ({ prodOrder: o.prodOrder, party: o.party, cable: o.fgItem, orderDate: o.orderDate?.toISOString().slice(0, 10) ?? null }));
   await tx.setting.upsert({ where: { key: CLUB_UNAPPROVED }, create: { key: CLUB_UNAPPROVED, value, updatedBy: "sync" }, update: { value, updatedBy: "sync" } });
   if (added.length) {

@@ -60,7 +60,7 @@ export async function sendMessages(messages: Message[], secret = false): Promise
     await withNotifier(
       async (publish) => {
         for (const m of list)
-          if (await publish({ id: randomUUID(), version: 1, notification_platform: "whatsapp", type: "whatsapp_text", recipient: { to: `91${m.mobile}` }, text: m.text })) sent++;
+          if (await publish({ id: randomUUID(), version: 1, notification_platform: "whatsapp", type: "whatsapp_text", sender: "reminder_engine", recipient: { to: `91${m.mobile}` }, text: m.text })) sent++;
       },
       { log: !secret },
     );

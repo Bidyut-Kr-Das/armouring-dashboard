@@ -4,7 +4,7 @@
 import { google, type gmail_v1 } from "googleapis";
 
 export type MailFile = { name: string; mimeType: string; size: number; data?: Buffer };
-export type Mail = { gmailId: string; threadId: string; receivedAt: Date; sender: string; subject: string; text: string; files: MailFile[] };
+export type Mail = { gmailId: string; threadId: string; receivedAt: Date; sender: string; to: string; cc: string; subject: string; text: string; files: MailFile[] };
 
 /** Files the reader can look at: PDFs and photos. Others are listed but not read. */
 const READABLE = /^(application\/pdf|image\/(jpeg|png|webp|gif))$/;
@@ -45,7 +45,8 @@ const b64 = (s: string) => Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), 
 export const strip = (html: string) => html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, " ").replace(/<br\s*\/?>|<\/p>|<\/div>|<\/tr>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ");
 
 /** One mail: headers, its text, and its PDF and photo attachments (downloaded, within size limits; skipped with files: false). */
-export async function readMail(mailbox: string, id: string, { files: withFiles = true } = {}): Promise<Mail> {
+/** `every`: every kind of file (an enquiry's spec may be Word or Excel), up to 10; else PDFs and photos only, up to 5. */
+export async function readMail(mailbox: string, id: string, { files: withFiles = true, every = false } = {}): Promise<Mail> {
   const g = client(mailbox);
   const m = (await g.users.messages.get({ userId: "me", id, format: "full" })).data;
   const parts: gmail_v1.Schema$MessagePart[] = [];
@@ -60,7 +61,7 @@ export async function readMail(mailbox: string, id: string, { files: withFiles =
   const files: MailFile[] = [];
   for (const p of parts.filter((x) => x.filename)) {
     const f: MailFile = { name: p.filename!, mimeType: p.mimeType ?? "", size: p.body?.size ?? 0 };
-    if (withFiles && READABLE.test(f.mimeType) && f.size <= MAX_FILE && files.filter((x) => x.data).length < MAX_FILES) {
+    if (withFiles && (every || READABLE.test(f.mimeType)) && f.size <= MAX_FILE && files.filter((x) => x.data).length < (every ? 10 : MAX_FILES)) {
       const data = p.body?.data ?? (p.body?.attachmentId ? (await g.users.messages.attachments.get({ userId: "me", messageId: id, id: p.body.attachmentId })).data.data : null);
       if (data) f.data = b64(data);
     }
@@ -71,6 +72,8 @@ export async function readMail(mailbox: string, id: string, { files: withFiles =
     threadId: m.threadId ?? m.id!,
     receivedAt: new Date(Number(m.internalDate ?? Date.now())),
     sender: header(m, "From"),
+    to: header(m, "To"),
+    cc: header(m, "Cc"),
     subject: header(m, "Subject") || "(no subject)",
     text: (plain.length ? plain : html).join("\n").slice(0, 20_000),
     files,

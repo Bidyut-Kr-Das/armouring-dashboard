@@ -67,6 +67,8 @@ export interface IngestDeps {
   maxAi?: number;                // most mails read per run
   dryRun?: boolean;              // no writes, no AI: only report what would happen
   firstRunDays?: number;
+  /** Where this feed keeps the point it has read to (sync_state.job); the Email Dashboard feed's by default. */
+  job?: string;
 }
 export interface IngestResult {
   dryRun: boolean; scanned: number; stored: number; linked: number; review: number; waiting: number;
@@ -225,7 +227,7 @@ export async function ingestMail(db: Db, deps: IngestDeps): Promise<IngestResult
   let known = new Set<string>(), since: string | null = null;
   try {
     known = new Set((await db.query('SELECT thread_id FROM enquiry_mail')).rows.map(r => r.thread_id));
-    since = (await db.query('SELECT detail FROM sync_state WHERE job = $1', [JOB])).rows[0]?.detail?.next_since ?? null;
+    since = (await db.query('SELECT detail FROM sync_state WHERE job = $1', [deps.job ?? JOB])).rows[0]?.detail?.next_since ?? null;
   } catch (e) {
     if (!missingTable(e)) throw e;
     if (!deps.dryRun) throw new Error('The enquiry_mail table is not deployed in this database yet.');
@@ -253,7 +255,7 @@ export async function ingestMail(db: Db, deps: IngestDeps): Promise<IngestResult
     }
     since = page.next_since ?? since;
     if (!deps.dryRun && since) await db.query(`INSERT INTO sync_state (job, last_success_at, detail) VALUES ($1, now(), $2::jsonb)
-      ON CONFLICT (job) DO UPDATE SET last_success_at = now(), detail = $2::jsonb`, [JOB, JSON.stringify({ next_since: since })]);
+      ON CONFLICT (job) DO UPDATE SET last_success_at = now(), detail = $2::jsonb`, [deps.job ?? JOB, JSON.stringify({ next_since: since })]);
     if (!page.more) break;
   }
   if (deps.dryRun) return out;
@@ -340,6 +342,20 @@ export function runMailIngest(client: PrismaClient): Promise<MailRunResult> {
     return { ...res, ...paired, ai: !!read };
   })().finally(() => { g.mailRun = null; });
   return g.mailRun;
+}
+
+/**
+ * Laser's own mailboxes (lib/tender/mailbox-feed.ts; Puja, 18-Dec-26): their enquiry threads linked to their dockets, the files put on
+ * the docket. No AI reading and no enquiry made: a thread that matches no docket waits on the mails page. Null when no mailbox is set.
+ */
+export async function runMailboxIngest(client: PrismaClient, put: import('./mail-feed.ts').Put): Promise<IngestResult | null> {
+  const { mailboxFeed, mailboxConfig } = await import('./mailbox-feed.ts');
+  const cfg = mailboxConfig();
+  if (!cfg.mailboxes.length) return null;
+  const db = prismaDb(client, 280_000);
+  const res = await ingestMail(db, { feed: mailboxFeed(db, put, cfg), today: istToday(), job: 'mail:mailboxes', firstRunDays: cfg.firstDays });
+  await annexMailFiles(db);
+  return res;
 }
 
 /** laser-tender lib/mailRun.ts:27. A person asked for one mail to be read (again) and, with `force`, created whatever the AI advises. */

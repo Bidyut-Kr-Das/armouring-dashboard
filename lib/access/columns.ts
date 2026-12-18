@@ -1,8 +1,9 @@
 // Column access (user, 18-Dec-26): the costing, GTP, CSD and drum drawing columns of the Enquiry desk are each given per person
-// on /dev/access, like a page; nobody has one until a developer gives it (a developer has all). A set covers its columns
+// on /dev/access, like a page; nobody has one until a developer gives it; the admin and a developer have all (user, 18-Dec-26). A set covers its columns
 // (auto, real, compare), the files of that kind among a docket's attachments, the tables its cells open and the APIs they call.
 // Checked on the server: tables (lib/tables/own.ts), the file link (lib/tender/own.ts), page APIs (auth.ts). Pure.
 import { COSTING_FILE } from "./own-dockets.ts";
+import { fullAccess } from "./roles.ts";
 
 export type ColumnSet = {
   /** The grant's key in page_access: not a URL, so no page path can match it. */
@@ -17,8 +18,8 @@ export type ColumnSet = {
 };
 export const CSD_FILE = "(\\mcsd\\M|cross[ ._-]?section)", DD_FILE = "drum";
 export const COLUMN_SETS: ColumnSet[] = [
-  { key: "col:costing", label: "Costing: auto, real, compare and the costing attachments", column: /costing|^attachment$|^notCostedWhy$/i, file: COSTING_FILE,
-    tables: ["tq-costing-diff", "tq-costing-sheets"], apis: ["/api/enquiry/costing-compare", "/api/enquiry/cost-run"] },
+  { key: "col:costing", label: "Costing: auto, real, compare, CVA, rates, prices and the costing attachments", column: /costing|^attachment$|^notCostedWhy$/i, file: COSTING_FILE,
+    tables: ["tq-costing-diff", "tq-costing-sheets"], apis: ["/api/enquiry/costing-compare", "/api/enquiry/cost-run", "/api/enquiry/price-move"] }, // and every other costing figure: COSTING_COLUMNS (lib/tables/own.ts), the docket page (user, 18-Dec-26)
   { key: "col:gtp", label: "GTP: auto, real, compare and the GTP files", column: /gtp|^sunil/i, file: "(gtp|guaranteed|technical.?particular)",
     tables: ["gtp-compare-rows", "gtp-auto-values"], apis: ["/api/gtp", "/api/enquiry/gtp-view", "/api/enquiry/gtp-mail"] },
   // /api/enquiry/csd draws both CSDs and drum drawings: it asks for the set of the drawing's own kind (kindSet)
@@ -30,7 +31,7 @@ export const COLUMN_TABLES = ["tq-enquiries", "tq-items", "tq-item-docs"];
 
 type Reader = { role?: string | null; pages?: Record<string, unknown> | null } | null | undefined;
 /** The sets this reader has not been given. */
-export const closedSets = (user: Reader): ColumnSet[] => (user?.role === "developer" ? [] : COLUMN_SETS.filter((s) => !user?.pages?.[s.key]));
+export const closedSets = (user: Reader): ColumnSet[] => (fullAccess(user?.role) ? [] : COLUMN_SETS.filter((s) => !user?.pages?.[s.key]));
 export const hasColumns = (user: Reader, key: string) => !closedSets(user).some((s) => s.key === key);
 /** One regex for every file kind closed to the reader; "" when none is. */
 export const closedFiles = (sets: ColumnSet[]) => (sets.length ? `(${sets.map((s) => s.file).join("|")})` : "");

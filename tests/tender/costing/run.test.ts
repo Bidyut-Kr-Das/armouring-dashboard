@@ -15,19 +15,20 @@ async function freshDb(): Promise<Db> {
     ('ENQ-1', 'CABLE A@FA1300213', 10, 'KMS', 25000, 0.18, 0.05, 0.10, 0.01, 0, 0.02, 'NO', ' U1-C0003-2922 ', '2026-10-01', NULL),
     ('ENQ-1', 'CABLE B@FA0000001', 5, 'KMS', NULL, 0.18, 0.05, 0.10, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
     ('ENQ-1', 'GONE@X', 1, 'KMS', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'U1-C0003-2922', NULL, now())`);
-  // BOM RM names as in NON CHAIN BOM; rate names as in DAILY MKT CP (note the double space); no rate for XLPE CCV-TR.
+  // Item 1's BOM is there but no longer used (Puja, 18-Dec-26): its weights are typed. Rate names as in DAILY RM RATES (note the double space); no rate for XLPE CCV-TR.
   await db.query(`INSERT INTO non_chain_bom (bom_id, erp_code, rm_name, consumption) VALUES
-    ('U1-C0003-2922', 'FA1300213', 'Aluminium Wire Rod', 2616), ('U1-C0003-2922', 'FA1300213', 'PP FILLER - 18 MM', 10),
-    ('U1-C0003-2922', 'FA1300213', 'XLPE CCV-TR', 717)`);
+    ('U1-C0003-2922', 'FA1300213', 'Aluminium Wire Rod', 9999)`);
+  const [first] = (await db.query(`SELECT id::text FROM enquiry_item WHERE propose_erp_item = 'CABLE A@FA1300213'`)).rows;
+  await saveTypedInputs(db, first.id, { layers: [{ rm_name: 'Aluminium Wire Rod', kg: 2616 }, { rm_name: 'PP FILLER - 18 MM', kg: 10 }, { rm_name: 'XLPE CCV-TR', kg: 717 }], pct: {}, drum_per_km: null }, 'admin@x');
   await db.query(`INSERT INTO rm_rate (rate_date, rm_name, rate, rate_unit, source_tab) VALUES
-    ('2026-11-23', 'Aluminium Wire Rod', 340, 'KG', 'DAILY MKT CP'), ('2026-11-24', 'Aluminium Wire Rod', 341, 'KG', 'DAILY MKT CP'),
-    ('2026-11-25', 'Aluminium Wire Rod', 999, 'KG', 'DAILY MKT CP'), ('2026-11-24', 'PP FILLER  - 18 MM', 132, NULL, 'DAILY MKT CP'),
-    ('2026-11-24', 'Aluminium Wire Rod', 1, 'KG', 'DAILY RM RATES')`);
+    ('2026-11-23', 'Aluminium Wire Rod', 340, 'KG', 'DAILY RM RATES'), ('2026-11-24', 'Aluminium Wire Rod', 341, 'KG', 'DAILY RM RATES'),
+    ('2026-11-25', 'Aluminium Wire Rod', 999, 'KG', 'DAILY RM RATES'), ('2026-11-24', 'PP FILLER  - 18 MM', 132, NULL, 'DAILY RM RATES'),
+    ('2026-11-24', 'Aluminium Wire Rod', 1, 'KG', 'DAILY MKT CP')`);
   return db;
 }
 const itemsSnapshot = async (db: Db) => JSON.stringify((await db.query('SELECT * FROM enquiry_item ORDER BY id')).rows);
 
-test('draft run: BOM item gets rm_detail with source + formula, item without BOM is flagged with no numbers', async () => {
+test('draft run: typed weights give rm_detail with source + formula (the BOM is never used); an item with neither typed weights nor GTP values is flagged with no numbers', async () => {
   const db = await freshDb();
   const before = await itemsSnapshot(db);
   const res = await draftCosting(db, 'ENQ-1', 'puja@example.com', '2026-11-24');
@@ -44,9 +45,8 @@ test('draft run: BOM item gets rm_detail with source + formula, item without BOM
     ['XLPE CCV-TR', 717, null, null, null],
   ]);
   for (const r of a.rm) {
-    assert.equal(r.consumption_source, 'NON_CHAIN_BOM');
-    assert.match(r.source_ref!, /NON CHAIN BOM, BOM Code U1-C0003-2922/);
-    assert.match(r.formula!, /consumption = NON CHAIN BOM U1-C0003-2922, column ".+" \| amount = consumption x rate/);
+    assert.notEqual(r.consumption_source, 'NON_CHAIN_BOM');
+    assert.match(r.source_ref!, /Costing inputs \(typed by admin@x\)/);
   }
   // XLPE CCV-TR has no rate: the RM detail is kept but no (understated) totals are stored
   assert.deepEqual([a.rm_cost, a.ex_works, a.price_ex_gst, a.price_incl_gst], [null, null, null, null]);
@@ -54,7 +54,7 @@ test('draft run: BOM item gets rm_detail with source + formula, item without BOM
   for (const re of [/XLPE CCV-TR: no rate/, /RM cost incomplete/, /Special VA % 0.02 NOT applied: no DVG approval/, /markup chain as the costing template/, /FLAG: blank % taken as 0: ttr, extra - enter them under Costing inputs/, /freight per unit = 0: no delivery PIN on the line.*freight 25000 .*NOT applied/, /drum cost per unit = 0: item FA1300213 not in STD DRUM MAP/, /delivery location not recorded: freight not costed - hold the offer/])
     assert.match(w, re);
 
-  assert.deepEqual([b.it_code, b.bom_match_note, b.rm.length], ['IT002', 'consumption not assessed from the spec (see warnings), no ACTUAL NON CHAIN BOM ID and no layer weights under Costing inputs', 0]);
+  assert.deepEqual([b.it_code, b.bom_match_note, b.rm.length], ['IT002', 'consumption not assessed from the spec (see warnings) and no layer weights under Costing inputs', 0]);
   assert.deepEqual([b.rm_cost, b.ex_works, b.price_ex_gst, b.price_incl_gst], [null, null, null, null]);
   assert.equal(b.warnings.at(-1), NO_CONSUMPTION);
   assert.match(b.warnings.join('\n'), /specification not read yet for this item: run AUTO GTP/);
@@ -73,7 +73,7 @@ test('second call makes revision 2; PV uses the item base date; approved special
   await draftCosting(db, 'ENQ-1', 'a@x', '2026-11-24');
   await db.query(`UPDATE enquiry SET price_basis = 'PRICE VARIATION' WHERE docket_no = 'ENQ-1'`);
   await db.query(`UPDATE enquiry_item SET special_rate_approval_dvg = 'YES', base_date = '2026-11-23' WHERE actual_non_chain_bom_id IS NOT NULL`);
-  await db.query(`INSERT INTO rm_rate (rate_date, rm_name, rate, source_tab) VALUES ('2026-11-23', 'PP FILLER - 18 MM', 132, 'DAILY MKT CP'), ('2026-11-23', 'XLPE CCV-TR', 100, 'DAILY MKT CP')`);
+  await db.query(`INSERT INTO rm_rate (rate_date, rm_name, rate, source_tab) VALUES ('2026-11-23', 'PP FILLER - 18 MM', 132, 'DAILY RM RATES'), ('2026-11-23', 'XLPE CCV-TR', 100, 'DAILY RM RATES')`);
   await db.query(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES
     ('CIRCULARS', 'STD DRUM MAP', 2, '{"ITEM CODE":"FA1300213","DRUM CODE":"MD0100066","STD LENGTH (M)":"500"}'),
     ('CIRCULARS', 'STD DRUM COST', 2, '{"DRUM CODE":"MD0100066","DRUM COST PER DRUM (Rs)":"2724","COST SOURCE":"DRUM MASTER - old costing rate"}')`);
@@ -159,7 +159,7 @@ test('daily recost: unsent FIRM offers get a new revision only when a price move
   assert.deepEqual([r.checked, r.revised, r.unchanged, r.failed], [1, [], 1, []]);
   assert.deepEqual(await runs(), [{ docket_no: 'ENQ-1', rev: 1 }, { docket_no: 'ENQ-P', rev: 1 }, { docket_no: 'ENQ-S', rev: 1 }]);
 
-  await db.query(`INSERT INTO rm_rate (rate_date, rm_name, rate, rate_unit, source_tab) VALUES ('2026-12-05', 'Aluminium Wire Rod', 400, 'KG', 'DAILY MKT CP'), ('2026-12-05', 'XLPE CCV-TR', 150, NULL, 'DAILY MKT CP')`);
+  await db.query(`INSERT INTO rm_rate (rate_date, rm_name, rate, rate_unit, source_tab) VALUES ('2026-12-05', 'Aluminium Wire Rod', 400, 'KG', 'DAILY RM RATES'), ('2026-12-05', 'XLPE CCV-TR', 150, NULL, 'DAILY RM RATES')`);
   r = await recostUnsent(db, '2026-12-05');                                   // ENQ-1's rates moved: rev 2, by the recost
   assert.deepEqual(r.revised, ['ENQ-1 rev 2']);
   assert.deepEqual(await runs(), [{ docket_no: 'ENQ-1', rev: 2 }, { docket_no: 'ENQ-P', rev: 1 }, { docket_no: 'ENQ-S', rev: 1 }]);

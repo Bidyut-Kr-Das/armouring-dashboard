@@ -17,6 +17,9 @@ assert.equal(rabbit.conductor, "AAAC");
 assert.equal(rabbit.codeName, "RABBIT");
 assert.equal(rabbit.stranding, "7/3.15");
 assert.equal(rabbit.size, "55");
+// AACSR is a conductor too, not a cable (ENQ-22325, Puja, 18-Dec-26)
+const moose = parseItem("AACSR : MOOSE CONDUCTOR - 520 SQ. MM. (54/7/3.53)");
+assert.deepEqual([moose.type, moose.conductor, moose.codeName, moose.stranding], ["conductor", "AACSR", "MOOSE", "54/7/3.53"]);
 
 const ht = parseItem("1 CORE X 300 SQ. MM. AL/UNARD (XLPE) (CWS) - 30 KV");
 assert.deepEqual([ht.type, ht.kv, ht.cores, ht.size, ht.conductor, ht.armour, ht.insulation],

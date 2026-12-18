@@ -35,7 +35,8 @@ import { db } from "@/lib/db";
 import { readPageSummaries, summaryKey } from "@/lib/tender/page-summary";
 import { LogisticsGate, LogisticsInfo } from "../logistics/_gate";
 import { AuctionDesk } from "../logistics/_auction";
-import { deskFreshness } from "@/lib/tender/sync/freshness";
+import { deskFreshness, deskSheet } from "@/lib/tender/sync/freshness";
+import { syncSheetAction } from "./actions";
 
 /**
  * One page of the enquiry or quotation desk (merged from laser-tender, lib/tender/pages.ts): its shared table, company
@@ -106,7 +107,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
         title={page.label}
         subtitle={<>{(await readPageSummaries(db))[summaryKey(page)] ?? page.summary}{stage === "logistics" && <LogisticsInfo />}</>}
         updated={(await deskFreshness(db, page.table)) || undefined}
-        actions={enquiries || mayEdit || mayWrite ? <>{enquiries && !user.own && <Link href="/enquiry/schedules" className="press inline-flex h-8 items-center rounded-lg bg-surface px-3 text-md font-medium text-ink edge hover:bg-hover">Purchase by item schedule</Link>}{mayWrite && <NewEnquiry />}{mayEdit && <><RefreshButton /><JobButton label="Cost pending" busy="Costing…" run={costPendingAction} /><JobButton label="Compare costings" busy="Comparing…" run={compareCostingsAction} /></>}</> : undefined}
+        actions={enquiries || mayEdit || mayWrite || deskSheet(page.table) ? <>{deskSheet(page.table) && <JobButton label="Sync" busy="Syncing…" run={syncSheetAction.bind(null, page.table)} reload />}{enquiries && !user.own && <Link href="/enquiry/schedules" className="press inline-flex h-8 items-center rounded-lg bg-surface px-3 text-md font-medium text-ink edge hover:bg-hover">Purchase by item schedule</Link>}{mayWrite && <NewEnquiry />}{mayEdit && <><RefreshButton /><JobButton label="Cost pending" busy="Costing…" run={costPendingAction} /><JobButton label="Compare costings" busy="Comparing…" run={compareCostingsAction} /></>}</> : undefined}
       >
         {page.table === "tq-quotations" && <div className="mb-3"><DateBar path={`/${stage}/${slug}`} sp={sp} /></div>}
         {stage === "logistics" ? <LogisticsGate>{table}</LogisticsGate> : table}

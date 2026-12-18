@@ -50,7 +50,7 @@ const istNow = (now: Date) => {
 
 export const escalateTo = () => process.env.FOLLOWUP_ESCALATE_TO?.trim() || "918820044755";
 
-const whatsapp = (to: string, text: string): WhatsAppNotification => ({ id: randomUUID(), version: 1, notification_platform: "whatsapp", type: "whatsapp_text", recipient: { to }, text });
+const whatsapp = (to: string, text: string): WhatsAppNotification => ({ id: randomUUID(), version: 1, notification_platform: "whatsapp", type: "whatsapp_text", sender: "reminder_engine", recipient: { to }, text });
 
 /** An ask brought back by a call-back time or a "no response" reply: no newer enquiry goes before it until it went twice unanswered and the manager was told. */
 export const heldAsk = (a: Pick<Ask, "resend_after" | "escalated_at">) => !!a.resend_after && !a.escalated_at;

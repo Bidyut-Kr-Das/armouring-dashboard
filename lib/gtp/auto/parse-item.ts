@@ -9,7 +9,7 @@ export interface ItemFamily {
   kv: string;
   cores: string;
   size: string;
-  /** "Aluminium" | "Copper" | "AAAC" | "ACSR" | "AAC" */
+  /** "Aluminium" | "Copper" | "AAAC" | "ACSR" | "AACSR" | "AAC" (AACSR: no default standard, the spec gives it; Puja, 18-Dec-26) */
   conductor: string;
   /** "Armoured" | "Unarmoured" */
   armour: string;
@@ -27,7 +27,7 @@ export function splitNameCode(nameAtCode: string): { name: string; code: string 
 
 export function parseItem(erpName: string): ItemFamily {
   const name = erpName.toUpperCase();
-  const bare = name.match(/^\s*(AAAC|ACSR|AAC)\b/);
+  const bare = name.match(/^\s*(AACSR|AAAC|ACSR|AAC)\b/);
   const first = (re: RegExp) => name.match(re)?.[1] ?? "";
 
   if (bare) {

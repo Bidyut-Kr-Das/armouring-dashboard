@@ -135,8 +135,8 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
   const rmPolicy = policies.length === 1 ? policies[0] : "MIXED";
   const baseDates = [...new Set(items.filter(i => policyOf(i) === "PV").map(i => i.base_date).filter(Boolean))];
   const typedInputs = await readTypedInputs(db, items.map(i => String(i.id)));
-  const exportPlan = await planDocketExport(db, items, typedInputs);
-  const freightPlan = await planDocketFreight(db, items, typedInputs, String(enquiry?.terms ?? ""), today);
+  const exportPlan = await planDocketExport(db, docketNo, items, typedInputs);
+  const freightPlan = await planDocketFreight(db, docketNo, items, typedInputs, String(enquiry?.terms ?? ""), today);
 
   const freightOf = (it: Record<string, unknown>) => freightPlan.get(String(it.id)) ?? { perKm: null, note: "freight not costed" };
 
@@ -185,15 +185,14 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
         }
       }
       const layers = typedLayers.length ? typedLayers : specLayers;
-      const design = layers.length > 0;        // layer weights (typed, else assessed from the spec) replace the non-chain BOM
+      const design = layers.length > 0;        // layer weights: typed, else assessed from the spec (the only two sources)
       const listed = specLayers;               // kept for the source labels below
       const layerSrc = typedLayers.length
         ? `Costing inputs (typed${typed?.updated_by ? ` by ${typed.updated_by}` : ""})`
         : specLayers.length ? "assessed from the specification (AUTO GTP values, construction geometry)" : "";
-      const bomId = design ? "" : String(it.actual_non_chain_bom_id ?? "").trim();
-      const bom: { rm_name: string; consumption: string | number; unit: string | null }[] = design
-        ? layers.map(l => ({ rm_name: l.rm_name.trim(), consumption: Number(l.kg), unit: "kg/km" }))
-        : bomId ? (await db.query("SELECT rm_name, consumption, unit FROM non_chain_bom WHERE bom_id = $1 ORDER BY rm_name", [bomId])).rows : [];
+      // No non-chain BOM and no price-list weights (Puja, 18-Dec-26): the weights come from the typed inputs or the GTP's values only; else no costing.
+      const bomId = "";
+      const bom: { rm_name: string; consumption: string | number; unit: string | null }[] = layers.map(l => ({ rm_name: l.rm_name.trim(), consumption: Number(l.kg), unit: "kg/km" }));
       const rateTab = design ? DESIGN_RATE_TAB : RATE_TAB;
       const warnings: string[] = [...pre];
       const linePolicy = policyOf(it);
@@ -291,7 +290,7 @@ export async function draftCosting(db: Db, docketNo: string, actor: string, toda
                                    rm_cost, drum_cost, freight, ex_works, price_ex_gst, gst, price_incl_gst, inputs, breakdown, rm_rate_policy, rm_base_date)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18,$19) RETURNING id`,
         [runId, it.id, itCode, it.propose_erp_item, it.qty, it.unit, bomId || null,
-          design ? `layer weights ${typedLayers.length ? "from Costing inputs" : "assessed from the specification"}` : out ? null : bomId ? `BOM ${bomId} not found in NON CHAIN BOM` : "consumption not assessed from the spec (see warnings), no ACTUAL NON CHAIN BOM ID and no layer weights under Costing inputs",
+          design ? `layer weights ${typedLayers.length ? "from Costing inputs" : "assessed from the specification"}` : out ? null : bomId ? `BOM ${bomId} not found in NON CHAIN BOM` : "consumption not assessed from the spec (see warnings) and no layer weights under Costing inputs",
           // an RM without a rate would understate every price: keep the RM detail, store no totals
           ...(out && out.rm_detail.every(d => d.amount != null)
             ? [out.rm_cost, out.drum_cost, out.freight, out.ex_works, out.price_ex_gst, out.gst, out.price_incl_gst]
@@ -378,7 +377,16 @@ const isExport = (country: unknown) => !!String(country ?? "").trim() && !/^\s*i
 export const isExWorks = (terms: string) => /\bex[\s-]*works?\b/i.test(terms) && !/\bF\.?O\.?R\b/.test(terms);
 
 /** Inland freight per km of each line (./freight.ts), or why it has none. Export lines have FOB instead. */
-async function planDocketFreight(db: Db, items: Record<string, unknown>[], typed: Map<string, TypedInputs>, terms: string, today: string): Promise<Map<string, FreightResult>> {
+/** kg per km of a line for freight and export, as the costing weighs it (Puja, 18-Dec-26): the typed layer weights, else the GTP's values
+ *  by the construction geometry; never the price list or a BOM. 0 when neither is there. */
+async function lineKgPerKm(db: Db, docketNo: string, it: Record<string, unknown>, typedLayers: { kg: number | string }[]): Promise<number> {
+  if (typedLayers.length) return typedLayers.reduce((s, l) => s + Number(l.kg), 0);
+  const [erpName, code] = [String(it.propose_erp_item ?? "").split("@")[0].trim(), String(it.propose_erp_item ?? "").split("@").pop()!.trim()];
+  const a = assessLayers(erpName, await specValues(db, docketNo, code, String(it.id)));
+  return a.missing.length ? 0 : a.layers.reduce((s, l) => s + l.kg, 0);
+}
+
+async function planDocketFreight(db: Db, docketNo: string, items: Record<string, unknown>[], typed: Map<string, TypedInputs>, terms: string, today: string): Promise<Map<string, FreightResult>> {
   const out = new Map<string, FreightResult>(), lines: FreightLine[] = [];
   const none = (it: Record<string, unknown>, why: string) => out.set(String(it.id), { perKm: null, note: `freight per unit = 0: ${why}` });
   for (const it of items.filter((i) => !isExport(i.country))) {
@@ -389,8 +397,7 @@ async function planDocketFreight(db: Db, items: Record<string, unknown>[], typed
     if (!/^k/i.test(String(it.unit ?? "").trim()) || !(Number(it.qty) > 0)) { none(it, `to be confirmed: quantity "${it.qty ?? ""} ${it.unit ?? ""}" is not in km`); continue; }
     if (!drum.drumSize || !drum.lengthM) { none(it, `to be confirmed: drum not known (${drum.note})`); continue; }
     const typedLayers = (typed.get(String(it.id))?.layers ?? []).filter((l) => Number(l.kg) > 0);
-    const layers = typedLayers.length ? typedLayers : await priceListLayers(db, String(it.propose_erp_item ?? "").split("@").pop()!.trim());
-    lines.push({ id: String(it.id), pin, qtyKm: Number(it.qty), kmPerDrum: drum.lengthM / 1000, drumSize: drum.drumSize, kgPerKm: layers.reduce((s, l) => s + Number(l.kg), 0) });
+    lines.push({ id: String(it.id), pin, qtyKm: Number(it.qty), kmPerDrum: drum.lengthM / 1000, drumSize: drum.drumSize, kgPerKm: await lineKgPerKm(db, docketNo, it, typedLayers) });
   }
   if (lines.length) {
     const { rates, capacity } = await readFreightTables(db);
@@ -403,17 +410,15 @@ async function planDocketFreight(db: Db, items: Record<string, unknown>[], typed
  * Export lines of a docket (country other than India): drum geometry from STD DRUM MAP / STD DRUM COST, outer lagging, gross drum
  * weight (cable kg/km x length + lagging wood) and one mixed-loading container plan for the docket (one lot: no lot column yet).
  */
-async function planDocketExport(db: Db, items: Record<string, unknown>[], typed: Map<string, TypedInputs>) {
+async function planDocketExport(db: Db, docketNo: string, items: Record<string, unknown>[], typed: Map<string, TypedInputs>) {
   const out = new Map<string, { drumPerKm: number | null; drumNote: string; fobPerKm: number; warnings: string[] }>();
   const lines: ExportLine[] = [];
   for (const it of items.filter(i => isExport(i.country))) {
     const country = String(it.country).trim();
     const warnings = [`EXPORT (${country}): Laser is not an MSME - no MSME-only export benefits`];
     const t = typed.get(String(it.id));
-    const code = String(it.propose_erp_item ?? "").split("@").pop()!.trim();
     const typedLayers = (t?.layers ?? []).filter(l => String(l.rm_name ?? "").trim() && Number(l.kg) > 0);
-    const layers = typedLayers.length ? typedLayers : await priceListLayers(db, code);
-    const cableKgPerKm = layers.reduce((s, l) => s + Number(l.kg), 0);
+    const cableKgPerKm = await lineKgPerKm(db, docketNo, it, typedLayers);
     const drum = await drumPerKm(db, it as never);
     const size = parseDrumSize(drum.drumSize);
     const qtyKm = /^k/i.test(String(it.unit ?? "").trim()) ? Number(it.qty) || 0 : 0;

@@ -41,6 +41,11 @@ describe("Club & Run refresh from SFG", () => {
     expect(u.data.pendingFrom).toBe("Armouring");
   });
 
+  it("a new order with no figure of ours takes the SFG balance, not 'to confirm' (MD 18-Dec-26, P126Y-01222)", () => {
+    const [u] = refreshOrders([{ prodOrder: "N", conductorBalCoreKm: null, insulationBalCoreKm: null }], [line("N", "CONDUCTOR", 26.7), line("N", "INSULATION", 26.7)]);
+    expect(u.data).toMatchObject({ conductorBalCoreKm: 26.7, insulationBalCoreKm: 26.7, pendingFrom: "Conductor", toConfirm: null });
+  });
+
   it("an order SFG no longer lists has nothing left", () => {
     const [u] = refreshOrders([{ prodOrder: "A", finishBalKm: 0.9 }], []);
     expect(u.data).toMatchObject({ finishBalKm: 0, pendingFrom: "Done", toConfirm: null });
@@ -52,6 +57,12 @@ describe("Club & Run refresh from SFG", () => {
     expect(added).toEqual([expect.objectContaining({ prodOrder: "P726Y-1", cores: 3.5, sizeSqmm: 300, insulation: "XLPE" })]);
     expect(added[0]).not.toHaveProperty("lotNo");
     expect(parseFgItem("ACSR RACCOON")).toEqual({ cores: null, sizeSqmm: null, insulation: null });
+  });
+
+  it("CR-B-04: adds a P126Y order whose SFG HOD is Mukesh / Kamlesh (HT core made at Kharagpur), not on Poly Park (MD 18-Dec-26)", () => {
+    const o = (prodOrder: string, kgpHod: boolean) => ({ prodOrder, mcNo: null, party: "X", fgItem: "1 CORE X 630 SQ. MM. AL - XLPE - 33 KV", orderDate: null, approved: "Yes", kgpHod });
+    expect(newOrders([o("P126Y-01276", true), o("P126Y-09999", false)], new Set()).map((x) => x.prodOrder)).toEqual(["P126Y-01276"]);
+    expect(newOrders([o("P126Y-01276", true)], new Set(), false)).toEqual([]);
   });
 
   it("totals lots and closes an approved, sent lot with nothing left", () => {

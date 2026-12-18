@@ -184,7 +184,7 @@ export async function keepRevision(db: Db, docket: string, o: RevisedOffer): Pro
 
 // ── Messages ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 interface Docket { docket: string; party: string | null; quotation: string | null; quoted_on: string | null; allocated: string | null }
-const whatsapp = (to: string, text: string): WhatsAppNotification => ({ id: randomUUID(), version: 1, notification_platform: "whatsapp", type: "whatsapp_text", recipient: { to }, text });
+const whatsapp = (to: string, text: string): WhatsAppNotification => ({ id: randomUUID(), version: 1, notification_platform: "whatsapp", type: "whatsapp_text", sender: "reminder_engine", recipient: { to }, text });
 
 /** The newest note as written: it carries what is not read out of it, such as a deadline. */
 const noteLine = (status: string) => `Status note: "${status.split("//")[0].trim().slice(0, 300)}"`;

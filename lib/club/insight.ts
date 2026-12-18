@@ -54,6 +54,10 @@ export type Profile = {
   category: "BIG" | "SMALL" | "HT" | "OTHER";
   conductorSize: number | null;
   conductorType: string | null;
+  /** IS or GENERAL conductor, from the end of the SFG conductor name ("... CONDUCTOR - IS"); null when it does not say. CR-E-46. */
+  conductorStandard: "IS" | "GENERAL" | null;
+  /** HT voltage in kV from the SFG finished item ("... - 33 KV"); null for LT or when it does not say. CR-E-47. */
+  voltageKv: number | null;
   insulation: string | null;
   /** Armour material from the ERP BOM of the armouring line; null for an unarmoured product. */
   armour: string | null;
@@ -80,6 +84,8 @@ const sizeIn = (s: string) => {
   const m = /(\d+(?:\.\d+)?)\s*SQ/i.exec(s);
   return m ? Number(m[1]) : null;
 };
+/** CR-E-46 (MD 17-Dec-26): IS / GENERAL from the SFG conductor name, e.g. "50 SQ. MM. COMPACT CONDUCTOR - IS". */
+export const standardIn = (s: string): "IS" | "GENERAL" | null => (/-\s*IS\b/i.test(s) ? "IS" : /GENERAL/i.test(s) ? "GENERAL" : null);
 const typeIn = (s: string) => /ACSR/i.test(s) ? "ACSR" : /AAAC|AL-59/i.test(s) ? "AAAC" : /COVERED/i.test(s) ? "COVERED" : /SHAPED/i.test(s) ? "SHAPED" : /COMPACT/i.test(s) ? "COMPACT" : /ROUND/i.test(s) ? "ROUND" : null;
 
 /** What each order is, from its SFG lines and the armour material of its BOM. */
@@ -107,6 +113,17 @@ export function profileOf(prodOrder: string, lines: LineIn[], armourOf: Map<stri
     category: /BIG/i.test(fg) ? "BIG" : /SMALL/i.test(fg) ? "SMALL" : /^HT/i.test(fg) ? "HT" : "OTHER",
     conductorSize: sizeIn(condText),
     conductorType: typeIn(condText),
+    voltageKv: (() => {
+      for (const l of [...finish, ...mine]) {
+        const m = /(\d+(?:\.\d+)?)\s*KV\b/i.exec(l.sfgItem);
+        if (m) return Number(m[1]);
+      }
+      return null;
+    })(),
+    conductorStandard: (() => {
+      const all = cond.map((l) => standardIn(l.sfgItem)).filter((x) => x !== null);
+      return all.includes("IS") ? "IS" : all.includes("GENERAL") ? "GENERAL" : null;
+    })(),
     insulation: /XLPE/i.test(ins) ? "XLPE" : /PVC/i.test(ins) ? "PVC" : null,
     armour: arm?.sfgBom ? (armourOf.get(arm.sfgBom) ?? null) : null,
     armoured: !!arm,
@@ -128,7 +145,7 @@ export function profileOf(prodOrder: string, lines: LineIn[], armourOf: Map<stri
 }
 export const STAGE_NAME: Record<Stage, string> = { CONDUCTOR: "Conductor", INSULATION: "Insulation", LAYING: "Laying", INNER: "Inner", ARMOURING: "Armouring", FINISH: "Outer" };
 
-// ── Lot checks (CR-E-22..29) ────────────────────────────────────────────────
+// ── Lot checks (CR-E-22..29, CR-E-46, CR-E-47) ────────────────────────────────────────────────
 
 export type Check = { code: string; label: string; ok: boolean; order: string; lot: string; /** false: shown, never stops the lot (CR-E-28 "where possible") */ blocking: boolean };
 
@@ -165,6 +182,16 @@ export function lotChecks(o: Profile, lot: Profile[], running: boolean): Check[]
     same("CR-E-24", "Armour (ERP BOM)", (p) => (p.armoured ? p.armour : "unarmoured")),
     { code: "CR-E-25", label: "Armour size confirmed in BOM", ok: !o.armoured || !!o.armour, order: o.armoured ? show(o.armour) : "unarmoured", lot: "–", blocking: true },
     same("CR-E-26", "Conductor type", (p) => p.conductorType),
+    // CR-E-47 (MD 18-Dec-26): HT orders of different voltage (11 kV / 33 kV) never in one lot - the insulation changes
+    (() => {
+      const c = same("CR-E-47", "Voltage (kV) (MD 18-Dec-26)", (p) => p.voltageKv);
+      return o.voltageKv === null && (!first || first.voltageKv === null) ? { ...c, ok: true, blocking: false } : c;
+    })(),
+    // CR-E-46 (MD 17-Dec-26): IS and GENERAL conductor never in one lot; checked when SFG names both (shown, not blocking, when it does not)
+    (() => {
+      const c = same("CR-E-46", "IS / GENERAL conductor (MD 17-Dec-26)", (p) => p.conductorStandard);
+      return o.conductorStandard === null || (first && first.conductorStandard === null) ? { ...c, blocking: false } : c;
+    })(),
     same("CR-E-28", "Insulation (XLPE / PVC)", (p) => p.insulation, false),
     { code: "CR-E-29 km", label: `Lot km (${conductorOnly ? `limit ${limit}` : `70–${limit}`})`, ok: total <= limit, order: `${o.km} km`, lot: `${total} km with this order`, blocking: true },
     // MD rule 11-Dec-26 (K), replaces "conductor started, or a running lot makes this size": the same cable joins the lot when

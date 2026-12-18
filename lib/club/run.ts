@@ -11,6 +11,8 @@ import { loadClub, plantToday } from "./load.ts";
 export const PROPOSED = "Proposed";
 
 export type Proposal = { orders: string[]; whatClubbed: string | null; /** set: the order failed the rules even alone, so it runs in a lot of its own */ alone: Check[] | null };
+/** An order that fits a lot already approved and not finished (CR-E-22): suggested to the MD, never put in by the app (CR-C-12). */
+export type Join = { prodOrder: string; lotNo: string };
 
 const time = (d: Date | null) => d?.getTime() ?? Infinity;
 
@@ -20,7 +22,12 @@ const time = (d: Date | null) => d?.getTime() ?? Infinity;
  * all pass, else starts a new one. An order that fails a rule even in an empty lot gets a lot of its own, closed to
  * others, with the failed checks shown to the MD.
  */
-export function proposeLots(orders: OrderIn[], lots: Pick<LotIn, "lotNo" | "status" | "approvedByMd">[], profiles: Map<string, Profile>): Proposal[] {
+export function proposeLots(orders: OrderIn[], lots: Pick<LotIn, "lotNo" | "status" | "approvedByMd">[], profiles: Map<string, Profile>, joins: Join[] = []): Proposal[] {
+  // Approved lots still open: an order that passes every check with one is suggested for it (MD 18-Dec-26, P126Y-01222 -> PL-028).
+  const open = lots
+    .filter((l) => l.approvedByMd)
+    .map((l) => ({ lotNo: l.lotNo, members: orders.filter((o) => o.lotNo === l.lotNo).flatMap((o) => (profiles.get(o.prodOrder) ? [profiles.get(o.prodOrder)!] : [])) }))
+    .filter((l) => l.members.some((p) => p.pending !== "Done"));
   const proposed = new Set(lots.filter((l) => l.status === PROPOSED && !l.approvedByMd).map((l) => l.lotNo));
   const todo = orders
     .filter((o) => (!o.lotNo || proposed.has(o.lotNo)) && !o.onHold && !isStock(o) && profiles.get(o.prodOrder) && profiles.get(o.prodOrder)!.pending !== "Done")
@@ -29,6 +36,12 @@ export function proposeLots(orders: OrderIn[], lots: Pick<LotIn, "lotNo" | "stat
   for (const o of todo) {
     const p = profiles.get(o.prodOrder)!;
     const alone = failed(lotChecks(p, [], false));
+    const join = alone.length ? undefined : open.find((l) => failed(lotChecks(p, l.members, false)).length === 0);
+    if (join) {
+      joins.push({ prodOrder: o.prodOrder, lotNo: join.lotNo });
+      join.members.push(p); // counts toward the lot km limit for the next order
+      continue;
+    }
     const fit = alone.length ? undefined : out.find((l) => !l.alone && failed(lotChecks(p, l.members, false)).length === 0);
     if (fit) {
       fit.orders.push(o.prodOrder);
@@ -45,7 +58,8 @@ export function proposeLots(orders: OrderIn[], lots: Pick<LotIn, "lotNo" | "stat
 export async function runClub(db: PrismaClient, by: string) {
   const { orders, profiles, polyPark } = await loadClub(db);
   const all = await db.kgpLot.findMany({ select: { lotNo: true, status: true, approvedByMd: true, runOrder: true } });
-  const props = proposeLots(orders, all, profiles);
+  const joins: Join[] = [];
+  const props = proposeLots(orders, all, profiles, joins);
   const dropped = all.filter((l) => l.status === PROPOSED && !l.approvedByMd).map((l) => l.lotNo);
   const kept = all.filter((l) => !dropped.includes(l.lotNo));
   let n = Math.max(0, ...kept.map((l) => Number(/(\d+)$/.exec(l.lotNo)?.[1] ?? 0)));
@@ -64,12 +78,15 @@ export async function runClub(db: PrismaClient, by: string) {
       })),
     });
     for (const l of made) for (const [i, o] of l.orders.entries()) await tx.kgpOrder.update({ where: { prodOrder: o }, data: { lotNo: l.lotNo, runOrderInLot: i + 1 } });
+    // Fits an approved lot: left with no lot, the lot shown as "Suggested lot" for the MD to put it in (CR-C-12).
+    for (const j of joins) await tx.kgpOrder.update({ where: { prodOrder: j.prodOrder }, data: { lotNo: null, runOrderInLot: null, suggestedLot: j.lotNo } });
     await tx.clubChange.createMany({
       data: [
         ...dropped.map((key) => ({ by, tbl: "lot", key, field: "removed", oldValue: PROPOSED, newValue: "replaced by Run Club & Run" })),
         ...made.map((l) => ({ by, tbl: "lot", key: l.lotNo, field: "created", newValue: `Run Club & Run: ${l.orders.join(", ")}` })),
+        ...joins.map((j) => ({ by, tbl: "order", key: j.prodOrder, field: "suggestedLot", newValue: `Run Club & Run: fits approved lot ${j.lotNo} - MD to put it in` })),
       ],
     });
   }, { timeout: 60_000, maxWait: 20_000 });
-  return { lots: made.length, orders: made.reduce((a, l) => a + l.orders.length, 0), replaced: dropped.length };
+  return { lots: made.length, orders: made.reduce((a, l) => a + l.orders.length, 0), replaced: dropped.length, suggested: joins.length };
 }
