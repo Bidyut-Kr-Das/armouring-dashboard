@@ -1,0 +1,112 @@
+// Dispatch notice to the client (user, 18-Dec-26): once a DI's material is invoiced, the client gets one mail per
+// PO and invoice date saying which invoice numbers were made that day and when and how the material was dispatched
+// (transporter, LR no. and date, truck, destination). Built from the invoice lines of the "LASER MFG SALE BILL" sheet
+// (SaleBillLine, lib/sales/sale-bills.ts), which follow the DI in the chain MC -> offer -> inspection -> DI -> invoice.
+//
+// Sending is off until a person switches it on (setting dispatch_notice { enabled: true }), and a client gets mail only
+// at the addresses set for its party or PO in that setting: nothing is guessed. Each invoice is noticed once
+// (table dispatch_notice); a mail that fails is tried again on the next run.
+// shortcut: mail only; vehicle and driver contact from the logistics app and the WhatsApp copy to the client come next.
+
+export const NOTICE_SETTING = "dispatch_notice";
+
+export type NoticeSetting = {
+  enabled: boolean;
+  /** Invoices dated on or after this day (yyyy-mm-dd) only, so switching on does not mail old dispatches. */
+  from: string | null;
+  /** Always copied (e.g. the marketing owner, logistics). */
+  cc: string[];
+  /** Client addresses, keyed by party name or PO no. as the ERP writes them (case and spacing ignored). */
+  to: Record<string, string[]>;
+};
+
+const words = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, "");
+const mails = (v: unknown) => (Array.isArray(v) ? v : typeof v === "string" ? v.split(/[,;\s]+/) : []).map((s) => String(s).trim()).filter((s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s));
+
+/** The stored setting, with safe defaults for anything missing: off, no addresses. */
+export function noticeSettingFrom(value: unknown): NoticeSetting {
+  const v = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const to: Record<string, string[]> = {};
+  if (v.to && typeof v.to === "object") for (const [k, list] of Object.entries(v.to as Record<string, unknown>)) if (words(k)) to[words(k)] = mails(list);
+  const from = typeof v.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.from) ? v.from : null;
+  return { enabled: v.enabled === true, from, cc: mails(v.cc), to };
+}
+
+export type BillLine = {
+  billNo: string; billDate: Date | null; contractNo: string; itemName: string | null; itemCode: string; um: string | null; qty: number | null;
+  poNo: string | null; transporter: string | null; lrNo: string | null; lrDate: Date | null; truckNo: string | null; toPlace: string | null;
+};
+
+export type Notice = {
+  /** One notice per PO (else contract) and invoice day. */
+  key: string;
+  party: string;
+  poNo: string | null;
+  billDate: string;
+  bills: string[];
+  to: string[];
+  cc: string[];
+  subject: string;
+  body: string;
+  /** Why it cannot go yet, if it cannot. */
+  blocked: string | null;
+};
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+const dmy = (d: Date | null) => (d ? `${String(d.getUTCDate()).padStart(2, "0")}-${MON[d.getUTCMonth()]}-${d.getUTCFullYear()}` : "-");
+const qty = (n: number | null) => (n === null ? "-" : String(Math.round(n * 1000) / 1000));
+/** "7300002983(BRIJ)." -> "7300002983 (BRIJ)": the ERP's PO text, tidied for a client mail. */
+const poText = (po: string | null) => (po ?? "").replace(/\.+$/, "").replace(/\s*\(/, " (").trim() || null;
+
+/** Client addresses for a party / PO: the PO's own entry first, else the party's. */
+export function addressesFor(s: NoticeSetting, party: string, poNo: string | null): string[] {
+  const po = poNo ? (s.to[words(poNo)] ?? s.to[words(poNo.replace(/\(.*$/, ""))]) : undefined;
+  return po?.length ? po : (s.to[words(party)] ?? []);
+}
+
+/**
+ * The notices to send for invoice lines not yet noticed. `party` gives each contract's party (from the ERP contract copy);
+ * `done` holds the invoice numbers already noticed. Pure.
+ */
+export function buildNotices(lines: BillLine[], party: Map<string, string>, done: Set<string>, s: NoticeSetting, sign = "Laser Power & Infra Limited"): Notice[] {
+  const fresh = lines.filter((l) => l.billDate && !done.has(l.billNo) && (!s.from || ymd(l.billDate) >= s.from));
+  const groups = Map.groupBy(fresh, (l) => `${words(l.poNo ?? l.contractNo)}|${ymd(l.billDate!)}`);
+  return [...groups].map(([key, ls]) => {
+    const first = ls[0];
+    const who = party.get(first.contractNo) ?? "";
+    const po = poText(first.poNo);
+    const bills = [...new Set(ls.map((l) => l.billNo))].sort();
+    const to = addressesFor(s, who, first.poNo);
+    const day = dmy(first.billDate);
+    const perBill = bills.map((b) => {
+      const bl = ls.filter((l) => l.billNo === b);
+      const d = bl[0];
+      const items = bl.map((l) => `   - ${l.itemName ?? l.itemCode}: ${qty(l.qty)} ${l.um ?? ""}`.trimEnd()).join("\n");
+      return [
+        `Invoice no. ${b} dated ${dmy(d.billDate)}`,
+        `   Dispatched: ${d.lrDate ? dmy(d.lrDate) : day}${d.transporter ? ` through ${d.transporter}` : ""}`,
+        `   LR no.: ${d.lrNo ?? "-"}${d.lrDate ? ` dated ${dmy(d.lrDate)}` : ""}   Vehicle no.: ${d.truckNo ?? "-"}${d.toPlace ? `   To: ${d.toPlace}` : ""}`,
+        items,
+      ].join("\n");
+    }).join("\n\n");
+    return {
+      key,
+      party: who,
+      poNo: po,
+      billDate: ymd(first.billDate!),
+      bills,
+      to,
+      cc: s.cc,
+      subject: `Dispatch intimation${po ? ` || PO ${po}` : ""} || Invoice ${bills.length === 1 ? `no. ${bills[0]}` : `nos. ${bills[0]} to ${bills[bills.length - 1]}`} dated ${day}`,
+      body: [
+        "Dear Sir/Madam,",
+        `This is to inform you that the following ${bills.length === 1 ? "invoice has" : `${bills.length} invoices have`} been generated on ${day}${po ? ` against your PO no. ${po}` : ""}, and the material has been dispatched as below:`,
+        perBill,
+        "Kindly arrange to receive the material at site, and share the signed and stamped delivery challan and the material receipt (MRC/GRN) once received.",
+        `Regards,\n${sign}\n(automatic dispatch intimation)`,
+      ].join("\n\n"),
+      blocked: to.length ? null : `No client mail address is set for ${who || "this party"}${po ? ` / PO ${po}` : ""} (setting ${NOTICE_SETTING}).`,
+    };
+  }).sort((a, b) => a.billDate.localeCompare(b.billDate) || a.key.localeCompare(b.key));
+}

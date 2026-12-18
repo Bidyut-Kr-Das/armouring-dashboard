@@ -1493,6 +1493,21 @@ model SaleBillLine {
   @@map("sale_bill_lines")
 }
 
+/// A dispatch intimation mailed to the client for an invoice (lib/sales/dispatch-notice.ts): one row per invoice, so
+/// an invoice is noticed once. status: sent | failed (failed rows are tried again on the next run).
+model DispatchNotice {
+  billNo    String   @id @map("bill_no")
+  noticeKey String   @map("notice_key") // PO (else contract) | invoice day
+  sentTo    String   @map("sent_to")
+  status    String // CHECK: sent | failed
+  messageId String?  @map("message_id")
+  error     String?
+  at        DateTime @default(now()) @db.Timestamptz
+
+  @@index([noticeKey])
+  @@map("dispatch_notice")
+}
+
 /// The BOM fixed at MC stage for each contract item: a non-chain (MRP) BOM, with its drum and packing length, from the
 /// RAW MATERIAL REQUIREMENT sheet through the SFG Data API (load_bom_data). Only contracts this app holds; a sync replaces it.
 model McBom {
