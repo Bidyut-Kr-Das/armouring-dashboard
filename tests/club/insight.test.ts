@@ -33,6 +33,14 @@ describe("order profile", () => {
 
 describe("lot checks", () => {
   const a = profileOf("A", fresh(cable("A", 10)), armour);
+  it("CR-E-46: IS and GENERAL conductor never in one lot (MD 17-Dec-26)", () => {
+    const gen = (ls: LineIn[]) => ls.map((l) => (l.stage === "CONDUCTOR" ? { ...l, sfgItem: l.sfgItem.replace("- IS", "- GENERAL") } : l));
+    const g = profileOf("G", fresh(gen(cable("G", 10))), armour);
+    expect(g.conductorStandard).toBe("GENERAL");
+    expect(a.conductorStandard).toBe("IS");
+    expect(failed(lotChecks(g, [a], false)).map((c) => c.code)).toEqual(["CR-E-46"]);
+    expect(proposeLots([order("A", null), order("G", null)], [], new Map([["A", a], ["G", g]])).length).toBe(2);
+  });
   it("passes an order that matches the lot", () => {
     const b = profileOf("B", cable("B", 20), armour);
     expect(failed(lotChecks(a, [b], false))).toEqual([]);
