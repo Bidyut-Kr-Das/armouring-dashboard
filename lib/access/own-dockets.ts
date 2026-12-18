@@ -38,6 +38,10 @@ export const COSTING_COLUMNS: ReadonlySet<string> = new Set(["priceMove", "price
   "attachment"]);
 /** A costing sheet among a docket's files, by its name. */
 export const COSTING_FILE = "(cost|(^|[^a-z])bom([^a-z]|$)|rate[ _-]*(sheet|calc))";
+/** SQL: a costing file that names another docket's number (Puja, 18-Dec-26: a docket shows only its own costings, each revision with its date).
+ *  `f` the file name, `d` the docket number (ENQ-22325-25-26 -> 22325; five digits, so a year is not taken for one). A costing file with no docket number in its name stays. */
+export const otherDocketCosting = (f: string, d: string) =>
+  `(${f} ~* '${COSTING_FILE}' AND ${f} ~ '(^|[^0-9])[0-9]{5}([^0-9]|$)' AND ${f} !~ ('(^|[^0-9])' || coalesce(substring(${d} FROM '[0-9]{5}'), 'x') || '([^0-9]|$)'))`;
 export const isCostingFile = (name: string | null | undefined) => new RegExp(COSTING_FILE, "i").test(name ?? "");
 /** A costing field of the enquiry sheet, by its label. */
 export const isCostingField = (label: string) =>

@@ -65,7 +65,7 @@ const toPct = (f: number | null | undefined) => (f == null ? "" : String(Math.ro
 function ItemForm({ docket, item, n }: { docket: string; item: CostingInputItem; n: number }) {
   const t = item.typed;
   // nothing typed yet: start from the item's weights in the Circulars price list
-  const start = t?.layers.length ? t.layers : item.listed;
+  const start = t?.layers.length ? t.layers : []; // never the price list's weights (Puja, 18-Dec-26)
   const [layers, setLayers] = useState<{ rm_name: string; kg: string }[]>(start.length ? start.map((l) => ({ rm_name: l.rm_name, kg: String(l.kg) })) : [{ rm_name: "", kg: "" }]);
   const [pct, setPct] = useState<Record<Key, string>>(Object.fromEntries(PCTS.map(([k]) => [k, toPct(t?.pct?.[k])])) as Record<Key, string>);
   const [drum, setDrum] = useState(t?.drum_per_km ?? "");
@@ -86,12 +86,10 @@ function ItemForm({ docket, item, n }: { docket: string; item: CostingInputItem;
   return (
     <div className="rounded-control border border-line bg-surface p-4">
       <div className="mb-2 text-body font-semibold">IT{String(n + 1).padStart(3, "0")} · {item.erp_item ?? "-"} <span className="font-normal text-ink-2">({item.unit ?? "?"})</span></div>
-      {!t?.layers.length && (item.listed.length
-        ? <p role="status" className="mb-2 text-label text-good">Layer weights from the Circulars price list. The run uses them; Save only to change them.</p>
-        : <p role="status" className="mb-2 text-label text-critical">This item has no weights in the Circulars price list (and the run falls back to its non-chain BOM, if set). Enter the layer weights, or add them to the price list.</p>)}
+      {!t?.layers.length && <p role="status" className="mb-2 text-label text-ink-2">No weights typed: the run assesses them from the item&apos;s AUTO GTP values. With neither, the item is not costed. The price list and the non-chain BOM are not used.</p>}
       <div className="flex flex-wrap gap-6">
         <fieldset>
-          <legend className="mb-1 text-label font-medium text-ink-2">Layer weights (kg per km) – replace the non-chain BOM when filled</legend>
+          <legend className="mb-1 text-label font-medium text-ink-2">Layer weights (kg per km): used in place of the GTP&apos;s when filled</legend>
           {layers.map((l, i) => (
             <div key={i} className="mb-1 flex gap-2">
               <Input className="w-72" list="daily-rm-rates" placeholder="RM (DAILY RM RATES name)" aria-label={`Layer ${i + 1} RM`} value={l.rm_name}
