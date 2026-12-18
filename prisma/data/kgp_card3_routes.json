@@ -27,7 +27,23 @@
    "314"
   ],
   "dec11": true,
-  "notToRun": []
+  "notToRun": [],
+  "prio17": {
+   "first": [
+    "312"
+   ],
+   "party": "Adani",
+   "oldUpTo": "2026-11-30",
+   "olderUpTo": "2026-12-02"
+  },
+  "cc": {
+   "start": "2026-12-24",
+   "strander": "MS-18",
+   "strandRate": 18,
+   "line": "Sioplas 3",
+   "insRate": 25,
+   "cure": "Boiler 7"
+  }
  },
  "htSeq": [
   "P126Y-00745",

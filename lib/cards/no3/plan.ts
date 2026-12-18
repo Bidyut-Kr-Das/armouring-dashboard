@@ -152,8 +152,8 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
 
   const ROWS: No3Row[] = [];
   const rec = (d: number, machine: string, o: { k: string; po: string; mc: string; party: string; cable: string; lot: string }, job: string, core: string, qty: number, unit: string, b: string | null | undefined, feed: string, extra = "") => {
-    if (o.party === md.prioParty && !extra) extra = md.prioLabel;
-    if (o.lot in md.prioLots && !extra) extra = md.prioLotLabel;
+    if (!md.prio17 && o.party === md.prioParty && !extra) extra = md.prioLabel;
+    if (!md.prio17 && o.lot in md.prioLots && !extra) extra = md.prioLotLabel;
     ROWS.push({ d, machine, k: o.k, po: o.po, mc: o.mc, pc: `${o.party} · ${o.cable}`, job, core, lot: o.lot, qty, unit, mat: mats(b, qty), feed, extra });
   };
   const s = (x: string | null) => (x === null ? "None" : x);
@@ -167,10 +167,31 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
 
   // ---------------- state ----------------
   const O: Record<string, Ord> = {};
+  // MD 17-Dec-26 priority: lots ranked by the best tier of their orders, then the oldest order date, then Club & Run run order.
+  const P17 = md.prio17;
+  const RUN17: Record<string, number> = {};
+  if (P17) {
+    const tier = (o: LtOrder) => {
+      const dd = o.odate ?? "9999-12-31";
+      if (P17.first.includes(o.k)) return 1;
+      if (o.party === P17.party) return dd <= P17.oldUpTo ? 1 : 2;
+      if (o.abc) return 5;
+      return dd <= P17.olderUpTo ? 3 : 4;
+    };
+    const key: Record<string, [number, string]> = {};
+    for (const o of input.lt) {
+      const k: [number, string] = [tier(o), o.odate ?? "9999-12-31"];
+      const was = key[o.lot];
+      if (!was || k[0] < was[0] || (k[0] === was[0] && k[1] < was[1])) key[o.lot] = k;
+    }
+    Object.keys(key)
+      .sort((a, b) => key[a][0] - key[b][0] || key[a][1].localeCompare(key[b][1]) || (LOTRUN[a] ?? 99) - (LOTRUN[b] ?? 99) || a.localeCompare(b))
+      .forEach((l, i) => (RUN17[l] = i + 1));
+  }
   for (const src of input.lt) {
     const o0 = structuredClone(src);
-    const gr = o0.party === md.prioParty;
-    const o: Ord = { ...o0, gr, run: gr ? 0 : (md.prioLots[o0.lot] ?? LOTRUN[o0.lot]), P: [], core7: new Fifo(), laid: new Fifo(), inn: new Fifo(), armd: new Fifo() };
+    const gr = !P17 && o0.party === md.prioParty;
+    const o: Ord = { ...o0, gr, run: P17 ? RUN17[o0.lot] : gr ? 0 : (md.prioLots[o0.lot] ?? LOTRUN[o0.lot]), P: [], core7: new Fifo(), laid: new Fifo(), inn: new Fifo(), armd: new Fifo() };
     if (o.run === undefined) throw new Error(`${o.po}: lot ${o.lot} has no run order`);
     for (const [t, sz, r, bc, bi, bC, bI, cn] of o0.parts) {
       const p: Part = {
@@ -841,6 +862,42 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
     for (const [f, q, src] of PEND) {
       f.add(q, src);
       f.pend = 0.0;
+    }
+  }
+
+  // MD 17-Dec-26: covered conductor – stranding, then insulation on full days only (the last day takes the balance), curing next day.
+  const CCR = md.cc;
+  if (CCR && input.cc?.length) {
+    const start = Math.max(0, Math.round((Date.parse(CCR.start) - D0.getTime()) / 86_400_000));
+    const toStrand = input.cc.map((c) => ({ c, left: c.C }));
+    let stock: { c: (typeof input.cc)[number]; q: number; d: number }[] = input.cc.flatMap((c) => (c.I - c.C > EPS ? [{ c, q: c.I - c.C, d: -1 }] : []));
+    let cure: { c: (typeof input.cc)[number]; q: number; d: number }[] = [];
+    for (let d = start; d < H && (toStrand.some((x) => x.left > 0.005) || stock.length || cure.length); d++) {
+      for (const x of cure) rec(d, CCR.cure, x.c, "Curing", "–", x.q, "km", null, `${CCR.line} · ${ds(x.d)}`, "Finished goods");
+      cure = [];
+      let cap = CCR.strandRate;
+      for (const x of toStrand) {
+        if (cap <= 0.005 || x.left <= 0.005) continue;
+        const q = Math.min(cap, x.left);
+        x.left -= q;
+        cap -= q;
+        rec(d, CCR.strander, x.c, "Conductor · covered conductor", "–", q, "km", x.c.bomS, "AL-59 wire · ACS wire", "MD 17-Dec-26");
+        stock.push({ c: x.c, q, d });
+      }
+      const avail = psum(stock.filter((y) => y.d < d).map((y) => y.q));
+      const strandLeft = psum(toStrand.map((x) => x.left));
+      if (avail >= CCR.insRate - 0.005 || (strandLeft <= 0.005 && avail > 0.005)) {
+        let ci = CCR.insRate;
+        for (const y of stock) {
+          if (ci <= 0.005 || y.d >= d || y.q <= 0.005) continue;
+          const q = Math.min(ci, y.q);
+          y.q -= q;
+          ci -= q;
+          rec(d, CCR.line, y.c, "Covered conductor insulation", "–", q, "km", y.c.bomI, `${CCR.strander} · ${y.d < 0 ? "In stock" : ds(y.d)}`, "MD 17-Dec-26 · FG drum");
+          cure.push({ c: y.c, q, d });
+        }
+        stock = stock.filter((y) => y.q > 0.005);
+      }
     }
   }
 
