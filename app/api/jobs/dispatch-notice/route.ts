@@ -1,6 +1,7 @@
 import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { db } from "@/lib/db";
-import { buildNotices, logisticsByBill, NOTICE_SETTING, noticeSettingFrom } from "@/lib/sales/dispatch-notice";
+import { addressesFor, buildNotices, logisticsByBill, NOTICE_SETTING, noticeSettingFrom } from "@/lib/sales/dispatch-notice";
+import { clientContact } from "@/lib/sales/thread";
 
 // Dispatch intimation to clients after invoicing (user, 18-Dec-26), for the outside scheduler with Authorization: Bearer JOB_SECRET.
 // Run it after the sale-bill sync (lib/sales/sale-bills.ts):
@@ -13,7 +14,7 @@ async function plan() {
   const setting = noticeSettingFrom((await db.setting.findUnique({ where: { key: NOTICE_SETTING } }))?.value);
   const [lines, contracts, done] = await Promise.all([
     db.saleBillLine.findMany({ where: setting.from ? { billDate: { gte: new Date(`${setting.from}T00:00:00Z`) } } : undefined }),
-    db.salesContractLine.findMany({ select: { contractNo: true, party: true }, distinct: ["contractNo"] }),
+    db.salesContractLine.findMany({ select: { contractNo: true, party: true, quotationNo: true }, distinct: ["contractNo"] }),
     db.dispatchNotice.findMany({ where: { status: "sent" }, select: { billNo: true } }),
   ]);
   const party = new Map(contracts.map((c) => [c.contractNo, c.party ?? ""]));
@@ -26,6 +27,16 @@ async function plan() {
   ]);
   const trucks = placed.flatMap((t) => (t.allotment.fo ? [{ foNo: t.allotment.fo.foNo, truckNo: t.truckNo, driverMobile: t.driverMobile }] : []));
   const logistics = logisticsByBill(lines, deliveries, trucks);
+  // Client address when the setting names none for the PO or party: the mail of the enquiry the contract's quotation answered.
+  const quotations = [...new Set(contracts.map((c) => c.quotationNo).filter((q): q is string => !!q))];
+  const enquiries = quotations.length ? await db.enquiry.findMany({ where: { quotation_no: { not: null } }, select: { docket_no: true, quotation_no: true, enquiry_from_email: true, enquiry_contact_no: true } }) : [];
+  const byContract = new Map(contracts.map((c) => [c.contractNo, c]));
+  for (const l of lines) {
+    const c = byContract.get(l.contractNo);
+    if (!c || addressesFor(setting, c.party ?? "", l.poNo).length) continue;
+    const email = clientContact(enquiries, c.quotationNo).email;
+    if (email && l.poNo) setting.to[l.poNo.toUpperCase().replace(/[^A-Z0-9]+/g, "")] = [email];
+  }
   return { setting, notices: buildNotices(lines, party, new Set(done.map((d) => d.billNo)), setting, logistics) };
 }
 

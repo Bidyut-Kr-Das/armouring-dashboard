@@ -13,6 +13,7 @@ import { plantOf } from "@/lib/plant-request";
 import { mcRequestsForContract } from "@/lib/mail/mc-data";
 import { loadItem } from "@/lib/sales/data";
 import { parseSchedule, ymd } from "@/lib/sales/pv";
+import { clientContact } from "@/lib/sales/thread";
 import { itemId, parseItemId, READY_TONE } from "@/lib/sales/status";
 
 export const metadata = { title: "Factory · Ordered item" };
@@ -38,10 +39,14 @@ export default async function FactoryItemPage({ params }: PageProps<"/[plant]/fa
   if (!data) notFound();
   const { line, chain, mails, view, plant: orders } = data;
   const unit = line.um ?? "";
-  const [mcReqs, bills] = await Promise.all([
+  const [mcReqs, bills, enquiries] = await Promise.all([
     mcRequestsForContract(dbFor(plant), line.contractNo),
     dbFor(plant).saleBillLine.findMany({ where: { contractNo: line.contractNo, itemCode: line.itemCode }, orderBy: { billDate: "desc" } }),
+    line.quotationNo
+      ? dbFor(plant).enquiry.findMany({ where: { quotation_no: { contains: line.quotationNo, mode: "insensitive" } }, select: { docket_no: true, quotation_no: true, enquiry_from_email: true, enquiry_contact_no: true, enquiry_contact_person: true } })
+      : Promise.resolve([]),
   ]);
+  const contact = clientContact(enquiries, line.quotationNo);
   const billed = bills.reduce((a, b) => a + (b.qty ?? 0), 0);
   const foCount = new Set(bills.map((b) => b.foNo).filter(Boolean)).size;
   // Every list below is a table scoped to this item (lib/tables/defs-factory-b.ts).
@@ -64,6 +69,7 @@ export default async function FactoryItemPage({ params }: PageProps<"/[plant]/fa
           <Step label="Enquiry" value={line.enquiryNo} note={d(line.enquiryDate)} />
           <Step label="Our quotation" value={line.quotationNo} note={d(line.quotationDate)} />
           <Step label="Party PO" value={line.poNo} note={d(line.poDate)} />
+          <Step label="Client contact" value={contact.email ?? contact.phone} note={[contact.email && contact.phone, contact.from].filter(Boolean).join(" · ") || "No enquiry with a contact for this quotation"} />
           <Step label="Contract" value={`${line.contractNo} / ${line.slno}`} note={[d(line.contractDate), line.owner].filter(Boolean).join(" · ")} />
           <Step label="MC (sales order)" value={chain.mcs.map((m) => `${m.mcNo} / ${m.slno}`).join(", ") || null} />
           <Step
@@ -133,7 +139,11 @@ export default async function FactoryItemPage({ params }: PageProps<"/[plant]/fa
         )}
       </Panel>
 
-      <Panel id="invoices" title="Invoices, FO and dispatch" subtitle="From the sale bill sheet." aside={<span className="num text-md text-ink-2">{`${q(billed)} ${unit} invoiced · ${foCount} freight order(s)`}</span>}>
+      <Panel id="mails" title="Mails on this item" subtitle="Every mail tagged to any document no. of this item: quotation, contract, PO, MC, production order, offer, inspection, DI, invoice (mail mapping sheet, SFG uploads, MC and DI mails).">
+        <LinkTable {...await tableProps({ name: "factory-item-thread-mails", ...scoped })} links={{ subject: "url" }} />
+      </Panel>
+
+      <Panel id="invoices" title="Invoices, FO and dispatch" subtitle="From the sale bill sheet; DI, driver and delivery from the transporter delivery sheet and the freight auction." aside={<span className="num text-md text-ink-2">{`${q(billed)} ${unit} invoiced · ${foCount} freight order(s)`}</span>}>
         <ServerTable name="factory-item-bills" {...scoped} />
       </Panel>
     </FactoryShell>
