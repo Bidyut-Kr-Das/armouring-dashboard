@@ -15,10 +15,11 @@ export type SaveResult = { ok: true } | { ok: false; error: string };
 export async function saveAccess(input: { id: string; role: string; pages: Record<string, Level> }): Promise<SaveResult> {
   const me = (await auth())?.user;
   if (!isDeveloper(me)) return { ok: false, error: "Only a developer can change page access." };
-  const { id, role, pages } = input;
+  const { id, role } = input;
+  const pages = Object.fromEntries(Object.entries(input.pages).filter(([k]) => isPageKey(k))); // a page that is gone (/gtp): its old grant is dropped
   if (!isRole(role)) return { ok: false, error: `Unknown role ${role}.` };
-  const bad = Object.entries(pages).find(([k, v]) => !isPageKey(k) || (v !== "read" && v !== "write"));
-  if (bad) return { ok: false, error: `Unknown page ${bad[0]}.` };
+  const bad = Object.entries(pages).find(([, v]) => v !== "read" && v !== "write");
+  if (bad) return { ok: false, error: `Unknown level for ${bad[0]}.` };
 
   const old = await db.user.findUnique({ where: { id }, select: { email: true, role: true, pages: { select: { page: true, write: true } } } });
   if (!old) return { ok: false, error: "This person no longer exists. Reload the list." };

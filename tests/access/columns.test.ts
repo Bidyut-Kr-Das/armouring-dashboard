@@ -16,7 +16,7 @@ import { schemaSql } from "../tender/_schema.ts";
 
 // Column access (user, 18-Dec-26): costing, GTP, CSD and drum drawing columns, each given per person.
 const set = (k: string) => COLUMN_SETS.filter((s) => s.key === k);
-const NONE = { role: "admin", pages: { "/enquiry": "write" } }, ALL = { role: "viewer", pages: Object.fromEntries(COLUMN_SETS.map((s) => [s.key, "read"])) }, DEV = { role: "developer", pages: {} };
+const NONE = { role: "user", pages: { "/enquiry": "write" } }, ALL = { role: "viewer", pages: Object.fromEntries(COLUMN_SETS.map((s) => [s.key, "read"])) }, DEV = { role: "developer", pages: {} };
 const keysOf = (name: keyof typeof TABLES, closed = COLUMN_SETS) => (columnTable(TABLES[name], closed) as SqlTableDef).columns.map((c) => c.key);
 const gone = (name: keyof typeof TABLES, k: string) => TABLES[name].columns.map((c) => c.key).filter((c) => !keysOf(name, set(k)).includes(c)).sort();
 let pg: PGlite, db: Db;
@@ -34,7 +34,7 @@ beforeAll(async () => {
 }, 120_000);
 
 describe("column access", () => {
-  it("is given like a page, to nobody by a role; a developer has all", () => {
+  it("is given like a page, to nobody by a role; the admin and a developer have all", () => {
     for (const s of COLUMN_SETS) {
       expect(isPageKey(s.key)).toBe(true);
       expect(pageKeyOf(`/${s.key}`)).toBeNull();
@@ -43,6 +43,7 @@ describe("column access", () => {
     expect(closedSets(NONE)).toHaveLength(4);
     expect(closedSets(ALL)).toHaveLength(0);
     expect(closedSets(DEV)).toHaveLength(0);
+    expect(closedSets({ role: "admin", pages: {} })).toHaveLength(0); // the admin sees everything (user, 18-Dec-26)
     expect(closedSets(null)).toHaveLength(4);
     expect(hasColumns({ role: "user", pages: { "col:gtp": "read" } }, "col:gtp")).toBe(true);
     expect(firstPage({ role: "viewer", pages: { "col:gtp": "read" } })).toBeNull(); // not a page to land on
