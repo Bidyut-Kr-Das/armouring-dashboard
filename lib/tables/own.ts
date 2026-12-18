@@ -54,7 +54,7 @@ export function columnTable(def: TableDef, closed: ColumnSet[]): TableDef | null
     return costing && /^flow-enquiries/.test(def.name) ? { ...def, columns: def.columns.filter((c) => c.key !== "attachment"), rows: async (scope) => (await def.rows(scope)).map((r) => ({ ...r, attachment: null })) } : def;
   const narrowed = COLUMN_TABLES.includes(def.name);
   if (!narrowed && def.name !== "tq-docket-attachments") return def;
-  return strip(def, (k) => narrowed && closed.some((s) => s.column.test(k)), closedFiles(closed), Prisma.sql`true`);
+  return strip(def, (k) => narrowed && (closed.some((s) => s.column.test(k)) || (costing && COSTING_COLUMNS.has(k))), closedFiles(closed), Prisma.sql`true`);
 }
 
 type Reader = { role?: string | null; pages?: Record<string, unknown> | null; own?: string | null } | null | undefined;

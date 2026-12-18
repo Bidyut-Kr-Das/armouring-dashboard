@@ -53,7 +53,9 @@ describe("column access", () => {
   });
 
   it("takes exactly its own columns out of the enquiry list", () => {
-    expect(gone("tq-enquiries", "col:costing")).toEqual(["aiCosting", "aiCostingNote", "attachment", "costingDiff", "costingGap", "notCostedWhy", "teamCosting", "teamCostingNote"]);
+    expect(gone("tq-enquiries", "col:costing")).toEqual(["aiCosting", "aiCostingNote", "aluminiumRate", "attachment", "copperRate", "costingDiff", "costingGap", "cvaValue", "linePrice", "notCostedWhy", "priceMove", "priceMoveNote", "priceMoveStep", "rawMaterials", "teamCosting", "teamCostingNote"]);
+    // with the costing set go every costing figure of the list: CVA, rates, draft price, price move (user, 18-Dec-26)
+    expect(keysOf("tq-enquiries", set("col:gtp"))).toContain("cvaValue");
     expect(gone("tq-enquiries", "col:gtp")).toEqual(["autoGtpMessage", "autoGtpRecord", "autoGtpStatus", "compareGtp", "gtpItems", "gtpItemsPre", "gtpItemsReady", "lineGtp", "preGtpFiles", "realGtp", "realGtpFiles"]);
     expect(gone("tq-enquiries", "col:csd")).toEqual(["compareCsd", "csdDims", "csdPlain", "lineCsd", "realCsd", "realCsdFiles", "stdCsdItems"]);
     expect(gone("tq-enquiries", "col:dd")).toEqual(["compareDd", "lineDd", "realDd", "realDdFiles"]);
