@@ -47,8 +47,11 @@ describe("dg tables", () => {
       ["3", { pp: { armour: null, armLeftKm: 9 } }],
     ]);
     expect(stripWireRows({ orders, profiles } as Any, { A: 12 })).toEqual([
-      { item: "B", armour: "Not in the ERP BOM", orders: 1, leftKm: 1, count: null, machine: "After the count" },
-      { item: "A", armour: "Not in the ERP BOM", orders: 1, leftKm: 2.5, count: "12", machine: "No machine takes it" },
+      { item: "B", armour: "Not in the ERP BOM", orders: 1, leftKm: 1, count: null, normalSize: null, isSize: null, machine: "After the count" },
+      { item: "A", armour: "Not in the ERP BOM", orders: 1, leftKm: 2.5, count: "12", normalSize: null, isSize: null, machine: "No machine takes it" },
     ]);
+    // P13: count and Normal / IS size from the sheet's table, matched though the sheet's spacing differs from SFG's
+    const rows = stripWireRows({ orders, profiles } as Any, { "b ": 30 }, { "  B": { normal: "2.42", is: "2.52" } });
+    expect(rows.find((r) => r.item === "B")).toMatchObject({ count: "30", normalSize: "2.42", isSize: "2.52" });
   });
 });

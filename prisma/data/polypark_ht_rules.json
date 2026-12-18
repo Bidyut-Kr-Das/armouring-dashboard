@@ -1,12 +1,12 @@
 {
   "ruleset": "Poly Park HT cable rules",
-  "version": 11,
-  "date": "2026-12-17",
+  "version": 12,
+  "date": "2026-12-18",
   "approvedBy": "Deepak Goel (MD)",
   "plant": "Poly Park (Dhulagarh)",
   "series": "P126Y",
   "source": "docs/polypark_ht_planning_rules_12-Dec-26.md",
-  "note": "Rules of the MD, version of 12-Dec-2026, section H revised by the MD on 14-Dec-2026 with Jayanta Ghosh's Extruder 59/60/36 routing list; v7 = the MD's corrections of 14-Dec-2026 (L13–L19): no Sioplas 3 / 4 (KGP) choice in the Poly Park plan (K1 answered), no curing day before taping, taping rates only on the allowed machines, Armouring No-6 / Multistrand 6 at 15, only MD-approved lots, Ext 36 rates. Section K is to confirm: shown, never applied as final logic. v8 = the MD's corrections of 15-Dec-2026 (L20, L21): order 1037 planned part by part in its own lots as on the lot sheet (B9); Kharagpur core taken as available (J4) – the transfer-challan feed, a developer's rule, is not used. v11 = the MD's answers of 17-Dec-2026 on the Poly Park summary card's ACTION REQUIRED list (section P; K2–K4, K6–K12 answered, K5 partly).",
+  "note": "Rules of the MD, version of 12-Dec-2026, section H revised by the MD on 14-Dec-2026 with Jayanta Ghosh's Extruder 59/60/36 routing list; v7 = the MD's corrections of 14-Dec-2026 (L13–L19): no Sioplas 3 / 4 (KGP) choice in the Poly Park plan (K1 answered), no curing day before taping, taping rates only on the allowed machines, Armouring No-6 / Multistrand 6 at 15, only MD-approved lots, Ext 36 rates. Section K is to confirm: shown, never applied as final logic. v8 = the MD's corrections of 15-Dec-2026 (L20, L21): order 1037 planned part by part in its own lots as on the lot sheet (B9); Kharagpur core taken as available (J4) – the transfer-challan feed, a developer's rule, is not used. v11 = the MD's answers of 17-Dec-2026 on the Poly Park summary card's ACTION REQUIRED list (section P; K2–K4, K6–K12 answered, K5 partly). v12 (MD 18-Dec-26): DT-3 rate for AB laying 15 km/day (P16, K13 closed); LT outer sheath 8 km/day on its M6 machines (P17).",
   "text": {
     "A": {
       "title": "Scope and sources",
@@ -576,6 +576,14 @@
         [
           "P15",
           "A CONDUCTING TAPE stage on the insulated core (SFG name \"CORE …\", e.g. semi-conductive water-swellable tape) is put on together with the taping-stage tapes on one taping machine, in one pass (MD 17-Dec-26, order 592). Its tapes are read with the taping BOM for F3: copper + water-swellable → Taping No-1 / No-3, never No-2. C12 (with the conductor) stays for conducting tape on the conductor."
+        ],
+        [
+          "P16",
+          "K13 (MD 18-Dec-26): AB cable laying on DT-3 (small AB above 5 cores above 95 sq mm, up to 5 cores above 120 sq mm, and HT AB) – 15 km/day."
+        ],
+        [
+          "P17",
+          "LT outer sheath (MD 18-Dec-26): 8 km/day on the M6 machine (Extruder 60 / 59 / 36), in place of the HT outer sheath rates."
         ]
       ]
     }
@@ -584,10 +592,6 @@
     [
       "K5",
       "Kharagpur core arrival: 5 days after take-up in the running Kharagpur plan (P4, MD 17-Dec-26); the MD gives the plan number at card time – the app's link to the Kharagpur plan is still to be built, so Kharagpur core is still taken as available (J4)."
-    ],
-    [
-      "K13",
-      "DT-3 rate (km/day) for AB cable laying (N3 above 5 cores above 95 sq mm, and up to 5 cores above 120 sq mm, P11)."
     ]
   ],
   "conductor": {
@@ -1737,7 +1741,9 @@
       "COVERED_REWIND": "Covered conductor rewinding (finish)",
       "AB_LAY_SMALL": "Small AB laying, up to 5 cores up to 120 sq mm (laid and rewound)",
       "AB_LAY_GT5_LE95": "Small AB laying, above 5 cores up to 95 sq mm",
-      "AB_REWIND": "AB cable rewinding after laying"
+      "AB_REWIND": "AB cable rewinding after laying",
+      "AB_LAY_DT3": "AB cable laying on DT-3 (N3 / P11 / N4)",
+      "LT_OUTER": "LT outer sheath (M6 machines)"
     },
     "choice": [],
     "rates": [
@@ -1810,6 +1816,26 @@
         "Rewinding 20",
         "AB_REWIND",
         15
+      ],
+      [
+        "DT-3",
+        "AB_LAY_DT3",
+        15
+      ],
+      [
+        "Extruder 60",
+        "LT_OUTER",
+        8
+      ],
+      [
+        "Extruder 59",
+        "LT_OUTER",
+        8
+      ],
+      [
+        "Extruder 36",
+        "LT_OUTER",
+        8
       ]
     ]
   }

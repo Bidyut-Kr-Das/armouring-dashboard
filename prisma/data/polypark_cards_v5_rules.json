@@ -1,6 +1,6 @@
 {
   "version": "pp-cards-v3",
-  "date": "2026-12-17",
+  "date": "2026-12-18",
   "note_for_devs": "Poly Park (Dhulagori) machines in the Kharagpur card rule format (lib/cards/v5/rules.ts), for the Poly Park card issue made from the HT plan (lib/dhulagori/cards.ts). Rates from the MD's HT rules (prisma/data/polypark_ht_rules.json). Names, shifts and men not given yet: to confirm.",
   "sections": [
     {
@@ -1018,6 +1018,34 @@
       "condition": "AB rewinding (P6)",
       "value": "15",
       "unit": "km/day"
+    },
+    {
+      "machine": "DT-3",
+      "seq": 3,
+      "condition": "AB cable laying (P16)",
+      "value": "15",
+      "unit": "cable km/day"
+    },
+    {
+      "machine": "Extruder 60",
+      "seq": 5,
+      "condition": "LT outer sheath (P17)",
+      "value": "8",
+      "unit": "cable km/day"
+    },
+    {
+      "machine": "Extruder 59",
+      "seq": 5,
+      "condition": "LT outer sheath (P17)",
+      "value": "8",
+      "unit": "cable km/day"
+    },
+    {
+      "machine": "Extruder 36",
+      "seq": 5,
+      "condition": "LT outer sheath (P17)",
+      "value": "8",
+      "unit": "cable km/day"
     }
   ],
   "loadStatus": [
@@ -1140,10 +1168,6 @@
     {
       "code": "A1",
       "label": "Not approved in ERP"
-    },
-    {
-      "code": "K13",
-      "label": "K13 – DT-3 rate for AB laying to give"
     }
   ],
   "orderDecisionReasonCodes": [],
@@ -1153,14 +1177,6 @@
       "machine": "–",
       "orderRef": "K5",
       "field": "Kharagpur core arrival: 5 days after take-up in the running Kharagpur plan (P4, MD 17-Dec-26); the MD gives the plan number at card time – the app's link to the Kharagpur plan is still to be built, so Kharagpur core is still taken as available (J4).",
-      "valueUsed": "to confirm",
-      "who": "MD"
-    },
-    {
-      "seq": 2,
-      "machine": "–",
-      "orderRef": "K13",
-      "field": "DT-3 rate (km/day) for AB cable laying (N3 above 5 cores above 95 sq mm, and up to 5 cores above 120 sq mm, P11).",
       "valueUsed": "to confirm",
       "who": "MD"
     }

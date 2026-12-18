@@ -24,7 +24,7 @@ export const CORE_STAGES = new Set<HtStage>(["CONDUCTOR", "INSULATION", "CURING"
 export const unitOf = (s: HtStage) => (CORE_STAGES.has(s) ? "core km" : "cable km");
 
 /** Codes of what cannot be planned. K… = the MD's own to-confirm points; Q… = a value the rules or SFG do not give. */
-export const HOLD = { B6: "B6", E2: "E2", K13: "K13", noRate: "Q1", noMachine: "Q2", noData: "Q3", count: "Q5" } as const;
+export const HOLD = { B6: "B6", E2: "E2", noRate: "Q1", noMachine: "Q2", noData: "Q3", count: "Q5" } as const;
 export const HOLD_TEXT: Record<string, string> = {
   ...Object.fromEntries(rules.toConfirm.map(([c, t]) => [c, t])),
   E2: "Core of this item is made only on Sioplas 4 (KGP): it comes into the Poly Park plan only through the HOD rule (E2), and the SFG HOD of this order is not Kharagpur.",

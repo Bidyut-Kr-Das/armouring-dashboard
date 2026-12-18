@@ -1,7 +1,7 @@
 // Poly Park routing of covered conductor, LT power cable and AB cable – the MD's rules of 16-Dec-26 (C7, M, N, O of
 // prisma/data/polypark_ht_rules.json, from Jayanta's routing lists) with his answers of 17-Dec-26 (P: rates, Skip (12+7),
 // LT inner / laying as HT, AB on DT-3, strands from the standard). Pure functions, like ht-rules.ts: a machine or a rate
-// the rules do not give is held with its code (Q1, Q2, Q3, K13), never filled from records. HT power cable is not routed here.
+// the rules do not give is held with its code (Q1, Q2, Q3), never filled from records. HT power cable is not routed here.
 import rules from "../../prisma/data/polypark_ht_rules.json" with { type: "json" };
 import { armouringRoute, HOLD_TEXT, htRoutes, innerRoute, insulationClasses, ltLayingRoute, rateOf, rcTapeOf, laserExt36, sqmmOf, type HtItem, type HtStage, type Route } from "./ht-rules.ts";
 
@@ -90,7 +90,8 @@ function ltOuter(it: HtItem): Route {
   const rc = rcTapeOf(it);
   if (rc) classes.push("RC_TAPE");
   const machines = rc || laserExt36(it) || it.sqmm > 300 ? ["Extruder 36"] : it.sqmm <= 185 ? ["Extruder 60", "Extruder 59"] : ["Extruder 60"];
-  return pick("FINISH", rc ? "M6 (RC tape)" : laserExt36(it) ? "M6 (H8)" : "M6", machines, rules.outer, classes, "Q1");
+  // P17 (MD 18-Dec-26): LT outer sheath at 8 km/day on its M6 machine.
+  return pick("FINISH", rc ? "M6 (RC tape)" : laserExt36(it) ? "M6 (H8)" : "M6", machines, null, [...classes, "LT_OUTER"]);
 }
 
 /** AB cable: number of cores ("3 CORE X 70 + 1 CORE X 16 + 1 CORE X 50" = 5) and the phase size (the first sq mm). */
@@ -112,7 +113,7 @@ function abLaying(it: HtItem): Route {
   if (cores <= 5 && sqmm <= 120) return pick("FINISH", "N3 (laid and rewound on Skip 1600)", ["Skip 1600"], null, ["AB_LAY_SMALL"]);
   if (cores > 5 && sqmm <= 95) return pick("FINISH", "N3 (DT-7, then Rewinding 15, then 17)", ["DT-7"], null, ["AB_LAY_GT5_LE95"]);
   // N3, and P11 (MD 17-Dec-26) for up to 5 cores above 120 sq mm: DT-3, then Rewinding 2 / 20 by final drum (P12).
-  return pick("FINISH", `${cores > 5 ? "N3" : "P11"} (DT-3, then Rewinding 2 or 20 by final drum)`, ["DT-3"], null, ["AB_LAY_DT3"], "K13");
+  return pick("FINISH", `${cores > 5 ? "N3" : "P11"} (DT-3, then Rewinding 2 or 20 by final drum)`, ["DT-3"], null, ["AB_LAY_DT3"]);
 }
 
 /**
@@ -152,7 +153,7 @@ export function otherRoutes(product: Exclude<Product, "HT">, it: HtItem, stages:
     const ht = htRoutes(it, new Set<HtStage>(["TAPING", "FINISH"].filter((x) => has(x as HtStage)) as HtStage[]));
     out.push(...ht.filter((r) => r.stage === "TAPING").map((r) => ({ ...r, rule: `N4 (${r.rule})` })));
     out.push(...ht.filter((r) => r.stage === "FINISH").map((r) => ({ ...r, rule: `N4 / P12 (${r.rule})` })));
-    if (has("LAYING")) out.push(pick("LAYING", "N4 / P12 (then Rewinding 2 or 20 by final drum)", ["DT-3"], null, ["AB_LAY_DT3"], "K13"));
+    if (has("LAYING")) out.push(pick("LAYING", "N4 / P12 (then Rewinding 2 or 20 by final drum)", ["DT-3"], null, ["AB_LAY_DT3"]));
     return out;
   }
   if (has("FINISH")) out.push(abLaying(it));
