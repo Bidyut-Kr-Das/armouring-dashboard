@@ -16,7 +16,7 @@ const FROM: Record<string, string> = {
 const COPIES = new Set(["TENDER_DUMP", "PRE_APPROVED_GTP"]);
 
 /** The Google Sheet (key of sheets.config.json) a desk page's table is read from, for its "Sync" button; none for Smartsheet, LAN and mail sources. */
-export const deskSheet = (table: string): string | undefined => config.googleSheets.find((s) => s.key === FROM[table])?.key;
+export const deskSheet = (table: string): string | undefined => config.googleSheets.find((s) => s.key === FROM[table] && !("oneTime" in s))?.key;
 
 const ist = (d: Date) => d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
 

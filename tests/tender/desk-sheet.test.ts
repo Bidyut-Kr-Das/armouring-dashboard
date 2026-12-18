@@ -6,4 +6,5 @@ test("deskSheet: only a page read from a Google Sheet has one", () => {
   expect(deskSheet("tq-rates")).toBe("CIRCULARS");
   expect(deskSheet("tq-items")).toBeUndefined(); // Smartsheet
   expect(deskSheet("tq-enquiries")).toBeUndefined();
+  expect(deskSheet("tq-mail-documents")).toBeUndefined(); // a one-time seed
 });

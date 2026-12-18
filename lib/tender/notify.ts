@@ -1,6 +1,7 @@
 // The WhatsApp route (user, 15-Dec-26): the notification-service on the office network reads queue "notifications". Published
 // straight to it (default exchange, routing key = queue name). The queue belongs to that service, so it is only checked here,
-// never created. One connection per run (a job, not a page), each message confirmed before it closes and kept in the WhatsApp log.
+// never created. Format (user, 18-Dec-26): every message carries sender "reminder_engine", the WhatsApp number it goes out from
+// (+91 70442 33151); Puja, who is told of what is not answered, is +91 88200 44755 (followup.ts escalateTo). One connection per run (a job, not a page), each message confirmed before it closes and kept in the WhatsApp log.
 import amqp from "amqplib";
 import { db } from "../db.ts";
 import type { WhatsAppNotification } from "./allocation-reminder.ts";

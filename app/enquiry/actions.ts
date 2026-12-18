@@ -150,5 +150,5 @@ export async function syncSheetAction(table: string): Promise<{ success: boolean
   if (!key) return { success: false, text: "This page is not read from a Google Sheet." };
   const r = await runGsheetsSync(prismaDb(db, 300_000), key);
   changed();
-  return r.failed.length ? { success: false, text: `Sheet: ${r.tabs} tabs copied, failed: ${r.failed.join(", ")}. The sheet must be shared with ${process.env.TENDER_GOOGLE_CLIENT_EMAIL} (Viewer).` } : { success: true, text: `Sheet refreshed: ${r.tabs} tabs.` };
+  return r.failed.length ? { success: false, text: `Sheet: ${r.tabs} tabs copied, failed: ${r.failed.join(", ")}.${r.failed.some((f) => f.includes("/")) ? ` The sheet must be shared with ${process.env.TENDER_GOOGLE_CLIENT_EMAIL} (Viewer).` : ""}` } : { success: true, text: `Sheet refreshed: ${r.tabs} tabs.` };
 }
