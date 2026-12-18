@@ -1,4 +1,4 @@
-import { forPlant, PLANTS } from "@/lib/plants";
+import { forPlant } from "@/lib/plants";
 import { connection } from "next/server";
 import { DownloadButton } from "@/components/ui/download";
 import { cachedCards5, cachedSupply } from "@/lib/cached";
@@ -69,10 +69,12 @@ export default async function ProductionCardsPage({ params, searchParams }: Page
       <DownloadButton href={`/${plant}/cards/pdf?${new URLSearchParams({ card: part ? `p-${part.no}` : `v5-${card.no}`, issue: String(picked.issue.id), name: fileName, ...viewQ })}`} name={`${fileName}.pdf`}>
         Download card {part ? card.no : shownNo(plant, card.no)} PDF
       </DownloadButton>
-      {/* Every card of the issue, as the Drive folders of Card No. 2 (app/cards/zip); takes a minute or two. */}
-      <DownloadButton href={`/${plant}/cards/zip?issue=${picked.issue.id}`} name={`${PLANTS[plant].code}_Production_Cards.zip`}>
-        Download all (ZIP)
-      </DownloadButton>
+      {/* A card with sub-cards: all its pages in one ZIP, card by card (user, 18-Dec-26; all 8 at once ran out of memory on Vercel). */}
+      {pages.length > 0 && (
+        <DownloadButton href={`/${plant}/cards/zip?issue=${picked.issue.id}&card=${card.no}`} name={`${card5File(card.no, data, plant)}.zip`}>
+          Download card {shownNo(plant, card.no)} (ZIP)
+        </DownloadButton>
+      )}
     </>
   );
   return (

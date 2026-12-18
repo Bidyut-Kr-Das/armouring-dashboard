@@ -12,7 +12,10 @@ export const maxDuration = 300;
 
 export async function GET(req: Request, { params }: { params: Promise<{ plant: string }> }) {
   const plant = await plantOf(params);
-  const asked = new URL(req.url).searchParams.get("issue");
+  const q = new URL(req.url).searchParams;
+  const asked = q.get("issue");
+  // One card's files only (user, 18-Dec-26): the whole set in one ZIP ran the Vercel function out of memory.
+  const only = q.get("card");
   const issues = await cachedIssues(plant, );
   const issue = asked ? issues.find((i) => String(i.id) === asked) : issues[0];
   const data = issue && (await cachedCards5(plant, issue.id));
@@ -20,7 +23,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const m = buildModel(data);
   const rmj = rmjList(m, await cachedSupply(plant, data.issue.id));
   const page = (q: Record<string, string>) => new URL(`/${plant}/cards/production/v5?${new URLSearchParams({ issue: String(data.issue.id), ...q })}`, req.url).href;
-  const files = cardsFor(plant).filter((c) => c.no < 4 || data.r2.sections.some((x) => x.cardNo === c.no)).flatMap((c) => {
+  const files = cardsFor(plant).filter((c) => (!only || String(c.no) === only) && (c.no < 4 || data.r2.sections.some((x) => x.cardNo === c.no))).flatMap((c) => {
     const s = data.r2.sections.find((x) => x.cardNo === c.no);
     // ASCII hyphen, not Drive's en dash: older Windows unzip garbles non-ASCII folder names.
     const part = `Part ${c.shown ?? c.no} - ${s?.title ?? c.folder ?? c.fileKey}`;
@@ -40,10 +43,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
     ];
   });
 
+  if (!files.length) return new Response("No such card", { status: 404 });
   try {
     // All pages at once; printPdf's pool caps how many Chrome prints together.
     const out = await Promise.all(files.map(async (f) => ({ name: f.name.replace(/[\\:*?"<>|]/g, "_"), data: await printPdf(f.url, req.headers.get("cookie")) })));
-    const name = card5File(0, data, plant).replace(/^0_(\w+?)_Card0_/, "$1_Production_Cards_");
+    const all = card5File(0, data, plant).replace(/^0_(\w+?)_Card0_/, "$1_Production_Cards_");
+    const name = only ? card5File(Number(only), data, plant) : all;
     return new Response(zip(out), { headers: { "Content-Type": "application/zip", "Content-Disposition": attachment(`${name}.zip`) } });
   } catch (e) {
     return new Response((e as Error).message, { status: 502 });
