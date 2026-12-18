@@ -343,6 +343,8 @@ export async function syncSmartsheet(db: Db, opts: { full?: boolean; dryRun?: bo
     try {
       out.enquiry = await runSmartsheetSync(db, "all", { full: !!opts.full, dryRun: opts.dryRun });
       if (!opts.dryRun) {
+        // each party's numbers and emails, for all its enquiries (lib/tender/party-contacts.ts)
+        await (await import("../party-contacts.ts")).refreshPartyContacts(db).catch((e) => console.error("[PartyContacts]", e instanceof Error ? e.message : e));
         const { istToday, reconcileMailEnquiries } = await import("../mail-ingest.ts");
         const late = await reconcileMailEnquiries(db, istToday());
         out.reconcile = late;

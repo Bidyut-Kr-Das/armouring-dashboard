@@ -42,6 +42,8 @@ try {
   } else {
     const counts = await compareContacts(db, rows);
     if (!dry) await saveContacts(db, rows);
+    // the saved contacts onto their parties (lib/tender/party-contacts.ts); skipped until its migration is applied
+    if (!dry) await (await import("../lib/tender/party-contacts.ts")).refreshPartyContacts(db).catch((e) => console.log("Party contacts not refreshed:", (e as Error).message));
     console.log(dry ? "Would do:" : "Done:", counts);
   }
 } finally {

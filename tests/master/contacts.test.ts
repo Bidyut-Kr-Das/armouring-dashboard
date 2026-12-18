@@ -11,6 +11,7 @@ import { TENDER_TABLES } from "../../lib/tables/defs-tender.ts";
 import { defaultParams } from "../../lib/tables/params.ts";
 import { fetchFacet, fetchRows } from "../../lib/tables/query.ts";
 import { schemaSql } from "../tender/_schema.ts";
+import { refreshPartyContacts } from "../../lib/tender/party-contacts.ts";
 
 const HEAD = ["Party / Company", "Contact (as saved in WhatsApp)", "WhatsApp No.", "Contact Type", "Why in this group", "Laser Quotation Party", "Quotation Match"];
 const row = (party: string, contact: string, no: string, match?: string) => [party, contact, no, "", "", "", ...(match === undefined ? [] : [match])];
@@ -110,6 +111,7 @@ describe("Enquiries: contact numbers", () => {
         ('919000000010', 'Alpha & Sons', 'INT-South Africa - ALPHA AND SONS - Chetan Das', 'OTHER', NULL),
         ('919000000003', 'Alpha & Sons', 'C Three', 'LASER', 'Verify'), ('919000000004', 'Beta Works', 'D Four', 'LASER', 'Verify'),
         ('919000000005', NULL, 'E Five', 'OTHER', NULL), ('919000000006', 'Limited', 'F Six', 'OTHER', NULL);`);
+    await refreshPartyContacts({ query: (t: string, p?: unknown[]) => pg.query(t, p) } as never); // the list reads party_contact (lib/tender/party-contacts.ts)
     const def = TENDER_TABLES["tq-enquiries"];
     const client = { $queryRaw: <T>(q: Prisma.Sql) => pg.query(q.text, q.values as unknown[]).then((r) => r.rows as T) };
     const env = { client, since: new Date(0) } as Parameters<typeof fetchRows>[2];
@@ -118,9 +120,10 @@ describe("Enquiries: contact numbers", () => {
     const { rows, total } = await fetchRows(def, start, env);
     expect(total).toBe(4);
     expect(rows.map((r) => [r.docketNumber, r.contactNoOwn, r.contactNo])).toEqual([
-      ["ENQ-1", "90000 00009 / 9000000002", ["90000 00009", people[1], people[0], people[2]].join("\n")], ["ENQ-2", "NA", people.join("\n")], ["ENQ-3", null, null], ["ENQ-4", null, null],
+      // a number typed on one enquiry of the party shows on its others too (user, 18-Dec-26)
+      ["ENQ-1", "90000 00009 / 9000000002", [people[1], "90000 00009", people[0], people[2]].join("\n")], ["ENQ-2", "NA", [...people, "90000 00009"].join("\n")], ["ENQ-3", null, null], ["ENQ-4", null, null],
     ]);
     expect((await fetchRows(def, { ...start, text: { contactNo: "0000002" } }, env)).rows.map((r) => r.docketNumber)).toEqual(["ENQ-1", "ENQ-2"]);
-    expect((await fetchFacet(def, "contactNo", start, "", 0, env)).options).toEqual([{ value: "", count: 2 }, ...people.map((value) => ({ value, count: 2 })), { value: "90000 00009", count: 1 }]);
+    expect((await fetchFacet(def, "contactNo", start, "", 0, env)).options).toEqual([{ value: "", count: 2 }, { value: "90000 00009", count: 2 }, ...people.map((value) => ({ value, count: 2 }))]);
   }, 60_000);
 });

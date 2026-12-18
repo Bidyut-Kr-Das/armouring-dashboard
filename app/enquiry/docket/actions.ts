@@ -1,13 +1,15 @@
 "use server";
 
 // laser-tender actions/tenders.ts:38-262 (the update* actions; enquiries are allocated by themselves, lib/tender/allocation.ts): same calls, our auth and audit actor.
+import { after } from "next/server";
 import { auth } from "@/auth";
-import { changed } from "@/lib/cached";
+import { changed, changedOutside } from "@/lib/cached";
 import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
 import { batchUpdateAllocatedTo, isEditField, updateAllocatedTo, updateField, type EditResult } from "@/lib/tender/enquiry-edit";
 import { mayOpenDocket, NOT_YOURS } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
+import { refreshPartyContacts } from "@/lib/tender/party-contacts";
 import { refreshSummary, syncSmartsheet } from "@/lib/tender/sync/smartsheet";
 
 /** Signed in with an enquiry or tender business role, or admin (who holds every permission). */
@@ -46,6 +48,9 @@ export async function editEnquiry(docketNumber: string, field: string, value: st
       return { success: true, updatedCount: batch.updatedCount, updatedDocketNumbers: batch.updatedDocketNumbers };
     }
     const r = await updateField(db, actor, docketNumber, field, value);
+    // a number or an email typed here is the party's: on all its enquiries at once
+    // after the response: the refresh takes about 3 s, the save must not wait for it
+    if (r.success && (field === "contactNo" || field === "emailId")) after(() => refreshPartyContacts(prismaDb(db)).then(changedOutside, (e) => console.error("[PartyContacts]", e)));
     if (r.success) changed();
     return r;
   } catch (err) {

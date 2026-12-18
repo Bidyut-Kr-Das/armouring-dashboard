@@ -2008,6 +2008,30 @@ model MasterContact {
   @@map("master_contact")
 }
 
+/// Each way a party is written on an enquiry -> its key (lib/tender/party-contacts.ts), so one party's names share its contacts.
+model PartyName {
+  partyName String @id @map("party_name")
+  partyKey  String @map("party_key")
+
+  @@index([partyKey])
+  @@map("party_name")
+}
+
+/// One number or email of a party (lib/tender/party-contacts.ts): the enquiry list shows it on all the party's enquiries.
+model PartyContact {
+  partyKey String    @map("party_key")
+  kind     String // CHECK: PHONE | EMAIL
+  norm     String // a number's last ten digits, the email in lower case
+  value    String // as shown
+  label    String? // the person, when known
+  source   String // CHECK: enquiry | whatsapp
+  isActive Boolean   @default(true) @map("is_active") // false: switched off, the refresh never brings it back
+  lastSeen DateTime? @map("last_seen") @db.Date
+
+  @@id([partyKey, kind, norm])
+  @@map("party_contact")
+}
+
 /// The usage log (lib/access/usage.ts): sign-ins, page views and changes – who, when, which screen, what, old and new value.
 /// who = the user's name (else email), or "Claude (draft)" for changes made by Claude or a script.
 model UsageLog {
