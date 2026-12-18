@@ -6,13 +6,16 @@ import { cn, IconButton } from "@/components/table/ui";
 
 export type AttachedFile = { name: string; href: string | null; note?: string };
 
+/** A file the app serves (a Smartsheet attachment): shown in the window from our own server (&preview=1), never downloaded on a click. */
+const ownPreview = (href: string) => (href.startsWith("/api/enquiry/attachment?") ? `${href}&preview=1` : undefined);
 const driveId = (href: string) => href.match(/(?:drive|docs)\.google\.com\/.*?(?:\/d\/|[?&]id=)([A-Za-z0-9_-]{20,})/)?.[1];
 const foot = "press inline-flex h-8 items-center gap-1.5 rounded-sm px-3 text-sm font-medium";
 
 /**
  * A docket's attachments beside its number, as the GMD list (user, 16-Dec-26): a paperclip with the count; a click opens a window with
  * the file shown in it, Download and Open.
- * shortcut: only Google Drive files are shown inside the window; the others open or download. Preview them when the app serves them inline.
+ * Google Drive files and the files the app serves (Smartsheet attachments) are shown inside the window (user, 18-Dec-26); Open shows the same in a new tab.
+ * shortcut: a link to another site, and Sunilji's GTP files, still open outside. Give them a preview address when they must show here too.
  */
 export function Attachments({ docket, files }: { docket: string; files: AttachedFile[] }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -24,6 +27,7 @@ export function Attachments({ docket, files }: { docket: string; files: Attached
   if (!files.length) return null;
   const file = files[Math.min(at, files.length - 1)];
   const id = file.href ? driveId(file.href) : undefined;
+  const own = file.href ? ownPreview(file.href) : undefined;
   const title = `Attachments of ${docket}`;
   return (
     <>
@@ -65,6 +69,8 @@ export function Attachments({ docket, files }: { docket: string; files: Attached
             )}
             {id ? (
               <iframe key={id} title={file.name} src={`https://drive.google.com/file/d/${id}/preview`} className="min-h-0 w-full flex-1 border-0" />
+            ) : own ? (
+              <iframe key={own} title={file.name} src={own} className="min-h-0 w-full flex-1 border-0 bg-white" />
             ) : (
               <p className="grid min-h-0 flex-1 place-items-center p-6 text-center text-ink-2">{file.href ? "This file cannot be shown here. Open it to see it." : "This file is on the office file server and cannot be opened from here."}</p>
             )}
@@ -78,8 +84,13 @@ export function Attachments({ docket, files }: { docket: string; files: Attached
                   <Download className="size-3.5" aria-hidden /> Download
                 </a>
               )}
+              {own && file.href && (
+                <a href={file.href} className={cn(foot, "text-ink hover:bg-hover")}>
+                  <Download className="size-3.5" aria-hidden /> Download
+                </a>
+              )}
               {file.href && (
-                <a href={file.href} target="_blank" rel="noopener noreferrer" className={cn(foot, "bg-accent-soft text-accent-ink")}>
+                <a href={own ?? file.href} target="_blank" rel="noopener noreferrer" className={cn(foot, "bg-accent-soft text-accent-ink")}>
                   <ExternalLink className="size-3.5" aria-hidden /> Open
                 </a>
               )}

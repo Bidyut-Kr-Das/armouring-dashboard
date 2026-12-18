@@ -601,7 +601,7 @@ export const TENDER_TABLES = {
              CASE WHEN a.item_id IS NULL THEN 'Docket' ELSE 'Item line' END AS "attachedTo",
              i.party_item_name AS "item", CASE a.source WHEN 'smartsheet' THEN 'Smartsheet' WHEN 'upload' THEN 'Upload' ELSE a.source END AS "source",
              round(a.bytes / 1024.0)::float8 AS "kb", a.uploaded_by AS "by", to_char(a.uploaded_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS "added",
-             '/api/enquiry/attachment?id=' || a.id AS "href"
+             '/api/enquiry/attachment?id=' || a.id || '&preview=1' AS "href" -- shown in the browser, not downloaded (user, 18-Dec-26)
         FROM attachment a LEFT JOIN enquiry e ON e.docket_no = a.docket_no LEFT JOIN enquiry_item i ON i.id = a.item_id
       UNION ALL
       -- Sunilji's GTP of this docket (Real GTP list, from the GTP sheet's Drive links): only the docket's own (Puja, 15-Dec-26)

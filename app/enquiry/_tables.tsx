@@ -378,8 +378,8 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
   // AI document (made only on a click), the existing document, and the differences (Puja, 15-Dec-26)
   const existing = k === "GTP" ? (d.sunilFileId ? { href: `/api/gtp/real?id=${encodeURIComponent(d.sunilFileId)}`, name: d.sunilFile ?? "Sunilji's GTP" } : null)
     // the docket's own CSD, else Laser's standard CSD of the item (user, 17-Dec-26)
-    : k === "CSD" ? (d.csdFileId ? { href: `/api/enquiry/attachment?id=${d.csdFileId}`, name: d.csdFile ?? "CSD" } : d.saved?.standard ? { href: d.saved.standard.url, name: `Standard CSD ${d.saved.standard.code}` } : null)
-    : d.ddFileId ? { href: `/api/enquiry/attachment?id=${d.ddFileId}`, name: d.ddFile ?? "Drum drawing" } : null;
+    : k === "CSD" ? (d.csdFileId ? { href: `/api/enquiry/attachment?id=${d.csdFileId}&preview=1`, name: d.csdFile ?? "CSD" } : d.saved?.standard ? { href: d.saved.standard.url, name: `Standard CSD ${d.saved.standard.code}` } : null)
+    : d.ddFileId ? { href: `/api/enquiry/attachment?id=${d.ddFileId}&preview=1`, name: d.ddFile ?? "Drum drawing" } : null;
   // the same utility's pre-approved GTP (Puja, 16-Dec-26), shown and compared beside the docket's own (user, 17-Dec-26)
   const pre = k === "GTP" && d.preGtp ? { href: d.preGtp, name: d.preGtpNote ?? "Pre-approved GTP" } : null;
   const diff = k === "GTP"
@@ -708,8 +708,8 @@ async function loadLines(r: Row): Promise<Row[]> {
 /** The docket row's real documents: each file as a link (Puja, 16-Dec-26: "only available dikha rha h, link kyun ni h"). */
 const REAL_FILES: Record<string, [string, (id: string) => string]> = {
   realGtp: ["realGtpFiles", (id) => `/api/gtp/real?id=${encodeURIComponent(id)}`],
-  realCsd: ["realCsdFiles", (id) => `/api/enquiry/attachment?id=${encodeURIComponent(id)}`],
-  realDd: ["realDdFiles", (id) => `/api/enquiry/attachment?id=${encodeURIComponent(id)}`],
+  realCsd: ["realCsdFiles", (id) => `/api/enquiry/attachment?id=${encodeURIComponent(id)}&preview=1`],
+  realDd: ["realDdFiles", (id) => `/api/enquiry/attachment?id=${encodeURIComponent(id)}&preview=1`],
 };
 const WORD_TONE: Record<string, "good" | "accent"> = { Required: "accent", Generated: "good", Compared: "good", "Both available": "accent", Available: "good" };
 /** The docket row's word for a document: a badge when there is something, quiet text when not. */
