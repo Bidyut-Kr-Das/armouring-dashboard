@@ -117,12 +117,14 @@ export const PARAM_GUIDE = [...new Map([...CABLE_PARAMS, ...CONDUCTOR_PARAMS].ma
 // GTP value-source rule (Puja, 11-Dec-26; step 1b and the order confirmed 17-Dec-26: an approved GTP comes before IS only in COSTING, never
 // when a GTP is being made): for EVERY value the order is 1 tender spec (cited clause), 1b what the spec of another docket of the same
 // utility fixed for the same ERP item, 2 the referenced IS / IEC table
-// (thickness rows by the calculated diameter under the layer), 3 calculation (marked CALC with its method), 4 Laser practice
-// (Sunilji's factory values as the reference) only where neither spec nor IS fixes it, always marked for the tech team's check. No source: blank and flagged, never a guess.
+// (thickness rows by the calculated diameter under the layer), 3 calculation (marked CALC with its method). Step 4, Laser practice (Sunilji's
+// values and the factory masters), is withdrawn (Puja, 18-Dec-26). No source: blank and flagged, never a guess.
 // (This replaces spec v1.1 §4, where only standard, core colours, marking and drum length could come from the tender.)
 /** Values of the item itself (what it is), not construction choices: they are not "Laser practice". */
 const IDENTITY = new Set(["manufacturer", "standard", "type", "code_name", "kv", "cores_size", "cond_material", "area", "stranding", "drum_length", "type_test"]);
-const LASER_PRACTICE = "Laser practice - not fixed by spec/IS";
+/** Filled without the tender or IS (18-Dec-26): the company name and the standard of the item type. */
+const KEPT = new Set(["manufacturer", "standard"]);
+const NOT_IN_SPEC = "Not in the tender spec or IS: left blank";
 
 const MISSING_REASON: Record<string, string> = {
   current_rating: "Laser current-rating table not available yet",
@@ -417,17 +419,15 @@ export function buildItem(d: ItemData, now = Date.now()): GtpItem {
     }
     const is = cable ? cable.get(param) : conductorIs(param, d);
     if (is) return { ...base, ...is, status: is.flag ? "FLAGGED" : "OK" };
-    // 4. Laser practice: Sunilji's value first, then the factory masters
-    const sun = IDENTITY.has(param) ? undefined : d.laserPractice?.get(param);
-    if (sun) return { ...base, value: sun.value, sourceType: "LASER_PRACTICE", sourceRef: `${LASER_PRACTICE}; Sunilji's GTP ${sun.ref}`, status: "FLAGGED", flag: "Laser practice: tech team to check" };
-    // No ERP item: nothing is read from the party's wording, so only the company name can be filled.
+    // 4. Laser practice is withdrawn (Puja, 18-Dec-26): no value from Sunilji's earlier GTPs or the factory masters (Specification Master, ERP
+    // list, BOM / SFG, type-test list). Only the company name, the standard by item type and what is calculated are still filled.
     const proposed = !!d.erp.erpName;
-    const f = proposed || param === "manufacturer" ? fill(param, d, now) : undefined;
+    const got = proposed || param === "manufacturer" ? fill(param, d, now) : undefined;
+    const f = got && (KEPT.has(param) || got.sourceType === "CALC") ? got : undefined;
     if (!f) {
-      return { ...base, value: "", status: "MISSING", flag: proposed ? MISSING_REASON[param] ?? "No source in spec, IS or Laser practice: left blank" : "No ERP item proposed yet" };
+      return { ...base, value: "", status: "MISSING", flag: proposed ? MISSING_REASON[param] ?? NOT_IN_SPEC : "No ERP item proposed yet" };
     }
-    const practice = IDENTITY.has(param) ? f : { ...f, sourceRef: `${LASER_PRACTICE}; ${f.sourceRef ?? ""}`, flag: f.flag ?? "Not Sunilji's value: check against Laser practice" };
-    return { ...base, ...practice, status: practice.flag ? "FLAGGED" : "OK" };
+    return { ...base, ...f, status: f.flag ? "FLAGGED" : "OK" };
   });
 
   // The client's own format decides the rows and their order when the tender gave a blank one.

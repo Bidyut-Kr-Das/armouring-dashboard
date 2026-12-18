@@ -4,7 +4,7 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 import { parseItem, splitNameCode } from "../../lib/gtp/auto/parse-item.ts";
 import { buildItem, isVerified, MANUFACTURER, toTables, type ItemData, type Requirement } from "../../lib/gtp/auto/draft.ts";
-import { GTP_RULES, studyAgain, tenderFor, isTenderInput, type Extracted } from "../../lib/gtp/auto/run.ts";
+import { GTP_RULES, studyAgain, tenderFor, sameRequirement, isTenderInput, type Extracted } from "../../lib/gtp/auto/run.ts";
 
 // --- item parser ---
 test("item parser, on ERP item names", () => {
@@ -65,6 +65,10 @@ assert.equal(merged.dropped.length, 1, "the invented value is counted as dropped
 merged = tenderFor(0, [ext("TS.pdf", "TS", [{ itemIndex: 0 }]), ext("BOQ.xls", "BOQ", [{ value: "2000 m", quote: "Standard length shall be 2000 m ± 5 %.", itemIndex: 0 }])]);
 assert.equal(merged.requirements.has("drum_length"), false, "two documents disagree: neither is used");
 assert.equal(merged.conflicts.length, 1);
+// the same value in other words is no clash (ENQ-22064, 18-Dec-26); a different value still is
+assert.ok(sameRequirement("Extruded PVC outer sheath of type ST-2", "PVC Type ST-2 as per IS 5831"), "TS.pdf p.2 and tenderdoc33.pdf p.26 of ENQ-22064");
+assert.ok(!sameRequirement("PVC Type ST-2", "FRLSH PVC Type ST-2"), "a word more is another requirement");
+assert.ok(sameRequirement("1.80 mm", "1.8mm") && !sameRequirement("3.5 x 1.6 mm", "3.5 x 1.4 mm") && !sameRequirement("XLPE", "PVC"));
 merged = tenderFor(0, [ext("TS.pdf", "TS", [{ itemIndex: 0 }]), ext("Amendment.pdf", "AMENDMENT", [{ value: "2000 m", quote: "Standard length shall be 2000 m ± 5 %.", itemIndex: 0 }])]);
 assert.equal(merged.requirements.get("drum_length")?.value, "2000 m", "an amendment replaces the tender");
 assert.equal(merged.conflicts.length, 0);
@@ -106,11 +110,10 @@ assert.equal(by("cond_res").value, "0.0778", "the tender spec value is the guara
 assert.equal(by("cond_res").sourceType, "TENDER");
 assert.ok(by("cond_res").sourceRef!.startsWith("Spec "));
 assert.equal(item.values.find((v) => v.param === "weight"), undefined, "mass is not declared unless the tender or the client form asks (Puja, 16-Dec-26)");
-assert.equal(by("type_test").status, "FLAGGED", "expired report is flagged");
-assert.equal(by("armour").sourceType, "SPEC_MASTER");
-assert.equal(by("armour").status, "FLAGGED", "a master value is Laser practice, flagged until checked against Sunilji's value");
-const otherUtility = buildItem({ ...data, spec: { ...data.spec!, otherUtility: true } }).values.find((v) => v.param === "armour")!;
-assert.equal(otherUtility.status, "FLAGGED", "another utility's Specification Master row is not printed to the client");
+// Laser practice withdrawn (Puja, 18-Dec-26): nothing from the masters (Specification Master, ERP list, BOM / SFG, type-test list) or Sunilji's GTPs
+for (const p of ["armour", "type_test", "type"]) assert.deepEqual([by(p).value, by(p).status, by(p).flag], ["", "MISSING", "Not in the tender spec or IS: left blank"], p);
+assert.equal(by("manufacturer").sourceType, "CONSTANT", "the company name is still filled");
+assert.equal(by("standard").value, "IS 7098 (Part 2)", "the standard by item type is still filled");
 // step 2: IS 7098-2 with calculated diameters (17-Dec-26); rows picked by a calculated diameter are for the tech team's check
 assert.equal(by("ins_thk").value, "8.8 (nominal) / 7.82 (minimum)");
 assert.equal(by("ins_thk").sourceType, "IS");
@@ -123,9 +126,9 @@ const ub = (p: string) => util.values.find((v) => v.param === p)!;
 assert.deepEqual([ub("ins_thk").value, ub("ins_thk").sourceType, ub("ins_thk").status], ["9.0", "UTILITY_SPEC", "OK"]);
 assert.equal(ub("cond_res").value, "0.0778", "this docket's spec is first");
 assert.equal(ub("outer_sheath_thk").status, "FLAGGED", "the utility's dockets differ");
-// step 4: Laser practice is never printed unchecked
+// step 4 withdrawn: Sunilji's earlier value is not taken
 const prac = buildItem({ ...data, laserPractice: new Map([["bend_radius", { value: "15 x OD", ref: "GTP 1" }]]) }).values.find((v) => v.param === "bend_radius")!;
-assert.deepEqual([prac.sourceType, prac.status], ["LASER_PRACTICE", "FLAGGED"]);
+assert.deepEqual([prac.value, prac.status], ["", "MISSING"]);
 // no IS 7098 table for a cable the tender puts under another standard
 const iec = buildItem({ ...data, requirements: new Map([["standard", req({ param: "standard", value: "IEC 60502-2" })]]) }).values.find((v) => v.param === "ins_thk")!;
 assert.equal(iec.status, "MISSING");
@@ -150,7 +153,7 @@ const formatted = buildItem({ ...data, clientFormat: [
   { sl: "A.2", particulars: "Make of XLPE compound", unit: "", param: "" },
 ] });
 assert.deepEqual(formatted.values.map((v) => [v.sl, v.particulars, v.value, v.status]), [
-  ["A.1", "Voltage class", "33 KV", "OK"],
+  ["A.1", "Voltage class", "", "MISSING"],
   ["A.2", "Make of XLPE compound", "", "MISSING"],
 ]);
 

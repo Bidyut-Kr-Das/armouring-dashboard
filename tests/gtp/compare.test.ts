@@ -205,7 +205,7 @@ describe("the reasons' wording", () => {
     const draftTs = fs.readFileSync(new URL("../../lib/gtp/auto/draft.ts", import.meta.url), "utf8");
     const written = [...draftTs.slice(draftTs.indexOf("const MISSING_REASON"), draftTs.indexOf("// ---------- quote check")).matchAll(/: "([^"]+)"/g)].map((m) => m[1]);
     expect(written.length).toBeGreaterThan(4);
-    for (const flag of [...written, "No matching parameter", "No source in spec, IS or Laser practice: left blank", "No ERP item proposed yet", "Drum type only; size needs overall diameter"]) {
+    for (const flag of [...written, "No matching parameter", "Not in the tender spec or IS: left blank", "No ERP item proposed yet", "Drum type only; size needs overall diameter"]) {
       expect(draftTs, flag).toContain(`"${flag}"`); // still what the draft writes
       expect(flagWords(flag), flag).not.toContain("AUTO's note");
     }
