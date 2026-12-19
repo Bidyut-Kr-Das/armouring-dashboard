@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/field";
 import type { Row } from "@/lib/tables/shared";
 import { saveTender } from "./actions";
 
-export type TenderMode = "find" | "home" | "postParticipation" | "notParticipated" | "quotationPending";
+export type TenderMode = "find" | "approval" | "home" | "postParticipation" | "notParticipated" | "quotationPending";
 
 const filled = (r: Row, c: string) => String(r[c] ?? "").trim() !== "";
 // The source's read-only rules (pre-participation/fields.ts): a docket, contract or quotation number stays once it is set
@@ -24,7 +24,9 @@ const REFRESH = ["ourValue", "valueOfRank1", "valueOfRank2", "bgStatus", "curren
 function locked(mode: TenderMode, developer: boolean) {
   return (r: Row, c: string) => {
     // Assigned on Find only (Prep By is read-only elsewhere); locked once a person is allocated, except for developers (AssigneeCell).
-    if (c === "assignedTo") return mode !== "find" || (filled(r, c) && !developer);
+    // APP / APS / APM are given on Decide only (user, 19-Dec-26); elsewhere they are read.
+    if (DECISION_FIELDS.includes(c)) return mode !== "approval";
+    if (c === "assignedTo") return (mode !== "find" && mode !== "approval") || (filled(r, c) && !developer);
     // Reverse auction follows a set RA qualification rule; a set price basis stays (PriceCell).
     if (c === "reverseAuctionApplicable" && filled(r, "raQualificationRule")) return true;
     if (c === "price" && mode !== "find") return filled(r, c);
@@ -134,8 +136,8 @@ export function TendersTable({ props, mode, mayWrite, developer, people }: { pro
       edit={mayWrite ? { key: "id", save: saveTender, options: { assignedTo: people }, locked: locked(mode, developer), refresh: REFRESH } : undefined}
       cells={{
         // Keyed by row and stored value, so a reload shows what the server holds.
-        ...Object.fromEntries(DECISION_FIELDS.map((f) => [f, (r: Row) => <DecisionButtons key={`${str(r.id)}:${str(r[f])}`} row={r} field={f} mayWrite={mayWrite} />])),
-        ...(mode === "find" && { assignedTo: (r: Row) => <AssignCell key={`${str(r.id)}:${str(r.assignedTo)}`} row={r} people={people} mayChange={mayWrite && !locked(mode, developer)(r, "assignedTo")} /> }),
+        ...(mode === "approval" ? Object.fromEntries(DECISION_FIELDS.map((f) => [f, (r: Row) => <DecisionButtons key={`${str(r.id)}:${str(r[f])}`} row={r} field={f} mayWrite={mayWrite} />])) : {}),
+        ...((mode === "find" || mode === "approval") && { assignedTo: (r: Row) => <AssignCell key={`${str(r.id)}:${str(r.assignedTo)}`} row={r} people={people} mayChange={mayWrite && !locked(mode, developer)(r, "assignedTo")} /> }),
       }}
     />
   );

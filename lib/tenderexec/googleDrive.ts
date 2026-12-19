@@ -34,7 +34,8 @@ export async function getAccessToken(clientEmail: string, privateKey: string): P
 
 export function getCleanCredentials(): { email: string; key: string } | null {
   const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || process.env.GOOGLE_CLIENT_EMAIL;
-  const key = process.env.GOOGLE_PRIVATE_KEY;
+  // armouring keeps this service account as GOOGLE_SERVICE_ACCOUNT_KEY (same account, user 19-Dec-26)
+  const key = process.env.GOOGLE_SERVICE_ACCOUNT_KEY || process.env.GOOGLE_PRIVATE_KEY;
   if (!email || !key) return null;
   return {
     email: email.trim().replace(/^["']|["']$/g, ""),

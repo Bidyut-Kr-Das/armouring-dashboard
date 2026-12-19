@@ -47,6 +47,11 @@ const FILES = `(SELECT string_agg(tf.name, ' | ' ORDER BY tf.id) FROM tender_fil
 const RAW_MATERIALS = `(SELECT string_agg(kv.key || ': ' || kv.value, ' | ') FROM jsonb_each_text(CASE WHEN pg_input_is_valid(r."rawMaterials", 'jsonb') THEN r."rawMaterials"::jsonb END) kv WHERE btrim(kv.value) <> '')`;
 const REPORTINGS = `(SELECT string_agg(rp.officer || coalesce(' (qty ' || nullif(btrim(rp.quantity), '') || ')', ''), ' | ' ORDER BY rp.id) FROM reportings rp WHERE rp."tenderMergedId" = r.id)`;
 /** A non-empty RA qualification rule makes it a reverse auction (mapTenderSliceToEpcRecords). */
+/** Where the tender stands (user, 19-Dec-26), as the stage pages list it: Decide (APM not given), Prepare, Submitted. */
+// shortcut: reads the row's own participated, not the docket roll-up Prepare uses; a docket split across rows may differ.
+const STAGE = `CASE WHEN r.apm = 'NOT_DECIDED' THEN 'Decide' WHEN r.apm = 'NO' THEN 'Not approved'
+  WHEN r."participated" IS TRUE THEN 'Submitted' WHEN r."participated" IS FALSE OR r.deadline IS NULL OR r.deadline < ${TODAY} THEN 'Not participated' ELSE 'Prepare' END`;
+const STAGE_TONES = { Decide: "warning", "Not approved": "critical", Prepare: "accent", "Not participated": "neutral", Submitted: "good" } as const;
 const RA = `CASE WHEN btrim(coalesce(r."raQualificationRule", '')) <> '' THEN true ELSE r."reverseAuctionApplicable" END`;
 
 /** The row the table reads: `r`, tender_merged with the derived ids; `id` is the tender_merged id the edits use. */
@@ -114,9 +119,9 @@ const FIND_COLS: Col[] = [
     edit("loiPoNoAndDate", "LOI / PO no and date"),
   ]),
   ...group("Decision", [
-    pick("app", "APP", DECISIONS, { tones: DECISION_TONES }),
-    pick("aps", "APS", DECISIONS, { tones: DECISION_TONES }),
-    pick("apm", "APM", DECISIONS, { tones: DECISION_TONES }),
+    pick("app", "APP", DECISIONS, { tones: DECISION_TONES, width: 100 }),
+    pick("aps", "APS", DECISIONS, { tones: DECISION_TONES, width: 100 }),
+    pick("apm", "APM", DECISIONS, { tones: DECISION_TONES, width: 100 }),
     bool("participated", "Participated", { edit: BOOL }),
     edit("reason", "Reason for not participation", { editText: "multiline" }),
     pick("reasonForNotAPM", "Reason for not approval", REASON_NOT_APM),
@@ -148,6 +153,7 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const FIND_KEYS = new Set(FIND_COLS.map((c) => c.key));
 const ALL_COLS: Col[] = [
   ...FIND_COLS.map(({ group: _group, ...c }) => c),
+  col("stage", "Stage", STAGE, { tones: STAGE_TONES }),
   col("type", "Type", TYPE, { tones: { Gem: "accent", "Non-Gem": "neutral" } }),
   col("reportings", "Reporting Officers", REPORTINGS, { wrap: true }),
   ...TENDER_FIELDS.filter(([n]) => !FIND_KEYS.has(n) && n !== "id").map(([n, k]) =>
@@ -160,7 +166,7 @@ export type ColumnGroupRow = { label: string; fields: string };
 export type ColumnMappingRow = { dbField: string; displayName: string | null };
 
 /** The columns as the admin set them (pure; tests/tenderexec/tender-columns.test.ts). Unlisted columns follow, as in the source. */
-export function adminColumns(cols: readonly Col[], idx: ColumnIndexRow[], groups: ColumnGroupRow[], maps: ColumnMappingRow[]): ColumnDef[] {
+export function adminColumns(cols: readonly Col[], idx: ColumnIndexRow[], groups: ColumnGroupRow[], maps: ColumnMappingRow[], pinned: readonly string[] = [], off: readonly string[] = []): ColumnDef[] {
   const byKey = new Map(cols.map((c) => [norm(c.key), c]));
   const named = new Map(maps.filter((m) => m.displayName?.trim()).map((m) => [norm(m.dbField), m.displayName!.trim()]));
   const merged = new Map<string, { label: string; fields: string[] }>();
@@ -200,15 +206,24 @@ export function adminColumns(cols: readonly Col[], idx: ColumnIndexRow[], groups
     if (c) put(c, i.visible ? { label: label(c, i.displayName) } : { hidden: true });
   }
   for (const c of cols) put(c, c.hidden ? {} : { label: label(c) });
-  return out;
+  // What the page is for comes right after Reference, not 15 columns off screen; what another page decides is not shown (user, 19-Dec-26).
+  for (const c of out) if (off.includes(c.key)) c.hidden = true;
+  const front = pinned.flatMap((k) => out.filter((c) => c.key === k && !c.hidden)).map((c) => ({ ...c, group: undefined }));
+  const rest = out.filter((c) => !front.some((x) => x.key === c.key));
+  const at = rest.findIndex((c) => c.key === "referenceNo") + 1;
+  return at > 0 ? [...rest.slice(0, at), ...front, ...rest.slice(at)] : [...front, ...rest];
 }
+const DECISION_KEYS = ["app", "aps", "apm"];
 
-const tenders: SqlTableDef = {
+/**
+ * The full tender table over tender_merged rows matching `where` (user, 19-Dec-26: the stages): Find lists and allocates,
+ * Decide sets APP / APS / APM, Prepare answers Participated, Submitted follows the bid. `pinned` follow Reference; `off` are hidden.
+ */
+const fullTable = (name: string, title: string, where: string, pinned: readonly string[], off: readonly string[], stats: SqlTableDef["stats"]): SqlTableDef => ({
   ...base,
-  name: "tx-tenders",
-  title: "Tenders",
-  // Every tender not asked to be deleted (the "tenders" scope). The page opens on deadlines from today, as the source hid past ones.
-  source: () => Prisma.sql`(SELECT ${Prisma.raw(select(ALL_COLS))} FROM (SELECT m.*, ARRAY[m.id] AS "docketIds" FROM tender_merged m WHERE m."deleteRequestedAt" IS NULL) r) t`,
+  name,
+  title,
+  source: () => Prisma.sql`(SELECT ${Prisma.raw(select(ALL_COLS))} FROM (SELECT m.*, ARRAY[m.id] AS "docketIds" FROM tender_merged m WHERE m."deleteRequestedAt" IS NULL AND ${Prisma.raw(where)}) r) t`,
   columns: strip(ALL_COLS),
   // Read on every request (and the cached first page): an admin's change on Settings shows at once.
   columnsFor: async () => {
@@ -218,18 +233,29 @@ const tenders: SqlTableDef = {
       db.columnGroup.findMany({ where: { status: "active" }, select: { label: true, fields: true } }),
       db.columnMapping.findMany({ where: { status: "active" }, select: { dbField: true, displayName: true } }),
     ]);
-    return adminColumns(ALL_COLS, idx, groups, maps);
+    return adminColumns(ALL_COLS, idx, groups, maps, pinned, off);
   },
-  stats: [
+  stats,
+  defaultOrder: Prisma.sql`"id"::int DESC`,
+  defaultSort: null,
+  tiebreak: Prisma.sql`"id" ASC`,
+});
+
+// Find: every tender, with its stage and who it is allocated to; the APM decision is Decide's, participation Prepare's.
+const tenders = fullTable("tx-tenders", "Tenders", "true", ["stage", "assignedTo"], [...DECISION_KEYS, "participated"], [
     { label: "Tenders", sql: Prisma.sql`count(*)` },
     { label: "Relevant, not assigned", sql: Prisma.sql`count(*) FILTER (WHERE "aiRelevant" AND "assignedTo" IS NULL)`, note: "AI says relevant, nobody assigned" },
     { label: "Relevant, assigned", sql: Prisma.sql`count(*) FILTER (WHERE "aiRelevant" AND "assignedTo" IS NOT NULL)` },
     { label: "Deadlines in 7 days", sql: Prisma.sql`count(*) FILTER (WHERE "dueIn" IN ('Today', 'In 1 day', 'In 2 days', 'In 3 days', 'In 4 days', 'In 5 days', 'In 6 days', 'In 7 days'))` },
-  ],
-  defaultOrder: Prisma.sql`"id"::int DESC`,
-  defaultSort: null,
-  tiebreak: Prisma.sql`"id" ASC`,
-};
+]);
+
+// Decide: tenders whose APM is not given yet. APM YES moves a tender to Prepare (participation); APM NO leaves it here no more.
+const approval = fullTable("tx-approval", "Waiting for APP / APS / APM", `m.apm = 'NOT_DECIDED'`, [...DECISION_KEYS, "assignedTo"], ["participated", "stage"], [
+  { label: "Waiting", sql: Prisma.sql`count(*)` },
+  { label: "APP given", sql: Prisma.sql`count(*) FILTER (WHERE app <> 'NOT_DECIDED')` },
+  { label: "APS given", sql: Prisma.sql`count(*) FILTER (WHERE aps <> 'NOT_DECIDED')` },
+  { label: "AI relevant", sql: Prisma.sql`count(*) FILTER (WHERE "aiRelevant")` },
+]);
 
 // ── The participation pages (components/v2/pre-participation/columns.tsx) ──
 export type TxScope = "home" | "postParticipation" | "notParticipated" | "quotationPending";
@@ -421,7 +447,8 @@ const participation = (name: string, title: string, scope: TxScope): SqlTableDef
 
 export const TX_TENDERS_TABLES = {
   "tx-tenders": tenders,
-  "tx-waiting": participation("tx-waiting", "Waiting for a decision", "home"),
+  "tx-approval": approval,
+  "tx-waiting": participation("tx-waiting", "Waiting for participation", "home"),
   "tx-declined": participation("tx-declined", "Not participated", "notParticipated"),
   "tx-costing": participation("tx-costing", "Costing pending", "quotationPending"),
   "tx-bids": participation("tx-bids", "Submitted bids", "postParticipation"),

@@ -16,13 +16,15 @@ it("follows the admin's order, names, hidden columns and merged columns; unliste
     ],
     [{ label: "Organization@Department Name", fields: '["organization","departmentName"]' }],
     [{ dbField: "organization", displayName: "Organization" }],
+    ["app"], // Decide pins its decision after Reference
+    ["dueIn"], // and hides what another page decides
   );
   expect(out.map((x) => [x.key, x.label, x.group ?? "", !!x.hidden])).toEqual([
     ["id", "id", "", true],
     ["organization", "Organization", "Organization@Department Name", false],
     ["departmentName", "Department", "Organization@Department Name", false],
-    ["app", "APP", "", false], // a display name that only repeats the field keeps ours
     ["referenceNo", "Reference No", "", false],
+    ["app", "APP", "", false], // pinned after Reference; a display name that only repeats the field keeps ours
     ["remarks", "Remarks", "", true],
     ["dueIn", "Due", "", true],
   ]);

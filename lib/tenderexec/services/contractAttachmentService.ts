@@ -6,8 +6,9 @@ import { prisma } from "@/lib/tenderexec/prisma";
 const SPREADSHEET_ID = "1nqSMkIPUMN0mCZhHd6g45K4OF7IhUKVzTLQQvH8XnG8";
 
 function getAuth() {
-  const email = process.env.GDRIVE_CLIENT_EMAIL;
-  const key = process.env.GDRIVE_PRIVATE_KEY;
+  // Same service account as armouring's GOOGLE_SERVICE_ACCOUNT_EMAIL / _KEY (user, 19-Dec-26)
+  const email = process.env.GDRIVE_CLIENT_EMAIL || process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
+  const key = process.env.GDRIVE_PRIVATE_KEY || process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
   if (!email || !key) {
     throw new Error("GDRIVE_CLIENT_EMAIL or GDRIVE_PRIVATE_KEY not configured");
   }

@@ -67,7 +67,7 @@ function getAuth() {
     process.env.GDRIVE_CLIENT_EMAIL ||
     process.env.GOOGLE_CLIENT_EMAIL ||
     process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-  const key = process.env.GDRIVE_PRIVATE_KEY || process.env.GOOGLE_PRIVATE_KEY;
+  const key = process.env.GDRIVE_PRIVATE_KEY || process.env.GOOGLE_PRIVATE_KEY || process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
   if (!email || !key) {
     throw new Error(
       "GDRIVE_CLIENT_EMAIL/GDRIVE_PRIVATE_KEY (or GOOGLE_CLIENT_EMAIL/GOOGLE_PRIVATE_KEY) not configured",

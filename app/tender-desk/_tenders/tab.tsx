@@ -15,7 +15,8 @@ const todayIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0
  * the reader clears it in the Deadline filter.
  */
 const START: Record<TenderMode, () => { ge?: string; le?: string } | null> = {
-  find: () => ({ ge: todayIst() }),
+  find: () => null, // Find shows every tender (user, 19-Dec-26)
+  approval: () => ({ ge: todayIst() }),
   home: () => null,
   notParticipated: () => ({ le: todayIst() }),
   postParticipation: () => ({ ge: "2026-01-01" }),
@@ -26,7 +27,7 @@ const START: Record<TenderMode, () => { ge?: string; le?: string } | null> = {
 export async function tendersTab(name: TableName, mode: TenderMode) {
   const user = (await auth())?.user;
   const mayWrite = canWrite(user, TENDER_DESK);
-  const people = mayWrite && mode === "find" ? (await db.association.findMany({ select: { name: true }, orderBy: { name: "asc" } })).map((a) => a.name) : [];
+  const people = mayWrite && (mode === "find" || mode === "approval") ? (await db.association.findMany({ select: { name: true }, orderBy: { name: "asc" } })).map((a) => a.name) : [];
   const range = START[mode]();
   const props = await tableProps({ name, machineCode: "FLOW", ...(range && { initialRange: { deadline: range } }) });
   const table = <TendersTable props={props} mode={mode} mayWrite={mayWrite} developer={isDeveloper(user)} people={people} />;
