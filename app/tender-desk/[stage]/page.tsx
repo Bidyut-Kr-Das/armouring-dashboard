@@ -5,6 +5,7 @@ import { tenderDeskStage, TENDER_DESK } from "@/lib/tender-desk/pages";
 import { requireFlowUser } from "../../flow/_auth";
 import { FlowFrame } from "../../flow/_frame";
 import { STAGE_TABS, type Search } from "../_tabs";
+import { AllocatedBadges } from "../_tenders/allocated";
 
 export const metadata = { title: "Tender desk" };
 export const instant = false;
@@ -22,6 +23,7 @@ export default async function TenderDeskStagePage({ params, searchParams }: { pa
   return (
     <FlowFrame>
       <FlowPage title={stage.label} subtitle={stage.summary}>
+        <AllocatedBadges />
         {stage.tabs.length > 1 && <InnerTabs label={stage.label} tabs={stage.tabs} current={tab.id} href={(t) => `?tab=${t.id}`} />}
         {render ? await render(sp) : notFound()}
       </FlowPage>
