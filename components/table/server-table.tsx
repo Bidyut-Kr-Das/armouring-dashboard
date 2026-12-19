@@ -12,6 +12,8 @@ export type TableOptions = Which & {
   scopeKey?: string;
   /** Column key -> values the table opens filtered on (e.g. from ?status=). */
   initialFilters?: Record<string, string[]>;
+  /** Column key -> the text its "contains" filter opens with. */
+  initialText?: Record<string, string>;
   initialSort?: { key: string; dir: "asc" | "desc" };
   /** Column key -> From / To bounds the table opens with (day columns: YYYY-MM-DD). */
   initialRange?: Record<string, { ge?: string; le?: string }>;
@@ -44,6 +46,7 @@ function startQuery(def: TableDef, o: TableOptions): { query: string; params: Ta
     sp.set("dir", o.initialSort.dir);
   }
   for (const [k, values] of Object.entries(o.initialFilters ?? {})) for (const v of values) sp.append(`f.${k}`, v);
+  for (const [k, v] of Object.entries(o.initialText ?? {})) sp.set(`t.${k}`, v);
   for (const [k, b] of Object.entries(o.initialRange ?? {})) {
     if (b.ge) sp.set(`ge.${k}`, b.ge);
     if (b.le) sp.set(`le.${k}`, b.le);
@@ -63,7 +66,7 @@ export async function tableProps(o: TableOptions): Promise<ServerDataTableProps>
   const def: TableDef = await withColumns("def" in o ? o.def : TABLES[o.name]);
   const { query, params } = startQuery(def, o);
   const initial = "def" in o ? await fetchRows(def, params, await getTableEnv(params.machine)) : await firstPage(o.name, query);
-  const start: StartView = { sort: params.sort, dir: params.dir, filters: params.filters, range: params.range };
+  const start: StartView = { sort: params.sort, dir: params.dir, filters: params.filters, text: params.text, range: params.range };
   return {
     table: def.name,
     machine: params.machine,

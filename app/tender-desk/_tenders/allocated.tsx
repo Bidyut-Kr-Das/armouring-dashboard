@@ -1,7 +1,15 @@
+import { LinkSwitch } from "@/components/flow/page";
 import { db } from "@/lib/db";
+import { TENDER_DESK } from "@/lib/tender-desk/pages";
 
-/** Open tenders (deadline today or later) allocated to each person, over every tender desk page (user, 19-Dec-26). */
-export async function AllocatedBadges() {
+/** Stage -> tabs whose table has Assigned to (the tx- tender tables); a badge elsewhere opens Find. */
+const TENDER_TABS: Record<string, string[]> = { find: ["tenders"], decide: ["approval"], prepare: ["participation", "costing", "declined"], submitted: ["bids"] };
+
+/**
+ * Open tenders (deadline today or later) allocated to each person, over every tender desk page (user, 19-Dec-26).
+ * A badge filters the page's tender table on that person (`?who=`, read by ./tab.tsx).
+ */
+export async function AllocatedBadges({ stage, tab, who }: { stage: string; tab: string; who?: string }) {
   const rows = await db.$queryRaw<{ name: string; n: number }[]>`
     SELECT a.name, count(DISTINCT m.id)::int AS n
     FROM associations a
@@ -10,15 +18,10 @@ export async function AllocatedBadges() {
       AND m.deadline >= date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') - interval '330 minutes'
     GROUP BY a.name ORDER BY n DESC, a.name`;
   if (!rows.length) return null;
-  return (
-    <div aria-label="Tenders allocated" className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-label font-medium text-ink-2">Allocated, deadline from today</span>
-      {rows.map((r) => (
-        <span key={r.name} className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-label text-ink-2">
-          {r.name}
-          <span className={`num rounded-full px-1.5 text-xs font-semibold ${r.n ? "bg-accent-soft text-accent-ink" : "bg-hover text-ink-2"}`}>{r.n.toLocaleString("en-IN")}</span>
-        </span>
-      ))}
-    </div>
-  );
+  const here = TENDER_TABS[stage]?.includes(tab) ? `${TENDER_DESK}/${stage}?tab=${tab}` : `${TENDER_DESK}/find?tab=tenders`;
+  const options = [
+    { value: "", label: "Everyone", href: here },
+    ...rows.map((r) => ({ value: r.name, label: r.name, href: `${here}&who=${encodeURIComponent(r.name)}`, count: r.n })),
+  ];
+  return <LinkSwitch label="Allocated, deadline from today" options={options} current={who ?? ""} />;
 }

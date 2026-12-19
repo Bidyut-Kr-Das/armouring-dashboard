@@ -24,12 +24,13 @@ const START: Record<TenderMode, () => { ge?: string; le?: string } | null> = {
 };
 
 /** One tender desk tab: a tx- table of lib/tables/defs-tx-tenders.ts, editable for whoever may change /tender-desk. */
-export async function tendersTab(name: TableName, mode: TenderMode) {
+export async function tendersTab(name: TableName, mode: TenderMode, who?: string) {
   const user = (await auth())?.user;
   const mayWrite = canWrite(user, TENDER_DESK);
   const people = mayWrite && (mode === "find" || mode === "approval") ? (await db.association.findMany({ select: { name: true }, orderBy: { name: "asc" } })).map((a) => a.name) : [];
-  const range = START[mode]();
-  const props = await tableProps({ name, machineCode: "FLOW", ...(range && { initialRange: { deadline: range } }) });
+  // A person's badge (./allocated.tsx) opens the table on their tenders; on Find, the open ones the badge counts.
+  const range = mode === "find" && who ? { ge: todayIst() } : START[mode]();
+  const props = await tableProps({ name, machineCode: "FLOW", ...(range && { initialRange: { deadline: range } }), ...(who && { initialText: { assignedTo: who } }) });
   const table = <TendersTable props={props} mode={mode} mayWrite={mayWrite} developer={isDeveloper(user)} people={people} />;
   // Find is the source's tenders page: its Upload (tender files, result files) sits over the table, for whoever may change the desk.
   return mode === "find" && mayWrite ? (

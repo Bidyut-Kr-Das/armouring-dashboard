@@ -23,8 +23,8 @@ export default async function TenderDeskStagePage({ params, searchParams }: { pa
   return (
     <FlowFrame>
       <FlowPage title={stage.label} subtitle={stage.summary}>
-        <AllocatedBadges />
-        {stage.tabs.length > 1 && <InnerTabs label={stage.label} tabs={stage.tabs} current={tab.id} href={(t) => `?tab=${t.id}`} />}
+        <AllocatedBadges stage={stage.slug} tab={tab.id} who={sp.who} />
+        {stage.tabs.length > 1 && <InnerTabs label={stage.label} tabs={stage.tabs} current={tab.id} href={(t) => `?tab=${t.id}${sp.who ? `&who=${encodeURIComponent(sp.who)}` : ""}`} />}
         {render ? await render(sp) : notFound()}
       </FlowPage>
     </FlowFrame>
