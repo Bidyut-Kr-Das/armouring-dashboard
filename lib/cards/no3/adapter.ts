@@ -9,7 +9,7 @@ import type { Day } from "../sheet.ts";
 import { addDays } from "../calendar.ts";
 import { ORDER_STAGES } from "../../club/club.ts";
 import { ppcOrders, type Card1Plan, type Halt, type NotPlanned, type NotPlanned5 } from "../plan.ts";
-import type { AcsrOrder, HtOrder, LtOrder, LtPart, No3Input, No3Md } from "./input.ts";
+import type { AcsrOrder, CcOrder, HtOrder, LtOrder, LtPart, No3Input, No3Md } from "./input.ts";
 import { planNo3 } from "./plan.ts";
 import { cardRows, type No3Labels } from "./rows.ts";
 import { dt9Ok, shapeOf } from "./ms11.ts";
@@ -87,6 +87,7 @@ export function planCard3(t: Tables, d0: Day, r: Rules, sfgAsOf: string, routes:
   const lt: LtOrder[] = [];
   const ht: HtOrder[] = [];
   const acsr: AcsrOrder[] = [];
+  const cc: CcOrder[] = [];
   const bomUsed = new Set<string>();
 
   for (const o of clubOrders) {
@@ -164,7 +165,7 @@ export function planCard3(t: Tables, d0: Day, r: Rules, sfgAsOf: string, routes:
       const i = one("INSULATION");
       const size = sizeOf(i?.sfgItem ?? c?.sfgItem ?? String(o.sizeSqmm ?? ""));
       const kv = routes.ht[o.prodOrder]?.kv ?? (/33\s*KV/i.test(`${i?.sfgItem ?? ""} ${o.insulation ?? ""}`) ? 33 : 11);
-      ht.push({ ...head, cable: `3C×${size} XLPE ${kv} kV`, kv, sz: `${size} sq mm`, C: condBal(c), I: condBal(i), bomC: bomOf(c), bomI: bomOf(i), ...(c ? { cn: c.sfgItem } : {}) });
+      ht.push({ ...head, cable: `${o.cores ?? (/^\s*1\s*CORE/i.test(o.cable ?? "") ? 1 : 3)}C×${size} XLPE ${kv} kV`, kv, sz: `${size} sq mm`, C: condBal(c), I: condBal(i), bomC: bomOf(c), bomI: bomOf(i), ...(c ? { cn: c.sfgItem } : {}) });
       continue;
     }
     if (isAcsr) {
@@ -173,6 +174,13 @@ export function planCard3(t: Tables, d0: Day, r: Rules, sfgAsOf: string, routes:
       if (!drum) drumMissing.push({ machine: "Skip 8 / Skip 10", prodOrder: o.prodOrder });
       const nm = /ACSR\s*:?\s*([A-Z]+)/i.exec(`${o.cable ?? ""} ${l?.sfgItem ?? ""}`)?.[1] ?? "";
       acsr.push({ ...head, cable: `ACSR ${nm.charAt(0).toUpperCase()}${nm.slice(1).toLowerCase()} ${o.sizeSqmm ?? sizeOf(l?.sfgItem ?? "")} sq mm`.replace(/\s+/g, " "), bal: cableBal(l), m: "", bom: bomOf(l) ?? "", drum: drum?.drumSize ?? "", mpd: drum ? Math.round(drum.drumKm * 1000) : 0 });
+      continue;
+    }
+    // MD 17-Dec-26: covered conductor – own route (stranding, insulation, curing), not the LT cable route.
+    if (routes.md.cc && /COVERED\s*CONDUCTOR/i.test(`${o.cable ?? ""} ${lines.map((l) => l.sfgItem).join(" ")}`)) {
+      const c = one("CONDUCTOR");
+      const i = one("INSULATION");
+      cc.push({ ...head, cable: (o.cable ?? i?.sfgItem ?? "Covered conductor").replace(/^COVERED CONDUCTOR\s*-\s*/i, "Covered conductor "), C: net(c), I: net(i), bomS: bomOf(c), bomI: bomOf(i) });
       continue;
     }
     // LT cable
@@ -224,6 +232,7 @@ export function planCard3(t: Tables, d0: Day, r: Rules, sfgAsOf: string, routes:
     const maxSize = Math.max(0, ...sizes);
     const order: LtOrder = {
       ...head,
+      ...(o.orderDate ? { odate: new Date(o.orderDate).toISOString().slice(0, 10) } : {}),
       ...(o.cores ? { cores: o.cores } : {}),
       cable: `${o.cores ?? ""}C×${o.sizeSqmm ?? maxSize} ${o.cable && /STRIP/i.test(o.cable) ? "Al strip" : o.cable && /WIRE/i.test(o.cable) ? "Al wire" : "Al"} ${o.insulation ?? ""}`.replace(/\s+/g, " ").trim(),
       big: route?.big ?? (over ? over === "big" : /BIG/.test(fgType) ? true : /SMALL/.test(fgType) ? false : maxSize >= 95),
@@ -269,7 +278,7 @@ export function planCard3(t: Tables, d0: Day, r: Rules, sfgAsOf: string, routes:
     if (list.length) bom[b] = list.map((x) => [shortMat(x.material), x.kgPerKm]);
   }
   const lotRun = Object.fromEntries(t.lots.map((l) => [l.lotNo, l.runOrder]));
-  const input: No3Input = { dataTime: sfgAsOf, bom, lotRun, lt, ht, htSeq: routes.htSeq.map(shortNo), acsr, men: Object.fromEntries(t.men.map((m) => [m.machine, m.menPerShift ?? "–"])), md: routes.md };
+  const input: No3Input = { dataTime: sfgAsOf, bom, lotRun, lt, ht, htSeq: routes.htSeq.map(shortNo), acsr, ...(cc.length ? { cc } : {}), men: Object.fromEntries(t.men.map((m) => [m.machine, m.menPerShift ?? "–"])), md: routes.md };
   // A job with no BOM: the planner cannot rate an extruder without the compound kg per km.
   for (const o of lt) {
     for (const [, sz, , c, i, bC, bI] of o.parts) {

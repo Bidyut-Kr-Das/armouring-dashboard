@@ -15,6 +15,8 @@ export type LtOrder = {
   L: number; N: number; A: number; F: number;
   /** Conductor machine, per core type where it differs (pcond); insulation machine (default Extruder 22). */
   cond?: string; pcond?: Record<string, string>; insm?: string;
+  /** Order date (YYYY-MM-DD) for the MD 17-Dec-26 priority. */
+  odate?: string;
   /** Cores per cable (3.5 for 3.5 core). */
   cores?: number;
   /** Laying machine (Laying 5 / Laying 7 / DT-9 / ABC), sheath extruder, armour type. */
@@ -62,7 +64,19 @@ export type No3Md = {
   dec11?: boolean;
   /** MD rule 11-Dec-26 (L): the only machines that stop – the MD marked them "not to run". No breakdown is assumed. */
   notToRun?: string[];
+  /**
+   * MD 17-Dec-26 power cable priority (replaces prioParty / prioLots): tier 1 = the `first` orders and `party` orders dated up to
+   * `oldUpTo`; 2 = the rest of `party`; 3 = other power cable dated up to `olderUpTo`; 4 = other power cable, newer; 5 = AB cable.
+   * A lot runs at the best tier of its orders, then its oldest order date (FIFO), then its Club & Run run order.
+   */
+  prio17?: { first: string[]; party: string; oldUpTo: string; olderUpTo: string };
+  /** MD 17-Dec-26: covered conductor – stranding on `strander` from `start` at `strandRate` km/day, insulation on `line` at
+   *  `insRate` km/day (full days only; the last day takes the balance), curing on `cure` the next day, same quantity. */
+  cc?: { start: string; strander: string; strandRate: number; line: string; insRate: number; cure: string };
 };
+
+/** A covered conductor order (MD 17-Dec-26): stranding balance C, insulation balance I (km), their BOMs. */
+export type CcOrder = { k: string; po: string; mc: string; party: string; cable: string; lot: string; C: number; I: number; bomS: string | null; bomI: string | null };
 
 export type No3Input = {
   dataTime: string;
@@ -74,6 +88,7 @@ export type No3Input = {
   acsr: AcsrOrder[];
   men: Record<string, number | string>;
   md: No3Md;
+  cc?: CcOrder[];
 };
 
 /** The MD decisions as plan.py has them for Card No. 3 (08/09-Dec-26). */
