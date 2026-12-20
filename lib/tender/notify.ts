@@ -38,15 +38,21 @@ export async function withNotifier<T>(fn: (publish: (payload: WhatsAppNotificati
  */
 export const REPLY_QUEUE = () => process.env.FOLLOWUP_REPLY_QUEUE?.trim() || "reminder-bot.messages.upsert";
 
-export async function readReplyQueue(each: (body: unknown) => Promise<void>, max = 1000): Promise<number> {
+export const readReplyQueue = (each: (body: unknown) => Promise<void>, max = 1000): Promise<number> => readQueue(REPLY_QUEUE(), each, max);
+
+/** The queue of Puja's own WhatsApp number in Evolution (user, 21-Dec-26): every one-to-one message others send her. Unset = not read. */
+export const PERSONAL_QUEUE = () => process.env.PERSONAL_REPLY_QUEUE?.trim() || "";
+export const readPersonalQueue = (each: (body: unknown) => Promise<void>, max = 1000): Promise<number> => (PERSONAL_QUEUE() ? readQueue(PERSONAL_QUEUE(), each, max) : Promise.resolve(0));
+
+async function readQueue(queue: string, each: (body: unknown) => Promise<void>, max: number): Promise<number> {
   const url = process.env.RABBITMQ_URL;
   if (!url) throw new Error("RABBITMQ_URL is not set: WhatsApp replies cannot be read");
   const conn = await amqp.connect(url, { timeout: 8000 });
   try {
     const ch = await conn.createChannel();
-    await ch.checkQueue(REPLY_QUEUE());
+    await ch.checkQueue(queue);
     let n = 0;
-    for (let msg; n < max && (msg = await ch.get(REPLY_QUEUE())); n++) {
+    for (let msg; n < max && (msg = await ch.get(queue)); n++) {
       let body: unknown = null;
       try {
         body = JSON.parse(msg.content.toString("utf8"));

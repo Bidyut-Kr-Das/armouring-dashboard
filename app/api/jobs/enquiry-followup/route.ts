@@ -2,8 +2,9 @@ import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
 import { followupMessages, toWhatsAppNumber } from "@/lib/tender/allocation-reminder";
 import { updateField } from "@/lib/tender/enquiry-edit";
-import { escalateTo, followupClient, heldAsk, readReplies, runFollowups } from "@/lib/tender/followup";
-import { readReplyQueue, withNotifier } from "@/lib/tender/notify";
+import { escalateTo, followupClient, heldAsk, parseInbound, readReplies, runFollowups } from "@/lib/tender/followup";
+import { readPersonal } from "@/lib/tender/whatsapp-log";
+import { readPersonalQueue, readReplyQueue, withNotifier } from "@/lib/tender/notify";
 import { prismaDb } from "@/lib/tender/sql";
 import { runTargetOffers } from "@/lib/tender/target-offer";
 import { jobAuthorized as authorized } from "@/lib/tender/sync/job-auth";
@@ -77,6 +78,8 @@ export async function POST(req: Request) {
       return { error: e instanceof Error ? e.message : String(e) };
     });
     if ("answered" in replies && replies.answered.length) changedOutside();
+    // What others sent to Puja's own number is kept for the WhatsApp Tasks tab (user, 21-Dec-26); an unset or missing queue stops nothing.
+    await readPersonal(sql, readPersonalQueue, parseInbound).catch((e) => console.error("[EnquiryFollowup] reading Puja's messages", e));
     const run = await withNotifier((publish) => runFollowups({ db: sql, publish, save }, opt));
     // Target prices the parties asked for (Puja, 16-Dec-26): its failure never fails the follow-ups. Not in a one-person or test run.
     const targets = opt.only ? null : await withNotifier((publish) => runTargetOffers({ db: sql, publish, client: followupClient, manager: escalateTo() })).catch((e) => {

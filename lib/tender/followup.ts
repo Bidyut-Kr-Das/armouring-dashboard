@@ -16,7 +16,7 @@ import { followupMessages, noQuotation, toWhatsAppNumber, type WhatsAppNotificat
 import { MAX_TEXT } from "./enquiry-edit.ts";
 import type { MessagesClient } from "./mail-extract.ts";
 import type { Db } from "./sql.ts";
-import { logReply } from "./whatsapp-log.ts";
+import { isPuja, logReply, logTaskReply, pujaPhone } from "./whatsapp-log.ts";
 
 export type Publish = (payload: WhatsAppNotification) => Promise<boolean>;
 export type Save = (actor: string, docket: string, field: "status" | "reverseAuction" | "lostStillScope", value: string) => Promise<{ success: boolean; error?: string }>;
@@ -48,7 +48,7 @@ const istNow = (now: Date) => {
   return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][t.getUTCDay()]} ${t.toISOString().slice(0, 10)}, ${String(t.getUTCHours()).padStart(2, "0")}:00`;
 };
 
-export const escalateTo = () => process.env.FOLLOWUP_ESCALATE_TO?.trim() || "918820044755";
+export const escalateTo = pujaPhone;
 
 const whatsapp = (to: string, text: string): WhatsAppNotification => ({ id: randomUUID(), version: 1, notification_platform: "whatsapp", type: "whatsapp_text", sender: "reminder_engine", recipient: { to }, text });
 
@@ -258,6 +258,8 @@ export async function handleReply(d: ReplyDeps, msg: Inbound) {
   const log = (result: string, ok = true) => (read ? logReply(d.db, msg, read.ask, read.v, result, ok) : undefined);
   try {
     const out = await answerAsk(d, msg, (ask, v) => (read = { ask, v }));
+    // Puja's answer to a task of the AI team is no follow-up reply, but it is kept (user, 21-Dec-26).
+    if ("matched" in out && !out.matched && isPuja(msg.from)) await logTaskReply(d.db, msg);
     await log("error" in out && out.error ? out.error : "kept" in out ? "Not saved: the earlier answer is kept" : "Saved as the docket's Status", !("error" in out));
     return out;
   } catch (e) {
