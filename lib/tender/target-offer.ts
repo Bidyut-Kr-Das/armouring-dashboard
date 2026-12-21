@@ -18,6 +18,7 @@ import { proven, type MessagesClient } from "./mail-extract.ts";
 import { DEFAULT_RULES, DEFAULT_SOURCE, DESIGN_RATE_TAB, fetchTab, sheetId, STALE_DAYS, type Mail } from "./price-move.ts";
 import { parseSheetDate } from "./pv.ts";
 import { inTransaction, type Db } from "./sql.ts";
+import { LASER_TENDER_SQL } from "./laser-tender.ts";
 
 export const TARGET_ASK = "target price";
 export const REVISED_BY = "revised offer";
@@ -223,7 +224,7 @@ const audit = (db: Db, action: string, docket: string, changes: object, actor = 
   db.query(`INSERT INTO audit_log (actor, action, table_name, pk, changes) VALUES ($1, $2, 'enquiry', $3, $4::jsonb)`, [actor, action, docket, JSON.stringify(changes)]);
 
 const DOCKET = `SELECT btrim(e.docket_no) AS docket, e.party_name AS party, nullif(btrim(e.quotation_no), '') AS quotation, to_char(e.quotation_date, 'YYYY-MM-DD') AS quoted_on, t."allocatedTo" AS allocated
-  FROM enquiry e JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)`;
+  FROM enquiry e JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no) AND NOT ${LASER_TENDER_SQL()}`; // no target asks on Laser Tender (Puja, 21-Dec-26)
 
 export async function runTargetOffers(d: TargetDeps): Promise<TargetRun> {
   const now = d.now ?? new Date(), ist = new Date(now.getTime() + 330 * 60_000), today = ist.toISOString().slice(0, 10);

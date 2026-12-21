@@ -6,6 +6,7 @@
 // WhatsApp reply; sent through the same queue (lib/tender/notify.ts) by /api/jobs/enquiry-followup (asks and replies: ./followup.ts).
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Db } from "./sql.ts";
+import { LASER_TENDER_SQL } from "./laser-tender.ts";
 
 export interface PendingDocket { docket: string; week: string | null; weekLabel: string | null }
 
@@ -26,7 +27,8 @@ const PENDING_SQL = `
       LEFT JOIN enquiry e ON btrim(e.docket_no) = t."docketNumber"
      WHERE NULLIF(btrim(t."allocatedTo"), '') IS NOT NULL
        AND t."docketNumber" IS NOT NULL
-       AND e.deleted_at IS NULL)
+       AND e.deleted_at IS NULL
+       AND NOT ${LASER_TENDER_SQL()})`+ /* government utility / Laser Tender: never followed up (Puja, 21-Dec-26) */ `
   SELECT docket, allocated, party, category, missing, to_char(d, 'YYYY-MM-DD') AS date, to_char(d, 'DD Mon YYYY') AS "dateLabel",
          to_char(date_trunc('week', d), 'YYYY-MM-DD') AS week,
          to_char(date_trunc('week', d), 'DD Mon YYYY') AS "weekLabel", status, no_status, quotation

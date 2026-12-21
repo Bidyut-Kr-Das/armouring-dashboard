@@ -12,6 +12,7 @@
 import type { PrismaClient } from "../generated/prisma/client.ts";
 import { UTIL_KEY } from "../tables/utility.ts";
 import { inTransaction, prismaDb, type Db } from "./sql.ts";
+import { isLaserTender } from "./laser-tender.ts";
 
 /** Who looks after the parties that have given us an order (Puja, 17-Dec-26). */
 export const ORDER_OWNER = "PRITIKANA";
@@ -40,6 +41,8 @@ export interface TenderAllocationRow {
   given?: string | null;
   /** Somebody allocated it by hand in this app. */
   byHand?: boolean;
+  /** The enquiry's own type (enquiry.enquiry_category). */
+  category?: string | null;
 }
 
 export type AllocationReason = "order" | "party" | "new party" | "restored";
@@ -108,6 +111,7 @@ export function planAllocation(rows: TenderAllocationRow[], turn: number, assign
   };
   for (const r of [...rows].sort(compareDocket)) {
     const now = names(r.allocatedTo);
+    if (isLaserTender(r.tenderPurchase, r.category)) continue; // government utility / Laser Tender: never allocated (Puja, 21-Dec-26)
     if (outsider(r)) continue;
     if (ordered(r)) {
       if (r.allocatedTo?.trim() !== ORDER_OWNER) out.push({ row: r, to: ORDER_OWNER, reason: r.given === ORDER_OWNER ? "restored" : "order" });
@@ -177,7 +181,7 @@ export async function createTenderAllocationPlan(client: PrismaClient | null, db
   const rows = (await db.query(
     `WITH last AS (SELECT DISTINCT ON (pk) pk, changes->'allocatedTo'->>'new' AS name, changes->>'via' = $2 AS rule FROM audit_log
                     WHERE table_name = 'SmartsheetTender' AND changes ? 'allocatedTo' ORDER BY pk, at DESC, id DESC)
-     SELECT t.id, t."docketNumber", t."accountHolder", t."tenderPurchase", t."allocatedTo", to_char(e.enquiry_date, 'YYYY-MM-DD') AS date,
+     SELECT t.id, t."docketNumber", t."accountHolder", t."tenderPurchase", t."allocatedTo", to_char(e.enquiry_date, 'YYYY-MM-DD') AS date, e.enquiry_category AS category,
             ${UTIL_KEY(`coalesce(nullif(btrim(e.party_name), ''), t."partyName")`)} AS party,
             CASE WHEN l.rule THEN l.name END AS given, coalesce(NOT l.rule, l.pk IS NOT NULL) AS "byHand"
        FROM "SmartsheetTender" t LEFT JOIN enquiry e ON btrim(e.docket_no) = t."docketNumber" AND e.deleted_at IS NULL LEFT JOIN last l ON l.pk = t."docketNumber"

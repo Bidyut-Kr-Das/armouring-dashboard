@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { gtpEnv } from "../gtp/env.ts";
 import { followupMessages, noQuotation, toWhatsAppNumber, type WhatsAppNotification } from "./allocation-reminder.ts";
+import { LASER_TENDER_SQL } from "./laser-tender.ts";
 import { MAX_TEXT } from "./enquiry-edit.ts";
 import type { MessagesClient } from "./mail-extract.ts";
 import type { Db } from "./sql.ts";
@@ -79,6 +80,10 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   if (!test && new Date(now.getTime() + 330 * 60_000).getUTCHours() < FIRST_HOUR)
     return { people: 0, sent: [], waiting: [], escalated: [], failed: [], noPhone: [], noQuotation: [] };
   const asks = new Map(((await d.db.query(`SELECT * FROM enquiry_followup WHERE state = 'waiting' AND test = $1`, [test])).rows as Ask[]).map((a) => [a.person, a]));
+  // Government utility / Laser Tender dockets are never followed up nor escalated (Puja, 21-Dec-26): an ask already open on one is let go.
+  const laserTender = new Set(((await d.db.query(`SELECT t."docketNumber" AS docket FROM "SmartsheetTender" t LEFT JOIN enquiry e ON btrim(e.docket_no) = t."docketNumber" AND e.deleted_at IS NULL
+                                                  WHERE t."docketNumber" = ANY($1::text[]) AND ${LASER_TENDER_SQL()}`, [[...asks.values()].map((a) => a.docket)])).rows as { docket: string }[]).map((r) => r.docket));
+  for (const [person, a] of asks) if (laserTender.has(a.docket)) asks.delete(person);
   // Sent twice and 20 minutes more with no reply: the manager is told once; the person is asked the same docket again below,
   // marked escalated (user, 16-Dec-26). Not told (queue down): tried again next run.
   const escalated: string[] = [];
@@ -95,7 +100,8 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   // or two unanswered messages.
   // A call-back whose hour has come (user, 17-Dec-26) goes before any other: first in the person's next turn.
   const back = (await d.db.query(`SELECT DISTINCT ON (f.person) f.* FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
-                                    WHERE f.state = 'closed' AND f.test = $1 AND btrim(t.status) = btrim(f.reply_text) AND f.escalation_note IS DISTINCT FROM $3
+                                    LEFT JOIN enquiry e ON btrim(e.docket_no) = t."docketNumber" AND e.deleted_at IS NULL
+                                    WHERE f.state = 'closed' AND f.test = $1 AND btrim(t.status) = btrim(f.reply_text) AND f.escalation_note IS DISTINCT FROM $3 AND NOT ${LASER_TENDER_SQL()}
                                       AND ((f.call_back_at IS NOT NULL AND f.call_back_at <= $2)
                                         OR (f.verdict = 'no_response' AND f.no_response_count = 1 AND f.resend_after <= $2))
                                     ORDER BY f.person, f.call_back_at IS NULL, COALESCE(f.call_back_at, f.resend_after), f.first_sent_at`, [test, now, NO_REPLY])).rows as Ask[];

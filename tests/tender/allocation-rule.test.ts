@@ -69,3 +69,10 @@ it("never changes what a person chose here, except for an order party", () => {
   expect(plan.rows.map((r) => [r.docketNumber, r.after.allocatedTo, r.reason])).toContainEqual(["4", "PRITIKANA", "order"]);
   expect(plan.rows.find((r) => r.docketNumber === "3")).toBeUndefined();
 });
+
+it("never allocates a government utility / Laser Tender enquiry (Puja, 21-Dec-26)", () => {
+  const row = (id: string, tenderPurchase: string | null, category: string | null = null): TenderAllocationRow =>
+    ({ id, docketNumber: id, accountHolder: "PUJA AGARWAL", tenderPurchase, category, allocatedTo: null, party: "jakson", date: "2026-12-21" });
+  const plan = planAllocation([row("L1", "Laser Tender"), row("L2", null, " LASER  TENDER "), row("P1", "Purchase")], 0, ["AKASH", "RITWICK"], new Set(["jakson"]));
+  expect(plan.rows.map((r) => r.id)).toEqual(["P1"]);
+});
