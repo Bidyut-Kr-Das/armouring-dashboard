@@ -143,6 +143,16 @@ export const SIDE_TABS: SubTab[] = [
   { label: "Emails review", path: "/emails-review", abs: true },
   // HR (user, 21-Dec-26): Laser's candidates and their conversations.
   { label: "HR", path: "/hr", abs: true, side: [{ label: "Recruitment", path: "/hr/recruitment", icon: "user-check", abs: true }] },
+  // Legal (MD, 21-Dec-26): the cases and their action cards; opened only by people given it by name.
+  {
+    label: "Legal",
+    path: "/legal",
+    abs: true,
+    side: [
+      { label: "Subjects", path: "/legal", icon: "file-text", abs: true, exact: true },
+      { label: "Action cards", path: "/legal/cards", icon: "inbox", abs: true },
+    ],
+  },
   { label: "Connectors", path: "/connectors" },
 ];
 

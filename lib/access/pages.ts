@@ -63,6 +63,7 @@ const TABLE_PAGES: [string, string[]][] = [
   ["tx-", ["/tender-desk"]],
   ["dist-", ["/dist"]],
   ["hr-", ["/hr"]],
+  ["legal-", ["/legal"]],
   ["flow-", FLOW],
   ["gtp-", ["/enquiry"]],
   ["khg-", ["/khg-unit"]],
@@ -128,6 +129,7 @@ const API_PAGES: [string, string][] = [
   ["/api/tender-desk", "/tender-desk"],
   ["/api/freight-auction", "/logistics"],
   ["/api/hr", "/hr"],
+  ["/api/legal", "/legal"],
 ];
 /** Scheduler routes under a page's API: no session, they check Bearer JOB_SECRET themselves (lib/tender/sync/job-auth.ts); the mail feed checks its own key or the reader's grant (lib/tender/mail-feed.ts). */
 // The tender desk's machine callers (docs/tender-desk.md): the workers' webhooks check a worker secret
@@ -143,7 +145,9 @@ export const apiPageOf = (pathname: string) => (JOB_APIS.some((j) => under(pathn
 
 /** Emails review holds HR, legal and complaint mails, HR candidates' personal details and salaries: no role but admin starts with them (Puja, 17-Dec-26; HR 21-Dec-26). */
 const ADMIN_ONLY = ["/emails-review", "/hr"];
-const WORK = ACCESS_PAGES.filter((p) => p.key.startsWith("/") && !p.key.startsWith("/admin") && !ADMIN_ONLY.includes(p.key)).map((p) => p.key);
+/** Legal holds cases, notices and counsel's advice: no role starts with it, not even the admin; a person is given it by name on /dev/access (MD, 21-Dec-26). */
+const BY_NAME_ONLY = ["/legal"];
+const WORK = ACCESS_PAGES.filter((p) => p.key.startsWith("/") && !p.key.startsWith("/admin") && !ADMIN_ONLY.includes(p.key) && !BY_NAME_ONLY.includes(p.key)).map((p) => p.key);
 const ADMIN_KEYS = [...ADMIN.map((p) => p.key), ...ADMIN_ONLY];
 const T = (read: string[], write: string[] = []) => ({ read, write });
 /** What each role starts with: the pages it opens and those it changes. The migration 20261215270000_page_access gave users these. */

@@ -21,6 +21,7 @@
     "read:type-tests": "node scripts/type-test-read.ts",
     "import:contacts": "node scripts/master-contact-import.ts",
     "import:hr-candidates": "node scripts/hr-candidate-import.ts",
+    "import:legal": "node scripts/legal-import.ts",
     "sync:drum-stock": "node scripts/drum-stock-sync.ts",
     "flow:sync": "node scripts/flow-sync.ts",
     "khg:sync": "node scripts/khg-sync.ts",

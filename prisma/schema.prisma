@@ -5117,3 +5117,96 @@ model HrCandidateThread {
   @@index([candidateId, sentAt])
   @@map("hr_candidate_thread")
 }
+
+// ── Legal (MD, 21-Dec-26) ──
+/// One legal subject (a case or a party). Private: opened only by people given /legal (lib/access/pages.ts).
+/// ext_id is the id in the app the records came from (npm run import:legal), so a second import adds only what is new.
+model LegalSubject {
+  id          BigInt      @id @default(autoincrement())
+  name        String
+  court       String? // court and case number
+  protection  String? // stay or protection in force
+  nextDate    DateTime?   @map("next_date") @db.Date
+  nextFor     String?     @map("next_for") // what is on that date
+  nextUnknown Boolean     @default(false) @map("next_unknown") // there is a next date, not known yet
+  counsel     String?
+  notes       String?
+  sort        Int         @default(100)
+  extId       String?     @unique @map("ext_id")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  cards       LegalCard[]
+  mdNotes     LegalNote[]
+
+  @@map("legal_subject")
+}
+
+/// One action card. suggested = waits for the MD's approval; dropped = rejected (kept). Done only with proof (CHECK).
+model LegalCard {
+  id            BigInt       @id @default(autoincrement())
+  subjectId     BigInt       @map("subject_id")
+  subject       LegalSubject @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  title         String
+  due           DateTime?    @db.Date
+  status        String       @default("To do") // CHECK: lib/legal/rules.ts CARD_STATUSES
+  suggested     Boolean      @default(false)
+  dropped       Boolean      @default(false)
+  mdAction      String?      @map("md_action")
+  managerAction String?      @map("manager_action")
+  latest        String?
+  why           String?
+  source        String?
+  proof         String?
+  /// Drive links "<url>#<file name>", as hr_candidate.attachments.
+  attachments   String[]     @default([])
+  approvedBy    String?      @map("approved_by")
+  approvedAt    DateTime?    @map("approved_at") @db.Timestamptz
+  doneBy        String?      @map("done_by")
+  doneAt        DateTime?    @map("done_at") @db.Timestamptz
+  extId         String?      @unique @map("ext_id")
+  createdBy     String?      @map("created_by")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  info          LegalInfo[]
+  mdNotes       LegalNote[]
+
+  @@index([subjectId])
+  @@map("legal_card")
+}
+
+/// A paper or fact a card waits for, and from whom.
+model LegalInfo {
+  id       BigInt    @id @default(autoincrement())
+  cardId   BigInt    @map("card_id")
+  card     LegalCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  what     String
+  fromWhom String?   @map("from_whom")
+  got      Boolean   @default(false)
+  gotBy    String?   @map("got_by")
+  gotAt    DateTime? @map("got_at") @db.Timestamptz
+
+  @@index([cardId])
+  @@map("legal_info")
+}
+
+/// A suggestion or instruction to the legal manager, on a subject or on a card (CHECK: one of the two), and its answer.
+model LegalNote {
+  id        BigInt        @id @default(autoincrement())
+  subjectId BigInt?       @map("subject_id")
+  subject   LegalSubject? @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  cardId    BigInt?       @map("card_id")
+  card      LegalCard?    @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  kind      String // CHECK: Suggestion | Instruction
+  body      String
+  byEmail   String        @map("by_email")
+  byName    String?       @map("by_name")
+  at        DateTime      @default(now()) @db.Timestamptz
+  reply     String?
+  replyBy   String?       @map("reply_by")
+  replyAt   DateTime?     @map("reply_at") @db.Timestamptz
+  extId     String?       @unique @map("ext_id")
+
+  @@index([cardId])
+  @@index([subjectId])
+  @@map("legal_note")
+}
