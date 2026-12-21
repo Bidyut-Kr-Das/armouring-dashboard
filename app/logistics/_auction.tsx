@@ -2,11 +2,10 @@ import { auth } from "@/auth";
 import { InnerTabs } from "@/components/flow/page";
 import { tableProps } from "@/components/table/server-table";
 import { canWrite } from "@/lib/access/pages";
-import { FULL_ACCESS } from "@/lib/access/roles";
 import { db } from "@/lib/db";
 import { closeDue } from "@/lib/freight/auction";
 import { syncLoads } from "@/lib/freight/loads";
-import { whatsapp } from "@/lib/freight/whatsapp";
+import { mayRunSwitch, whatsapp } from "@/lib/freight/whatsapp";
 import { COMPANY_SQL, FREIGHT_TABLES } from "@/lib/tables/defs-freight";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { prismaDb } from "@/lib/tender/sql";
@@ -38,7 +37,7 @@ export async function AuctionDesk({ tab, company }: { tab: unknown; company?: un
   const at = TABS.find((t) => t.id === tab) ?? TABS[0];
   const user = (await auth())?.user;
   const mayEdit = canWrite(user, "/logistics");
-  const wa = at.id === "loads" && FULL_ACCESS.includes(user?.role ?? "") ? await whatsapp() : null; // the switch: admin and developers only
+  const wa = at.id === "loads" && (await mayRunSwitch(user)) ? await whatsapp() : null; // the switch: admin, developers, freight auction admins
   try {
     await closeDue();
     if (at.id === "loads") { await freshSheet(); await syncLoads(); }

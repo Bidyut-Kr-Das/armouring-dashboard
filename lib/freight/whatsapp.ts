@@ -2,6 +2,7 @@
 // set on /logistics/auction (user, 17-Dec-26): off = nothing is sent, test = only the test number, on = every transporter.
 import { randomUUID } from "node:crypto";
 import { db } from "../db.ts";
+import { FULL_ACCESS } from "../access/roles.ts";
 import { withNotifier } from "../tender/notify.ts";
 import { audit } from "./core.ts";
 import { cleanMobile, FreightError } from "./rules.ts";
@@ -84,4 +85,20 @@ export async function sendTest(actor: string) {
   if (!sent) throw new FreightError(502, `${error || "The message was not sent"}. Nothing went out.`);
   await audit(db, actor, "WHATSAPP_TEST", "", w.test);
   return w.test;
+}
+
+/**
+ * Who may set the switch: the admin and the developers, and the freight auction's own admins (user, 21-Dec-26), whose user
+ * ids are kept in app_setting `freight_admins` (a JSON list), not in the code.
+ */
+export async function mayRunSwitch(user: { id?: string; role?: string | null } | null | undefined) {
+  if (!user) return false;
+  if (FULL_ACCESS.includes(user.role ?? "")) return true;
+  if (!user.id) return false;
+  try {
+    const ids = JSON.parse((await db.appSetting.findUnique({ where: { key: "freight_admins" } }))?.value ?? "[]");
+    return Array.isArray(ids) && ids.includes(user.id);
+  } catch {
+    return false;
+  }
 }

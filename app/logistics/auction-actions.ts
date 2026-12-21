@@ -5,19 +5,18 @@ import { after } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { canWrite } from "@/lib/access/pages";
-import { FULL_ACCESS } from "@/lib/access/roles";
 import { addTruck, allot, cancelLoad, clearSheetNotice, removeTruck, saveFo, undoAllot } from "@/lib/freight/allot";
 import { addTime, cancelAuction, closeNow, editLoad, rejectOffer, setRate, startAuctions, voidBid } from "@/lib/freight/auction";
 import { FreightError } from "@/lib/freight/rules";
 import { issueCode, saveTransporter } from "@/lib/freight/transporters";
-import { MODES, saveWhatsapp, sendMessages, sendTest, type Message } from "@/lib/freight/whatsapp";
+import { mayRunSwitch, MODES, saveWhatsapp, sendMessages, sendTest, type Message } from "@/lib/freight/whatsapp";
 
 // Every change on /logistics/auction: whoever may change the Logistics pages (the admin, the developers and the Logistics role).
 export type Result<T = null> = { ok: true; data: T } | { ok: false; error: string };
 
 async function act<S extends z.ZodType, T>(schema: S, raw: unknown, run: (input: z.output<S>, actor: string) => Promise<T>, fullOnly = false): Promise<Result<T>> {
   const user = (await auth())?.user;
-  if (fullOnly && !FULL_ACCESS.includes(user?.role ?? "")) return { ok: false, error: "Only the admin and the developers may change WhatsApp." };
+  if (fullOnly && !(await mayRunSwitch(user))) return { ok: false, error: "Only the admin, the developers and the freight auction admins may change WhatsApp." };
   if (!canWrite(user, "/logistics")) return { ok: false, error: "View only: you can open this page but not change it." };
   const p = schema.safeParse(raw);
   if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "Check what you wrote." };
