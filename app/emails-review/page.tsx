@@ -21,6 +21,7 @@ const TABS: { id: string; label: string; table: TableName }[] = [
   { id: "forwarded", label: "Forwarded", table: "emails-forwarded" },
   { id: "all", label: "All mails", table: "emails-all" },
   { id: "documents", label: "Documents", table: "emails-documents" },
+  { id: "whatsapp", label: "WhatsApp Tasks", table: "emails-whatsapp" },
 ];
 
 /** Every mail logged by the triage, and the documents saved from mails (Puja, 17-Dec-26). Read-only: nothing here writes to the sheets or the mailbox. */
