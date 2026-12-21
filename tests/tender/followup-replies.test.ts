@@ -336,3 +336,23 @@ it("an enquiry allocated to two people goes to one of them; the other gets anoth
   expect(await run("2026-12-17T07:00:00Z")).toEqual(["ASMITA ENQ-3", `BINA ${hers}`]);
   expect([a, b].sort()).toEqual(["ASMITA", "BINA"]);
 });
+
+it("Laser Tender: an ask already open is closed and never sent again, and a late reply to it is not told to the manager (Puja, 21-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName", "quotationNumber", "tenderPurchase") VALUES ('t1', now(), 'ENQ-9', 'ASMITA', 'A UTILITY', 'Q-9', ' laser  tender ')`);
+  await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, sends, first_sent_at, last_sent_at) VALUES ('a1', 'ASMITA', '919830600932', 'ENQ-9', 2, $1, $1)`, [new Date("2026-12-21T05:00:00Z")]);
+  const published: string[] = [];
+  const publish = async (m: { text: string }) => (published.push(m.text), true);
+  const now = new Date("2026-12-21T06:00:00Z");
+  await runFollowups({ db, publish, save: async () => ({ success: true }), now });
+  expect(published).toEqual([]);
+  expect((await db.query(`SELECT state, escalated_at FROM enquiry_followup`)).rows).toEqual([{ state: "closed", escalated_at: null }]);
+  const client = (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output: { verdict: "issue", status: "pending", reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: null, note: "pending" } }) } })) as unknown as () => MessagesClient;
+  const late = rec("m1", "919830600932@s.whatsapp.net", "still pending", "2026-12-21T06:05:00Z");
+  Object.assign(late.data, { contextInfo: { quotedMessage: { conversation: "*Follow-up needed: ENQ-9 (Laser Tender)*\nHi ASMITA" } } });
+  await readReplies({ db, client, now, save: async () => ({ success: true }), notify: async <T,>(fn: (p: never) => Promise<T>) => fn(publish as never) }, queue([late]));
+  expect(published).toEqual([]);
+});

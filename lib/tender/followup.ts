@@ -58,6 +58,9 @@ export const heldAsk = (a: Pick<Ask, "resend_after" | "escalated_at">) => !!a.re
 
 /** One WhatsApp to the manager about an ask; a test ask's goes to its own test phone, so the manager is not messaged in tests. */
 async function escalate(d: Deps, now: Date, ask: Ask, why: string, party: string | null, reply?: string, note?: string) {
+  // Laser Tender: the manager is never messaged about it (Puja, 21-Dec-26), also not on a late reply to an ask sent before that day.
+  if ((await d.db.query(`SELECT 1 FROM "SmartsheetTender" t LEFT JOIN enquiry e ON btrim(e.docket_no) = t."docketNumber" AND e.deleted_at IS NULL
+                          WHERE t."docketNumber" = $1 AND ${LASER_TENDER_SQL()}`, [ask.docket])).rows.length) return false;
   const text = `*Enquiry follow-up: please check*\nWhy: ${why}\nDocket: ${ask.docket}\nParty: ${party ?? "-"}\nPerson: ${ask.person}` +
     (reply ? `\nTheir reply: "${reply}"` : "") + (note ? `\nNote: ${note}` : "");
   const ok = await d.publish(whatsapp(ask.test ? ask.phone : escalateTo(), text));
@@ -83,6 +86,8 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   // Government utility / Laser Tender dockets are never followed up nor escalated (Puja, 21-Dec-26): an ask already open on one is let go.
   const laserTender = new Set(((await d.db.query(`SELECT t."docketNumber" AS docket FROM "SmartsheetTender" t LEFT JOIN enquiry e ON btrim(e.docket_no) = t."docketNumber" AND e.deleted_at IS NULL
                                                   WHERE t."docketNumber" = ANY($1::text[]) AND ${LASER_TENDER_SQL()}`, [[...asks.values()].map((a) => a.docket)])).rows as { docket: string }[]).map((r) => r.docket));
+  // Closed in the table too: left waiting, it would hide the person's next ask in later runs.
+  if (laserTender.size) await d.db.query(`UPDATE enquiry_followup SET state = 'closed' WHERE state = 'waiting' AND test = $1 AND docket = ANY($2::text[])`, [test, [...laserTender]]);
   for (const [person, a] of asks) if (laserTender.has(a.docket)) asks.delete(person);
   // Sent twice and 20 minutes more with no reply: the manager is told once; the person is asked the same docket again below,
   // marked escalated (user, 16-Dec-26). Not told (queue down): tried again next run.

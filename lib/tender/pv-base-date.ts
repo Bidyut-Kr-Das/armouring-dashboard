@@ -11,6 +11,7 @@ import type { Db } from './sql.ts';
 import type { FeedThread } from './mail-match.ts';
 import type { MessagesClient } from './mail-extract.ts';
 import { sendMail, type Mail } from './price-move.ts';
+import { LASER_TENDER_SQL } from './laser-tender.ts';
 
 export interface CheckResult { ran: boolean; date: string | null; quote: string | null; mentions: string[]; note?: string }
 
@@ -136,6 +137,10 @@ export async function ensureBaseDates(db: Db, docketNo: string, t: FeedThread | 
   }
   if (d.kind === 'HOLD') { await log('HELD', d.reason); return { status: 'HELD', note: d.reason }; }
 
+  // Government utility / Laser Tender: the client is never mailed (Puja, 21-Dec-26); a base date found above is still filled.
+  if ((await db.query(`SELECT 1 FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no) WHERE e.docket_no = $1 AND ${LASER_TENDER_SQL()}`, [docketNo])).rows.length) {
+    const n = 'Laser Tender: the client is not asked for the base date'; await log('HELD', n); return { status: 'HELD', note: n };
+  }
   const to = String(e.enquiry_from_email ?? '').trim();
   if (!to) { const n = 'no client email address on the enquiry'; await log('HELD', n); return { status: 'HELD', note: n }; }
   const cc = (await setting(db, 'pv_base_date_cc')) || (await setting(db, 'price_move_cc'));

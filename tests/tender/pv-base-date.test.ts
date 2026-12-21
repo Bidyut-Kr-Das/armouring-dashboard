@@ -67,6 +67,16 @@ test('ensureBaseDates: found in the attachment text -> line filled with its sour
   assert.match(line.base_date_source, /check 1/);
 }, 30_000);
 
+test('ensureBaseDates: a Laser Tender (government utility) docket is never mailed (Puja, 21-Dec-26)', async () => {
+  const db = await freshDb(); const { docketNo } = await variableDocket(db);
+  await db.query(`UPDATE enquiry SET enquiry_category = 'Laser Tender' WHERE docket_no = $1`, [docketNo]);
+  const sent: Mail[] = [];
+  const client = { messages: { parse: async () => ({ stop_reason: 'end_turn', parsed_output: { mentioned: false, base_date: null, quote: null, rule: null }, usage: {} }) } } as never;
+  const r = await ensureBaseDates(db, docketNo, thread('Please quote your best price, PV basis.'), { client, send: async m => { sent.push(m); return 'msg-1'; } });
+  assert.equal(r.status, 'HELD');
+  assert.equal(sent.length, 0);
+});
+
 test('ensureBaseDates: nothing in the mail, both checks clean -> client mailed once, logged', async () => {
   const db = await freshDb(); const { docketNo } = await variableDocket(db);
   const sent: Mail[] = [];

@@ -153,6 +153,7 @@ test("the person's WhatsApp Reply finds the docket; then the costing is worked o
 test("the mail: party in To, account holder in CC, no RM rate in it; sent once, only on the day of its rates", async () => {
   await status(STATUS);
   await runTargetOffers(deps());
+  await db.query(`UPDATE costing_run SET created_at = $1`, [NOW]); // made by the database clock: put on the day of the test's rates, or they are stale 5 days later
   const day = (await db.query(`SELECT to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS d FROM costing_run`)).rows[0].d;
   const v = (await offerView(db, "ENQ-1", day, "p@x.com"))!;
   expect(v).toMatchObject({ revision: 1, today: true, problem: null, sentAt: null });
