@@ -69,3 +69,6 @@ tools/tender-sync-task/logs/
 
 # sample documents dropped in for checks (client files): never committed
 /tmp/
+
+# Local scratch scripts (scripts/_name.tmp.ts): never committed
+scripts/_*.tmp.*
