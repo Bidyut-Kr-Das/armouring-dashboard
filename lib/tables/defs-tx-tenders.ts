@@ -41,9 +41,24 @@ const TYPE = `CASE WHEN r."tenderType" = 'GEM' THEN 'Gem' ELSE 'Non-Gem' END`;
 const costing = (expr: string) => `(SELECT string_agg(DISTINCT ${expr}, ' | ') FROM "CostingSheetDetails" csd WHERE csd."tenderMergedId" = ANY(r."docketIds") AND btrim(coalesce(${expr}, '')) <> '')`;
 const ERP_ITEMS = costing(`btrim(csd."proposedErpItemName") || coalesce(' (' || nullif(btrim(csd."proposedErpQuantity"), '') || ')', '')`);
 const TYPE_TESTS = `(SELECT string_agg(DISTINCT csd."itemCode" || ' - ' || tt."testCertificateNo", ' | ') FROM "CostingSheetDetails" csd JOIN type_tests tt ON upper(btrim(tt."itemCode")) = upper(btrim(csd."itemCode")) WHERE csd."tenderMergedId" = ANY(r."docketIds"))`;
+/**
+ * A file as a "files" cell reads it (format "files", components/table/server-data-table.tsx): name, view link, download link, tab-separated.
+ * Web links open as they are (a Drive file downloads through uc?export=download); office network files (an encrypted path in
+ * `source`) go through the ported executive-files routes, which check only the token's shape, as the source's FileRow sent it.
+ */
+const EXEC = (kind: "view" | "download", token: string) => `'/api/tender-desk/executive-files/${kind}/' || ${token} || '?auth=Bearer%20MOCK_TOKEN_LASERPOWER_SECURE_AUTH_SCOPE'`;
+export const fileLine = (name: string, url: string, token: string) => {
+  const drive = `coalesce(substring(${url} from '[?&]id=([A-Za-z0-9_-]+)'), substring(${url} from '/file/d/([A-Za-z0-9_-]+)'))`;
+  const http = `${url} ~ '^https?://'`;
+  const net = `${token} ~ '^[0-9a-f]{32,}$'`;
+  const view = `CASE WHEN ${http} THEN ${url} WHEN ${net} THEN ${EXEC("view", token)} END`;
+  const down = `CASE WHEN ${http} AND ${drive} IS NOT NULL THEN 'https://drive.google.com/uc?export=download&id=' || ${drive} WHEN ${http} THEN ${url} WHEN ${net} THEN ${EXEC("download", token)} END`;
+  return `coalesce(nullif(regexp_replace(btrim(${name}), '[\t\r\n]+', ' ', 'g'), ''), 'File') || E'\t' || coalesce(${view}, '') || E'\t' || coalesce(${down}, '')`;
+};
+const TF_LINE = fileLine("tf.name", "tf.url", "tf.source");
 const tagged = (tag: string, what = "tf.url", ofDocket = false) =>
   `(SELECT ${what} FROM tender_files tf WHERE tf."tenderMergedId" = ${ofDocket ? `ANY(r."docketIds")` : "r.id"} AND '${tag}' = ANY(tf.tags) ORDER BY ${ofDocket ? `(tf."tenderMergedId" = r.id) DESC, ` : ""}tf.id LIMIT 1)`;
-const FILES = `(SELECT string_agg(tf.name, ' | ' ORDER BY tf.id) FROM tender_files tf WHERE tf."tenderMergedId" = r.id)`;
+const FILES = `(SELECT string_agg(${TF_LINE}, E'\n' ORDER BY tf.id) FROM tender_files tf WHERE tf."tenderMergedId" = r.id)`;
 const RAW_MATERIALS = `(SELECT string_agg(kv.key || ': ' || kv.value, ' | ') FROM jsonb_each_text(CASE WHEN pg_input_is_valid(r."rawMaterials", 'jsonb') THEN r."rawMaterials"::jsonb END) kv WHERE btrim(kv.value) <> '')`;
 const REPORTINGS = `(SELECT string_agg(rp.officer || coalesce(' (qty ' || nullif(btrim(rp.quantity), '') || ')', ''), ' | ' ORDER BY rp.id) FROM reportings rp WHERE rp."tenderMergedId" = r.id)`;
 /** A non-empty RA qualification rule makes it a reverse auction (mapTenderSliceToEpcRecords). */
@@ -156,6 +171,7 @@ const ALL_COLS: Col[] = [
   col("stage", "Stage", STAGE, { tones: STAGE_TONES }),
   col("type", "Type", TYPE, { tones: { Gem: "accent", "Non-Gem": "neutral" } }),
   col("reportings", "Reporting Officers", REPORTINGS, { wrap: true }),
+  col("tenderFiles", "Files", FILES, { format: "files" }),
   ...TENDER_FIELDS.filter(([n]) => !FIND_KEYS.has(n) && n !== "id").map(([n, k]) =>
     k === "day" ? dayCol(n, humanize(n)) : col(n, humanize(n), `r."${n}"`, { kind: k, ...(k === "number" && { format: "plain" as const }) }),
   ),
@@ -344,9 +360,9 @@ function participationCols(scope: TxScope): Col[] {
     col("itemSchedules", "Item Schedule", costing(`btrim(csd."itemSchedule")`), { wrap: true }),
     col("proposedErpItemName", "Proposed ERP Items", ERP_ITEMS, { wrap: true }),
     col("typetest", "Type Test", TYPE_TESTS, { wrap: true }),
-    col("costingFileUrl", "Costing File", tagged("costingAttachment", "tf.url", true), { link: true }),
-    col("tenderFiles", "Files", FILES, { wrap: true }),
-    col("boqChart", "Comparative Chart", tagged("boqComparativeChart", "tf.name")),
+    col("costingFileUrl", "Costing File", tagged("costingAttachment", TF_LINE, true), { format: "files" }),
+    col("tenderFiles", "Files", FILES, { format: "files" }),
+    col("boqChart", "Comparative Chart", tagged("boqComparativeChart", TF_LINE), { format: "files" }),
     pick("price", "Price", ["FIRM", "VARIABLE"], { tones: { FIRM: "accent", VARIABLE: "warning" } }),
     pick("applicableIndex", "Applicable Index", ["IEEMA", "CACMAI"]),
     col("rawMaterials", "Raw Materials", RAW_MATERIALS, { wrap: true }),

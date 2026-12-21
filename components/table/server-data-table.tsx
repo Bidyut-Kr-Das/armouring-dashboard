@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { QuickFilters } from "./quick-filters";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Download } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Check, Copy, Download, Eye } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { ClientColumn } from "@/lib/tables/defs";
 import type { TableParams } from "@/lib/tables/params";
 import { clampPage, createLatest, createSync, tableUrl, getJson } from "@/lib/tables/client";
@@ -58,6 +58,34 @@ export function ToneBadge({ tone, children }: { tone: Tone; children: ReactNode 
   return <span className={cn("inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium", TONES[tone])}>{children}</span>;
 }
 
+/** A Drive file's direct download link; any other link downloads as it is. */
+const driveDownload = (url: string) => {
+  const id = /drive\.google\.com/.test(url) && (url.match(/[?&]id=([\w-]+)/) ?? url.match(/\/file\/d\/([\w-]+)/))?.[1];
+  return id ? `https://drive.google.com/uc?export=download&id=${id}` : url;
+};
+
+/** A file's View (new tab) and Download links; a missing link is left out. Clicks never open the row. */
+function FileLinks({ view, down, label }: { view?: string; down?: string; label: string }) {
+  const cls = "press inline-flex items-center gap-1 whitespace-nowrap text-xs font-medium text-accent-ink hover:underline";
+  const stop = (e: MouseEvent) => e.stopPropagation();
+  return (
+    <span className="inline-flex shrink-0 items-center gap-2">
+      {view && (
+        <a href={view} target="_blank" rel="noopener noreferrer" onClick={stop} className={cls} aria-label={`View ${label} (new tab)`}>
+          <Eye className="size-3.5" aria-hidden />
+          View
+        </a>
+      )}
+      {down && (
+        <a href={down} download target="_blank" rel="noopener noreferrer" onClick={stop} className={cls} aria-label={`Download ${label}`}>
+          <Download className="size-3.5" aria-hidden />
+          Download
+        </a>
+      )}
+    </span>
+  );
+}
+
 /** A column's own cell, with its link or badge when the column has `href`, `link` or `tones`. */
 function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; plant: string }) {
   const value = row[column.key];
@@ -93,18 +121,28 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
       </span>
     );
   }
+  if (column.format === "files" && typeof value === "string")
+    return (
+      <span className="flex flex-col gap-1">
+        {value.split("\n").map((line, i) => {
+          const [name, view, down] = line.split("\t");
+          return (
+            <span key={i} className="flex items-center gap-2">
+              <span className="min-w-0 truncate" title={name}>
+                {name}
+              </span>
+              <FileLinks view={view} down={down} label={name} />
+            </span>
+          );
+        })}
+      </span>
+    );
   // laser-tender app/reports/page.tsx:95-99: a cell that is only a web link opens in a new tab.
   // also the app's own file links ("/api/costing-run/12/xlsx")
-  if (column.link && (isWebLink(value) || /^\/[\w-]/.test(String(value ?? ""))))
-    return (
-      <a href={String(value).trim()} target="_blank" rel="noopener noreferrer" title={String(value)} className="whitespace-nowrap font-medium text-accent-ink hover:underline">
-        Open<span aria-hidden> ↗</span>
-        <span className="sr-only">
-          {" "}
-          {column.label} (new tab)
-        </span>
-      </a>
-    );
+  if (column.link && (isWebLink(value) || /^\/[\w-]/.test(String(value ?? "")))) {
+    const url = String(value).trim();
+    return <FileLinks view={url} down={driveDownload(url)} label={column.label} />;
+  }
   if (column.tones) return <ToneBadge tone={column.tones[String(value)] ?? "neutral"}>{cell}</ToneBadge>;
   const target = column.hrefKey ? row[column.hrefKey] : value;
   if (column.href && target !== null && target !== undefined && target !== "")

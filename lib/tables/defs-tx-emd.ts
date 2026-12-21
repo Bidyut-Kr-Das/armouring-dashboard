@@ -2,6 +2,7 @@ import { Prisma } from "../generated/prisma/client.ts";
 import { EMD_STATUS_OPTIONS } from "../tenderexec/emdStatusOptions.ts";
 import { TENDER_REASON_OPTIONS } from "../tenderexec/emdReasonOptions.ts";
 import type { ColumnDef, SqlTableDef } from "./defs.ts";
+import { fileLine } from "./defs-tx-tenders.ts";
 
 // Tender desk (lib/tender-desk/pages.ts): see lib/tables/defs-tx.ts. Submitted > EMD tracker (emd_merged, the source's
 // components/v2/emd), Master data > BOM ("Bom") and Type tests (type_tests). Signed-in readers only (roles: []).
@@ -148,7 +149,7 @@ const typeTests: SqlTableDef = {
   roles: [],
   source: () => Prisma.sql`(
     SELECT id, "itemCode", "testCertificateNo",
-           CASE WHEN "testCertificateUrl" ~ '^https?://' THEN "testCertificateUrl" END AS "testCertificateUrl", lab,
+           CASE WHEN btrim(coalesce("testCertificateUrl", '')) <> '' THEN ${Prisma.raw(fileLine(`coalesce("testCertificateNo", 'Certificate')`, `"testCertificateUrl"`, `"testCertificateUrl"`))} END AS "testCertificateUrl", lab,
            ${istDay("issuedAt")} AS "issuedAt", ${istDay("expiredAt")} AS "expiredAt", validity,
            CASE WHEN "expiredAt" IS NULL THEN NULL WHEN "expiredAt" < now() THEN 'Expired'
                 WHEN "expiredAt" <= now() + interval '60 days' THEN 'Expiring in 60 days' ELSE 'Valid' END AS state
@@ -157,7 +158,7 @@ const typeTests: SqlTableDef = {
     { key: "id", label: "id", kind: "number", hidden: true },
     text("itemCode", "Item code", { copy: true }),
     text("testCertificateNo", "Test certificate no", { copy: true }),
-    text("testCertificateUrl", "Certificate", { link: true }),
+    text("testCertificateUrl", "Certificate", { format: "files" }),
     text("lab", "Lab"),
     day("issuedAt", "Issued"),
     day("expiredAt", "Expires"),

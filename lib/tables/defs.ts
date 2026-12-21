@@ -81,7 +81,8 @@ export type ColumnDef = {
   /** One row can hold several values; the source also exposes them as the array "<key>Arr". SQL tables only. */
   array?: boolean;
   /** How a number is shown: km with two decimals, a whole number, bobbins still to wind, or as stored; phone: each number a badge that dials. */
-  format?: "km" | "bal" | "int" | "toWind" | "plain" | "phone"; // bal: km, below 0.05 shown as "–" (Club & Run, MD 08-Dec-26)
+  format?: "km" | "bal" | "int" | "toWind" | "plain" | "phone" | "files"; // bal: km, below 0.05 shown as "–" (Club & Run, MD 08-Dec-26)
+  // files: one file a line, "name<TAB>view url<TAB>download url": each name with its View and Download links (user, 19-Dec-26).
   /** A copy button beside the value (docket no., quotation no.); its click never opens the row. */
   copy?: boolean;
   /** A yes/no column's words for yes and no, in cells and in its filter. Default "Yes" / "No". */
