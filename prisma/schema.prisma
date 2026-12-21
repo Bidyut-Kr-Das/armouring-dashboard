@@ -56,6 +56,7 @@ enum Role {
   plant
   operator
   inspection
+  hr
 }
 
 /// Page access (user, 15-Dec-26): the pages of lib/access/pages.ts one user may open, and change when `write`. Set on /dev/access.
@@ -5038,4 +5039,61 @@ model SavedFilter {
 
   @@index([page, userId])
   @@map("saved_filters")
+}
+
+// ── HR > Recruitment (user, 21-Dec-26) ──
+/// One candidate for Laser. Read once from the "CANDIDATE PROFILES" sheet's MAIN SHEET tab, rows with CATEGORY-B = LASER
+/// (npm run import:hr-candidates; no sync), then kept here. sheet_row is the sheet's row number; sheet_data the whole row as read.
+model HrCandidate {
+  id                   BigInt              @id @default(autoincrement())
+  profile              String?
+  callStatus           String?             @map("call_status") // one of lib/hr/normalize.ts CALL_STATUSES
+  callRemark           String?             @map("call_remark") // the call's own words: dates, who called, details
+  source               String?
+  company              String              @default("LASER")
+  name                 String?
+  /// Links to the candidate's files: the CV on Google Drive, and files uploaded on the page (HR folder in Drive).
+  attachments          String[]            @default([])
+  resumeTitle          String?             @map("resume_title")
+  contact              String?
+  email                String?
+  currentSalary        String?             @map("current_salary") // lakhs a year, as written
+  expectedSalary       String?             @map("expected_salary")
+  workExperience       String?             @map("work_experience") // as the sheet wrote it ("7Y 6 M"); the page edits work_experience_months
+  workExperienceMonths Int?                @map("work_experience_months")
+  experienceFrom       DateTime?           @map("experience_from") @db.Date // optional: when the experience began
+  experienceTo         DateTime?           @map("experience_to") @db.Date // and ended
+  currentEmployer      String?             @map("current_employer")
+  currentDesignation   String?             @map("current_designation")
+  highestEducation     String?             @map("highest_education")
+  scheduleDate         DateTime?           @map("schedule_date") @db.Date // the interview date
+  interviewComment     String?             @map("interview_comment")
+  status               String?
+  sheetRow             Int?                @unique @map("sheet_row")
+  sheetData            Json?               @map("sheet_data")
+  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+  threads              HrCandidateThread[]
+
+  @@map("hr_candidate")
+}
+
+/// One message of a candidate's conversation (WhatsApp or mail), received by POST /api/webhook/hr. candidate_id is set when the
+/// number or the mail matches a candidate; an unmatched message is kept with none.
+model HrCandidateThread {
+  id          BigInt       @id @default(autoincrement())
+  candidateId BigInt?      @map("candidate_id")
+  candidate   HrCandidate? @relation(fields: [candidateId], references: [id], onDelete: SetNull)
+  channel     String // CHECK: whatsapp | email
+  direction   String // CHECK: in (from the candidate) | out (to the candidate)
+  phone       String?
+  email       String?
+  body        String
+  sentAt      DateTime     @map("sent_at") @db.Timestamptz
+  messageId   String?      @unique @map("message_id") // the sender's id: a resent message is not stored twice
+  payload     Json
+  receivedAt  DateTime     @default(now()) @map("received_at") @db.Timestamptz
+
+  @@index([candidateId, sentAt])
+  @@map("hr_candidate_thread")
 }

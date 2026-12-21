@@ -72,6 +72,8 @@ export const ROLE_DEFS: readonly RoleDef[] = [
   // Puja 15-Dec-26: a normal user, not admin and not viewer; set in the database for now.
   // Puja 16-Dec-26: logistics staff (the transporter delivery log's ADMIN / OPERATOR): read the work pages, change the logistics pages.
   { key: "logistics", label: "Logistics", who: "Logistics staff", description: "Logistics desk, with its Rate chart (deliveries): view and change; the rest view only.", permissions: [] },
+  // User 21-Dec-26: HR staff: HR > Recruitment (candidates, their files and conversations), view and change; no other page.
+  { key: "hr", label: "HR", who: "HR staff", description: "HR > Recruitment: candidates, their files and conversations, view and change; no other page.", permissions: [] },
   { key: "user", label: "User", who: "Normal signed-in staff", description: "Edits the editable cells of the Enquiries list; the rest view only.", permissions: ["edit.enquiryRows"] },
   { key: "viewer", label: "Viewer", who: "Anyone else signed in", description: "Read only.", permissions: [] },
   // Before 10-Dec-26: what they may enter is their Factory rights (lib/factory/rights.ts); Club & Run and the assistant read the role itself.

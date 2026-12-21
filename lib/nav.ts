@@ -141,6 +141,8 @@ export const SIDE_TABS: SubTab[] = [
   { label: "Contacts", path: "/contacts", abs: true },
   // The mail triage log and the documents saved from mails (Puja, 17-Dec-26): admins and developers only.
   { label: "Emails review", path: "/emails-review", abs: true },
+  // HR (user, 21-Dec-26): Laser's candidates and their conversations.
+  { label: "HR", path: "/hr", abs: true, side: [{ label: "Recruitment", path: "/hr/recruitment", icon: "user-check", abs: true }] },
   { label: "Connectors", path: "/connectors" },
 ];
 

@@ -62,6 +62,7 @@ const TABLE_PAGES: [string, string[]][] = [
   ["mkt-", ["/marketing"]],
   ["tx-", ["/tender-desk"]],
   ["dist-", ["/dist"]],
+  ["hr-", ["/hr"]],
   ["flow-", FLOW],
   ["gtp-", ["/enquiry"]],
   ["khg-", ["/khg-unit"]],
@@ -126,6 +127,7 @@ const API_PAGES: [string, string][] = [
   ["/api/marketing", "/marketing"],
   ["/api/tender-desk", "/tender-desk"],
   ["/api/freight-auction", "/logistics"],
+  ["/api/hr", "/hr"],
 ];
 /** Scheduler routes under a page's API: no session, they check Bearer JOB_SECRET themselves (lib/tender/sync/job-auth.ts); the mail feed checks its own key or the reader's grant (lib/tender/mail-feed.ts). */
 // The tender desk's machine callers (docs/tender-desk.md): the workers' webhooks check a worker secret
@@ -139,8 +141,8 @@ const JOB_APIS = ["/api/gtp/docket", "/api/marketing/tenders/sync", "/api/enquir
 /** The page an API path is checked as; undefined = not one page's API: the route checks its caller itself (tables, jobs, assistant). */
 export const apiPageOf = (pathname: string) => (JOB_APIS.some((j) => under(pathname, j)) ? undefined : API_PAGES.find(([api]) => under(pathname, api))?.[1]);
 
-/** Emails review holds HR, legal and complaint mails: no role but admin starts with it (Puja, 17-Dec-26). */
-const ADMIN_ONLY = ["/emails-review"];
+/** Emails review holds HR, legal and complaint mails, HR candidates' personal details and salaries: no role but admin starts with them (Puja, 17-Dec-26; HR 21-Dec-26). */
+const ADMIN_ONLY = ["/emails-review", "/hr"];
 const WORK = ACCESS_PAGES.filter((p) => p.key.startsWith("/") && !p.key.startsWith("/admin") && !ADMIN_ONLY.includes(p.key)).map((p) => p.key);
 const ADMIN_KEYS = [...ADMIN.map((p) => p.key), ...ADMIN_ONLY];
 const T = (read: string[], write: string[] = []) => ({ read, write });
@@ -155,6 +157,7 @@ const ROLE_PAGES: Record<string, { read: string[]; write: string[] }> = {
   enquiry: T(WORK, ["/enquiry", "/marketing"]),
   user: T(WORK, ["/enquiry"]),
   logistics: T(WORK, ["/logistics"]),
+  hr: T(["/hr"], ["/hr"]),
   viewer: T(WORK),
   projects: T(["/dist"], ["/dist"]),
   accounts: T(["/dist"]),

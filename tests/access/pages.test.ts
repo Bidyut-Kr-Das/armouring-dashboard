@@ -92,6 +92,8 @@ describe("role templates", () => {
     const { ROLE_KEYS } = await import("../../lib/access/roles.ts");
     for (const r of ROLE_KEYS) for (const k of Object.keys(rolePages(r))) expect(isPageKey(k), `${r} ${k}`).toBe(true);
     expect(rolePages("cards")).toEqual({ "/cards": "read" });
+    expect(rolePages("hr")).toEqual({ "/hr": "write" }); // HR: Recruitment only (user, 21-Dec-26)
+    expect(rolePages("viewer")).not.toHaveProperty("/hr"); // candidates' personal data: not a work page
     expect(rolePages("developer")).toEqual({});
   });
 });

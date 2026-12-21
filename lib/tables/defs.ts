@@ -25,6 +25,7 @@ import { CONTACT_TABLES } from "./defs-contacts.ts";
 import { EMAILS_REVIEW_TABLES } from "./defs-emails-review.ts";
 import { LOGISTICS_TABLES } from "./defs-logistics.ts";
 import { CONNECTOR_TABLES } from "./defs-connectors.ts";
+import { HR_TABLES } from "./defs-hr.ts";
 import { FREIGHT_TABLES } from "./defs-freight.ts";
 import { TX_TABLES } from "./defs-tx.ts";
 
@@ -340,6 +341,7 @@ export const TABLES = {
   ...MISC_TABLES,
   ...LOGISTICS_TABLES,
   ...CONNECTOR_TABLES,
+  ...HR_TABLES,
   ...FREIGHT_TABLES,
   ...TX_TABLES,
   ...HT_TABLES,
