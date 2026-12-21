@@ -64,3 +64,22 @@ export async function setPasswordWithCode(raw: string, code: string, password: s
   await db.user.update({ where: { id: u.id }, data: { mobilePasswordHash: await hashPassword(password) } });
   return signed(u);
 }
+
+/** The site's address for links in messages. */
+const siteUrl = () => (process.env.FREIGHT_APP_URL || "https://armouring-dashboard-v1.vercel.app").replace(/\/$/, "");
+
+/** A WhatsApp to a person whose mobile is saved: the site is ready, set your password once with a code (user, 21-Dec-26). */
+export async function sendInvite(userId: string) {
+  const u = await db.user.findUnique({ where: { id: userId }, select: { name: true, mobile: true } });
+  if (!u?.mobile) throw new Error("Save the mobile number first.");
+  const link = `${siteUrl()}/login?by=mobile&step=code&m=${u.mobile}`;
+  const text = [
+    "*Laser Group - Businessflow Dashboard*",
+    `Hello ${u.name ?? ""}, the Freight auction site is live.`.replace(" ,", ","),
+    `Create your login once: open ${link} , tap *Send code on WhatsApp*, and set your own password with the code.`,
+    "After that, sign in with your mobile number and that password.",
+  ].join("\n");
+  const sent = await withNotifier((publish) => publish({ id: randomUUID(), version: 1, notification_platform: "whatsapp", type: "whatsapp_text", sender: "reminder_engine", recipient: { to: `91${u.mobile}` }, text }));
+  if (!sent) throw new Error("WhatsApp did not take the message. Try again.");
+  return u.mobile;
+}

@@ -12,7 +12,7 @@ import { rolePages, type AccessSection, type Grants, type Level } from "@/lib/ac
 import { ROLE_DEFS, roleDef } from "@/lib/access/roles";
 import { dateTime } from "@/lib/format";
 import type { Row } from "@/lib/tables/shared";
-import { saveAccess, saveMobile, signOutEverywhere } from "./actions";
+import { saveAccess, saveMobile, sendMobileInvite, signOutEverywhere } from "./actions";
 
 const OPEN_EVENT = "dev-access:open";
 
@@ -440,6 +440,7 @@ function MobileSignIn({ row }: { row: Row }) {
       <p className="max-w-prose text-caption font-normal text-ink-2">
         {row.mobile ? (row.mobilePassword ? "Their mobile password is set." : "No mobile password yet: they set it with a WhatsApp code.") : "With a number here, they can sign in with it besides their email."}
       </p>
+      {row.mobile ? <Button variant="quiet" disabled={busy} onClick={() => run(() => sendMobileInvite(String(row.id)), `Invite sent on WhatsApp to ${String(row.mobile)}.`)}>Send invite on WhatsApp</Button> : null}
       <Button variant="quiet" disabled={busy} onClick={() => run(() => signOutEverywhere(String(row.id)), "Signed out on every device.")}>Sign out on every device</Button>
       {said && <p role={said.ok ? "status" : "alert"} className={cn("text-caption", said.ok ? "text-good" : "text-critical")}>{said.text}</p>}
     </section>

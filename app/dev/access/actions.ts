@@ -6,6 +6,7 @@ import { isRole, roleDef } from "@/lib/access/roles";
 import { logUsage } from "@/lib/access/usage-log";
 import { db } from "@/lib/db";
 import { cleanMobile } from "@/lib/freight/rules";
+import { sendInvite } from "@/lib/auth/mobile-login";
 
 export type SaveResult = { ok: true } | { ok: false; error: string };
 
@@ -69,4 +70,17 @@ export async function signOutEverywhere(id: string): Promise<SaveResult> {
   if (!u) return { ok: false, error: "This person no longer exists. Reload the list." };
   await logUsage(me!, [{ kind: "edit", screen: "/dev/access", what: `user:${u.email}`, field: "sessions", old: "", new: "signed out everywhere" }]);
   return { ok: true };
+}
+
+/** Sends this person the WhatsApp invitation to set their mobile password (user, 21-Dec-26). Developers only. Logged. */
+export async function sendMobileInvite(id: string): Promise<SaveResult> {
+  const me = (await auth())?.user;
+  if (!isDeveloper(me)) return { ok: false, error: "Only a developer can do this." };
+  try {
+    const mobile = await sendInvite(id);
+    await logUsage(me!, [{ kind: "edit", screen: "/dev/access", what: `user:${id}`, field: "invite", old: "", new: `WhatsApp to ${mobile}` }]);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Could not send." };
+  }
 }
