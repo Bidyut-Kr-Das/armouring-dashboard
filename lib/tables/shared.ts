@@ -25,4 +25,5 @@ export type Row = Record<string, string | number | boolean | null>;
 export type FacetOption = { value: string; count: number };
 
 /** Badge tones a status column may use, plus accent. */
-export type Tone = "critical" | "warning" | "good" | "neutral" | "accent";
+/** A badge's colour. The last four are the soft companion palettes (app/v3.css), for status sets with more than the four states. */
+export type Tone = "critical" | "warning" | "good" | "neutral" | "accent" | "mint" | "butter" | "apricot" | "rose";

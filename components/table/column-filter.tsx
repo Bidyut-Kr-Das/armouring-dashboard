@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Search } from "lucide-react";
+import { DateInput } from "@/components/ui/calendar";
 import { Button, CheckMark, Choice, cn, Input, Spinner } from "./ui";
 import type { ColumnFilterType, DataTableColumn, DataTableProps, FilterOption, FilterState } from "./types";
 import { isFilterActive } from "./types";
@@ -114,7 +115,7 @@ function RangeFilter({ state, onChange, type }: { state: FilterState | undefined
     <label className="flex flex-1 flex-col gap-1">
       <span className="type-label text-ink-3">{label}</span>
       {type === "date" ? (
-        <Input type="date" value={which === "ge" ? ge : le} onChange={(e) => set({ ge, le, [which]: e.target.value })} />
+        <DateInput label={label} value={which === "ge" ? ge : le} onChange={(v) => set({ ge, le, [which]: v })} />
       ) : (
         // Committed on blur or Enter: a half-typed number must not start a request.
         <Input

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { QuickFilters } from "./quick-filters";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Download, Eye } from "lucide-react";
+import { CalendarDays, Check, Copy, Download, Eye } from "lucide-react";
+import { DateInput } from "@/components/ui/calendar";
 import { Fragment, useEffect, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { ClientColumn } from "@/lib/tables/defs";
 import type { TableParams } from "@/lib/tables/params";
@@ -12,7 +13,7 @@ import { BLANK, FACET_PAGE, isWebLink, PAGE_SIZES, type FacetOption, type Row, t
 import { int, km, shortDay, time } from "@/lib/format";
 import { Stat } from "@/components/ui/panel";
 import { DataTable } from "./data-table";
-import { Button, cn, Dash, EditPencil, FIELD, Spinner } from "./ui";
+import { Button, cn, Dash, EditPencil, FIELD, IconButton, Spinner } from "./ui";
 import type { ColumnFilterType, DataTableColumn, FilterOptions, FilterState } from "./types";
 
 type Page = { rows: Row[]; total: number; stats?: { label: string; value: number; note?: string; filter?: { key: string; values: readonly string[] } }[] };
@@ -51,11 +52,15 @@ const TONES: Record<Tone, string> = {
   good: "bg-good-soft text-good",
   accent: "bg-accent-soft text-accent-ink",
   neutral: "bg-hover text-ink-2",
+  mint: "bg-mint-surface text-mint-ink",
+  butter: "bg-butter-surface text-butter-ink",
+  apricot: "bg-apricot-surface text-apricot-ink",
+  rose: "bg-rose-surface text-rose-ink",
 };
 
 /** A status word on its tone. Exported for custom cells. */
 export function ToneBadge({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return <span className={cn("inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium", TONES[tone])}>{children}</span>;
+  return <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium", TONES[tone])}>{children}</span>;
 }
 
 /** A Drive file's direct download link; any other link downloads as it is. */
@@ -291,6 +296,9 @@ function EditCell({ column, row, plant, options, save }: { column: ClientColumn;
       </select>
     ) : column.editText === "multiline" ? (
       <textarea {...text} rows={3} title="Enter: new line · Ctrl+Enter or click away: save · Esc: cancel" className={cn(FIELD, "min-w-40 resize-y px-1.5 py-1 text-xs")} onKeyDown={keys(true)} />
+    ) : column.kind === "day" ? (
+      // A date opens the app's calendar (user, 21-Dec-26): a pick saves at once, Clear empties it, Escape or a click away gives up.
+      <DateInput label={column.label} value={stored} autoOpen onChange={(v) => void commit(v)} onClose={() => setOpen(false)} className="min-w-36" />
     ) : (
       <input {...text} className={cn(FIELD, "h-7 min-w-24 px-1.5 text-xs")} onKeyDown={keys(false)} />
     );
@@ -299,7 +307,14 @@ function EditCell({ column, row, plant, options, save }: { column: ClientColumn;
       <span className="min-w-0">
         <LinkedCell column={column} row={{ ...row, [editKey]: value }} plant={plant} />
       </span>
-      <EditPencil label={column.label} disabled={busy} onClick={() => setOpen(true)} />
+      {column.kind === "day" ? (
+        // a date's edit button is the calendar (user, 21-Dec-26)
+        <IconButton label={`Pick ${column.label}`} size="sm" disabled={busy} onClick={(e) => (e.stopPropagation(), setOpen(true))}>
+          <CalendarDays className="size-3.5" aria-hidden />
+        </IconButton>
+      ) : (
+        <EditPencil label={column.label} disabled={busy} onClick={() => setOpen(true)} />
+      )}
       {busy && <Spinner className="mt-1 size-3" />}
       {error && (
         <span role="alert" className="text-xs text-bad" title={error}>
@@ -438,7 +453,8 @@ export function ServerDataTable({
       ...columns.filter((c) => !c.hidden).map((c, i): DataTableColumn<Row> => ({
         id: c.key,
         header: c.label,
-        width: c.width ?? (c.wrap ? 360 : Math.max(WIDTH[c.kind], Math.min(260, 24 + c.label.length * 8))),
+        // an editable date needs room for the date field and its calendar button
+        width: c.width ?? (c.wrap ? 360 : Math.max(c.kind === "day" && c.editText && edit ? 180 : WIDTH[c.kind], Math.min(260, 24 + c.label.length * 8))),
         wrap: c.wrap,
         group: c.group,
         ranges: c.ranges,
