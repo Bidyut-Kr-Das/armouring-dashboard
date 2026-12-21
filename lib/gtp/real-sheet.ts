@@ -4,6 +4,8 @@
 // And from the Pre-approved GTP sheet (user, 17-Dec-26), Approved and Un Approved rows alike: by the docket number in the file's
 // name ("GTP-13499 - ....xlsx"), else in the sheet's Contract Number column ("21783", "ENQ-19556-25-26"), when the utility is the docket's too.
 // The sheet has only Drive links: a file's name is known once the file is shared with the service account.
+// And from the Mail Documents sheet (user, 21-Dec-26), tab "→ Asmita Mallick": Laser mail attachments of type GTP that are already on Drive,
+// under the docket of the row's Docket no., else of its mail thread (tab THREAD REFS), else the ENQ / docket no. written in its subject or file name.
 // gtp_smartsheet_file keeps the list: id = the Drive file id (the table name is the old app's).
 import { google } from "googleapis";
 import { sameUtility } from "../tables/utility.ts";
@@ -43,6 +45,36 @@ export function preApprovedOf(values: unknown[][], names: Map<string, string>): 
   });
 }
 
+const ENQ_NO = /(?:ENQ|DOCKET(?:\s*(?:ID|NO\.?))?)[\s\-_:#]*(\d{4,6})(?!\d)/gi;
+const enqNos = (s: string) => [...new Set([...s.matchAll(ENQ_NO)].map((m) => m[1]))];
+
+/**
+ * The Mail Documents tab (a title row, then the header row) as Real GTPs: Laser rows of type GTP with a Drive link and exactly one docket.
+ * `threads`: mail id (the end of the Mail link) -> the dockets of its thread. A bare "GTP-12345" in a file name is not taken as a
+ * docket here: this sheet has no utility to check it against. A file listed for several mails is given once.
+ */
+export function mailGtpsOf(values: unknown[][], threads: Map<string, string>): RealGtp[] {
+  const at = values.findIndex((r) => r.some((c) => String(c ?? "").trim() === "File name"));
+  if (at < 0) throw new Error("The Mail Documents tab has no File name column");
+  const head = values[at].map((c) => String(c ?? "").trim());
+  const col = (h: string) => {
+    const i = head.indexOf(h);
+    if (i < 0) throw new Error(`The Mail Documents tab has no ${h} column`);
+    return i;
+  };
+  const company = col("Company"), type = col("Type"), status = col("Status"), file = col("File name"), subject = col("Mail subject"), docket = col("Docket no."), drive = col("Drive link"), mail = col("Mail link");
+  const seen = new Set<string>();
+  return values.slice(at + 1).flatMap((r) => {
+    const cell = (i: number) => String(r[i] ?? "").trim();
+    const driveId = driveIdOf(cell(drive));
+    if (cell(company) !== "Laser" || cell(type) !== "GTP" || !driveId || seen.has(driveId)) return [];
+    const nos = [docketNo(cell(docket)) ? [docketNo(cell(docket))] : [], enqNos(threads.get(cell(mail).split("/").pop() ?? "") ?? ""), enqNos(`${cell(subject)} ${cell(file)}`)].find((n) => n.length) ?? [];
+    if (nos.length !== 1) return [];
+    seen.add(driveId);
+    return [{ docket: nos[0], driveId, name: `${cell(status) || "Unapproved"} - ${cell(file) || `GTP ${nos[0]}`}` }];
+  });
+}
+
 /** The sheet's rows (header row first) as Real GTPs: by header name, so a moved column still reads. */
 export function realGtpsOf(values: unknown[][]): RealGtp[] {
   const [head = [], ...rows] = values;
@@ -65,7 +97,15 @@ function auth(scope: string) {
 
 export async function readRealGtpSheet(): Promise<RealGtp[]> {
   const res = await google.sheets({ version: "v4", auth: auth("https://www.googleapis.com/auth/spreadsheets.readonly") }).spreadsheets.values.get({ spreadsheetId: REAL_GTP_SHEET, range: "A1:Z" });
-  return [...realGtpsOf(res.data.values ?? []), ...(await readPreApproved())];
+  // Mail documents last: a file the two GTP sheets already list keeps their name and docket.
+  return [...realGtpsOf(res.data.values ?? []), ...(await readPreApproved()), ...(await readMailGtps())];
+}
+
+async function readMailGtps(): Promise<RealGtp[]> {
+  const sheet = config.googleSheets.find((s) => s.key === "MAIL_DOCUMENTS")!;
+  const res = await google.sheets({ version: "v4", auth: auth("https://www.googleapis.com/auth/spreadsheets.readonly") }).spreadsheets.values.batchGet({ spreadsheetId: sheet.spreadsheetId, ranges: [`'${sheet.tabs[0].name}'!A1:M`, "'THREAD REFS'!A2:C"] });
+  const [tab, refs] = (res.data.valueRanges ?? []).map((v) => v.values ?? []);
+  return mailGtpsOf(tab ?? [], new Map((refs ?? []).filter((r) => r[2]).map((r) => [String(r[0]), String(r[2])])));
 }
 
 async function readPreApproved(): Promise<RealGtp[]> {

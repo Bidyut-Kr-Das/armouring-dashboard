@@ -26,11 +26,31 @@ model User {
   factoryRights String[] @default([]) @map("factory_rights") // Factory tab: what this user may enter (lib/factory/rights.ts)
   factoryCustom Boolean  @default(false) @map("factory_custom") // false = rights follow the role's default
   image        String? // Google profile picture, saved at each Google sign-in
-  lastProvider String?   @map("last_provider") // how they last signed in: google | credentials
+  lastProvider String?   @map("last_provider") // how they last signed in: google | credentials | mobile
+  mobile       String?   @unique // 10 digits; may sign in with it (user, 21-Dec-26)
+  mobilePasswordHash String? @map("mobile_password_hash") // its own: a Google sign-in clears passwordHash, never this
+  signedOutAt  DateTime? @map("signed_out_at") @db.Timestamptz // sessions started before this are closed
+  loginCodes   UserLoginCode[]
   pages        PageAccess[]
   deliveryChanges DeliveryChange[]
 
   @@map("users")
+}
+
+/// A WhatsApp code that lets a person set their password for mobile sign-in (user, 21-Dec-26). Only its hash is kept.
+model UserLoginCode {
+  id        Int       @id @default(autoincrement())
+  userId    String    @map("user_id")
+  codeHash  String    @map("code_hash")
+  attempts  Int       @default(0)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_login_code")
 }
 
 /// The roles (lib/access/roles.ts ROLE_DEFS keeps their labels and permissions; keep the two lists equal).
