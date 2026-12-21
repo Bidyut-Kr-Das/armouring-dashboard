@@ -426,8 +426,9 @@ export const MISC_TABLES = {
     title: "People",
     roles: ["developer"],
     source: () => Prisma.sql`(
-      SELECT u.id, coalesce(u.name, u.email) AS name, u.email, u.image, u.role::text AS role, u.last_login_at AS "lastLoginAt",
+      SELECT u.id, coalesce(u.name, u.email) AS name, u.email, u.mobile, u.mobile_password_hash IS NOT NULL AS "mobilePassword", u.image, u.role::text AS role, u.last_login_at AS "lastLoginAt",
              CASE WHEN u.last_login_at IS NULL THEN 'Not signed in yet'
+                  WHEN u.last_provider = 'mobile' THEN 'Mobile number'
                   WHEN u.password_hash IS NOT NULL AND u.last_provider = 'google' THEN 'Google and password'
                   WHEN u.last_provider = 'google' OR u.password_hash IS NULL THEN 'Google'
                   ELSE 'Password' END AS "signIn",
@@ -444,6 +445,8 @@ export const MISC_TABLES = {
       { key: "hasPassword", label: "Has password", kind: "bool", hidden: true },
       { key: "name", label: "Person", kind: "text", width: 260 },
       { key: "email", label: "Email", kind: "text", width: 240 },
+      { key: "mobile", label: "Mobile", kind: "text", width: 140 },
+      { key: "mobilePassword", label: "Mobile password set", kind: "bool", hidden: true },
       { key: "role", label: "Role", kind: "text", width: 210 },
       { key: "signIn", label: "Signs in with", kind: "text", width: 210 },
       { key: "pages", label: "Pages", kind: "number", width: 230 },

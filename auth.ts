@@ -4,6 +4,7 @@ import Google from "next-auth/providers/google";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
+import { mobilePasswordLogin, setPasswordWithCode } from "@/lib/auth/mobile-login";
 import { apiPageOf, canRead, canWrite, firstPage, isOpenPath, pageKeyOf, type Grants } from "@/lib/access/pages";
 import { logUsage } from "@/lib/access/usage-log";
 
@@ -20,7 +21,9 @@ export const googleEnabled = !!(process.env.AUTH_GOOGLE_ID && process.env.AUTH_G
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   // Credentials requires JWT sessions; roles ride on the token.
-  session: { strategy: "jwt" },
+  // Signed in until Logout (user, 21-Dec-26): 400 days, the longest a browser keeps a cookie, renewed each day the app is used.
+  // A person can be signed out of every device from /dev/access (users.signed_out_at).
+  session: { strategy: "jwt", maxAge: 400 * 24 * 60 * 60 },
   // Own cookie names: browsers share localhost cookies across ports, so another Auth.js
   // app on this machine would otherwise overwrite our session ("no matching decryption secret").
   cookies: Object.fromEntries(
@@ -39,6 +42,20 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         // Same null for unknown email, Google-only account, and wrong password.
         if (!user?.passwordHash || !(await verifyPassword(password, user.passwordHash))) return null;
         await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date(), lastProvider: "credentials" } });
+        return { id: user.id, email: user.email, name: user.name, role: user.role };
+      },
+    }),
+    // Mobile number (user, 21-Dec-26): number and password, or number, WhatsApp code and a new password (lib/auth/mobile-login.ts).
+    Credentials({
+      id: "mobile",
+      credentials: { mobile: {}, password: {}, code: {} },
+      async authorize(raw) {
+        const parsed = z.object({ mobile: z.string().max(20), password: z.string().min(1).max(200), code: z.string().max(10).optional() }).safeParse(raw);
+        if (!parsed.success) return null;
+        const { mobile, password, code } = parsed.data;
+        const user = code ? await setPasswordWithCode(mobile, code, password) : await mobilePasswordLogin(mobile, password);
+        if (!user) return null;
+        await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date(), lastProvider: "mobile" } });
         return { id: user.id, email: user.email, name: user.name, role: user.role };
       },
     }),
@@ -73,7 +90,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       // The role lives only in the users table and is read on every request, so a change there applies at once.
       if (token.sub) {
-        const u = await db.user.findUnique({ where: { id: token.sub }, select: { email: true, role: true, factoryRights: true, factoryCustom: true, image: true, pages: { select: { page: true, write: true } } } });
+        const u = await db.user.findUnique({ where: { id: token.sub }, select: { email: true, signedOutAt: true, role: true, factoryRights: true, factoryCustom: true, image: true, pages: { select: { page: true, write: true } } } });
+        // Signed out everywhere on /dev/access after this session began, or the person is gone: the session ends.
+        if (!u || (u.signedOutAt && !account && (token.iat ?? 0) * 1000 < u.signedOutAt.getTime())) return null; // a sign-in now is a new session
         token.role = u?.role ?? "viewer";
         token.factoryRights = u?.factoryCustom ? u.factoryRights : null;
         // Page grants (lib/access/pages.ts) ride on the token, read fresh like the role: a change on /dev/access applies at once.

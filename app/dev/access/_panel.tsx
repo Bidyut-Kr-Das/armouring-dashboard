@@ -12,7 +12,7 @@ import { rolePages, type AccessSection, type Grants, type Level } from "@/lib/ac
 import { ROLE_DEFS, roleDef } from "@/lib/access/roles";
 import { dateTime } from "@/lib/format";
 import type { Row } from "@/lib/tables/shared";
-import { saveAccess } from "./actions";
+import { saveAccess, saveMobile, signOutEverywhere } from "./actions";
 
 const OPEN_EVENT = "dev-access:open";
 
@@ -256,6 +256,8 @@ function PersonEditor({ row, sections, total, guardRef }: { row: Row; sections: 
           </p>
         </section>
 
+        <MobileSignIn row={row} />
+
         <section aria-labelledby="pages-h" className="space-y-3">
           <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
             <div className="min-w-0 space-y-1.5">
@@ -405,5 +407,41 @@ function LevelPicker({ name, label, value, onChange, dim }: { name: string; labe
         </label>
       ))}
     </div>
+  );
+}
+
+/**
+ * Mobile sign-in (user, 21-Dec-26): the number this person signs in with (the first time they get a WhatsApp code and set a
+ * password), and ending their sessions on every device. Saved on its own, apart from the role and pages.
+ */
+function MobileSignIn({ row }: { row: Row }) {
+  const router = useRouter();
+  const [mobile, setMobile] = useState(String(row.mobile ?? ""));
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, start] = useTransition();
+  const run = (fn: () => Promise<{ ok: true } | { ok: false; error: string }>, done: string) =>
+    start(async () => {
+      const r = await fn();
+      setSaid(r.ok ? { ok: true, text: done } : { ok: false, text: r.error });
+      if (r.ok) router.refresh();
+    });
+  return (
+    <section aria-labelledby="mobile-h" className="space-y-2">
+      <h3 id="mobile-h" className="text-label font-semibold">Mobile sign-in</h3>
+      <div className="flex max-w-sm gap-2">
+        <input
+          value={mobile}
+          onChange={(e) => { setMobile(e.target.value); setSaid(null); }}
+          type="tel" inputMode="numeric" placeholder="10-digit mobile" aria-label="Mobile number"
+          className="h-9 min-w-0 flex-1 rounded-control border border-line bg-surface px-2.5 text-label text-ink hover:border-ink-3"
+        />
+        <Button disabled={busy || mobile === String(row.mobile ?? "")} onClick={() => run(() => saveMobile({ id: String(row.id), mobile }), mobile ? "Saved. They get a WhatsApp code the first time they sign in." : "Removed.")}>Save number</Button>
+      </div>
+      <p className="max-w-prose text-caption font-normal text-ink-2">
+        {row.mobile ? (row.mobilePassword ? "Their mobile password is set." : "No mobile password yet: they set it with a WhatsApp code.") : "With a number here, they can sign in with it besides their email."}
+      </p>
+      <Button variant="quiet" disabled={busy} onClick={() => run(() => signOutEverywhere(String(row.id)), "Signed out on every device.")}>Sign out on every device</Button>
+      {said && <p role={said.ok ? "status" : "alert"} className={cn("text-caption", said.ok ? "text-good" : "text-critical")}>{said.text}</p>}
+    </section>
   );
 }

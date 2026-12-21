@@ -5,6 +5,7 @@ import { isDeveloper, isPageKey, type Level } from "@/lib/access/pages";
 import { isRole, roleDef } from "@/lib/access/roles";
 import { logUsage } from "@/lib/access/usage-log";
 import { db } from "@/lib/db";
+import { cleanMobile } from "@/lib/freight/rules";
 
 export type SaveResult = { ok: true } | { ok: false; error: string };
 
@@ -40,5 +41,32 @@ export async function saveAccess(input: { id: string; role: string; pages: Recor
     ...(old.role !== role ? [{ kind: "edit" as const, screen: "/dev/access", what, field: "role", old: roleDef(old.role).label, new: roleDef(role).label }] : []),
     ...(before !== after ? [{ kind: "edit" as const, screen: "/dev/access", what, field: "pages", old: before, new: after }] : []),
   ]);
+  return { ok: true };
+}
+
+/** A person's mobile number for mobile sign-in (user, 21-Dec-26); empty removes it. Developers only. Logged. */
+export async function saveMobile(input: { id: string; mobile: string }): Promise<SaveResult> {
+  const me = (await auth())?.user;
+  if (!isDeveloper(me)) return { ok: false, error: "Only a developer can change this." };
+  const mobile = input.mobile.trim() ? cleanMobile(input.mobile) : null;
+  if (input.mobile.trim() && !mobile) return { ok: false, error: "Write the mobile number in 10 digits." };
+  const old = await db.user.findUnique({ where: { id: input.id }, select: { email: true, mobile: true } });
+  if (!old) return { ok: false, error: "This person no longer exists. Reload the list." };
+  if (old.mobile === mobile) return { ok: true };
+  const taken = mobile ? await db.user.findFirst({ where: { mobile, NOT: { id: input.id } }, select: { email: true } }) : null;
+  if (taken) return { ok: false, error: `${mobile} is already saved for ${taken.email}.` };
+  // A new number needs its own password: the old one is cleared, and the person sets one with a WhatsApp code.
+  await db.user.update({ where: { id: input.id }, data: { mobile, mobilePasswordHash: null } });
+  await logUsage(me!, [{ kind: "edit", screen: "/dev/access", what: `user:${old.email}`, field: "mobile", old: old.mobile ?? "", new: mobile ?? "" }]);
+  return { ok: true };
+}
+
+/** Ends every session of this person on every device (user, 21-Dec-26): their next click goes to the sign-in page. */
+export async function signOutEverywhere(id: string): Promise<SaveResult> {
+  const me = (await auth())?.user;
+  if (!isDeveloper(me)) return { ok: false, error: "Only a developer can do this." };
+  const u = await db.user.update({ where: { id }, data: { signedOutAt: new Date() }, select: { email: true } }).catch(() => null);
+  if (!u) return { ok: false, error: "This person no longer exists. Reload the list." };
+  await logUsage(me!, [{ kind: "edit", screen: "/dev/access", what: `user:${u.email}`, field: "sessions", old: "", new: "signed out everywhere" }]);
   return { ok: true };
 }
