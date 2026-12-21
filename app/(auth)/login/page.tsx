@@ -5,33 +5,14 @@ import { googleEnabled, signIn } from "@/auth";
 import { AuthShell, FormError } from "@/components/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
-import { CODE_MIN, PASSWORD_MIN, sendLoginCode } from "@/lib/auth/mobile-login";
+import { PASSWORD_MIN } from "@/lib/auth/mobile-login";
+import { mobileSignIn, sendMobileCode, setMobilePassword } from "./mobile-actions";
+import { loginHref, safeReturnPath } from "./paths";
 
 // Reads searchParams at request time; render on the server instead of prerendering a shell.
 export const instant = false;
 
-/**
- * Where to go after sign-in. Auth.js sends a full URL (http://host/admin); we keep only its path,
- * so a crafted link can never send people to another site.
- */
-function safeReturnPath(callbackUrl?: string) {
-  if (!callbackUrl) return "/";
-  try {
-    const u = new URL(callbackUrl, "http://local");
-    return u.pathname.startsWith("/") && !u.pathname.startsWith("//") ? u.pathname + u.search : "/";
-  } catch {
-    return "/";
-  }
-}
-
 type Search = { error?: string; callbackUrl?: string; by?: string; step?: string; m?: string; note?: string };
-
-/** The same page with other choices, keeping where to go after sign-in. */
-function loginHref(callbackUrl: string | undefined, q: Record<string, string>) {
-  const sp = new URLSearchParams(q);
-  if (callbackUrl) sp.set("callbackUrl", callbackUrl);
-  return `/login?${sp}`;
-}
 
 const ERRORS: Record<string, string> = {
   CredentialsSignin: "Wrong email or password.",
@@ -60,7 +41,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           })}
         </nav>
         {error && <FormError>{ERRORS[error] ?? note ?? "Sign-in failed. Try again."}</FormError>}
-        {mobile ? <MobileForms step={step} m={m} note={error ? undefined : note} callbackUrl={callbackUrl} redirectTo={redirectTo} /> : (
+        {mobile ? <MobileForms step={step} m={m} note={error ? undefined : note} callbackUrl={callbackUrl} /> : (
         <>
         <form
           className="flex flex-col gap-4"
@@ -134,26 +115,14 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
  * Mobile number sign-in (user, 21-Dec-26): number and password; or, the first time and after forgetting it, a WhatsApp code
  * and a new password. The number must be saved for the person on /dev/access.
  */
-function MobileForms({ step, m, note, callbackUrl, redirectTo }: { step?: string; m?: string; note?: string; callbackUrl?: string; redirectTo: string }) {
+function MobileForms({ step, m, note, callbackUrl }: { step?: string; m?: string; note?: string; callbackUrl?: string }) {
   const number = (m ?? "").replace(/\D/g, "").slice(-10);
   const back = (q: Record<string, string>) => loginHref(callbackUrl, { by: "mobile", ...q });
-  const signInWith = async (fields: Record<string, FormDataEntryValue | null>, failed: string, q: Record<string, string>) => {
-    try {
-      await signIn("mobile", { ...fields, redirectTo });
-    } catch (e) {
-      if (e instanceof AuthError) redirect(back({ ...q, error: failed }));
-      throw e;
-    }
-  };
+  const keep = callbackUrl ? <input type="hidden" name="callbackUrl" value={callbackUrl} /> : null;
   if (step === "code")
     return (
-      <form className="flex flex-col gap-4" action={async (fd) => {
-        "use server";
-        const mobile = String(fd.get("mobile") ?? "");
-        let note = `If ${mobile} is saved for your account, a code is on its way on WhatsApp. It works for ${CODE_MIN} minutes.`;
-        try { await sendLoginCode(mobile); } catch (e) { note = e instanceof Error ? e.message : "Could not send the code."; redirect(back({ step: "code", m: mobile, error: "Code", note })); }
-        redirect(back({ step: "set", m: mobile, note }));
-      }}>
+      <form className="flex flex-col gap-4" action={sendMobileCode}>
+        {keep}
         <p className="text-label text-ink-2">First time, or forgot your password? Get a code on WhatsApp and set a new password.</p>
         <Field label="Mobile number"><Input name="mobile" type="tel" inputMode="numeric" required autoComplete="tel" defaultValue={number} placeholder="10-digit mobile" /></Field>
         <Button type="submit" variant="primary" className="h-10 w-full">Send code on WhatsApp</Button>
@@ -162,10 +131,8 @@ function MobileForms({ step, m, note, callbackUrl, redirectTo }: { step?: string
     );
   if (step === "set")
     return (
-      <form className="flex flex-col gap-4" action={async (fd) => {
-        "use server";
-        await signInWith({ mobile: fd.get("mobile"), code: fd.get("code"), password: fd.get("password") }, "CodeSignin", { step: "set", m: String(fd.get("mobile") ?? "") });
-      }}>
+      <form className="flex flex-col gap-4" action={setMobilePassword}>
+        {keep}
         {note && <p role="status" className="rounded-control bg-accent-soft px-3 py-2 text-label text-accent-ink">{note}</p>}
         <Field label="Mobile number"><Input name="mobile" type="tel" inputMode="numeric" required autoComplete="tel" defaultValue={number} /></Field>
         <Field label="Code from WhatsApp"><Input name="code" inputMode="numeric" required autoComplete="one-time-code" maxLength={6} /></Field>
@@ -175,10 +142,8 @@ function MobileForms({ step, m, note, callbackUrl, redirectTo }: { step?: string
       </form>
     );
   return (
-    <form className="flex flex-col gap-4" action={async (fd) => {
-      "use server";
-      await signInWith({ mobile: fd.get("mobile"), password: fd.get("password") }, "MobileSignin", { m: String(fd.get("mobile") ?? "") });
-    }}>
+    <form className="flex flex-col gap-4" action={mobileSignIn}>
+      {keep}
       <Field label="Mobile number"><Input name="mobile" type="tel" inputMode="numeric" required autoComplete="tel" defaultValue={number} placeholder="10-digit mobile" /></Field>
       <Field label="Password"><Input name="password" type="password" required autoComplete="current-password" /></Field>
       <Button type="submit" variant="primary" className="h-10 w-full">Sign in</Button>
