@@ -10,7 +10,8 @@ const party = new Map([["S426Y-00084", "G.R.INFRAPROJECTS LTD."]]);
 
 describe("dispatch notice setting", () => {
   it("is off with no addresses by default", () => {
-    expect(noticeSettingFrom(undefined)).toEqual({ enabled: false, from: null, cc: [], to: {}, owners: ["PUJA AGARWAL", "SK TOUHID ALAM"], skipClasses: ["GOV. PARTIES", "RAILWAYS"] });
+    expect(noticeSettingFrom({})).toEqual({ enabled: false, from: null, cc: [], to: {}, owners: ["PUJA AGARWAL", "SK TOUHID ALAM"], skipClasses: ["GOV. PARTIES", "RAILWAYS"] });
+    expect(noticeSettingFrom(undefined)).toEqual({ enabled: true, from: "2026-12-21", cc: [], to: {}, owners: ["PUJA AGARWAL", "SK TOUHID ALAM"], skipClasses: ["GOV. PARTIES", "RAILWAYS"] });
   });
   it("keeps only valid mail addresses, keyed loosely", () => {
     const s = noticeSettingFrom({ enabled: true, from: "2026-12-18", cc: "a@laserpowerinfra.com, junk", to: { "7300002983": ["naveen.kumar6@grinfra.com", "x"] } });

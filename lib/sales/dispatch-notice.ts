@@ -3,8 +3,10 @@
 // (transporter, LR no. and date, truck, destination). Built from the invoice lines of the "LASER MFG SALE BILL" sheet
 // (SaleBillLine, lib/sales/sale-bills.ts), which follow the DI in the chain MC -> offer -> inspection -> DI -> invoice.
 //
-// Sending is off until a person switches it on (setting dispatch_notice { enabled: true }), and a client gets mail only
-// at the addresses set for its party or PO in that setting: nothing is guessed. Each invoice is noticed once
+// Switched on by Puja on 21-Dec-26: with no stored setting dispatch_notice, sending is on for invoices dated from
+// SWITCHED_ON_FROM; the Dispatch intimation On / Off switch on Connectors > Sync jobs stops it. A stored setting still
+// governs ({ enabled: false } turns it off). A client gets mail only at the addresses set for its party or PO in that
+// setting, or the enquiry mail of the contract's quotation. Each invoice is noticed once
 // (table dispatch_notice); a mail that fails is tried again on the next run.
 //
 // The chain is joined per invoice (user, 18-Dec-26: link logistics pre-planning, the rate-chart / delivery data and supply history):
@@ -30,14 +32,17 @@ export type NoticeSetting = {
   skipClasses: string[];
 };
 
+/** Day sending was switched on (user, 21-Dec-26): older invoices are never mailed when no "from" is stored. */
+export const SWITCHED_ON_FROM = "2026-12-21";
 export const DEFAULT_OWNERS = ["PUJA AGARWAL", "SK TOUHID ALAM"];
 export const DEFAULT_SKIP_CLASSES = ["GOV. PARTIES", "RAILWAYS"];
 
 const words = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, "");
 const mails = (v: unknown) => (Array.isArray(v) ? v : typeof v === "string" ? v.split(/[,;\s]+/) : []).map((s) => String(s).trim()).filter((s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s));
 
-/** The stored setting, with safe defaults for anything missing: off, no addresses. */
+/** The stored setting, with defaults for anything missing. No stored setting at all = on from SWITCHED_ON_FROM (user, 21-Dec-26). */
 export function noticeSettingFrom(value: unknown): NoticeSetting {
+  if (value === undefined || value === null) value = { enabled: true, from: SWITCHED_ON_FROM };
   const v = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
   const to: Record<string, string[]> = {};
   if (v.to && typeof v.to === "object") for (const [k, list] of Object.entries(v.to as Record<string, unknown>)) if (words(k)) to[words(k)] = mails(list);
