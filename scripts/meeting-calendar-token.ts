@@ -2,7 +2,11 @@
 //   npm run meeting:token      on a computer where the MD can sign in to Google; needs GOOGLE_CREDENTIALS_JSON in .env
 // Opens no browser itself: it prints a link. The MD opens it, signs in as himself and allows "See and edit events".
 // It then prints MEETING_GOOGLE_TOKEN_JSON to set on the server. The token is a secret: never commit it.
-import "dotenv/config";
+try {
+  process.loadEnvFile(".env");
+} catch {
+  /* no .env here: the setting comes from the shell */
+}
 import { createServer } from "node:http";
 import { google } from "googleapis";
 import { CALENDAR_SCOPE } from "../lib/meeting/calendar.ts";
