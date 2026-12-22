@@ -1,7 +1,7 @@
 // Meeting Board calendar (MD's handover 22-Dec-26, section 5): the three calls the board made through Claude's Google
 // Calendar connector (list_events, create_event, update_event), with the same inputs and answers, on our server.
-// Google is reached as the MD himself: the app's service account with domain-wide delegation (as lib/mail/gmail.ts),
-// scope calendar.events, granted by the Workspace admin. Only two calendars: his own and the secretary's.
+// Google is reached as the MD himself, scope calendar.events: by his own one-time consent (MEETING_GOOGLE_TOKEN_JSON), or
+// else the app's service account with domain-wide delegation (as lib/mail/gmail.ts). Only two calendars: his own and the secretary's.
 // Called only from the MD's own tap on the page (app/management/meeting/calendar/route.ts): nothing here runs by itself.
 import { randomUUID } from "node:crypto";
 import { google, type calendar_v3 } from "googleapis";
@@ -100,11 +100,26 @@ export function patchParams(a: z.infer<typeof UPDATE>): calendar_v3.Params$Resou
   };
 }
 
+export const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+
 function client(): calendar_v3.Calendar {
+  // The MD's own one-time Google consent (user, 22-Dec-26): MEETING_GOOGLE_TOKEN_JSON, made by npm run meeting:token with the
+  // app's OAuth client (GOOGLE_CREDENTIALS_JSON, as lib/drive/oauth-drive.ts). It reaches his calendars only.
+  const cred = process.env.GOOGLE_CREDENTIALS_JSON, tok = process.env.MEETING_GOOGLE_TOKEN_JSON;
+  if (cred && tok) {
+    const app = JSON.parse(cred) as { installed?: { client_id: string; client_secret: string }; web?: { client_id: string; client_secret: string } };
+    const id = app.installed ?? app.web;
+    const refresh = (JSON.parse(tok) as { refresh_token?: string }).refresh_token;
+    if (!id || !refresh) throw new CalendarError("server_not_connected", "The calendar sign-in on this server is not complete.");
+    const auth = new google.auth.OAuth2(id.client_id, id.client_secret);
+    auth.setCredentials({ refresh_token: refresh });
+    return google.calendar({ version: "v3", auth });
+  }
+  // Otherwise the service account acting as the MD (domain-wide delegation with this scope, granted by the Workspace admin).
   const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;
   const key = process.env.GOOGLE_SERVICE_ACCOUNT_KEY?.replace(/\\n/g, "\n");
-  if (!email || !key) throw new CalendarError("server_not_connected", "The Google service account is not set on this server.");
-  const auth = new google.auth.JWT({ email, key, scopes: ["https://www.googleapis.com/auth/calendar.events"], subject: MD_EMAIL });
+  if (!email || !key) throw new CalendarError("server_not_connected", "The calendar sign-in is not set on this server.");
+  const auth = new google.auth.JWT({ email, key, scopes: [CALENDAR_SCOPE], subject: MD_EMAIL });
   return google.calendar({ version: "v3", auth });
 }
 
