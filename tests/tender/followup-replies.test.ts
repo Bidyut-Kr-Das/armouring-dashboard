@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 process.env.TZ = "UTC"; // PGlite reads TIMESTAMP back as local time; Prisma and Vercel read it as UTC
 import { PGlite } from "@electric-sql/pglite";
 import type { Db } from "../../lib/tender/sql";
-import { COULD_NOT_JUDGE, readReplies, rejudge, runFollowups } from "../../lib/tender/followup";
+import { COULD_NOT_JUDGE, readReplies, rejudge, runFollowups, statusCallBacks } from "../../lib/tender/followup";
 import type { MessagesClient } from "../../lib/tender/mail-extract";
 import { logSent } from "../../lib/tender/whatsapp-log";
 import { schemaSql } from "./_schema";
@@ -403,4 +403,48 @@ it("a call-back comes at its hour although the Status was edited meanwhile; a re
   await run("2026-12-19T05:20:00Z");
   expect(sent).toHaveLength(1);
   expect(await row()).toMatchObject({ state: "closed", call_back_at: null });
+});
+
+it("a call-back typed into Status is read once and asked at its hour; a changed Status is decided by the judge; Purchase goes before a newer Tender (user, 22-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
+  await db.query(`INSERT INTO enquiry (docket_no, enquiry_date, enquiry_category) VALUES ('ENQ-1', '2026-12-01', 'Tender'), ('ENQ-2', '2026-12-10', 'Purchase'), ('ENQ-3', '2026-12-18', 'Tender'), ('ENQ-4', '2026-12-02', 'Purchase'), ('ENQ-5', '2026-08-01', 'Purchase'), ('ENQ-6', '2026-12-05', 'Purchase')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "quotationNumber", status) VALUES
+    ('t1', now(), 'ENQ-1', 'ASMITA, BINA', 'Q1', 'CALL BACK 23.12.2026'), ('t7', now(), 'ENQ-7', 'BINA', 'Q7', 'he said call back 23.12'), ('t2', now(), 'ENQ-2', 'ASMITA', 'Q2', NULL), ('t3', now(), 'ENQ-3', 'ASMITA', 'Q3', NULL),
+    ('t4', now(), 'ENQ-4', 'ASMITA', 'Q4', 'order placed to us'), ('t5', now(), 'ENQ-5', 'ASMITA', 'Q5', 'call back 24/8/2026'), ('t6', now(), 'ENQ-6', 'ASMITA', 'Q6', 'quotation sent')`);
+  // ENQ-4: parked by a reply for 23-Dec, its Status changed since to an outcome
+  await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at, state, reply_text, call_back_at, resend_after) VALUES ('a4', 'ASMITA', '919830600932', 'ENQ-4', $1, $1, 'closed', 'call back 23 dec', $2, $2)`,
+    [new Date("2026-12-17T05:00:00Z"), new Date("2026-12-23T04:30:00Z")]);
+  // ENQ-7: parked for ASMITA, allocated to BINA since: the call-back is BINA's now
+  await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at, state, reply_text, call_back_at, resend_after) VALUES ('a7', 'ASMITA', '919830600932', 'ENQ-7', $1, $1, 'closed', 'call back 23.12', $2, $2)`,
+    [new Date("2026-12-17T05:00:00Z"), new Date("2026-12-23T04:30:00Z")]);
+  const read: string[] = [];
+  const client = (() => ({ messages: { parse: async (req: { messages: { content: string }[] }) => {
+    const text = req.messages[0].content.split("\n").pop()!;
+    read.push(text);
+    return { stop_reason: "end_turn", parsed_output: { verdict: "update", status: "x", reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: /23\.12/.test(text) ? "2026-12-23 10" : /24\/8/.test(text) ? "2026-08-24 10" : null, note: "n" } };
+  } } })) as unknown as () => MessagesClient;
+  const now = new Date("2026-12-22T06:00:00Z");
+  expect(await statusCallBacks({ db, client, now })).toEqual(["ENQ-7", "ENQ-1"]);
+  expect(read).toEqual(["he said call back 23.12", "order placed to us", "call back 24/8/2026", "CALL BACK 23.12.2026"]); // "quotation sent" names no call: not read
+  expect(await statusCallBacks({ db, client, now })).toEqual([]);
+  expect(read).toHaveLength(4); // each Status once
+  expect((await db.query(`SELECT docket, person, state, sends, call_back_at FROM enquiry_followup ORDER BY docket, person`)).rows).toEqual([
+    { docket: "ENQ-1", person: "ASMITA", state: "closed", sends: 0, call_back_at: new Date("2026-12-23T04:30:00Z") },
+    { docket: "ENQ-4", person: "ASMITA", state: "closed", sends: 1, call_back_at: null }, // ended by the judge
+    { docket: "ENQ-5", person: "ASMITA", state: "closed", sends: 0, call_back_at: null }, // four months old: let go
+    { docket: "ENQ-7", person: "ASMITA", state: "closed", sends: 1, call_back_at: null },
+    { docket: "ENQ-7", person: "BINA", state: "closed", sends: 0, call_back_at: new Date("2026-12-23T04:30:00Z") },
+  ]);
+  const sent: string[] = [];
+  const run = async (at: string) => {
+    sent.length = 0;
+    await runFollowups({ db, now: new Date(at), save: async () => ({ success: true }), publish: async (m) => (sent.push(m.text.match(/ENQ-\d/)![0]), true) });
+    return [...sent];
+  };
+  expect(await run("2026-12-22T06:00:00Z")).toEqual(["ENQ-2"]); // Purchase before the newer Tender ENQ-3
+  await db.query(`UPDATE "SmartsheetTender" SET status = 'done' WHERE "docketNumber" = 'ENQ-2'`);
+  expect(await run("2026-12-23T04:40:00Z")).toEqual(["ENQ-1"]); // the call-back's hour has come: before ENQ-3
 });

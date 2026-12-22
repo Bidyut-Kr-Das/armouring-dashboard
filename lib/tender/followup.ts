@@ -104,9 +104,9 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   // A docket parked by a "no response" reply comes back from the next morning as the person's next one: never in place of a docket
   // they have not answered yet (user, 16-Dec-26). Not when its Status was changed from that reply, nor after a second "no response"
   // or two unanswered messages.
-  // A call-back whose hour has come (user, 17-Dec-26) goes before any other: first in the person's next turn. It comes whatever the
-  // Status says by then (22-Dec-26: ENQ-22514 never came back, a typo in its Status had been corrected): the Status as it
-  // stands becomes the text it is asked again with.
+  // A call-back whose hour has come (user, 17-Dec-26) goes before any other: first in the person's next turn. A Status changed since is
+  // decided by the judge first (statusCallBacks; user, 22-Dec-26); one the judge could not read still comes, asked with the Status as it
+  // stands (ENQ-22514 never came back: a typo in its Status had been corrected).
   const back = (await d.db.query(`SELECT DISTINCT ON (f.person) f.*, COALESCE(NULLIF(btrim(t.status), ''), f.reply_text) AS status_now FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
                                     LEFT JOIN enquiry e ON btrim(e.docket_no) = t."docketNumber" AND e.deleted_at IS NULL
                                     WHERE f.state = 'closed' AND f.test = $1 AND f.escalation_note IS DISTINCT FROM $3 AND NOT ${LASER_TENDER_SQL()}
@@ -299,6 +299,45 @@ export async function rejudge(d: Pick<ReplyDeps, "db" | "client">) {
     if (!callBack) continue;
     await d.db.query(`UPDATE enquiry_followup SET state = 'closed', call_back_at = $2, resend_after = $2, escalated_at = NULL WHERE id = $1`, [r.id, callBack]);
     parked.push(r.docket);
+  }
+  return parked;
+}
+
+const STATUS_READ = "read from Status";
+const OLD_CALL_BACK_MS = 7 * 86_400_000;
+/**
+ * Call-backs typed into Status by hand (user, 22-Dec-26): a Status that speaks of calling back or following up is read once by the judge;
+ * a day it names parks the docket till that hour for the first person it is allocated to, as a reply naming one does (an
+ * enquiry_followup row, sends 0, is the record; a date over a week old when first read is let go, so months-old ones are not all asked).
+ * A parked call-back whose Status was changed since: the judge decides by the Status as it stands (user, 22-Dec-26): a new day moves it,
+ * no day ends it. 60 a run, parked ones first; stops at the first Status the judge cannot read (runFollowups then asks it anyway).
+ */
+export async function statusCallBacks(d: Pick<ReplyDeps, "db" | "client" | "now">) {
+  const now = d.now ?? new Date();
+  const rows = (await d.db.query(`
+    SELECT f.id, f.person, t."docketNumber" AS docket, btrim(t.status) AS status, t."allocatedTo" AS allocated
+      FROM "SmartsheetTender" t LEFT JOIN enquiry e ON btrim(e.docket_no) = t."docketNumber"
+      LEFT JOIN enquiry_followup f ON f.docket = t."docketNumber" AND f.state = 'closed' AND f.call_back_at IS NOT NULL AND NOT f.test
+     WHERE NULLIF(btrim(t.status), '') IS NOT NULL AND NULLIF(btrim(t."allocatedTo"), '') IS NOT NULL AND e.deleted_at IS NULL AND NOT ${LASER_TENDER_SQL()}
+       AND (f.id IS NOT NULL OR t.status ~* '\\m(call|cb|follow)')
+       AND NOT EXISTS (SELECT 1 FROM enquiry_followup x WHERE x.docket = t."docketNumber" AND NOT x.test AND (x.state = 'waiting' OR btrim(x.reply_text) = btrim(t.status)))
+     ORDER BY f.id IS NULL, t."docketNumber" DESC LIMIT 60`)).rows as { id: string | null; person: string | null; docket: string; status: string; allocated: string }[];
+  const parked: string[] = [];
+  for (const r of rows) {
+    const v = await judgeReply(d.client, r.status, { docket: r.docket, party: null, now });
+    if (v.note === COULD_NOT_JUDGE) break;
+    const at = callBackTime(v.callBackAt);
+    const who = r.allocated.split(",").map((n) => n.trim().toUpperCase()).filter(Boolean);
+    if (r.id && who.includes(r.person!)) await d.db.query(`UPDATE enquiry_followup SET reply_text = $2, call_back_at = $3::timestamp, resend_after = COALESCE($3::timestamp, resend_after) WHERE id = $1`, [r.id, r.status, at]);
+    else {
+      if (r.id) await d.db.query(`UPDATE enquiry_followup SET call_back_at = NULL WHERE id = $1`, [r.id]); // allocated to someone else since: theirs now
+      const keep = at && at.getTime() >= now.getTime() - OLD_CALL_BACK_MS ? at : null;
+      await d.db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, sends, first_sent_at, last_sent_at, state, reply_text, verdict, verdict_note, call_back_at, resend_after)
+                        VALUES ($1, $2, '', $3, 0, $4, $4, 'closed', $5, $6, $7, $8::timestamp, $8::timestamp)`,
+        [randomUUID(), who[0], r.docket, now, r.status, v.verdict, `${STATUS_READ}: ${v.note}`, keep]);
+      if (!keep) continue;
+    }
+    if (at) parked.push(r.docket);
   }
   return parked;
 }

@@ -2,7 +2,7 @@
 // is still empty, one week (by enquiry date) per run. laser-tender sent it hourly on WhatsApp through the notification queue on the
 // office LAN (its lib/tenderQueue.ts, app/api/scheduler/allocation-reminder). That weekly list is not sent from here: nothing counts
 // runs or is scheduled (sendAllocationReminders and nextRun are not ported).
-// Below it, the follow-up that replaces it here (user, 15-Dec-26): one enquiry per person at a time, the latest first, answered by a
+// Below it, the follow-up that replaces it here (user, 15-Dec-26): one enquiry per person at a time, Purchase before the others and the latest first, answered by a
 // WhatsApp reply; sent through the same queue (lib/tender/notify.ts) by /api/jobs/enquiry-followup (asks and replies: ./followup.ts).
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Db } from "./sql.ts";
@@ -87,7 +87,8 @@ export interface Followup { name: string; docket: string; category: string | nul
 
 /**
  * Per allocated person, the one enquiry to ask about now: of those whose Status is empty (user, 15-Dec-26: only those are due),
- * always the latest first, whatever its type: by enquiry date (no date last), then the higher docket (user, 17-Dec-26; before: Purchase first).
+ * Purchase first, the latest of them first, then the others (Tender, Budgetary, no type) the same way (user, 22-Dec-26; 17 to 22-Dec-26: the latest
+ * first whatever its type): by enquiry date (no date last), then the higher docket.
  * `missing` names what the message asks for. `keep` (person -> docket): the docket already asked of that person: due also when its Status is
  * filled (asked again). A newer enquiry goes before it, unless the person is in `hold` (a call-back or next-morning ask; see heldAsk).
  * An enquiry allocated to several people is asked of one of them only (user, 17-Dec-26): until the one it was sent to replies, the others
@@ -120,7 +121,8 @@ export async function readFollowups(db: Db, keep = new Map<string, string>(), sk
   return [...byPerson].sort(([a], [b]) => turn(a) - turn(b)).flatMap(([name, all]) => {
     const rows = all.filter((r) => !taken.has(r.docket));
     if (!rows.length) return []; // all theirs are with someone else now
-    rows.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || b.docket.localeCompare(a.docket, undefined, { numeric: true }));
+    const rest = (r: Row) => +!/purchase/i.test(r.category ?? ""); // Purchase before Tender and the others (user, 22-Dec-26)
+    rows.sort((a, b) => rest(a) - rest(b) || (b.date ?? "").localeCompare(a.date ?? "") || b.docket.localeCompare(a.docket, undefined, { numeric: true }));
     const top = (hold.has(name) && rows.find((r) => r.docket === keep.get(name))) || rows[0];
     taken.add(top.docket);
     return { name, docket: top.docket, category: top.category, party: top.party, dateLabel: top.dateLabel, missing: top.missing, pending: pending.get(name) ?? 0, ...(top.no_status ? {} : { lastStatus: top.status }) };
