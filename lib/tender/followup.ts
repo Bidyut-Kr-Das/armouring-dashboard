@@ -285,15 +285,17 @@ export async function handleReply(d: ReplyDeps, msg: Inbound) {
 
 /**
  * Replies the judge could not read (every reply from 18 to 22-Dec-26; the API key had no credit on 22-Dec-26) are read again, dated from the day they came, so a
- * call-back they named is not lost: the docket is parked till that hour, as in answerAsk. Stops at the first reply still unreadable.
+ * call-back they named is not lost: the docket is parked till that hour, as in answerAsk.
  * shortcut: only the call-back is restored (not a "no response" next-morning ask, Reverse Auction, Lost / Still Scope), widen if asked.
  */
 export async function rejudge(d: Pick<ReplyDeps, "db" | "client">) {
-  const rows = (await d.db.query(`SELECT id, docket, reply_text, reply_at FROM enquiry_followup WHERE state = 'answered' AND verdict_note = $1 AND reply_text IS NOT NULL ORDER BY reply_at`, [COULD_NOT_JUDGE])).rows as { id: string; docket: string; reply_text: string; reply_at: Date | null }[];
+  const rows = (await d.db.query(`SELECT id, docket, reply_text, reply_at FROM enquiry_followup WHERE state = 'answered' AND verdict_note = $1 AND reply_text IS NOT NULL ORDER BY reply_at LIMIT ${JUDGE_A_RUN}`, [COULD_NOT_JUDGE])).rows as { id: string; docket: string; reply_text: string; reply_at: Date | null }[];
   const parked: string[] = [];
+  let unread = 0;
   for (const r of rows) {
     const v = await judgeReply(d.client, r.reply_text, { docket: r.docket, party: null, now: r.reply_at ?? undefined });
-    if (v.note === COULD_NOT_JUDGE) break;
+    if (v.note === COULD_NOT_JUDGE) { if (++unread === JUDGE_DOWN) break; continue; }
+    unread = 0;
     const callBack = callBackTime(v.callBackAt);
     await d.db.query(`UPDATE enquiry_followup SET verdict = $2, verdict_note = $3 WHERE id = $1`, [r.id, v.verdict, v.note]);
     if (!callBack) continue;
@@ -303,29 +305,36 @@ export async function rejudge(d: Pick<ReplyDeps, "db" | "client">) {
   return parked;
 }
 
+/** Judge calls a run in each of rejudge and statusCallBacks (the job has 300 seconds); three unread in a row = the judge is down, the rest waits. */
+const JUDGE_A_RUN = 25, JUDGE_DOWN = 3;
 const STATUS_READ = "read from Status";
 const OLD_CALL_BACK_MS = 7 * 86_400_000;
 /**
  * Call-backs typed into Status by hand (user, 22-Dec-26): a Status that speaks of calling back or following up is read once by the judge;
- * a day it names parks the docket till that hour for the first person it is allocated to, as a reply naming one does (an
+ * "tomorrow" is counted from the day the Status was last changed in this app (audit_log), else from today. A day it names parks the docket
+ * till that hour for the first person it is allocated to who has a phone, as a reply naming one does; a docket without a quotation number is not read (an
  * enquiry_followup row, sends 0, is the record; a date over a week old when first read is let go, so months-old ones are not all asked).
  * A parked call-back whose Status was changed since: the judge decides by the Status as it stands (user, 22-Dec-26): a new day moves it,
- * no day ends it. 60 a run, parked ones first; stops at the first Status the judge cannot read (runFollowups then asks it anyway).
+ * no day ends it. Parked ones first; one the judge cannot read is tried again next run (runFollowups asks a due one anyway).
  */
 export async function statusCallBacks(d: Pick<ReplyDeps, "db" | "client" | "now">) {
   const now = d.now ?? new Date();
   const rows = (await d.db.query(`
-    SELECT f.id, f.person, t."docketNumber" AS docket, btrim(t.status) AS status, t."allocatedTo" AS allocated
+    SELECT f.id, f.person, t."docketNumber" AS docket, btrim(t.status) AS status, t."allocatedTo" AS allocated,
+           (SELECT max(a.at) FROM audit_log a WHERE a.table_name = 'SmartsheetTender' AND a.pk = t."docketNumber" AND a.changes ? 'status') AS typed
       FROM "SmartsheetTender" t LEFT JOIN enquiry e ON btrim(e.docket_no) = t."docketNumber"
       LEFT JOIN enquiry_followup f ON f.docket = t."docketNumber" AND f.state = 'closed' AND f.call_back_at IS NOT NULL AND NOT f.test
      WHERE NULLIF(btrim(t.status), '') IS NOT NULL AND NULLIF(btrim(t."allocatedTo"), '') IS NOT NULL AND e.deleted_at IS NULL AND NOT ${LASER_TENDER_SQL()}
-       AND (f.id IS NOT NULL OR t.status ~* '\\m(call|cb|follow)')
+       AND NULLIF(btrim(t."quotationNumber"), '') IS NOT NULL AND (f.id IS NOT NULL OR t.status ~* '\\m(call|cb|follow)')
        AND NOT EXISTS (SELECT 1 FROM enquiry_followup x WHERE x.docket = t."docketNumber" AND NOT x.test AND (x.state = 'waiting' OR btrim(x.reply_text) = btrim(t.status)))
-     ORDER BY f.id IS NULL, t."docketNumber" DESC LIMIT 60`)).rows as { id: string | null; person: string | null; docket: string; status: string; allocated: string }[];
+     ORDER BY f.id IS NULL, t."docketNumber" DESC LIMIT ${JUDGE_A_RUN}`)).rows as { id: string | null; person: string | null; docket: string; status: string; allocated: string; typed: Date | null }[];
+  const phone = new Set(((await d.db.query(`SELECT name, phone FROM tender_assignee`)).rows as { name: string; phone: string | null }[]).filter((a) => toWhatsAppNumber(a.phone)).map((a) => a.name.trim().toUpperCase()));
   const parked: string[] = [];
+  let unread = 0;
   for (const r of rows) {
-    const v = await judgeReply(d.client, r.status, { docket: r.docket, party: null, now });
-    if (v.note === COULD_NOT_JUDGE) break;
+    const v = await judgeReply(d.client, r.status, { docket: r.docket, party: null, now: r.typed ?? now });
+    if (v.note === COULD_NOT_JUDGE) { if (++unread === JUDGE_DOWN) break; continue; }
+    unread = 0;
     const at = callBackTime(v.callBackAt);
     const who = r.allocated.split(",").map((n) => n.trim().toUpperCase()).filter(Boolean);
     if (r.id && who.includes(r.person!)) await d.db.query(`UPDATE enquiry_followup SET reply_text = $2, call_back_at = $3::timestamp, resend_after = COALESCE($3::timestamp, resend_after) WHERE id = $1`, [r.id, r.status, at]);
@@ -334,7 +343,7 @@ export async function statusCallBacks(d: Pick<ReplyDeps, "db" | "client" | "now"
       const keep = at && at.getTime() >= now.getTime() - OLD_CALL_BACK_MS ? at : null;
       await d.db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, sends, first_sent_at, last_sent_at, state, reply_text, verdict, verdict_note, call_back_at, resend_after)
                         VALUES ($1, $2, '', $3, 0, $4, $4, 'closed', $5, $6, $7, $8::timestamp, $8::timestamp)`,
-        [randomUUID(), who[0], r.docket, now, r.status, v.verdict, `${STATUS_READ}: ${v.note}`, keep]);
+        [randomUUID(), who.find((n) => phone.has(n)) ?? who[0], r.docket, now, r.status, v.verdict, `${STATUS_READ}: ${v.note}`, keep]);
       if (!keep) continue;
     }
     if (at) parked.push(r.docket);
