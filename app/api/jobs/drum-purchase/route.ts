@@ -4,12 +4,14 @@ import { dbFor } from "@/lib/db";
 import { plantToday } from "@/lib/club/load";
 import { syncDrumStock } from "@/lib/drum-purchase/erp-stock";
 import { syncDrumProduction } from "@/lib/drum-purchase/production";
+import { syncDrumPos } from "@/lib/drum-purchase/po";
 import { raiseAllAutoIndents } from "@/lib/drum-purchase/auto";
 import { sendFlagMail } from "@/lib/drum-purchase/flag-mail";
 import { switchedOff } from "@/lib/connectors";
 
 // Drum purchase job (Puja, 12-Dec-26), for the outside scheduler with Authorization: Bearer JOB_SECRET:
-//   POST /api/jobs/drum-purchase             ERP stock + drum production movements (SFG Data API, LAN, read only), then
+//   POST /api/jobs/drum-purchase             ERP stock + drum production movements (SFG Data API, LAN, read only), the
+//                                            drum PO lines (Power BI purchase history) with their GRNs, then
 //                                            the system drum indents (raised / updated / withdrawn, sent for approval).
 //   POST /api/jobs/drum-purchase?mail=weekly the same, then the weekly consolidated mail of production-entry flags to the
 //                                            settings' flagMailTo (MD, Sambhu); sends at most once in 6 days.
@@ -38,6 +40,7 @@ export async function POST(req: Request) {
   if (base) {
     await step("erp stock", () => syncDrumStock(dbFor("kgp"), base));
     await step("drum production", () => syncDrumProduction(dbFor("kgp"), base));
+    await step("drum PO lines", () => syncDrumPos(dbFor("kgp"), base));
   } else results.push({ step: "erp", ok: false, detail: "SFG_DATA_API_URL not set: ERP not read, last snapshot used" });
   await step("system indents", () => raiseAllAutoIndents());
   if (new URL(req.url).searchParams.get("mail") === "weekly") await step("weekly mail", () => sendFlagMail({ today: plantToday() }));

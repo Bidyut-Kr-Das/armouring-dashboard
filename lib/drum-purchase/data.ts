@@ -31,7 +31,7 @@ export async function dpSettings(): Promise<DpSettings> {
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
 /** Drums still to make on each plant's latest card, as flange need; drums whose flange is not known are returned apart. */
-async function cardNeed(items: ItemLite[], bom: { drumCode: string; itemCode: string; qtyPerDrum: number }[]) {
+export async function cardNeed(items: ItemLite[], bom: { drumCode: string; itemCode: string; qtyPerDrum: number }[]) {
   const flangeOf = new Map<string, { code: string; per: number }>();
   const kind = new Map(items.map((i) => [i.code, i.kind]));
   for (const b of bom) if (kind.get(b.itemCode) === "flange") flangeOf.set(b.drumCode, { code: b.itemCode, per: b.qtyPerDrum });

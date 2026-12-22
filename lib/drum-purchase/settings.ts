@@ -20,6 +20,9 @@ export type DpSettings = {
   defaultLead: Record<string, { days: number; perQty: number | null }>;
   /** Grace days added to every delivery time (Puja 12-Dec-26: 2 days). */
   graceDays: number;
+  /** GRN escalation (user 22-Dec-26): a pending GRN is escalated when its due date + graceDays falls after the drum
+   *  ready-by date of the production order it feeds − this many days. */
+  escalateBeforeDays: number;
   /** Who approves requisitions besides the MD's "approve" right (emails). Sanjay and Sambhu (Puja 12-Dec-26). */
   approvers: string[];
   /** Plan-backed requisitions approve themselves (later, "based on BOM and delivery requirement"): off for now. */
@@ -36,6 +39,7 @@ export const DEFAULT_SETTINGS: DpSettings = {
   receiveDays: 1,
   defaultLead: { flange: { days: 5, perQty: 100 } },
   graceDays: 2,
+  escalateBeforeDays: 5,
   approvers: [],
   autoApprovePlanBacked: false,
   flagMailTo: ["deepak@laserpowerinfra.com", "sambhu@laserpowerinfra.com"],

@@ -4,6 +4,7 @@
 import { dbFor } from "../lib/db.ts";
 import { syncDrumStock } from "../lib/drum-purchase/erp-stock.ts";
 import { syncDrumProduction } from "../lib/drum-purchase/production.ts";
+import { syncDrumPos } from "../lib/drum-purchase/po.ts";
 import { raiseAllAutoIndents } from "../lib/drum-purchase/auto.ts";
 
 for (const f of [".env.local", ".env"]) {
@@ -17,5 +18,6 @@ const db = dbFor("kgp");
 const api = base.replace(/\/?$/, "/");
 console.log("stock", await syncDrumStock(db, api));
 console.log("production", await syncDrumProduction(db, api));
+console.log("PO lines", await syncDrumPos(db, api));
 console.log("system indents", await raiseAllAutoIndents());
 await db.$disconnect();

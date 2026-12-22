@@ -221,6 +221,54 @@ export const DRUM_TABLES = {
     },
     50,
   ),
+  "dp-grn-pending": def(
+    "dp-grn-pending",
+    "Pending GRN against production orders",
+    [
+      { key: "status", label: "Status", kind: "text", tones: { Escalate: "critical", "No PO": "warning", "No ready-by date": "warning", "On time": "good" } },
+      { key: "daysLate", label: "Days late", kind: "number", format: "int" },
+      { key: "prodOrder", label: "Production order", kind: "text" },
+      { key: "flange", label: "Flange", kind: "text" },
+      { key: "readyBy", label: "Drum ready by", kind: "day" },
+      { key: "latestAllowed", label: "GRN needed by (ready-by − 5)", kind: "day" },
+      { key: "due", label: "PO due date", kind: "day" },
+      { key: "grnBy", label: "Expected GRN (due + 2)", kind: "day" },
+      { key: "poNos", label: "PO no.", kind: "text" },
+      { key: "flanges", label: "Flanges needed", kind: "number", format: "plain" },
+      { key: "fromStock", label: "From stock", kind: "number", format: "plain" },
+      { key: "fromPo", label: "From pending PO", kind: "number", format: "plain" },
+      { key: "code", label: "Item code", kind: "text" },
+    ],
+    null, // escalations first, most days late first
+    async (s) => {
+      const { loadGrnPending } = await import("../drum-purchase/po.ts");
+      const { rows, names } = await loadGrnPending(plantOf(s));
+      return rows.map((r) => ({ ...r, flange: names.get(r.flange) ?? r.flange, code: r.flange, poNos: r.poNos || "–" }));
+    },
+    50,
+  ),
+  "dp-po-lines": def(
+    "dp-po-lines",
+    "Drum material PO lines",
+    [
+      { key: "status", label: "GRN", kind: "text", tones: { Pending: "warning", "Part received": "warning", Received: "good" } },
+      { key: "poNo", label: "PO no.", kind: "text" },
+      { key: "item", label: "Item", kind: "text" },
+      { key: "due", label: "Due date", kind: "day" },
+      { key: "ordered", label: "Ordered", kind: "number", format: "plain" },
+      { key: "received", label: "GRN done", kind: "number", format: "plain" },
+      { key: "pending", label: "GRN pending", kind: "number", format: "plain" },
+      { key: "code", label: "Item code", kind: "text" },
+    ],
+    { key: "due", dir: "desc" },
+    async () => {
+      const { loadPoLines } = await import("../drum-purchase/po.ts");
+      return (await loadPoLines()).map((p) => ({
+        status: p.pending <= 0 ? "Received" : p.received > 0 ? "Part received" : "Pending", poNo: p.poNo, item: p.itemName, due: p.due, ordered: p.ordered, received: p.received, pending: p.pending, code: p.itemCode,
+      }));
+    },
+    50,
+  ),
   "dp-flags": def(
     "dp-flags",
     "Wrong entries flagged",

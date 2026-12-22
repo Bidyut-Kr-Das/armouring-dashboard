@@ -2992,6 +2992,24 @@ model DpProduction {
   @@map("dp_production")
 }
 
+/// Drum material PO lines (user 22-Dec-26): ordered qty and due date from the Power BI Master Data sheet, tab
+/// "PH - PURCHASE HISTORY - ORDER NO ITEM_CODE" (SP07 items); received = ERP GRNs (STK_MOVEMENT_FY, GRNI) of the item,
+/// filled oldest due first. pending = ordered − received. A sync replaces it. Read only on ERP and the sheet.
+model DpPoLine {
+  poNo     String   @map("po_no")
+  itemCode String   @map("item_code")
+  itemName String   @map("item_name")
+  ordered  Float
+  due      DateTime @db.Date
+  received Float    @default(0)
+  pending  Float    @default(0)
+  asOf     DateTime @map("as_of") @db.Timestamptz
+
+  @@id([poNo, itemCode, due])
+  @@index([itemCode])
+  @@map("dp_po_lines")
+}
+
 /// Requisitions, numbers continuing from the sheet's. balance = qty − delivered (col M). status: null (blank) |
 /// PENDING | CLOSED; approval: null (not approved) | APPROVED | CANCELLED.
 model DpRequisition {
