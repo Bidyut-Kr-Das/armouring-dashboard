@@ -147,7 +147,7 @@ export const apiPageOf = (pathname: string) => (JOB_APIS.some((j) => under(pathn
 const ADMIN_ONLY = ["/emails-review", "/hr"];
 /** Legal holds cases, notices and counsel's advice: only the admin and the Legal role start with it (developers have every page); anyone else is given it by name on /dev/access (MD, 21-Dec-26; user, 22-Dec-26). */
 const BY_NAME_ONLY = ["/legal"];
-/** Management holds the MD's Meeting Board (his calendar and mail extracts): no role starts with it, the admin neither; it is given to him by name on /dev/access, and the page checks his login again (lib/meeting/board.ts; MD, 22-Dec-26). */
+/** Management holds the MD's Meeting Board (his calendar and mail extracts): no role starts with it, the admin neither; it is given to him by name on /dev/access (write: his taps are saved), and the page, its records and its calendar calls check his own login again, developers included (lib/meeting/board.ts; MD, 22-Dec-26). */
 const MD_ONLY = ["/management"];
 const WORK = ACCESS_PAGES.filter((p) => p.key.startsWith("/") && !p.key.startsWith("/admin") && !ADMIN_ONLY.includes(p.key) && !BY_NAME_ONLY.includes(p.key) && !MD_ONLY.includes(p.key)).map((p) => p.key);
 const ADMIN_KEYS = [...ADMIN.map((p) => p.key), ...ADMIN_ONLY];

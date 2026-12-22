@@ -5,6 +5,8 @@ import { changeValue, editRules, latestRules, RulesError, setMachineOrders, setO
 import { Prisma, type PrismaClient } from "../generated/prisma/client.ts";
 import { DOC_COLLECTIONS, syncDocs } from "../legal/docs.ts";
 import { mirrorLegal } from "../legal/mirror.ts";
+import { MD_EMAIL } from "../khg/md.ts";
+import { MEETING_COLLECTIONS, meetingDocs } from "../meeting/docs.ts";
 import { SECTION_TOOLS } from "./sections.ts";
 
 // The MCP server: MD sir's rules (read and write) and the synced data (read only). JSON-RPC over one POST, no session, no streaming.
@@ -319,6 +321,24 @@ export const TOOLS = {
     }),
     // The MCP route hands in the full Prisma client; Db only narrows what the other tools touch.
     async (a, db, by) => syncDocs(db as unknown as PrismaClient, a.collections, by),
+  ),
+  meeting_sync: tool(
+    "Keep the Meeting Board in the dashboard (/management/meeting, the same page as the MD's Meeting Board on claude.ai) in step with that board: " +
+      "send every document of both collections (briefs, closed) as db_list gives it (id and data); send a collection even when it is empty. " +
+      "A document is taken unless the copy here is newer (data.updatedAt or data.at). Then, on the claude.ai board: write each newer_here document " +
+      "with its full data as given (db_write set; these are the MD's taps made in the dashboard) and delete each deleted_here path. " +
+      "A document that was in step and is no longer sent is removed here. Only the MD's own connection may call this. Run it at the start and at the end of every manager run.",
+    z.object({
+      collections: z
+        .array(z.object({ collection: z.enum(MEETING_COLLECTIONS), docs: z.array(z.object({ id: z.string().min(1).max(80), data: z.record(z.string(), z.unknown()) })).max(5000) }))
+        .length(MEETING_COLLECTIONS.length)
+        .refine((c) => new Set(c.map((x) => x.collection)).size === c.length, "Send each collection once."),
+    }),
+    async (a, db, by) => {
+      // The board holds the MD's calendar and mail extracts: any admin's Claude reaches this server, so his login is checked here.
+      if (by !== `MCP ${MD_EMAIL}`) throw new ToolError("The Meeting Board is the MD's alone: only his own connection may sync it.");
+      return meetingDocs.syncDocs(db as unknown as PrismaClient, a.collections, by);
+    },
   ),
   generate_cards: tool(
     "Make a new version of the production cards now: syncs the sheets and SFG, plans from the data as it is at this moment and stores it as the next revision with the next Production Card No. Earlier versions stay as they were. Cards are never made automatically, only by this tool or the cards page button. Takes a minute or two.",
