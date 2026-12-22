@@ -7,7 +7,7 @@ import input from "./fixtures/no3-input.json";
 
 const lt = input.lt as unknown as LtOrder[];
 const base = { ...(input as unknown as Omit<No3Input, "md">), lt };
-const md = { ...CARD3_MD, dec10: true, laying5: ["314"], dec11: true };
+const md = { ...CARD3_MD, dec10: true, dec11: true };
 const plan = planNo3({ ...base, md }, "2026-12-09");
 const on = (m: string, rows: No3Row[] = plan.rows) => rows.filter((r) => r.machine === m && r.qty > 0);
 const byDay = (rows: No3Row[]) => Map.groupBy(rows, (r) => r.d);

@@ -29,7 +29,7 @@ describe("rules 10-Dec-26", () => {
   const lt = (input.lt as unknown as LtOrder[]).map((o) =>
     o.k === "308" ? { ...o, lay: "DT-9" } : o.lay === "Laying 5" && o.k !== "314" ? { ...o, lay: "DT-9", parts: o.parts.map((p) => [...p.slice(0, 7), "300 SQ. MM. SHAPED CONDUCTOR - IS"] as unknown as typeof p) } : o,
   );
-  const plan = planNo3({ ...(input as unknown as Omit<No3Input, "md">), lt, md: { ...CARD3_MD, dec10: true, laying5: ["314"] } }, "2026-12-09");
+  const plan = planNo3({ ...(input as unknown as Omit<No3Input, "md">), lt, md: { ...CARD3_MD, dec10: true } }, "2026-12-09");
   const on = (m: string) => plan.rows.filter((r) => r.machine === m && r.qty > 0);
 
   it("lays Laying 5 work on DT-9 at shaped 8 km a day, 314 stays on Laying 5", () => {
