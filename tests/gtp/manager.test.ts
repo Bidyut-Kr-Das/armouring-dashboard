@@ -44,6 +44,27 @@ describe("the Manager's questions and checklist", () => {
   });
 });
 
+describe("the harness: IS scope and economy (rules D1-D3)", () => {
+  it("fails an IS the party does not name and a habit value on a price-bearing row", () => {
+    const base = item([{ param: "spec", particulars: "Applicable standard", value: "IS 7098 (Part 2)", sourceType: "TENDER", sourceRef: "Spec cl. 2.1, IS 7098, IS 9968 and ASTM D2863" }]);
+    const ok = checkGtp("Tender / Quotation", applyAnswers([item([
+      { param: "inner", particulars: "Inner sheath thickness", value: "0.7", sourceType: "IS", sourceRef: "IS 7098-2 Table 5" },
+      { param: "x", particulars: "Something", value: "1", sourceType: "IS", sourceRef: "IS 9968 cl. 4" },
+      { param: "oi", particulars: "Oxygen index", value: "29", sourceType: "IS", sourceRef: "ASTM D2863" },
+    ]), base], { values: { "0:condScreen": "0.4", "1:condScreen": "0.4" } }, "t@example.com"));
+    expect(ok.filter((c) => !c.pass).map((c) => c.id)).toEqual([]);
+    const bad = checkGtp("Approval", [item([
+      { param: "arm", particulars: "Nos. of armour strips", value: "68", sourceType: "LASER_PRACTICE" },
+      { param: "y", particulars: "Something", value: "2", sourceType: "IS", sourceRef: "IS 12345" },
+      { param: "z", particulars: "Something else", value: "3", sourceType: "IS", sourceRef: "as per standard" },
+      { param: "w", particulars: "Smoke", value: "60", sourceType: "IS", sourceRef: "ASTM E662" },
+    ])]);
+    const failed = bad.filter((c) => !c.pass);
+    expect(failed.map((c) => c.id)).toEqual(expect.arrayContaining(["economy", "isScope"]));
+    expect(failed.find((c) => c.id === "isScope")!.note).toMatch(/row 9[123]; .*row 9[123]; .*row 9[123]/);
+  });
+});
+
 describe("the Manager on a GTP record", () => {
   let pg: Awaited<ReturnType<typeof freshDb>>["pg"];
   let db: Db;

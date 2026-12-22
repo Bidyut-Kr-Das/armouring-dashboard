@@ -46,6 +46,24 @@ export function applyAnswers(items: GtpItem[], a: GtpAnswers, by: string): GtpIt
   }) }));
 }
 
+/** The harness the Executive's draft must stay inside (Deepak, 22-Dec-26, rules D1-D3):
+ *  - Standards: only the standards the party's documents refer to (IS, IEC, ASTM, BS, EN, ...), plus the cable IS they rest on;
+ *    every standard-based value cites its standard (correction by Deepak, 22-Dec-26: not IS only, whatever the spec refers to).
+ *  - Economy: a row that changes the price (armour, screens, tapes, filler, sheaths, insulation, drum length, weights) and that the
+ *    party does not fix takes the lowest value the IS allows or a calculation, never a habit figure. */
+export const BASE_IS = ["IS 7098", "IS 8130", "IS 3975", "IS 5831", "IS 10810", "IS 10418", "IS 3961", "IS 1554", "IS 398", "IS 694"];
+export const COMMERCIAL = /armou?r|strip|wire|screen|tape|filler|sheath|insulation|drum|length|weight/i;
+/** Standards named in a text, as "IS 7098", "ASTM D2863", "IEC 60754" ... */
+const isNumbers = (t: string | undefined) => [...(t ?? "").matchAll(/\b(IS|IEC|ASTM|BS|EN|IEEE|ANSI|DIN|NEMA|ICEA|SS|UL)\s*[:\-]?\s*([A-Z]?\s?\d{2,6})/g)]
+  .map((m) => `${m[1].toUpperCase()} ${m[2].replace(/\s+/g, "")}`);
+/** The standards a draft may use: the base set plus every standard the party's documents name in the draft. */
+export function allowedIs(items: GtpItem[]): Set<string> {
+  const set = new Set(BASE_IS);
+  for (const it of items) for (const v of it.values)
+    if (v.sourceType === "TENDER" || v.sourceType === "UTILITY_SPEC" || v.tenderValue) for (const n of [...isNumbers(v.sourceRef), ...isNumbers(v.tenderRef), ...isNumbers(v.tenderValue), ...isNumbers(v.value)]) set.add(n);
+  return set;
+}
+
 const isCompany = (v: GtpValue) => /manufactur|emboss|marking|identification/i.test(`${v.param} ${v.particulars}`);
 
 /** The checklist's fixed points (claude/GTP_MANAGER.md). Each failed point names the rows. */
@@ -65,6 +83,13 @@ export function checkGtp(type: GtpType, items: GtpItem[]): GtpCheck[] {
     r.push(add("tenderExact", "The party's table value is copied exactly (rules A2, A3)",
       rows.filter((x) => x.v.tenderValue?.trim() && x.v.value.trim() && x.v.value.trim() !== x.v.tenderValue.trim() && x.v.status !== "FLAGGED"), "differs from the party's value"));
   }
+  const allowed = allowedIs(items);
+  r.push(add("isScope", "Every standard-based value cites a standard the party's documents refer to (IS, IEC, ASTM ...; harness, rule D2)",
+    rows.filter((x) => x.v.sourceType === "IS" && x.v.value.trim() && (isNumbers(x.v.sourceRef).length === 0 || isNumbers(x.v.sourceRef).some((n) => !allowed.has(n)))),
+    "standard not cited, or one the party does not refer to"));
+  r.push(add("economy", "Price-bearing rows the party does not fix use the referred standard's minimum or a calculation (rules D1, D3)",
+    rows.filter((x) => COMMERCIAL.test(`${x.v.param} ${x.v.particulars}`) && x.v.value.trim() && !x.v.tenderValue?.trim() && x.v.sourceType && !["IS", "CALC", "TENDER", "UTILITY_SPEC", "CONSTANT"].includes(x.v.sourceType)),
+    "habit or master value on a price-bearing row"));
   r.push(add("percent", "Tolerances and variations written as per cent, not as a fraction",
     rows.filter((x) => /toleran|variation/i.test(x.v.particulars) && /^[-+±]?\s*0\.\d+$/.test(x.v.value.trim())), "written as a fraction (e.g. -0.02 for -2%)"));
   return r;
