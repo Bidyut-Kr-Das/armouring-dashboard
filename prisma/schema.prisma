@@ -30,6 +30,7 @@ model User {
   mobile       String?   @unique // 10 digits; may sign in with it (user, 21-Dec-26)
   mobilePasswordHash String? @map("mobile_password_hash") // its own: a Google sign-in clears passwordHash, never this
   signedOutAt  DateTime? @map("signed_out_at") @db.Timestamptz // sessions started before this are closed
+  mustSetPassword Boolean @default(false) @map("must_set_password") // a developer reset the password: after a password sign-in they set their own first
   loginCodes   UserLoginCode[]
   pages        PageAccess[]
   deliveryChanges DeliveryChange[]

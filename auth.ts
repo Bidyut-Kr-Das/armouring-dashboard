@@ -88,12 +88,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         });
         token.sub = row.id;
       }
+      // Signed in with a password (email or mobile), not Google: only such a session is asked to set a new one after a reset.
+      if (account) token.byPassword = account.provider !== "google";
       // The role lives only in the users table and is read on every request, so a change there applies at once.
       if (token.sub) {
-        const u = await db.user.findUnique({ where: { id: token.sub }, select: { email: true, signedOutAt: true, role: true, factoryRights: true, factoryCustom: true, image: true, pages: { select: { page: true, write: true } } } });
+        const u = await db.user.findUnique({ where: { id: token.sub }, select: { email: true, signedOutAt: true, mustSetPassword: true, role: true, factoryRights: true, factoryCustom: true, image: true, pages: { select: { page: true, write: true } } } });
         // Signed out everywhere on /dev/access after this session began, or the person is gone: the session ends.
         if (!u || (u.signedOutAt && !account && (token.iat ?? 0) * 1000 < u.signedOutAt.getTime())) return null; // a sign-in now is a new session
         token.role = u?.role ?? "viewer";
+        token.mustSetPassword = !!token.byPassword && u.mustSetPassword;
         token.factoryRights = u?.factoryCustom ? u.factoryRights : null;
         // Page grants (lib/access/pages.ts) ride on the token, read fresh like the role: a change on /dev/access applies at once.
         token.pages = Object.fromEntries((u?.pages ?? []).map((p) => [p.page, p.write ? "write" : "read"])) as Grants;
@@ -110,6 +113,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       session.user.factoryRights = token.factoryRights ?? null;
       session.user.pages = token.pages ?? {};
       session.user.own = token.own ?? null;
+      session.user.mustSetPassword = !!token.mustSetPassword;
       session.user.image = token.picture ?? null;
       return session;
     },
@@ -124,6 +128,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (!api && isOpenPath(pathname)) return true;
       const user = auth?.user;
       if (!user) return api ? Response.json({ error: "Sign in first." }, { status: 401 }) : Response.redirect(new URL(`/login?callbackUrl=${encodeURIComponent(pathname + search)}`, request.nextUrl));
+      // Password reset on /dev/access (user, 22-Dec-26): signed in with the temporary password, nothing opens until they set their own.
+      if (pathname === "/set-password" || pathname === "/set-password/save") return true; // both send away anyone with no reset pending
+      if (user.mustSetPassword) return api ? Response.json({ error: "Set your new password first." }, { status: 403 }) : Response.redirect(new URL("/set-password", request.nextUrl));
       if (pathname === "/") return Response.redirect(new URL(firstPage(user) ?? "/not-authorized", request.nextUrl));
       // the APIs of a column set not given to this reader (lib/access/columns.ts)
       if (api && closedApi(user, pathname)) return Response.json({ error: "Not authorized: these columns are not given to you." }, { status: 403 });

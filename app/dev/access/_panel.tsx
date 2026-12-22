@@ -12,7 +12,7 @@ import { rolePages, type AccessSection, type Grants, type Level } from "@/lib/ac
 import { ROLE_DEFS, roleDef } from "@/lib/access/roles";
 import { dateTime } from "@/lib/format";
 import type { Row } from "@/lib/tables/shared";
-import { saveAccess, saveMobile, sendMobileInvite, signOutEverywhere } from "./actions";
+import { resetPassword, saveAccess, saveMobile, sendMobileInvite, signOutEverywhere } from "./actions";
 
 const OPEN_EVENT = "dev-access:open";
 
@@ -258,6 +258,8 @@ function PersonEditor({ row, sections, total, guardRef }: { row: Row; sections: 
 
         <MobileSignIn row={row} />
 
+        <PasswordReset row={row} />
+
         <section aria-labelledby="pages-h" className="space-y-3">
           <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
             <div className="min-w-0 space-y-1.5">
@@ -443,6 +445,52 @@ function MobileSignIn({ row }: { row: Row }) {
       {row.mobile ? <Button variant="quiet" disabled={busy} onClick={() => run(() => sendMobileInvite(String(row.id)), `Invite sent on WhatsApp to ${String(row.mobile)}.`)}>Send invite on WhatsApp</Button> : null}
       <Button variant="quiet" disabled={busy} onClick={() => run(() => signOutEverywhere(String(row.id)), "Signed out on every device.")}>Sign out on every device</Button>
       {said && <p role={said.ok ? "status" : "alert"} className={cn("text-caption", said.ok ? "text-good" : "text-critical")}>{said.text}</p>}
+    </section>
+  );
+}
+
+/**
+ * Password reset (user, 22-Dec-26): only for a person who signs in with a password (email or mobile), never a Google
+ * sign-in. The temporary password is shown once, here; they sign in with it and must set their own before any page opens.
+ */
+function PasswordReset({ row }: { row: Row }) {
+  const router = useRouter();
+  const [temp, setTemp] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const name = String(row.name ?? "this person");
+  const reset = () => {
+    if (!window.confirm(`Reset the password of ${name}? Their present password stops working and they are signed out on every device.`)) return;
+    start(async () => {
+      const r = await resetPassword(String(row.id));
+      setError(r.ok ? null : r.error);
+      if (!r.ok) return;
+      setTemp(r.temp);
+      router.refresh();
+    });
+  };
+  return (
+    <section aria-labelledby="password-h" className="space-y-2">
+      <h3 id="password-h" className="text-label font-semibold">Password</h3>
+      {!row.hasPassword && !row.mobilePassword ? (
+        <p className="max-w-prose text-caption font-normal text-ink-2">No password to reset: this person has not set one.</p>
+      ) : (
+        <>
+          {temp ? (
+            <div role="status" className="max-w-sm space-y-1.5 rounded-sm bg-accent-soft px-3.5 py-3 text-label text-accent-ink">
+              <p>Temporary password, shown only now</p>
+              <code className="block select-all font-mono text-body font-semibold">{temp}</code>
+              <p className="text-caption font-normal">Give it to {name}. They sign in with it, then set their own.</p>
+            </div>
+          ) : (
+            <p className="max-w-prose text-caption font-normal text-ink-2">
+              {row.mustSetPassword ? "Reset: they have not set their own password yet." : "A reset gives a temporary password; they set their own at the next sign-in."}
+            </p>
+          )}
+          <Button variant="quiet" loading={busy} onClick={reset}>{temp || row.mustSetPassword ? "Reset again" : "Reset password"}</Button>
+        </>
+      )}
+      {error && <p role="alert" className="text-caption text-critical">{error}</p>}
     </section>
   );
 }

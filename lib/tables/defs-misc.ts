@@ -432,7 +432,7 @@ export const MISC_TABLES = {
                   WHEN u.password_hash IS NOT NULL AND u.last_provider = 'google' THEN 'Google and password'
                   WHEN u.last_provider = 'google' OR u.password_hash IS NULL THEN 'Google'
                   ELSE 'Password' END AS "signIn",
-             u.password_hash IS NOT NULL AS "hasPassword",
+             u.password_hash IS NOT NULL AS "hasPassword", u.must_set_password AS "mustSetPassword",
              CASE WHEN u.role = 'developer' THEN -1 ELSE (SELECT count(*) FROM page_access p WHERE p.user_id = u.id) END::int AS pages,
              (SELECT count(*) FROM page_access p WHERE p.user_id = u.id AND p.write)::int AS writes,
              (SELECT string_agg(p.page || ':' || CASE WHEN p.write THEN 'w' ELSE 'r' END, ',') FROM page_access p WHERE p.user_id = u.id) AS grants
@@ -443,6 +443,7 @@ export const MISC_TABLES = {
       { key: "grants", label: "Grants", kind: "text", hidden: true },
       { key: "writes", label: "Can change", kind: "number", hidden: true },
       { key: "hasPassword", label: "Has password", kind: "bool", hidden: true },
+      { key: "mustSetPassword", label: "Password reset pending", kind: "bool", hidden: true },
       { key: "name", label: "Person", kind: "text", width: 260 },
       { key: "email", label: "Email", kind: "text", width: 240 },
       { key: "mobile", label: "Mobile", kind: "text", width: 140 },

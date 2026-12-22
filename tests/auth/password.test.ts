@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashPassword, verifyPassword } from "../../lib/password";
+import { hashPassword, tempPassword, verifyPassword } from "../../lib/password";
 
 describe("password hashing", () => {
   it("verifies the right password and rejects a wrong one", async () => {
@@ -16,5 +16,13 @@ describe("password hashing", () => {
     expect(await verifyPassword("x", "garbage")).toBe(false);
     expect(await verifyPassword("x", "abcd:")).toBe(false);
     expect(await verifyPassword("x", "abcd:zz")).toBe(false);
+  });
+});
+
+describe("temporary password", () => {
+  it("is 10 characters with none that look alike, and new each time", () => {
+    const a = tempPassword();
+    expect(a).toMatch(/^[A-HJKMNP-Za-hjkmnp-z2-9]{10}$/);
+    expect(tempPassword()).not.toBe(a);
   });
 });

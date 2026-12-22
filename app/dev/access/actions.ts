@@ -7,6 +7,7 @@ import { logUsage } from "@/lib/access/usage-log";
 import { db } from "@/lib/db";
 import { cleanMobile } from "@/lib/freight/rules";
 import { sendInvite } from "@/lib/auth/mobile-login";
+import { hashPassword, tempPassword } from "@/lib/password";
 
 export type SaveResult = { ok: true } | { ok: false; error: string };
 
@@ -83,4 +84,26 @@ export async function sendMobileInvite(id: string): Promise<SaveResult> {
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Could not send." };
   }
+}
+
+/**
+ * Resets a person's password (user, 22-Dec-26). Only for a password sign-in (email or mobile), never a Google one: each
+ * password they have becomes a temporary one, returned once for the developer to pass on, and every session ends. They
+ * sign in with it and must set their own before any page opens (/set-password). Developers only. Logged, without the password.
+ */
+// shortcut: the temporary password does not expire, add an expiry if an unused one left standing becomes a worry.
+export async function resetPassword(id: string): Promise<{ ok: true; temp: string } | { ok: false; error: string }> {
+  const me = (await auth())?.user;
+  if (!isDeveloper(me)) return { ok: false, error: "Only a developer can do this." };
+  const u = await db.user.findUnique({ where: { id }, select: { email: true, passwordHash: true, mobilePasswordHash: true } });
+  if (!u) return { ok: false, error: "This person no longer exists. Reload the list." };
+  if (!u.passwordHash && !u.mobilePasswordHash) return { ok: false, error: "This person has no password to reset." };
+  const temp = tempPassword();
+  const hash = await hashPassword(temp);
+  await db.user.update({
+    where: { id },
+    data: { mustSetPassword: true, signedOutAt: new Date(), ...(u.passwordHash ? { passwordHash: hash } : {}), ...(u.mobilePasswordHash ? { mobilePasswordHash: hash } : {}) },
+  });
+  await logUsage(me!, [{ kind: "edit", screen: "/dev/access", what: `user:${u.email}`, field: "password", old: "", new: "reset: must set a new one" }]);
+  return { ok: true, temp };
 }
