@@ -117,7 +117,8 @@ export function firstPage(user: Reader): string | null {
 }
 
 /** Pages that never need a grant: sign-in, the refusal page itself, the OAuth consent, the follow-up links sent by mail, and the transporters' page (its own sign-in: lib/freight/transporters.ts). */
-const OPEN = ["/login", "/logout", "/signup", "/not-authorized", "/oauth", "/enquiry/followup", "/transporter"];
+// /.well-known (Deepak, 22-Dec-26): Claude reads these before anyone signs in, to learn how to sign in to /api/mcp; sent to /login, the connector could not connect.
+const OPEN = ["/.well-known", "/login", "/logout", "/signup", "/not-authorized", "/oauth", "/enquiry/followup", "/transporter"];
 export const isOpenPath = (pathname: string) => OPEN.some((p) => under(pathname, p));
 
 /** API routes that serve one page's data: checked as that page (read for GET, write otherwise). */
