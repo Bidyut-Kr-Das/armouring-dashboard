@@ -150,6 +150,7 @@ export const SIDE_TABS: SubTab[] = [
     path: "/legal",
     abs: true,
     side: [
+      { label: "Legal desk", path: "/legal/desk-view", icon: "home", abs: true },
       { label: "Subjects", path: "/legal", icon: "file-text", abs: true, exact: true },
       { label: "Action cards", path: "/legal/cards", icon: "inbox", abs: true },
     ],
