@@ -15,7 +15,9 @@ export const GTP_TYPES = ["Tender / Quotation", "Approval", "Production floor", 
 export type GtpType = (typeof GTP_TYPES)[number];
 
 /** The Manager's answers: the GTP type, and values for rows the draft left without a source, keyed `<item index>:<param>`. */
-export interface GtpAnswers { type?: GtpType; values?: Record<string, string>; blankOk?: string[] }
+export interface GtpAnswers { type?: GtpType; values?: Record<string, string>; blankOk?: string[];
+  /** Referred standards whose copy the person has confirmed is in hand (rule D4), e.g. "ASTM D2863". */
+  standards?: string[] }
 export interface GtpQuestion { key: string; question: string; why: string; choices?: readonly string[] }
 export interface GtpCheck { id: string; check: string; pass: boolean | null; note: string }
 
@@ -27,6 +29,9 @@ const valueKey = (i: number, v: GtpValue) => `${i}:${v.param || v.sl}`;
 export function gtpQuestions(items: GtpItem[], a: GtpAnswers): GtpQuestion[] {
   const q: GtpQuestion[] = [];
   if (!a.type) q.push({ key: "type", question: "Which GTP is this?", why: "each type has its own rules (sec. A, B and the proposed C / D)", choices: GTP_TYPES });
+  // rule D4: a standard the party refers to, whose text we do not hold, is asked for (base cable IS are held)
+  for (const std of allowedIs(items)) if (!BASE_IS.includes(std) && !a.standards?.includes(std))
+    q.push({ key: `standards.${std}`, question: `Copy of ${std} needed: attach it or confirm it is in hand`, why: "the party's documents refer to it; values are taken only from standards we can read (rule D4)", choices: ["In hand"] });
   items.forEach((it, i) => it.values.forEach((v) => {
     const k = valueKey(i, v);
     if (v.status !== "MISSING" || a.values?.[k]?.trim() || a.blankOk?.includes(k)) return;
@@ -107,7 +112,8 @@ const clean = (a: unknown): GtpAnswers => {
   const values: Record<string, string> = {};
   for (const [k, v] of Object.entries((x.values as Record<string, unknown>) ?? {})) if (/^\d+:[\w.-]{1,60}$/.test(k) && typeof v === "string" && v.trim()) values[k] = v.trim().slice(0, 300);
   const blankOk = Array.isArray(x.blankOk) ? x.blankOk.filter((k): k is string => typeof k === "string" && /^\d+:[\w.-]{1,60}$/.test(k)).slice(0, 300) : [];
-  return { type, values, blankOk };
+  const standards = Array.isArray(x.standards) ? x.standards.filter((k): k is string => typeof k === "string" && /^[A-Z]{2,5} [A-Z0-9]{2,8}$/.test(k)).slice(0, 50) : [];
+  return { type, values, blankOk, standards };
 };
 
 /** The GTP Manager on one GTP docket record: asks (token), instructs the Executive, or checks the draft. */
@@ -119,7 +125,8 @@ export async function gtpManager(db: Db, user: GtpUser, recordId: unknown, answe
   if (!rec) return { ok: false, status: 404, error: "GTP record not found" };
   const last = (await db.query(`SELECT answers FROM gtp_token WHERE record_id = $1 ORDER BY id DESC LIMIT 1`, [recordId])).rows[0];
   const prev = clean(last?.answers), now = clean(answersIn);
-  const answers: GtpAnswers = { type: now.type ?? prev.type, values: { ...prev.values, ...now.values }, blankOk: [...new Set([...(prev.blankOk ?? []), ...(now.blankOk ?? [])])] };
+  const answers: GtpAnswers = { type: now.type ?? prev.type, values: { ...prev.values, ...now.values }, blankOk: [...new Set([...(prev.blankOk ?? []), ...(now.blankOk ?? [])])],
+    standards: [...new Set([...(prev.standards ?? []), ...(now.standards ?? [])])] };
 
   const run = (await db.query(`SELECT "id", "result" FROM gtp_auto_run WHERE "recordId" = $1 AND "status" = 'done' ORDER BY "createdAt" DESC LIMIT 1`, [recordId])).rows[0];
   if (!run) {

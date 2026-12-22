@@ -316,7 +316,8 @@ function GtpManagerBox({ recordId }: { recordId: string }) {
     .then((r) => r.json().catch(() => ({ error: "No answer from the GTP Manager" })) as Promise<GtpManagerReply>).catch(() => ({ error: "No answer from the GTP Manager" }));
   const ask = () => start(async () => {
     const values = Object.fromEntries(Object.entries(answers).filter(([k, v]) => k.startsWith("values.") && v.trim()).map(([k, v]) => [k.slice(7), v]));
-    setReply(await post({ recordId, answers: { type: answers.type || undefined, values } }));
+    const standards = Object.entries(answers).filter(([k, v]) => k.startsWith("standards.") && v).map(([k]) => k.slice(10));
+    setReply(await post({ recordId, answers: { type: answers.type || undefined, values, standards } }));
   });
   const addMistake = () => start(async () => {
     const r = await post({ mistake, token: reply?.token?.id });

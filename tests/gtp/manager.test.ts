@@ -45,6 +45,12 @@ describe("the Manager's questions and checklist", () => {
 });
 
 describe("the harness: IS scope and economy (rules D1-D3)", () => {
+  it("asks for a copy of every referred standard beyond the base cable IS (rule D4)", () => {
+    const withAstm = item([{ param: "oi", particulars: "Oxygen index", value: "29", sourceType: "TENDER", tenderValue: "29", sourceRef: "Spec cl. 3.7, ASTM D2863" }]);
+    expect(gtpQuestions([withAstm], { type: "Approval", blankOk: ["0:condScreen"] }).map((q) => q.key)).toEqual(["standards.ASTM D2863"]);
+    expect(gtpQuestions([withAstm], { type: "Approval", blankOk: ["0:condScreen"], standards: ["ASTM D2863"] })).toEqual([]);
+  });
+
   it("fails an IS the party does not name and a habit value on a price-bearing row", () => {
     const base = item([{ param: "spec", particulars: "Applicable standard", value: "IS 7098 (Part 2)", sourceType: "TENDER", sourceRef: "Spec cl. 2.1, IS 7098, IS 9968 and ASTM D2863" }]);
     const ok = checkGtp("Tender / Quotation", applyAnswers([item([
