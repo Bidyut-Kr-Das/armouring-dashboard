@@ -6,7 +6,7 @@ import type { Db } from './sql.ts';
 import type { ErpItem } from '../gtp/auto/sources.ts';
 import { splitNameCode, parseItem } from '../gtp/auto/parse-item.ts';
 import { startAutoRun, type AutoJob, type GtpUser } from '../gtp/desk.ts';
-import { conductorCsd, csdSpec, csdSvg, CSD_FIELDS, type CsdInputs } from './csd.ts';
+import { conductorCsd, csdSpec, csdSvg, CSD_FIELDS, type CsdDrawOptions, type CsdInputs } from './csd.ts';
 import { conductorStrands } from './conductor.ts';
 import { assessLayers, specValues } from './costing/spec-consumption.ts';
 import { chooseDrum, drumGa, drumKey, drumMasters, drumSvg } from './drum-drawing.ts';
@@ -25,14 +25,14 @@ export type ItemDocResult = { ok: true; kind: DocKind; status: 'GENERATING' | 'G
 type Line = { id: string; docket_no: string; propose_erp_item?: string | null; party_item_name?: string | null; std_length?: string | null };
 
 /** A line's CSD before it is drawn: its fields, its stranding when it is a bare conductor, and its library keys. */
-async function csdPlan(db: Db, line: Line, typed: CsdInputs) {
+async function csdPlan(db: Db, line: Line, typed: CsdInputs, drawOpts: CsdDrawOptions = {}) {
   const { name, code } = splitNameCode(String(line.propose_erp_item ?? line.party_item_name ?? ''));
   // a bare conductor (ACSR / AAAC / AAC) is drawn wire by wire: stranding from the spec / GTP, the ERP name or IS 398 (16-Dec-26)
   const strands = conductorStrands(name, (await specValues(db, line.docket_no, code, line.id)).get('stranding')?.value);
   const spec = csdSpec(name, typed);
   const render = (head: { docket: string; party?: string }, format: 'dimensioned' | 'pictorial') => {
     const title = { ...head, item: name, code, date: new Date().toISOString().slice(0, 10) };
-    return strands ? conductorCsd(strands, title, format) : csdSvg(spec, title, format);
+    return strands ? conductorCsd(strands, { ...title, code: drawOpts.drgNo || code }, format) : csdSvg(spec, title, format, drawOpts);
   };
   return { name, code, render, keys: csdKeys(spec, strands, render({ docket: '' }, 'dimensioned').complete) };
 }
@@ -98,7 +98,8 @@ export async function savedForDocket(db: Db, docket: string): Promise<Record<str
 }
 
 /** One click on a line: checks the need, then starts the GTP for that item (or records that the CSD / DD generator is not built). */
-export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown, kind: unknown, inputs?: unknown): Promise<ItemDocResult | Fail> {
+/** `drawOpts`: how the CSD Manager asked for the CSD (colour or black and white, drawing number); a plain click draws in colour. */
+export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown, kind: unknown, inputs?: unknown, drawOpts: CsdDrawOptions = {}): Promise<ItemDocResult | Fail> {
   if (!user?.email) return { ok: false, status: 401, error: 'Sign in first' };
   if (kind !== 'GTP' && kind !== 'CSD' && kind !== 'DD') return { ok: false, status: 400, error: 'Unknown document kind' };
   if (itemId == null || !/^\d+$/.test(String(itemId))) return { ok: false, status: 400, error: 'Missing item line' };
@@ -119,7 +120,7 @@ export async function requestItemDocument(db: Db, user: GtpUser, itemId: unknown
     // typed fields: only the known ones, short text; kept so the next click starts from them
     const typed: CsdInputs = {};
     for (const [k] of CSD_FIELDS) { const v = (inputs as Record<string, unknown> | undefined)?.[k]; if (typeof v === 'string' && v.trim()) typed[k] = v.trim().slice(0, 80); }
-    const p = await csdPlan(db, line, typed);
+    const p = await csdPlan(db, line, typed, drawOpts);
     const head = { docket: line.docket_no, party: line.party_name ?? undefined };
     const draw = p.render(head, 'dimensioned'), picture = p.render(head, 'pictorial');
     const note = draw.complete ? 'CSD drawn: check the values and their sources' : `CSD drawn, incomplete: fill ${draw.missing.join(', ')}`;
