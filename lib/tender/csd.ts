@@ -14,7 +14,7 @@ export const CSD_FIELDS = [
   ["cores", "No. of cores"], ["size", "Conductor size (sq mm)"], ["conductor", "Conductor material"], ["conductorDia", "Conductor diameter (mm)"],
   ["condScreen", "Conductor screen thickness (mm)"], ["insulation", "Insulation material"], ["insThk", "Insulation thickness (mm)"],
   ["insScreen", "Insulation screen thickness (mm)"], ["metalScreen", "Metallic screen (e.g. Cu tape 0.06 mm)"], ["innerThk", "Inner sheath thickness (mm)"],
-  ["armour", "Armour (e.g. 4 x 0.8 strip, 1.6 wire, none)"], ["outerThk", "Outer sheath thickness (mm)"], ["outerMaterial", "Outer sheath material"],
+  ["armour", "Armour (e.g. 4 x 0.8 strip, 1.6 wire, none)"], ["outerThk", "Outer sheath thickness (mm)"], ["outerMaterial", "Outer sheath material"], ["outerColour", "Outer sheath colour (as the GTP)"],
   ["kv", "Voltage grade"], ["standard", "Standard"],
 ] as const;
 export type CsdKey = (typeof CSD_FIELDS)[number][0];
@@ -69,6 +69,8 @@ export function csdSpec(erpName: string, typed: CsdInputs, standard = ""): CsdSp
   const outer = core ? (ht ? outerSheath(underOuter) : lt ? lt7098OuterSheath(underOuter, armoured) : null) : null;
   s.outerThk = f("outerThk", outer ? { value: String(num(outer.value)), source: "IS", ref: outer.ref } : null);
   s.outerMaterial = f("outerMaterial", null);
+  // the outer sheath's colour is exactly what the GTP says (Deepak, 22-Dec-26); never from habit: blank until typed or answered
+  s.outerColour = f("outerColour", null);
   return s as CsdSpec;
 }
 
@@ -81,8 +83,18 @@ const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
  */
 export type CsdFormat = "dimensioned" | "pictorial";
 export interface CsdTitle { docket: string; item: string; code?: string; party?: string; date: string }
+/** How the CSD Manager asked for the drawing (Deepak, 22-Dec-26): colour or black and white, and the drawing number to print. */
+export interface CsdDrawOptions { colour?: boolean; drgNo?: string }
+/** What was drawn, for the CSD Manager's checklist (lib/tender/csd-manager.ts). */
+export interface CsdPicture { cores: number; fillersPerGap: number; fillers: number; coresTouch: boolean; outerColour: string; colour: boolean; drgNo: string; layers: string[] }
 
-export function csdSvg(spec: CsdSpec, title: CsdTitle, format: CsdFormat = "dimensioned"): { svg: string; complete: boolean; missing: string[] } {
+/** Named sheath colours the GTP may give, as drawn; anything else is drawn dark grey and the Manager flags it. */
+export const SHEATH_COLOURS: Record<string, string> = { BLACK: "#222222", BLUE: "#1f4e9c", RED: "#b22222", YELLOW: "#d4a017", GREEN: "#2e7d32", GREY: "#7a7a7a", GRAY: "#7a7a7a", ORANGE: "#e07b00", WHITE: "#f4f4f4", BROWN: "#6d4c2f" };
+export const sheathHex = (v: string) => Object.entries(SHEATH_COLOURS).find(([k]) => new RegExp(`\\b${k}\\b`, "i").test(v))?.[1] ?? null;
+/** Core identification colours drawn on the identification tape (red, yellow, blue, then black, green). */
+const ID_COLOURS = ["#d62828", "#f2c400", "#1f4e9c", "#222222", "#2e7d32"];
+
+export function csdSvg(spec: CsdSpec, title: CsdTitle, format: CsdFormat = "dimensioned", opts: CsdDrawOptions = {}): { svg: string; complete: boolean; missing: string[]; picture: CsdPicture } {
   const v = (k: CsdKey) => num(spec[k].value) ?? 0;
   const missing: string[] = (["conductorDia", "insThk", "outerThk"] as CsdKey[]).filter((k) => !spec[k].value).map((k) => CSD_FIELDS.find(([x]) => x === k)![1]);
   if (!/none/i.test(spec.armour.value) && !spec.armour.value) missing.push("Armour");
@@ -96,16 +108,76 @@ export function csdSvg(spec: CsdSpec, title: CsdTitle, format: CsdFormat = "dime
   const innerR = laidR + (n > 1 || armT ? t("innerThk") : 0);
   const armR = innerR + armT, outerR = armR + t("outerThk");
   const scale = 200 / outerR, cx = 250, cy = 300, S = (mm: number) => mm * scale;
-  const circle = (r: number, fill: string, stroke = "#333") => `<circle cx="${cx}" cy="${cy}" r="${S(r).toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`;
-  const cores: string[] = [];
-  const ring = n === 1 ? 0 : laidR - coreR;
-  let core0 = { x: cx, y: cy };
-  for (let i = 0; i < n; i++) {
-    const a = (2 * Math.PI * i) / n - Math.PI / 2, x = cx + S(ring) * Math.cos(a), y = cy + S(ring) * Math.sin(a);
-    if (i === 0) core0 = { x, y };
-    const c = (r: number, fill: string) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${S(r).toFixed(1)}" fill="${fill}" stroke="#333" stroke-width="0.8"/>`;
-    cores.push(c(coreR, "#e9eef7"), c(dc / 2 + v("condScreen"), "#444"), c(dc / 2, /cop/i.test(spec.conductor.value) ? "#c87533" : "#b8bcc4"));
+  // The picture, as the CSD drawing standard (Deepak, 22-Dec-26; claude/CSD_MANAGER.md sec. 3.3): each layer in its own colour
+  // (or greys for black and white), cores touching, the outer sheath in the GTP's colour, and 3 black fillers in each outer gap
+  // (one large, one smaller each side) on a light ground so they contrast; never black over the whole space.
+  const colour = opts.colour !== false;
+  const P = colour
+    ? { cond: /cop/i.test(spec.conductor.value) ? "#c87533" : "#c9ced3", wire: /cop/i.test(spec.conductor.value) ? "#e0a070" : "#e6e9ec", semi: "#1a1a1a", ins: "#f6f2e4", cu: "#c8641e", ground: "#eef0f2", filler: "#111111", inner: "#a9b1b8", armBg: "#dfe4ea", arm: ["#9aa6b2", "#b8c2cc"], ids: ID_COLOURS }
+    : { cond: "#cfcfcf", wire: "#efefef", semi: "#1a1a1a", ins: "#ffffff", cu: "#7a7a7a", ground: "#f2f2f2", filler: "#111111", inner: "#b5b5b5", armBg: "#e2e2e2", arm: ["#9a9a9a", "#c4c4c4"], ids: ["#555555", "#888888", "#bbbbbb", "#333333", "#999999"] };
+  const sheathFill = colour ? sheathHex(spec.outerColour.value) ?? "#2b2b2b" : "#2b2b2b";
+  const ring = n === 1 ? 0 : laidR - coreR;             // layUp() puts the cores touching each other
+  const C = (x: number, y: number, rpx: number, fill: string, sw = 1, stroke = "#333") => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${Math.max(rpx, 0).toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+  const parts: string[] = [C(cx, cy, S(outerR), sheathFill, 1.2, "#000")];
+  if (armT) {
+    parts.push(C(cx, cy, S(armR), P.armBg, 0.8));
+    const ra = S(armR), ri = S(innerR), rm = (ra + ri) / 2, wire = /wire/i.test(spec.armour.value || title.item);
+    const count = Math.max(24, Math.round((2 * Math.PI * rm) / (wire ? Math.max(ra - ri, 4) * 1.05 : 7)));
+    for (let i = 0; i < count; i++) {
+      const a = (2 * Math.PI * i) / count, x = cx + rm * Math.cos(a), y = cy + rm * Math.sin(a);
+      parts.push(wire ? C(x, y, Math.max((ra - ri) / 2 * 0.95, 1.5), P.arm[i % 2], 0.6)
+        : `<rect x="${(x - 3.2).toFixed(1)}" y="${(y - Math.max(ra - ri, 3) / 2).toFixed(1)}" width="6.4" height="${Math.max(ra - ri, 3).toFixed(1)}" fill="${P.arm[i % 2]}" stroke="#333" stroke-width="0.7" transform="rotate(${((a * 180) / Math.PI + 90).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)})"/>`);
+    }
   }
+  parts.push(C(cx, cy, S(innerR), P.inner, 0.8));
+  const centres = Array.from({ length: n }, (_, i) => { const a = (2 * Math.PI * i) / n - Math.PI / 2; return { x: cx + S(ring) * Math.cos(a), y: cy + S(ring) * Math.sin(a) }; });
+  const rc = S(coreR), rin = S(laidR);
+  let fillers = 0, fillerAt = { x: cx, y: cy };
+  if (n > 1) {
+    parts.push(C(cx, cy, rin, P.ground, 0.8));
+    // the largest circles that fit, one after another: the first n are the large one of each outer gap, the next 2n its two sides
+    const placed: { x: number; y: number; r: number }[] = [];
+    const room = (x: number, y: number) => {
+      let m = rin - Math.hypot(x - cx, y - cy) - 1.5;
+      for (const c of centres) m = Math.min(m, Math.hypot(x - c.x, y - c.y) - rc - 1.5);
+      for (const q of placed) m = Math.min(m, Math.hypot(x - q.x, y - q.y) - q.r - 1.5);
+      return m;
+    };
+    const G = 48;
+    for (let k = 0; k < 3 * n; k++) {
+      let best = { x: cx, y: cy, r: -1 };
+      for (let u = -G; u <= G; u++) for (let w = -G; w <= G; w++) {
+        const x = cx + (rin * u) / G, y = cy + (rin * w) / G, m = room(x, y);
+        if (m > best.r) best = { x, y, r: m };
+      }
+      if (best.r < 1) break;
+      placed.push(best);
+    }
+    for (const q of placed) parts.push(C(q.x, q.y, q.r, P.filler, 1, "#000"));
+    fillers = placed.length;
+    if (placed[0]) fillerAt = { x: placed[0].x, y: placed[0].y };
+  }
+  const tape = 2.2;
+  centres.forEach((c, i) => {
+    let r = rc;
+    if (n > 1) { parts.push(C(c.x, c.y, r, P.ids[i % P.ids.length], 0.8)); r -= tape; }            // identification tape, in the core colour
+    if (spec.metalScreen.value) { parts.push(C(c.x, c.y, r, P.cu, 0.8, "#7a3a0a")); r -= 2.5; }  // metallic screen (copper tape)
+    if (v("insScreen")) parts.push(C(c.x, c.y, r, P.semi, 0.6));                                // insulation screen (semi-conducting)
+    parts.push(C(c.x, c.y, Math.min(r - (v("insScreen") ? Math.max(S(v("insScreen")), 2) : 0), S(dc / 2 + v("condScreen") + t("insThk"))), P.ins, 0.8));
+    if (v("condScreen")) parts.push(C(c.x, c.y, S(dc / 2 + v("condScreen")), P.semi, 0.8));
+    const rcond = S(dc / 2), rw = rcond / 7.2;
+    parts.push(C(c.x, c.y, rcond, P.cond, 0.8), C(c.x, c.y, rw, P.wire, 0.5));
+    for (const [rr, cnt] of [[2 * rw, 6], [4 * rw, 12], [6 * rw, 18]] as const)
+      for (let j = 0; j < cnt; j++) { const a = (2 * Math.PI * j) / cnt; parts.push(C(c.x + rr * Math.cos(a), c.y + rr * Math.sin(a), rw, P.wire, 0.5)); }
+  });
+  const core0 = centres[0];
+  const cores = parts;
+  const picture: CsdPicture = {
+    cores: n, fillers, fillersPerGap: n > 1 ? fillers / n : 0, coresTouch: n === 1 || Math.abs(2 * S(ring) * Math.sin(Math.PI / n) - 2 * rc) < 1,
+    outerColour: spec.outerColour.value, colour, drgNo: opts.drgNo ?? title.code ?? "",
+    layers: ["conductor", ...(v("condScreen") ? ["conductor screen"] : []), "insulation", ...(v("insScreen") ? ["insulation screen"] : []), ...(spec.metalScreen.value ? ["metallic screen"] : []),
+      ...(n > 1 ? ["identification tape", "filler"] : []), "inner sheath", ...(armT ? ["armour"] : []), "outer sheath"],
+  };
   // leader lines: one per layer, from a point inside the layer to a label column on the right
   const val = (k: CsdKey, unit = " mm") => (spec[k].value ? `${spec[k].value}${/^[\d.]+$/.test(spec[k].value) ? unit : ""}` : "to be filled");
   const dims = format === "dimensioned";
@@ -114,10 +186,13 @@ export function csdSvg(spec: CsdSpec, title: CsdTitle, format: CsdFormat = "dime
     { r: 0, at: { x: core0.x + S(dc / 2 + v("condScreen") + t("insThk") / 2), y: core0.y }, text: dims ? `Insulation: ${spec.insulation.value || "-"}, ${val("insThk")}` : `Insulation: ${spec.insulation.value || "-"}` },
     ...(n > 1 || armT ? [{ r: (laidR + innerR) / 2, at: { x: 0, y: 0 }, text: dims ? `Inner sheath: ${val("innerThk")}` : "Inner sheath: extruded PVC" }] : []),
     ...(armT ? [{ r: (innerR + armR) / 2, at: { x: 0, y: 0 }, text: dims ? `Armour: ${spec.armour.value}` : `Armour: galvanised steel ${/wire/i.test(spec.armour.value || title.item) ? "round wire" : /strip/i.test(spec.armour.value || title.item) ? "flat strip" : "(wire or strip not stated)"}` }] : []),
-    { r: (armR + outerR) / 2, at: { x: 0, y: 0 }, text: dims ? `Outer sheath: ${spec.outerMaterial.value || "PVC"}, ${val("outerThk")}` : `Outer sheath: ${spec.outerMaterial.value || "PVC"}` },
+    { r: (armR + outerR) / 2, at: { x: 0, y: 0 }, text: `Outer sheath: ${spec.outerMaterial.value || "PVC"}${spec.outerColour.value ? `, ${spec.outerColour.value}` : ""}${dims ? `, ${val("outerThk")}` : ""}` },
   ];
+  if (n > 1) labels.splice(labels.length - (armT ? 3 : 2), 0,
+    { r: 0, at: fillerAt, text: "Filler: black, non-hygroscopic" },
+    { r: 0, at: { x: core0.x + S(coreR) * Math.cos(-0.3) - 1, y: core0.y + S(coreR) * Math.sin(-0.3) }, text: "Identification tape: core colours" });
   if (v("condScreen")) labels.splice(1, 0, { r: 0, at: { x: core0.x + S(dc / 2 + v("condScreen") / 2), y: core0.y - 2 }, text: dims ? `Conductor screen: ${val("condScreen")}` : "Conductor screen: semi-conducting" });
-  if (spec.metalScreen.value) labels.push({ r: 0, at: { x: core0.x - S(coreR), y: core0.y }, text: dims ? `Metallic screen: ${spec.metalScreen.value}` : `Metallic screen: ${spec.metalScreen.value.replace(/[\d.]+\s*mm/gi, "").trim() || "copper"}` });
+  if (spec.metalScreen.value) labels.push({ r: 0, at: { x: core0.x - S(coreR) + (n > 1 ? 3.4 : 1.2), y: core0.y }, text: dims ? `Metallic screen: ${spec.metalScreen.value}` : `Metallic screen: ${spec.metalScreen.value.replace(/[\d.]+\s*mm/gi, "").trim() || "copper"}` });
   const lead = labels.map((l, i) => {
     const ang = -Math.PI / 4 + (i * Math.PI) / 2 / Math.max(labels.length - 1, 1) - Math.PI / 4;
     const p = l.r ? { x: cx + S(l.r) * Math.cos(ang), y: cy + S(l.r) * Math.sin(ang) } : l.at;
@@ -128,7 +203,7 @@ export function csdSvg(spec: CsdSpec, title: CsdTitle, format: CsdFormat = "dime
   const params = [`Standard: ${spec.standard.value || "as per spec"}`, `Voltage grade: ${spec.kv.value || "-"}`, `Cores x size: ${spec.cores.value || "-"} x ${spec.size.value || "-"} sq mm`];
   const foot = dims ? `Approx. overall diameter: ${r1(outerR * 2)} mm${missing.length ? " (incomplete: blank layers drawn thin)" : " (calculated)"}` : params.join("   |   ");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 600" width="860" height="600">
-  ${circle(outerR, "#2b2b2b")}${armT ? circle(armR, "#8f969e") : ""}${circle(innerR, "#d9d2c3")}${circle(laidR, "#f4f1ea", "#bbb")}${cores.join("")}${lead}
+  ${cores.join("")}${lead}
   <text x="430" y="590" font-family="Arial" font-size="12" text-anchor="middle">${esc(foot)}</text></svg>`;
   const rows = CSD_FIELDS.filter(([k]) => dims || !/Thk|Dia|Screen$/.test(k) || k === "metalScreen").map(([k, label]) => {
     const f = spec[k];
@@ -136,10 +211,10 @@ export function csdSvg(spec: CsdSpec, title: CsdTitle, format: CsdFormat = "dime
     return `<tr><td>${esc(label)}</td><td>${shown ? esc(shown) : "<b>to be filled</b>"}</td>${dims ? `<td>${esc(f.source)}${f.ref ? ` - ${esc(f.ref)}` : ""}</td>` : ""}</tr>`;
   }).join("");
   // the drawing on the Laser drawing sheet (border, logo, title block, DRG NO. = ERP code), as the tech team's old CSDs (16-Dec-26)
-  const sheet = drawingSheet(fitInto(svg, { ...AREA, w: AREA.w - 40 }), { title: `CSD FOR- ${title.item}`, product: title.item, drgNo: title.code ?? "", date: title.date, dims });
+  const sheet = drawingSheet(fitInto(svg, { ...AREA, w: AREA.w - 40 }), { title: `CSD FOR- ${title.item}`, product: title.item, drgNo: opts.drgNo || title.code || "", date: title.date, dims });
   const html = `<div class="csd"><div class="sheet">${sheet}</div><table class="layers"><tr><th>Parameter</th><th>${dims ? "Value" : "Material / parameter"}</th>${dims ? "<th>Source</th>" : ""}</tr>${rows}</table>
   <p class="draftnote">Docket ${esc(title.docket)}${title.party ? ` - ${esc(title.party)}` : ""}. ${missing.length && dims ? "DRAFT, INCOMPLETE" : "DRAFT"} for technical review.</p></div>`;
-  return { svg: html, complete: missing.length === 0, missing };
+  return { svg: html, complete: missing.length === 0, missing, picture };
 }
 
 /** A printable page around the drawing (Print / Save as PDF from the browser). */

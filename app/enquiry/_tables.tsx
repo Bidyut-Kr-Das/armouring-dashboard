@@ -458,7 +458,7 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
             <SettingsSheet size="sm" icon={<Mail className="size-3.5" aria-hidden />} label="Mail" title={`Final GTP mail – ${d.docket ?? ""}`}><FinalGtpMail docket={d.docket ?? ""} recordId={recordId} /></SettingsSheet>
           </>
         )}
-        {k === "CSD" && <SettingsSheet size="sm" icon={<Ruler className="size-3.5" aria-hidden />} label="Fields" title={`CSD fields – ${d.docket ?? ""}`}><CsdFields itemId={d.id} busy={busy} onDraw={(inputs) => make(inputs)} note={msg} /></SettingsSheet>}
+        {k === "CSD" && <SettingsSheet size="sm" icon={<Ruler className="size-3.5" aria-hidden />} label="Fields" title={`CSD fields – ${d.docket ?? ""}`}><CsdFields itemId={d.id} busy={busy} onDraw={(inputs) => make(inputs)} note={msg} onManaged={(id, note) => { setMsg(note); setMade(madeKey, { id, status: "GENERATED" }); }} /></SettingsSheet>}
       </span>
       {running && <span className={muted}>{run?.step ?? "Working"}</span>}
       {failure && <span className="line-clamp-3 text-xs text-bad" title={failure}>{failure}</span>}
@@ -482,15 +482,32 @@ const DOC_KEYS: Record<(typeof DOCS)[number][0], { auto: string; real: string; c
 type CsdField = { value: string; source: string; ref?: string };
 const CSD_LABELS: [string, string][] = [["cores", "No. of cores"], ["size", "Conductor size (sq mm)"], ["conductor", "Conductor material"], ["conductorDia", "Conductor diameter (mm)"],
   ["condScreen", "Conductor screen (mm)"], ["insulation", "Insulation material"], ["insThk", "Insulation thickness (mm)"], ["insScreen", "Insulation screen (mm)"],
-  ["metalScreen", "Metallic screen"], ["innerThk", "Inner sheath (mm)"], ["armour", "Armour"], ["outerThk", "Outer sheath (mm)"], ["outerMaterial", "Outer sheath material"],
+  ["metalScreen", "Metallic screen"], ["innerThk", "Inner sheath (mm)"], ["armour", "Armour"], ["outerThk", "Outer sheath (mm)"], ["outerMaterial", "Outer sheath material"], ["outerColour", "Outer sheath colour (as the GTP)"],
   ["kv", "Voltage grade"], ["standard", "Standard"]];
 /**
  * The CSD's fields (Puja, 15-Dec-26): filled from the ERP name, the IS table (HT XLPE) or a calculation, each with its source; a person
  * types what the tender / GTP gives, and Draw makes the drawing from them. Blank thicknesses are not guessed.
  */
-function CsdFields({ itemId, busy, onDraw, note }: { itemId: string; busy: boolean; onDraw: (inputs: Record<string, string>) => void; note: string | null }) {
+function CsdFields({ itemId, busy, onDraw, note, onManaged }: { itemId: string; busy: boolean; onDraw: (inputs: Record<string, string>) => void; note: string | null; onManaged: (documentId: string, note: string) => void }) {
   const [spec, setSpec] = useState<Record<string, CsdField> | null>(null);
   const [typed, setTyped] = useState<Record<string, string>>({});
+  const [ask, setAsk] = useState<Record<string, string>>({});
+  const [mgr, setMgr] = useState<CsdManagerReply | null>(null);
+  const [asking, startAsk] = useTransition();
+  const [mistake, setMistake] = useState("");
+  const values = () => ({ ...Object.fromEntries(Object.entries(spec ?? {}).filter(([, f]) => f.source === "ENTERED").map(([k, f]) => [k, f.value])), ...typed });
+  // the CSD Manager (Deepak, 22-Dec-26): asks every open point first in one token, then has the CSD Executive draw, then checks it
+  const askManager = () => startAsk(async () => {
+    const r = await fetch("/api/enquiry/csd-manager", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ item: itemId, answers: { ...ask, values: values() } }) });
+    const j = (await r.json().catch(() => ({ error: "No answer from the CSD Manager" }))) as CsdManagerReply;
+    setMgr(j);
+    if (j.documentId && j.token) onManaged(j.documentId, j.token.note ?? "");
+  });
+  const addMistake = () => startAsk(async () => {
+    const r = await fetch("/api/enquiry/csd-manager", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mistake, token: mgr?.token?.id }) });
+    if (r.ok) setMistake("");
+    setMgr((m) => (m ? { ...m, added: r.ok ? `Added to the checklist: ${mistake}` : "Could not add" } : m));
+  });
   useEffect(() => {
     const stop = new AbortController();
     fetch(`/api/enquiry/csd?item=${itemId}`, { signal: stop.signal }).then((r) => r.json()).then(setSpec).catch(() => stop.signal.aborted || setSpec({}));
@@ -513,9 +530,45 @@ function CsdFields({ itemId, busy, onDraw, note }: { itemId: string; busy: boole
         <SmallButton type="submit" variant="primary" disabled={busy}>{busy ? "Drawing..." : "Draw CSD"}</SmallButton>
         {note && <span role="status" className={muted}>{note}</span>}
       </div>
+      <fieldset className="space-y-2 border-t border-line pt-3">
+        <legend className="text-sm font-medium text-ink">CSD Manager</legend>
+        <p className="text-sm text-ink-2">The Manager asks every open point first, then has the CSD Executive draw, then checks the drawing against its checklist.</p>
+        <label className="grid grid-cols-[11rem_1fr] items-center gap-2 text-sm text-ink-2">Drawing number
+          <input className={cn(FIELD, "h-8")} onChange={(e) => setAsk((a) => ({ ...a, drgNo: e.target.value }))} placeholder="as asked" /></label>
+        {([["colour", "Colour", ["Colour", "Black and white"]], ["dimensions", "Dimensions", ["With dimensions", "Without dimensions"]], ["copy", "Copy", ["Party copy", "Internal copy"]], ["fillerType", "Filler", ["Solid", "Hollow"]]] as const).map(([k, l, opts]) => (
+          <label key={k} className="grid grid-cols-[11rem_1fr] items-center gap-2 text-sm text-ink-2">{l}
+            <select className={cn(FIELD, "h-8")} defaultValue="" onChange={(e) => setAsk((a) => ({ ...a, [k]: e.target.value }))}>
+              <option value="">Not answered</option>{opts.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select></label>
+        ))}
+        <SmallButton type="button" disabled={asking || busy} onClick={askManager}>{asking ? "Working..." : "Ask CSD Manager"}</SmallButton>
+        {mgr?.error && <p role="status" className="text-sm text-bad">{mgr.error}</p>}
+        {mgr?.stage === "TOKEN" && mgr.token && (
+          <div role="status" className="space-y-1 text-sm">
+            <p className="font-medium text-ink">Clarification token {mgr.token.id}: answer these so the CSD can be made</p>
+            <ul className="list-disc space-y-0.5 pl-5 text-ink-2">{mgr.token.questions.map((q) => <li key={q.key}>{q.question} <span className={muted}>({q.why})</span></li>)}</ul>
+          </div>
+        )}
+        {mgr?.checks && (
+          <div role="status" className="space-y-1 text-sm">
+            <p className={mgr.stage === "RELEASED" ? "font-medium text-ink" : "font-medium text-bad"}>{mgr.stage === "RELEASED" ? "Released" : "Sent back to the CSD Executive"}</p>
+            <ul className="space-y-0.5">{mgr.checks.map((c) => (
+              <li key={c.id} className="flex gap-2"><ToneBadge tone={c.pass === true ? "good" : c.pass === false ? "critical" : "neutral"}>{c.pass === true ? "Pass" : c.pass === false ? "Fail" : "To check"}</ToneBadge><span className="text-ink-2">{c.check}{c.note ? `: ${c.note}` : ""}</span></li>
+            ))}</ul>
+          </div>
+        )}
+        {mgr?.token && (
+          <label className="grid grid-cols-[11rem_1fr_auto] items-center gap-2 text-sm text-ink-2">Mistake found
+            <input className={cn(FIELD, "h-8")} value={mistake} onChange={(e) => setMistake(e.target.value)} placeholder="added to the Manager's checklist" />
+            <SmallButton type="button" disabled={asking || !mistake.trim()} onClick={addMistake}>Add</SmallButton></label>
+        )}
+        {mgr?.added && <p role="status" className={muted}>{mgr.added}</p>}
+      </fieldset>
     </form>
   );
 }
+type CsdManagerReply = { error?: string; stage?: "TOKEN" | "RELEASED" | "SENT BACK"; documentId?: string; added?: string;
+  token?: { id: string; note: string | null; questions: { key: string; question: string; why: string }[] }; checks?: { id: string; check: string; pass: boolean | null; note: string }[] };
 
 type GtpMailDraft = { docket: string; to: string[]; cc: string[]; subject: string; body: string; attachmentName: string; note: string; runId: string | null; sent: SentMail | null };
 type SentMail = { to: string; at: string; confirmed: boolean; current: boolean };

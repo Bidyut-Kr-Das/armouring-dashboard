@@ -18,7 +18,9 @@ export function csdKeys(spec: CsdSpec, strands: Strands | null, complete: boolea
   // without cores, size and conductor the specification is not known, so it must not match another unknown one
   const known = spec.cores.value && spec.size.value && spec.conductor.value;
   const armour = !spec.armour.value ? "?" : /none/i.test(spec.armour.value) ? "none" : /wire/i.test(spec.armour.value) ? "wire" : "strip";
-  const materials = CSD_FIELDS.filter(([k]) => !isDimension(k)).map(([k]) => norm(spec[k].value));
+  // the outer sheath colour (22-Dec-26) is added at the end only when given, so drawings saved before it keep their keys
+  const materials = CSD_FIELDS.filter(([k]) => !isDimension(k) && k !== "outerColour").map(([k]) => norm(spec[k].value));
+  if (spec.outerColour?.value) materials.push(`colour:${norm(spec.outerColour.value)}`);
   return {
     spec: known ? [...materials, armour, spec.metalScreen.value ? "screened" : ""].join("|") : "",
     dims: complete ? CSD_FIELDS.filter(([k]) => isDimension(k)).map(([k]) => norm(spec[k].value)).join("|") : "",
