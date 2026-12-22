@@ -45,6 +45,7 @@ const TENDER_DESK_CONNECTORS: { code: string; name: string; href: string; use: s
   { code: "RabbitMQ", name: "Queue agent:relevance (feedback jobs)", href: "#", use: `Tender desk: relevance feedback; answers on ${W}feedback`, who: ["Feedback Agent"] },
   { code: "RabbitMQ", name: "Queue agent:performance_cert", href: "#", use: `Tender desk: performance certificates; answers on ${W}performance-certificate`, who: ["Performance Certificate Agent"] },
   { code: "RabbitMQ", name: "notifications exchange (WhatsApp)", href: "#", use: "Tender desk: deadline / result WhatsApp messages, via /api/tender-desk/notification/[type]", who: ["WhatsApp Notifications"] },
+  { code: "RabbitMQ", name: "Queue automation-v2:parsing (costing sheets)", href: "#", use: "Costing sheet parsing (laser-tender): POST /api/jobs/costing-parse sends each unparsed costing link; answers on /api/costing/parsed" },
   { code: "Webhook", name: "TenderTiger / Tender247 results", href: "#", use: `Tender desk: tender results; posted to ${W}result`, who: ["Result Agent"] },
   { code: "n8n", name: "Tender, RA, EMD, certificate mail webhooks", href: process.env.N8N_WEBHOOK_URL || "#", use: "Tender desk: new-tender, reverse-auction, EMD and certificate mails (N8N_*)" },
   { code: "Evolution API", name: "WhatsApp (Evolution)", href: process.env.EVOLUTION_API_BASE_URL || "#", use: "Tender desk: EVOLUTION_* keys copied; no tender desk code calls it (its WhatsApp goes through the RabbitMQ notifications exchange)" },

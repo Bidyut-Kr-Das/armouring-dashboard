@@ -32,6 +32,8 @@ The scheduler on the office server (ofelia, infrastructure repo: `ofelia/scripts
 | 2 | `POST /api/jobs/tender-costing` | The app reads the two sheets and saves each docket's link |
 | 3 | `POST /api/jobs/costing-files`, body: the names of the costing Excel files on the share | The app answers which file belongs to which docket without a link |
 | 4 | `POST /api/jobs/costing-files?upload=1`, once per file | The app puts the file in the Drive folder and saves its link on the docket |
+| 5 | `POST /api/jobs/costing-parse` (body `{"dryRun": true}` only counts, `{"limit": 10}` sends 10) | Each docket with a link and no parsed costing yet goes to the RabbitMQ queue `automation-v2:parsing` (laser-tender's "Push All to Queue"); needs `AUTOMATION_V2_CLIENT_ID` |
+| then | the worker calls `POST /api/costing/parsed` | CVA value, ERP item names, quantities, price basis and raw-material prices saved on the docket (laser-tender's same route; register its webhook on the armouring domain, same path) |
 
 All calls carry `Authorization: Bearer <JOB_SECRET>`. A docket that has a link is not asked for again, so a second run uploads nothing. The share is mounted read-only: the job cannot change a costing file.
 

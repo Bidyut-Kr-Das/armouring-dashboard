@@ -279,3 +279,18 @@ export async function publishPerformanceCertTask(
     withClientId("TENDER_AGENT_PERFORMANCE_CERT_CLIENT_ID", payload),
   );
 }
+
+/** A docket's costing sheet for laser-tender's costing parsing (lib/tender/costing-parsed.ts); the worker calls back /api/costing/parsed. */
+export type CostingParsePayload = { referenceNo: string; file_link: string };
+
+export async function publishCostingParseTask(p: CostingParsePayload): Promise<boolean> {
+  // laser-tender lib/tenderQueue.ts: an external (Drive / AppSheet) file, sender laser_cost, routed back by AUTOMATION_V2_CLIENT_ID
+  return publishToQueue(QUEUES.AUTOMATION_V2_PARSING, withClientId("AUTOMATION_V2_CLIENT_ID", {
+    type: "COSTING_ATTACHMENT_PARSING",
+    referenceNo: p.referenceNo,
+    file_link: p.file_link,
+    file_type: "external",
+    sender: "laser_cost",
+    timestamp: Date.now(),
+  }));
+}
