@@ -17,6 +17,7 @@ const ROUTES: Record<string, string[]> = {
   preview: ["realGtpFile("], // signed in: one Real GTP file, shown in the page
   compare: ["compareInfo(", "runCompare("], // GET the stored comparison: signed in; POST run one: write
   docket: ["jobAuthorized(request)"], // the old app's machine endpoint: Bearer JOB_SECRET
+  manager: ["viewBlock(", "gtpManager(", "addGtpCheckItem("], // GET the token: signed in; POST ask / check / add a mistake: write (writeBlock inside)
 };
 
 describe("GTP access", () => {

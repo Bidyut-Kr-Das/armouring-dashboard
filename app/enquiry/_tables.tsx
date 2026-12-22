@@ -295,9 +295,73 @@ function DocketGtp({ r }: { r: Row }) {
       </span>
       {running && <span className={muted}>{run?.step ?? "Working"}</span>}
       {status === "GENERATED" && <RunCounts c={run?.counts} />}
+      {status === "GENERATED" && recordId && <GtpManagerBox recordId={recordId} />}
       {status === "GENERATED" && message?.startsWith("No new document") && <span className={muted}>{message}</span>}
       {(error || (status === "FAILED" && message)) && <span role="alert" className="line-clamp-3 text-xs text-bad" title={error ?? message}>{error ?? message}</span>}
     </div>
+  );
+}
+
+type GtpManagerReply = { error?: string; stage?: "TOKEN" | "RELEASED" | "SENT BACK" | "EXECUTIVE"; note?: string; added?: string;
+  token?: { id: string; note: string | null; questions: { key: string; question: string; why: string; choices?: string[] }[] }; checks?: { id: string; check: string; pass: boolean | null; note: string }[] };
+
+/** The GTP Manager on a docket's GTP (Deepak, 22-Dec-26; lib/gtp/manager.ts): asks the GTP type and every value without a source in
+ *  one token, has the GTP Executive (AUTO GTP) make the draft when there is none, then checks it against its checklist. */
+function GtpManagerBox({ recordId }: { recordId: string }) {
+  const [reply, setReply] = useState<GtpManagerReply | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [mistake, setMistake] = useState("");
+  const [busy, start] = useTransition();
+  const post = (body: unknown) => fetch("/api/gtp/manager", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then((r) => r.json().catch(() => ({ error: "No answer from the GTP Manager" })) as Promise<GtpManagerReply>).catch(() => ({ error: "No answer from the GTP Manager" }));
+  const ask = () => start(async () => {
+    const values = Object.fromEntries(Object.entries(answers).filter(([k, v]) => k.startsWith("values.") && v.trim()).map(([k, v]) => [k.slice(7), v]));
+    setReply(await post({ recordId, answers: { type: answers.type || undefined, values } }));
+  });
+  const addMistake = () => start(async () => {
+    const r = await post({ mistake, token: reply?.token?.id });
+    if (!r.error) setMistake("");
+    setReply((m) => ({ ...(m ?? {}), added: r.error ?? `Added to the checklist: ${mistake}` }));
+  });
+  return (
+    <details className="text-xs">
+      <summary className="cursor-pointer text-ink-2">GTP Manager</summary>
+      <div className="mt-1 space-y-1">
+        <SmallButton size="sm" type="button" disabled={busy} onClick={ask}>{busy ? "Working..." : "Ask GTP Manager"}</SmallButton>
+        {reply?.error && <p role="alert" className="text-bad">{reply.error}</p>}
+        {reply?.note && <p role="status" className={muted}>{reply.note}</p>}
+        {reply?.stage === "TOKEN" && reply.token && (
+          <div role="status" className="space-y-1">
+            <p className="font-medium text-ink">Clarification token {reply.token.id}: answer these so the GTP can be checked</p>
+            {reply.token.questions.map((q) => (
+              <label key={q.key} className="grid gap-0.5 text-ink-2">{q.question} <span className={muted}>({q.why})</span>
+                {q.choices ? (
+                  <select className={cn(FIELD, "h-7")} defaultValue="" onChange={(e) => setAnswers((a) => ({ ...a, [q.key]: e.target.value }))}>
+                    <option value="">Not answered</option>{q.choices.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                ) : <input className={cn(FIELD, "h-7")} onChange={(e) => setAnswers((a) => ({ ...a, [q.key]: e.target.value }))} />}
+              </label>
+            ))}
+          </div>
+        )}
+        {reply?.checks && (
+          <ul role="status" className="space-y-0.5">
+            <li className={reply.stage === "RELEASED" ? "font-medium text-ink" : "font-medium text-bad"}>{reply.stage === "RELEASED" ? "Released" : "Sent back to the GTP Executive"}</li>
+            {reply.checks.map((c) => (
+              <li key={c.id} className="flex gap-1"><ToneBadge tone={c.pass === true ? "good" : c.pass === false ? "critical" : "neutral"}>{c.pass === true ? "Pass" : c.pass === false ? "Fail" : "To check"}</ToneBadge>
+                <span className="text-ink-2">{c.check}{c.note ? `: ${c.note}` : ""}</span></li>
+            ))}
+          </ul>
+        )}
+        {reply?.token && (
+          <span className="flex gap-1">
+            <input className={cn(FIELD, "h-7")} value={mistake} onChange={(e) => setMistake(e.target.value)} placeholder="Mistake found: added to the checklist" aria-label="Mistake found" />
+            <SmallButton size="sm" type="button" disabled={busy || !mistake.trim()} onClick={addMistake}>Add</SmallButton>
+          </span>
+        )}
+        {reply?.added && <p role="status" className={muted}>{reply.added}</p>}
+      </div>
+    </details>
   );
 }
 
