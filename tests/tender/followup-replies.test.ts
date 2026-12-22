@@ -364,6 +364,8 @@ it("a call-back comes at its hour although the Status was edited meanwhile; a re
   await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
   await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at) VALUES ('a1', 'ASMITA', '919830600932', 'ENQ-1', $1, $1)`, [new Date("2026-12-17T05:00:00Z")]);
   await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "quotationNumber") VALUES ('t1', now(), 'ENQ-1', 'ASMITA', 'Q1')`);
+  // an earlier ask of the same docket, dropped unanswered: the call-back named later still comes
+  await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, sends, first_sent_at, last_sent_at, state, escalation_note) VALUES ('a0', 'ASMITA', '919830600932', 'ENQ-1', 2, $1, $1, 'closed', 'no reply after 2 messages')`, [new Date("2026-12-15T05:00:00Z")]);
   let credit = false;
   const today: string[] = [];
   const client = (() => ({ messages: { parse: async (req: { messages: { content: string }[] }) => {

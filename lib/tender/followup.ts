@@ -105,23 +105,24 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   // they have not answered yet (user, 16-Dec-26). Not when its Status was changed from that reply, nor after a second "no response"
   // or two unanswered messages.
   // A call-back whose hour has come (user, 17-Dec-26) goes before any other: first in the person's next turn. It comes whatever the
-  // Status says by then (user, 22-Dec-26: ENQ-22514 never came back, a typo in its Status had been corrected): the Status as it
+  // Status says by then (22-Dec-26: ENQ-22514 never came back, a typo in its Status had been corrected): the Status as it
   // stands becomes the text it is asked again with.
-  const back = (await d.db.query(`SELECT DISTINCT ON (f.person) f.*, COALESCE(NULLIF(btrim(t.status), ''), f.reply_text) AS reply_text FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
+  const back = (await d.db.query(`SELECT DISTINCT ON (f.person) f.*, COALESCE(NULLIF(btrim(t.status), ''), f.reply_text) AS status_now FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
                                     LEFT JOIN enquiry e ON btrim(e.docket_no) = t."docketNumber" AND e.deleted_at IS NULL
                                     WHERE f.state = 'closed' AND f.test = $1 AND f.escalation_note IS DISTINCT FROM $3 AND NOT ${LASER_TENDER_SQL()}
                                       AND ((f.call_back_at IS NOT NULL AND f.call_back_at <= $2)
                                         OR (btrim(t.status) = btrim(f.reply_text) AND f.verdict = 'no_response' AND f.no_response_count = 1 AND f.resend_after <= $2))
-                                    ORDER BY f.person, f.call_back_at IS NULL, COALESCE(f.call_back_at, f.resend_after), f.first_sent_at`, [test, now, NO_REPLY])).rows as Ask[];
+                                    ORDER BY f.person, f.call_back_at IS NULL, COALESCE(f.call_back_at, f.resend_after), f.first_sent_at`, [test, now, NO_REPLY])).rows as (Ask & { status_now: string | null })[];
   for (const b of back) {
     if (asks.has(b.person) || (opt.only && b.person !== opt.only)) continue;
-    await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0, escalated_at = NULL, reply_text = $2 WHERE id = $1`, [b.id, b.reply_text]); // a new round: escalated afresh if unanswered
-    asks.set(b.person, { ...b, state: "waiting", sends: 0, escalated_at: null });
+    await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0, escalated_at = NULL, reply_text = $2 WHERE id = $1`, [b.id, b.status_now]); // a new round: escalated afresh if unanswered
+    asks.set(b.person, { ...b, state: "waiting", sends: 0, escalated_at: null, reply_text: b.status_now });
   }
   const hold = new Set([...asks].filter(([, a]) => heldAsk(a)).map(([p]) => p));
   const skip = new Map<string, Set<string>>();
   for (const r of (await d.db.query(`SELECT person, docket FROM enquiry_followup WHERE state = 'closed' AND test = $1 AND escalation_note = $2`, [test, NO_REPLY])).rows as { person: string; docket: string }[])
-    skip.set(r.person, (skip.get(r.person) ?? new Set()).add(r.docket));
+    if (!(hold.has(r.person) && asks.get(r.person)!.docket === r.docket)) // a call-back named later brings a dropped docket back
+      skip.set(r.person, (skip.get(r.person) ?? new Set()).add(r.docket));
   const due = (await followupMessages(d.db, new Map([...asks].map(([p, a]) => [p, a.docket])), skip, hold, opt.only)).filter((m) => !opt.only || m.name === opt.only);
   const run = { people: due.length, sent: [] as string[], waiting: [] as string[], escalated, failed: [] as string[], noPhone: [] as string[], noQuotation: [] as string[] };
   for (const m of due) {
@@ -283,7 +284,7 @@ export async function handleReply(d: ReplyDeps, msg: Inbound) {
 }
 
 /**
- * Replies the judge could not read (no API credit: every reply from 18 to 22-Dec-26) are read again, dated from the day they came, so a
+ * Replies the judge could not read (every reply from 18 to 22-Dec-26; the API key had no credit on 22-Dec-26) are read again, dated from the day they came, so a
  * call-back they named is not lost: the docket is parked till that hour, as in answerAsk. Stops at the first reply still unreadable.
  * shortcut: only the call-back is restored (not a "no response" next-morning ask, Reverse Auction, Lost / Still Scope), widen if asked.
  */
