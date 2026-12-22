@@ -152,3 +152,32 @@ describe.skipIf(!local)("legal mirror (exact copy of the Claude Legal app)", asy
     expect((await db.setting.findUniqueOrThrow({ where: { key: "legal:mirroredAt" } })).value).toBeTruthy();
   });
 });
+
+describe.skipIf(!local)("legal desk records (copy of the Legal app's own records)", async () => {
+  if (!local) return;
+  const { db } = await import("../../lib/db.ts");
+  const D = await import("../../lib/legal/docs.ts");
+
+  beforeEach(async () => {
+    await db.legalDoc.deleteMany();
+  });
+
+  it("takes the Legal app's records, keeps changes made here and sends them back", async () => {
+    const card = { id: "c1", data: { title: "Reply", desk: "pspcl", updatedAt: 1000 } };
+    let r = await D.syncDocs(db, [{ collection: "cards", docs: [card] }, { collection: "desks", docs: [{ id: "pspcl", data: { name: "PSPCL" } }] }], "MCP md");
+    expect(r).toMatchObject({ taken: 2, same: 0, newer_here: [] });
+    expect((await D.syncDocs(db, [{ collection: "cards", docs: [card] }], "MCP md")).same).toBe(1);
+
+    await D.writeDoc(db, "cards/c1", "update", { status: "Done", latest: { __delete__: true } }, "md@example.test");
+    const [here] = await D.listDocs(db, "cards");
+    expect(here.data).toMatchObject({ title: "Reply", status: "Done" });
+    expect(here.data.updatedAt as number).toBeGreaterThan(1000);
+
+    r = await D.syncDocs(db, [{ collection: "cards", docs: [card] }], "MCP md");
+    expect(r.taken).toBe(0);
+    expect(r.newer_here.map((x) => x.path)).toEqual(["cards/c1"]);
+
+    await expect(D.writeDoc(db, "users/1", "set", { a: 1 }, "x")).rejects.toThrow();
+    await expect(D.writeDoc(db, "cards/none", "update", { a: 1 }, "x")).rejects.toThrow();
+  });
+});

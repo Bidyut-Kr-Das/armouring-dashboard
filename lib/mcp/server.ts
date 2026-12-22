@@ -3,6 +3,7 @@ import { approveLot, changeClub, ORDER_STAGES, renameLot } from "../club/club.ts
 import { buildCards } from "../cards/load.ts";
 import { changeValue, editRules, latestRules, RulesError, setMachineOrders, setOrderDecision, setRunOrder } from "../cards/rules.ts";
 import { Prisma, type PrismaClient } from "../generated/prisma/client.ts";
+import { DOC_COLLECTIONS, syncDocs } from "../legal/docs.ts";
 import { mirrorLegal } from "../legal/mirror.ts";
 import { SECTION_TOOLS } from "./sections.ts";
 
@@ -304,6 +305,20 @@ export const TOOLS = {
     }),
     // The MCP route hands in the full Prisma client; Db only narrows what the other tools touch.
     async (a, db, by) => mirrorLegal(db as unknown as PrismaClient, a, by),
+  ),
+  legal_sync: tool(
+    "Keep the Legal desk (/legal/desk-view, the exact copy of the MD's Legal app on claude.ai, artifact 188ae872-57d1-4c05-b322-a7a07e95fc65) " +
+      "in step with that app: send every document of each collection (desks, cards, runs, devlist) as db_list gives it (id and data). " +
+      "A document is taken unless the copy here is newer (data.updatedAt); newer_here lists the documents changed here or only here, " +
+      "with their full data, to write back there (db_write set). Nothing is deleted.",
+    z.object({
+      collections: z
+        .array(z.object({ collection: z.enum(DOC_COLLECTIONS), docs: z.array(z.object({ id: z.string().min(1).max(80), data: z.record(z.string(), z.unknown()) })).max(2000) }))
+        .min(1)
+        .max(DOC_COLLECTIONS.length),
+    }),
+    // The MCP route hands in the full Prisma client; Db only narrows what the other tools touch.
+    async (a, db, by) => syncDocs(db as unknown as PrismaClient, a.collections, by),
   ),
   generate_cards: tool(
     "Make a new version of the production cards now: syncs the sheets and SFG, plans from the data as it is at this moment and stores it as the next revision with the next Production Card No. Earlier versions stay as they were. Cards are never made automatically, only by this tool or the cards page button. Takes a minute or two.",

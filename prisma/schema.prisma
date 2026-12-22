@@ -5230,3 +5230,17 @@ model LegalNote {
   @@index([subjectId])
   @@map("legal_note")
 }
+
+/// Legal desk (MD, 22-Dec-26): the MD's Legal app on claude.ai copied as it keeps its records, one JSON document per
+/// (collection, id); the /legal/desk page is that app's own page on these. `at` = the document's updatedAt (ms).
+/// Kept in step both ways by the MCP tool legal_sync (lib/legal/docs.ts): the newer copy of a document wins.
+model LegalDoc {
+  collection String // CHECK: desks | cards | runs | devlist (DOC_COLLECTIONS)
+  docId      String  @map("doc_id")
+  data       Json
+  at         BigInt  @default(0)
+  updatedBy  String? @map("updated_by")
+
+  @@id([collection, docId])
+  @@map("legal_doc")
+}
