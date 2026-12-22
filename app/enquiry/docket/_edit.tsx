@@ -166,7 +166,7 @@ export function RefreshButton() {
   return (
     <span className="flex items-center gap-2">
       {msg && (
-        <span role={msg.ok ? "status" : "alert"} className={`max-w-md text-label ${msg.ok ? "text-ink-2" : "text-critical"}`}>
+        <span role={msg.ok ? "status" : "alert"} className={`text-label ${msg.ok ? "text-ink-2" : "text-critical"}`}>
           {msg.text}
         </span>
       )}
@@ -193,7 +193,7 @@ export function JobButton({ label, busy, run, reload }: { label: string; busy: s
   return (
     <span className="flex items-center gap-2">
       {msg && (
-        <span role={msg.ok ? "status" : "alert"} className={`max-w-md text-label ${msg.ok ? "text-ink-2" : "text-critical"}`}>
+        <span role={msg.ok ? "status" : "alert"} className={`text-label ${msg.ok ? "text-ink-2" : "text-critical"}`}>
           {msg.text}
         </span>
       )}

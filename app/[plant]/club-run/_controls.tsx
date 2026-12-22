@@ -7,7 +7,7 @@ import { acceptSfg, setCustomerDate, supplyFromStock } from "./actions";
 
 function Err({ error }: { error: string | null }) {
   return error ? (
-    <span role="alert" className="max-w-md text-caption text-critical">
+    <span role="alert" className="text-caption text-critical">
       {error}
     </span>
   ) : null;

@@ -42,12 +42,12 @@ export function TransporterApp() {
   return (
     <div className="min-h-dvh flex-1 bg-canvas text-ink">
       <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-xl items-center justify-between gap-3 px-4 py-3">
+        <div className="flex items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0"><p className="font-semibold">Laser Group Freight Auction</p>{view && <p className="truncate text-xs text-ink-2">{view.transporter}, {view.mobile}</p>}</div>
           {view && <Button onClick={leave}>Sign out</Button>}
         </div>
       </header>
-      <main className="mx-auto max-w-xl space-y-6 px-4 py-5">
+      <main className="space-y-6 px-4 py-5">
         <Wrong>{error}</Wrong>
         {state === "wait" && !error && <p className="text-md text-ink-2">Loading</p>}
         {state === "out" && <SignIn onDone={load} />}

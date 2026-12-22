@@ -24,8 +24,8 @@ async function Overview() {
     { name: "BOM", value: boms, what: "Bill of materials per item and BOM id", href: "?tab=bom" },
   ];
   return (
-    <div className="grid max-w-5xl gap-5">
-      <p className="max-w-3xl text-ink-2">
+    <div className="grid gap-5">
+      <p className="text-ink-2">
         One place for every document and figure a tender asks for. Experience is one linked chain: a supply links to its PO, its performance
         certificate and the type test that covered the item.
       </p>

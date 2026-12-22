@@ -34,9 +34,9 @@
 .khg-shed-discussion h1:not(.khg-tbl *),.khg-shed-discussion h2:not(.khg-tbl *),.khg-shed-discussion h3:not(.khg-tbl *){font-family:var(--font-sld-display),"Red Hat Display",system-ui,sans-serif;line-height:1.1;margin:0}
 .khg-shed-discussion h1:not(.khg-tbl *){font-size:clamp(30px,5vw,46px)}.khg-shed-discussion h2:not(.khg-tbl *){font-size:clamp(24px,3.4vw,32px);margin-bottom:14px}.khg-shed-discussion h3:not(.khg-tbl *){font-size:19px;margin-bottom:6px}
 .khg-shed-discussion a:not(.khg-tbl *){color:inherit;text-decoration-color:var(--acc);text-underline-offset:3px}
-.khg-shed-discussion .wrap:not(.khg-tbl *){max-width:1240px;margin:0 auto;padding:0 18px}
+.khg-shed-discussion .wrap:not(.khg-tbl *){padding:0 18px}
 .khg-shed-discussion header:not(.khg-tbl *){background:var(--band);color:#fff;padding:26px 0 22px}
-.khg-shed-discussion header:not(.khg-tbl *) p{color:#c9d3f0;max-width:68ch;margin:10px 0 0}
+.khg-shed-discussion header:not(.khg-tbl *) p{color:#c9d3f0;margin:10px 0 0}
 .khg-shed-discussion .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px}
 .khg-shed-discussion .kpi{border-top:2px solid #3a5291;padding-top:8px}.khg-shed-discussion .kpi b{display:block;font:700 26px var(--font-sld-display),"Red Hat Display",sans-serif}.khg-shed-discussion .kpi span{font-size:13px;color:#c9d3f0}
 .khg-shed-discussion nav:not(.khg-tbl *){position:sticky;top:calc(var(--bar,0px) + var(--topbar-h,0px));z-index:5;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -44,7 +44,7 @@
 .khg-shed-discussion nav:not(.khg-tbl *) a{flex:none;padding:10px 12px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;color:var(--mute)}
 .khg-shed-discussion nav:not(.khg-tbl *) a:hover,.khg-shed-discussion nav:not(.khg-tbl *) a:focus-visible{background:var(--accs);color:var(--ink);outline:none}
 .khg-shed-discussion section:not(.khg-tbl *){padding:34px 0;border-bottom:1px solid var(--line);scroll-margin-top:calc(64px + var(--bar,0px) + var(--topbar-h,0px))}
-.khg-shed-discussion .lead{color:var(--mute);max-width:72ch;margin:-4px 0 18px}
+.khg-shed-discussion .lead{color:var(--mute);margin:-4px 0 18px}
 .khg-shed-discussion .fig{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;overflow-x:auto}
 .khg-shed-discussion .fig svg{display:block;width:100%;min-width:760px;height:auto}
 .khg-shed-discussion .fig img{display:block;width:100%;min-width:760px;height:auto;background:#fff;border-radius:6px}

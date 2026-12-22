@@ -45,7 +45,7 @@ export function SyncButton({ estimateMs }: { estimateMs: number | null }) {
             : "Time not known yet: shown after the first sync"}
       </span>
       {error && !pending && (
-        <span role="alert" className="max-w-xl whitespace-pre-line text-caption text-critical">
+        <span role="alert" className="whitespace-pre-line text-caption text-critical">
           {error}
         </span>
       )}

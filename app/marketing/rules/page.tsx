@@ -26,7 +26,7 @@ export default async function MarketingRulesPage({ searchParams }: { searchParam
     <FlowFrame>
       <FlowPage title="Marketing rules" subtitle="The limits the Marketing pages work by. A change is in force at once and is logged with who changed it; no deploy is needed.">
         <Notice error={one(sp.error)} ok={one(sp.ok)} />
-        <form action={saveRulesAction} className="max-w-2xl space-y-4 rounded-panel border border-line-2 bg-surface p-5">
+        <form action={saveRulesAction} className="space-y-4 rounded-panel border border-line-2 bg-surface p-5">
           {RULE_DEFS.map((r) => (
             <Field key={r.key} label={`${r.label} (default ${r.default})`}>
               <Input name={r.key} type="number" min="0" step="any" defaultValue={rules[r.key]} required disabled={!may} className="w-32" />

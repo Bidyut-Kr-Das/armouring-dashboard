@@ -37,7 +37,7 @@ export default async function Card1RulesPage({ params, searchParams }: PageProps
     </form>
   );
   return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 sm:p-6">
+    <main className="flex w-full flex-col gap-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-title font-semibold">Card 1 rules</h1>
         <span className="text-label text-ink-2">Version {cur.version} · {cur.by} · {cur.at.toISOString().slice(0, 16).replace("T", " ")} UTC · {cur.why}</span>

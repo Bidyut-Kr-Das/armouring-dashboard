@@ -39,6 +39,16 @@
 - More tables needed → split them into inner tabs on the page (the page's tab row, below the sidebar level), one table per tab;
   text, drawings and source notes go in an Overview tab. Example: `app/[plant]/khg-unit/[section]/page.tsx` (`InnerTabs`, `?tab=`).
 
+# No max width on any page (hard rule, user 22-Dec-26)
+
+- A page's content fills the page's width. Never cap a page, a form, a grid, a section, a text block or a message with
+  `max-w-*` / `max-width`: no `mx-auto max-w-…` column, no `ch` measure on page text.
+- The same for the ported apps: `components/khg/apps/*/style.css`, and the Legal desk copy (`scripts/legal-desk-html.py`
+  takes the caps out of the MD's page each time it is made).
+- Not a page's width, so they may keep one: what floats over the page (dialog, sheet and what is inside it, popover, tooltip),
+  a chat bubble, a chip or select that must not overflow (`max-w-full`, truncation), the one centred card of a page that is
+  only that card (sign-in, no access, "no cards yet"), and printed documents (production cards, CSD, mail templates).
+
 # Card priorities come only from Club & Run (hard rule, MD 22-Dec-26)
 
 - The Kharagpur production card plans lots ONLY in Club & Run order: lot run order, then the order inside the lot.

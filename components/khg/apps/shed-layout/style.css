@@ -21,9 +21,9 @@
 .khg-shed{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--font-red-hat-text),system-ui,sans-serif;overflow-x:clip}
 .khg-shed h1:not(.khg-tbl *),.khg-shed h2:not(.khg-tbl *),.khg-shed h3:not(.khg-tbl *){font-family:var(--font-red-hat-display),system-ui,sans-serif;line-height:1.15;margin:0}
 .khg-shed h1:not(.khg-tbl *){font-size:clamp(26px,4.4vw,40px)}.khg-shed h2:not(.khg-tbl *){font-size:clamp(22px,3vw,28px);margin-bottom:12px}.khg-shed h3:not(.khg-tbl *){font-size:18px;margin-bottom:6px}
-.khg-shed .wrap{max-width:1500px;margin:0 auto;padding:0 16px}
+.khg-shed .wrap{padding:0 16px}
 .khg-shed header:not(.khg-tbl *){background:var(--band);color:#fff;padding:22px 0 18px}
-.khg-shed header:not(.khg-tbl *) p{color:#c9d3f0;max-width:80ch;margin:8px 0 0}
+.khg-shed header:not(.khg-tbl *) p{color:#c9d3f0;margin:8px 0 0}
 .khg-shed .rev{display:inline-block;background:#e0115f;color:#fff;font-weight:600;font-size:13px;padding:2px 10px;border-radius:99px;margin-bottom:8px}
 .khg-shed section:not(.khg-tbl *){padding:24px 0;border-bottom:1px solid var(--line)}
 .khg-shed .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}

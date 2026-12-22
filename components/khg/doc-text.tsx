@@ -65,5 +65,5 @@ export function DocText({ text, skipTitle = true }: { text: string; skipTitle?: 
     while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|\s*([-*]|\d+\.)\s|\|)/.test(lines[i])) para.push(lines[i++].trim());
     blocks.push(<p key={k} className="my-1.5">{inline(para.join(" "))}</p>);
   }
-  return <div className="max-w-[110ch] text-md leading-relaxed">{blocks}</div>;
+  return <div className="text-md leading-relaxed">{blocks}</div>;
 }

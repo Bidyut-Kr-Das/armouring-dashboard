@@ -59,7 +59,7 @@ export default async function MarketingEditPage({ params, searchParams }: { para
         {!can(user, "edit.tender") ? (
           <p className="text-label text-ink-2">{NO_PERMISSION("edit.tender")}</p>
         ) : (
-          <form action={saveRecordAction} className="max-w-5xl space-y-6">
+          <form action={saveRecordAction} className="space-y-6">
             <input type="hidden" name="register" value={reg.key} />
             <input type="hidden" name="id" value={id === "new" ? "" : id} />
             {groups.map((g) => (

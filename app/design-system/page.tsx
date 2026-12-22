@@ -61,7 +61,7 @@ export default async function DesignSystemPage() {
   const asOf = { at: new Date("2026-11-18T02:00:00Z"), stale: false, staleHours: 12 };
 
   return (
-    <main className="mx-auto w-full max-w-[1200px] space-y-6 px-4 py-10 sm:px-6">
+    <main className="w-full space-y-6 px-4 py-10 sm:px-6">
       <div>
         <h1 className="text-page">Design system</h1>
         <p className="mt-1 text-label text-ink-2">Every order, customer and figure on this page is sample data, made up to show the components.</p>
@@ -117,7 +117,7 @@ export default async function DesignSystemPage() {
       </Group>
 
       <Group title="Fields">
-        <div className="grid max-w-3xl gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Email">
             <Input type="email" placeholder="name@company.com" />
           </Field>

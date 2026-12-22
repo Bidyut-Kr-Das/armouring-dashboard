@@ -82,7 +82,7 @@ function MailActions({ row, plant, mayEdit }: { row: MailRow; plant: string; may
           </Button>
         )}
       </span>
-      {row.error && row.status !== "Read" && <span className="max-w-xs text-caption text-ink-2">{row.error}</span>}
+      {row.error && row.status !== "Read" && <span className="text-caption text-ink-2">{row.error}</span>}
       {open && (
         <form
           className="flex flex-wrap items-center gap-2"
