@@ -3,6 +3,7 @@ import { approveLot, changeClub, ORDER_STAGES, renameLot } from "../club/club.ts
 import { buildCards } from "../cards/load.ts";
 import { changeValue, editRules, latestRules, RulesError, setMachineOrders, setOrderDecision, setRunOrder } from "../cards/rules.ts";
 import { Prisma, type PrismaClient } from "../generated/prisma/client.ts";
+import { mirrorLegal } from "../legal/mirror.ts";
 import { SECTION_TOOLS } from "./sections.ts";
 
 // The MCP server: MD sir's rules (read and write) and the synced data (read only). JSON-RPC over one POST, no session, no streaming.
@@ -293,6 +294,17 @@ export const TOOLS = {
   ),
   // One read tool per screen (lib/mcp/sections.ts).
   ...SECTION_TOOLS,
+  legal_mirror: tool(
+    "Bring the Legal module up to date from the MD's Legal app on claude.ai (artifact 188ae872-57d1-4c05-b322-a7a07e95fc65), which stays the main one: " +
+      "pass all its desks and cards as they are (db_list of desks and cards, each document's data with its id). Makes every subject and card the same as there, by id (an exact copy), " +
+      "and removes the ones that came from there and are gone there. Records made only in this app are left alone.",
+    z.object({
+      desks: z.array(z.looseObject({ id: z.string().min(1).max(80) })).max(200),
+      cards: z.array(z.looseObject({ id: z.string().min(1).max(80), desk: z.string().min(1).max(80) })).max(2000),
+    }),
+    // The MCP route hands in the full Prisma client; Db only narrows what the other tools touch.
+    async (a, db, by) => mirrorLegal(db as unknown as PrismaClient, a, by),
+  ),
   generate_cards: tool(
     "Make a new version of the production cards now: syncs the sheets and SFG, plans from the data as it is at this moment and stores it as the next revision with the next Production Card No. Earlier versions stay as they were. Cards are never made automatically, only by this tool or the cards page button. Takes a minute or two.",
     z.object({ note: z.string().trim().max(500).optional().describe("Why this version is made, shown with it") }),

@@ -116,3 +116,39 @@ describe.skipIf(!local)("legal desk", async () => {
     expect(r.rows.map((s) => [s.name, s.open])).toEqual([["Party B", 1], ["Party A", 0]]);
   });
 });
+
+describe.skipIf(!local)("legal mirror (exact copy of the Claude Legal app)", async () => {
+  if (!local) return;
+  const { db } = await import("../../lib/db.ts");
+  const { mirrorLegal } = await import("../../lib/legal/mirror.ts");
+  const desk = (o = {}) => ({ id: "pspcl", name: "PSPCL", brief: "Two drums.", court: "", stay: "", order: 1, sections: [{ h: "Facts", points: ["A"] }], mdNotes: [{ id: "n1", kind: "Suggestion", text: "Check mail", at: 1, reply: "" }], ...o });
+  const card = (o = {}) => ({ id: "c1", desk: "pspcl", title: "Reply", status: "To do", due: "2026-12-22", info: [{ what: "Memo", from: "Legal", got: false }], mdNotes: [], ...o });
+
+  beforeEach(async () => {
+    await db.legalCard.deleteMany();
+    await db.legalSubject.deleteMany();
+  });
+
+  it("adds, updates to match, and removes what is gone there", async () => {
+    let r = await mirrorLegal(db, { desks: [desk()], cards: [card(), card({ id: "c2", title: "Two" })] }, "MCP md");
+    expect(r).toMatchObject({ subjects_added: 1, cards_added: 2 });
+    const s = await db.legalSubject.findUniqueOrThrow({ where: { extId: "pspcl" }, include: { mdNotes: true } });
+    expect(s.notes).toContain("About this subject: Two drums.");
+    expect(s.mdNotes).toHaveLength(1);
+
+    r = await mirrorLegal(db, { desks: [desk({ mdNotes: [{ id: "n1", kind: "Suggestion", text: "Check mail", at: 1, reply: "Done" }] })], cards: [card({ title: "Reply sent", status: "Done", info: [{ what: "Memo", from: "Legal", got: true }] })] }, "MCP md");
+    expect(r).toMatchObject({ subjects_updated: 1, cards_updated: 1, cards_removed: 1 });
+    const c = await db.legalCard.findUniqueOrThrow({ where: { extId: "c1" }, include: { info: true } });
+    expect(c).toMatchObject({ title: "Reply sent", status: "Done" });
+    expect(c.proof).toBeTruthy();
+    expect(c.info.map((i) => i.got)).toEqual([true]);
+    expect((await db.legalNote.findUniqueOrThrow({ where: { extId: "n1" } })).reply).toBe("Done");
+
+    // A card made only in this app stays.
+    const own = await db.legalCard.create({ data: { subjectId: s.id, title: "Own", createdBy: "x" } });
+    await mirrorLegal(db, { desks: [desk({ mdNotes: [] })], cards: [card()] }, "MCP md");
+    expect(await db.legalCard.count({ where: { id: own.id } })).toBe(1);
+    expect(await db.legalNote.count({ where: { extId: "n1" } })).toBe(0);
+    expect((await db.setting.findUniqueOrThrow({ where: { key: "legal:mirroredAt" } })).value).toBeTruthy();
+  });
+});
