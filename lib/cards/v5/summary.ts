@@ -95,10 +95,10 @@ export function renderSummary(m: Model): string {
         checks.proposed.map((x, i) => tr([td(String(i + 1)), td(esc(x.where)), td(esc(x.value)), td(b("Proposed"))])),
       ) +
       (checks.mdRules
-        ? h2("MD rules 11-Dec-26 – in force in this plan") +
+        ? h2("MD rules – in force in this plan") +
           table(
             [{ head: "#", w: 4 }, { head: "Machine · rule", w: 62 }, { head: "Value used", w: 20 }, { head: "Status", w: 14 }],
-            checks.mdRules.map((x, i) => tr([td(String(i + 1)), td(esc(x.where)), td(esc(x.value)), td(b("MD rule 11-Dec-26"))])),
+            checks.mdRules.map((x, i) => tr([td(String(i + 1)), td(esc(x.where)), td(esc(x.value)), td(b(x.status ?? "MD rule 11-Dec-26"))])),
           )
         : "")
     : "";

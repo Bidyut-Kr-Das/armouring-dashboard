@@ -31,7 +31,8 @@ export const PROPOSED_LIMITS: { value: string; where: string }[] = [
 ];
 
 /** MD rule 11-Dec-26: the values the MD fixed (A–L); they replace the proposed limits they cover. */
-export const MD_RULES_11DEC: { value: string; where: string }[] = [
+export const MD_RULES_11DEC: { value: string; where: string; status?: string }[] = [
+  { value: "Club & Run run order", where: "Priority: lots only in Club & Run order (lot run order, then order inside the lot) – no order, party or date priority in code", status: "MD 22-Dec-26" },
   { value: "7 / 10 km/day", where: "A · Armouring 5: big cable 7, small cable 10 – never the actual production average" },
   { value: "Size campaign", where: "B · Armouring 5 keeps the running armour size while cable of it is ready or coming (about half a day's stop accepted)" },
   { value: "Running size first", where: "C · Extruder 51 / 52 inner sheath: cable of the armour size running on Armouring 5 first" },
@@ -40,13 +41,14 @@ export const MD_RULES_11DEC: { value: string; where: string }[] = [
   { value: "No limit", where: "F · Laid cable waiting" },
   { value: "No limit", where: "G · Insulated core waiting" },
   { value: "32 / 40 core km", where: "H · Conductor waiting: Extruder 22 32 · Extruder 35 40" },
-  { value: "Ready cable runs", where: "I · DT-9, Laying 5, Laying 7, Skip 1602, Extruder 51 / 52: no idle machine – \"Rule I · ready cable run\"" },
+  { value: "Off", where: "I · No idle machine (a later lot's ready cable runs) – off on every machine: each machine waits for the earliest lot in Club & Run order", status: "MD 22-Dec-26: off" },
   { value: "14 | 12 | 12 | 12.6", where: "J · Core km/day: MS-11 full | MS-19 | MS-11 split | MS-14 · same day MS-11 full OR (MS-19 + MS-11 split)" },
   { value: "≥ 50 % left · 70–80 km / 500 km", where: "K · Lot clubbing at approval (Club & Run): same cable joins if conductor not started or ≥ 50 % still to make" },
   { value: "MD \"not to run\" only", where: "L · No breakdown or maintenance assumed" },
+  { value: "½ day", where: "Extruder 22 stays on one compound (XLPE / PVC) while it has at least half a day of work", status: "MD 22-Dec-26" },
 ];
 /** The proposed limits still proposed under MD rule 11-Dec-26 (the rest are replaced by it). */
-export const PROPOSED_AFTER_11DEC = PROPOSED_LIMITS.filter((x) => /Small balance|compound/.test(x.where));
+export const PROPOSED_AFTER_11DEC = PROPOSED_LIMITS.filter((x) => /Small balance/.test(x.where)); // compound rule approved by the MD 22-Dec-26
 
 export type No3Labels = { labels: string[] };
 export type CardRow = PlanRow & No3Labels & { d: number };

@@ -19,7 +19,7 @@ export type No3Checks = {
   /** The planner's stock limits: "Proposed – awaiting MD OK". */
   proposed: { value: string; where: string }[];
   /** MD rule 11-Dec-26 (A–L), on cards planned under it. */
-  mdRules?: { value: string; where: string }[];
+  mdRules?: { value: string; where: string; status?: string }[];
   /** Balance the 120-day plan could not finish. */
   left: Record<string, number>;
   /** Required embossing of the card's orders (MD 09-Dec-26, E), from the GTP Embossing Register; set at card build. */
