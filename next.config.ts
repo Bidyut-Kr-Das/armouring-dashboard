@@ -29,6 +29,8 @@ const nextConfig: NextConfig = {
       { source: "/dashboard/:path*", destination: "/kgp/club-run", permanent: false },
       // Before the plants shared one app, Kharagpur's pages had no plant in the URL: old links and bookmarks still open.
       ...["club-run", "cards", "ppc", "connectors"].map((p) => ({ source: `/${p}/:path*`, destination: `/kgp/${p}/:path*`, permanent: false })),
+      // GRN pending was a Drum purchase page for a few hours on 22-Dec-26; it is Purchase > Packing material > Drum.
+      { source: "/:plant(kgp|dhulagori)/drum-purchase/grn", destination: "/purchase/packing-material/drum", permanent: false },
     ];
   },
   // Tender desk (user, 18-Dec-26): the workers (tender-agent, tender-automation) and the scheduler call the tender executive

@@ -221,50 +221,35 @@ export const DRUM_TABLES = {
     },
     50,
   ),
-  "dp-grn-pending": def(
-    "dp-grn-pending",
-    "Pending GRN against production orders",
-    [
-      { key: "status", label: "Status", kind: "text", tones: { Escalate: "critical", "No PO": "warning", "No ready-by date": "warning", "On time": "good" } },
-      { key: "daysLate", label: "Days late", kind: "number", format: "int" },
-      { key: "prodOrder", label: "Production order", kind: "text" },
-      { key: "flange", label: "Flange", kind: "text" },
-      { key: "readyBy", label: "Drum ready by", kind: "day" },
-      { key: "latestAllowed", label: "GRN needed by (ready-by − 5)", kind: "day" },
-      { key: "due", label: "PO due date", kind: "day" },
-      { key: "grnBy", label: "Expected GRN (due + 2)", kind: "day" },
-      { key: "poNos", label: "PO no.", kind: "text" },
-      { key: "flanges", label: "Flanges needed", kind: "number", format: "plain" },
-      { key: "fromStock", label: "From stock", kind: "number", format: "plain" },
-      { key: "fromPo", label: "From pending PO", kind: "number", format: "plain" },
-      { key: "code", label: "Item code", kind: "text" },
-    ],
-    null, // escalations first, most days late first
-    async (s) => {
-      const { loadGrnPending } = await import("../drum-purchase/po.ts");
-      const { rows, names } = await loadGrnPending(plantOf(s));
-      return rows.map((r) => ({ ...r, flange: names.get(r.flange) ?? r.flange, code: r.flange, poNos: r.poNos || "–" }));
-    },
-    50,
-  ),
+  // PO delivery escalation (MD brief, 22-Dec-26): every drum material PO line with where it stands today
+  // (lib/drum-purchase/po.ts poState). Company-wide: the purchase history gives no plant.
   "dp-po-lines": def(
     "dp-po-lines",
     "Drum material PO lines",
     [
-      { key: "status", label: "GRN", kind: "text", tones: { Pending: "warning", "Part received": "warning", Received: "good" } },
+      { key: "status", label: "Status", kind: "text", tones: { "To escalate": "critical", "Escalated, not confirmed": "warning", Overdue: "warning", Confirmed: "neutral", "Not due": "neutral", Received: "good" } },
+      { key: "escalateTo", label: "Escalate to", kind: "text" },
+      { key: "level", label: "Level", kind: "number", format: "int" },
       { key: "poNo", label: "PO no.", kind: "text" },
       { key: "item", label: "Item", kind: "text" },
       { key: "due", label: "Due date", kind: "day" },
+      { key: "daysOverdue", label: "Days overdue", kind: "number", format: "int" },
       { key: "ordered", label: "Ordered", kind: "number", format: "plain" },
       { key: "received", label: "GRN done", kind: "number", format: "plain" },
       { key: "pending", label: "GRN pending", kind: "number", format: "plain" },
+      { key: "escalatedBy", label: "Escalated by", kind: "text" },
+      { key: "escalatedOn", label: "Escalated on", kind: "day" },
+      { key: "confirmedBy", label: "Confirmed by", kind: "text" },
+      { key: "confirmedOn", label: "Confirmed on", kind: "day" },
+      { key: "remark", label: "Remark", kind: "text" },
       { key: "code", label: "Item code", kind: "text" },
     ],
-    { key: "due", dir: "desc" },
+    null, // lines that need a step first, most days overdue first
     async () => {
-      const { loadPoLines } = await import("../drum-purchase/po.ts");
-      return (await loadPoLines()).map((p) => ({
-        status: p.pending <= 0 ? "Received" : p.received > 0 ? "Part received" : "Pending", poNo: p.poNo, item: p.itemName, due: p.due, ordered: p.ordered, received: p.received, pending: p.pending, code: p.itemCode,
+      const { loadPoStates } = await import("../drum-purchase/po.ts");
+      return (await loadPoStates()).lines.map((p) => ({
+        status: p.status, escalateTo: p.to, level: p.level, poNo: p.poNo, item: p.itemName, due: p.due, daysOverdue: p.daysOverdue || null, ordered: p.ordered, received: p.received, pending: p.pending,
+        escalatedBy: p.record?.escalatedBy ?? null, escalatedOn: p.record?.escalatedAt.slice(0, 10) ?? null, confirmedBy: p.record?.confirmedBy ?? null, confirmedOn: p.record?.confirmedAt?.slice(0, 10) ?? null, remark: p.record?.remark ?? null, code: p.itemCode,
       }));
     },
     50,

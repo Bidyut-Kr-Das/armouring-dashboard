@@ -1,17 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { escalations, fillReceived, grnByItem, poLinesOf } from "../../lib/drum-purchase/po.ts";
-import type { NeedLine } from "../../lib/drum-purchase/netting.ts";
+import { fillReceived, grnByItem, grnLinesOf, poLinesOf, poState, type EscRecord } from "../../lib/drum-purchase/po.ts";
 
-const S = { graceDays: 2, escalateBeforeDays: 5 };
-const need = (ref: string, drums: number, readyBy: string | null, plant: NeedLine["plant"] = "kgp"): NeedLine => ({ plant, flange: "SP0700134", drums, perDrum: 2, readyBy, window: "card", ref });
+const LEVELS = [{ to: "Sanjay", emails: [], afterDays: 2 }, { to: "MD", emails: [], afterDays: 5 }];
+const rec = (level: number, confirmed = false): EscRecord => ({ level, escalatedTo: LEVELS[level - 1].to, escalatedBy: "abhirup@x", escalatedAt: "2026-12-18T05:00:00.000Z", confirmedBy: confirmed ? "senior@x" : null, confirmedAt: confirmed ? "2026-12-18T09:00:00.000Z" : null, remark: null });
 
 describe("drum PO lines and GRN pending", () => {
-  it("keeps drum items due from March, adds up repeated lines, reads serial dates", () => {
+  it("keeps drum items due from the financial year's start, adds up repeated lines, reads serial dates", () => {
     const lines = poLinesOf([
       ["ORDER NO", "ITEM_CODE", "ITEM_NAME", "NET_ODR_QTY", "DUEDATE"],
       ["PF26Y-1", "SP0700134", "FLANGE 43", 100, "2026-12-01T00:00:00.000Z"],
       ["PF26Y-1", "SP0700134", "FLANGE 43", 50, "2026-12-01T00:00:00.000Z"],
-      ["PF25Y-9", "SP0700134", "FLANGE 43", 80, "2025-12-01T00:00:00.000Z"],
+      ["PF25Y-9", "SP0700134", "FLANGE 43", 80, "2026-03-25T00:00:00.000Z"], // before the GRN totals start (1 Apr)
       ["PA26Y-2", "RA0100001", "ALU INGOT", 10, "2026-12-01T00:00:00.000Z"],
       ["PF26Y-3", "SP0700134", "FLANGE 43", 0, "2026-12-01T00:00:00.000Z"],
       ["PF26Y-4", "SP0700134", "FLANGE 43", 20, 46357], // 2026-12-01
@@ -38,21 +37,39 @@ describe("drum PO lines and GRN pending", () => {
     expect(open.map((p) => [p.poNo, p.received, p.pending])).toEqual([["A", 30, 0], ["B", 70, 80]]);
   });
 
-  it("escalates when due + 2 falls after ready-by − 5, after stock is used", () => {
-    const pos = [
-      { poNo: "P1", itemCode: "SP0700134", itemName: "", ordered: 100, due: "2026-12-20", received: 0, pending: 100 },
-      { poNo: "P2", itemCode: "SP0700134", itemName: "", ordered: 100, due: "2026-12-28", received: 0, pending: 100 },
+  it("counts a GRN line on the PO it names, and on none when that PO is not in the list", () => {
+    const g = grnLinesOf([
+      { TNATURE: "GRNI", VRNO: "G1", SLNO: "1", VRDATE: "2026-12-20", ITEM_CODE: "SP0700134", QTYRECD: "60", ORDER_VRNO: "B" },
+      { TNATURE: "GRNI", VRNO: "G2", SLNO: "1", VRDATE: "2026-12-21", ITEM_CODE: "SP0700134", QTYRECD: "150", ORDER_VRNO: "NEW" }, // PO not in the purchase history yet
+      { TNATURE: "GRNI", VRNO: "G3", SLNO: "1", VRDATE: "2026-12-21", ITEM_CODE: "RA0100001", QTYRECD: "9", ORDER_VRNO: "X" }, // not drum material
+      { TNATURE: "ISSI", VRNO: "I1", SLNO: "1", VRDATE: "2026-12-19", ITEM_CODE: "SP0700134", QTYRECD: "0", ORDER_VRNO: null },
+    ]);
+    expect(g.from).toBe("2026-12-19");
+    expect(g.lines.map((l) => [l.vrNo, l.poNo, l.qty])).toEqual([["G1", "B", 60], ["G2", "NEW", 150]]);
+    const lines = [
+      { poNo: "A", itemCode: "SP0700134", itemName: "", ordered: 100, due: "2026-12-01" },
+      { poNo: "B", itemCode: "SP0700134", itemName: "", ordered: 100, due: "2026-12-10" },
     ];
-    const rows = escalations([need("O1", 10, "2026-12-26"), need("O2", 40, "2027-01-10"), need("O3", 60, "2026-12-27"), need("O4", 5, null)], new Map([["kgp|SP0700134", 20]]), pos, S);
-    const by = Object.fromEntries(rows.map((r) => [r.prodOrder, r]));
-    // O1 (20 flanges) is covered by stock and left out.
-    expect(by.O1).toBeUndefined();
-    // O3: 120 flanges, 100 from P1 + 20 from P2 → latest due 28-Dec + 2 = 30-Dec > 22-Dec: 8 days late.
-    expect(by.O3).toMatchObject({ status: "Escalate", fromPo: 120, poNos: "P1, P2", grnBy: "2026-12-30", latestAllowed: "2026-12-22", daysLate: 8 });
-    // O2: 80 flanges, only 80 left on P2 → 30-Dec vs 5-Jan: on time.
-    expect(by.O2).toMatchObject({ status: "On time", fromPo: 80, daysLate: -6 });
-    // O4: no PO left.
-    expect(by.O4).toMatchObject({ status: "No PO", fromPo: 0 });
-    expect(rows[0].prodOrder).toBe("O3");
+    // 250 received in all: 60 on B and 150 on NEW by name, so only 40 are left for the oldest line.
+    const open = fillReceived(lines, new Map([["SP0700134", 250]]), g.lines);
+    expect(open.map((p) => [p.poNo, p.received, p.pending])).toEqual([["A", 40, 60], ["B", 60, 40]]);
+  });
+
+  it("escalates a pending PO line once due + 2 days is over, to the MD once due + 5 is over without the first confirmation", () => {
+    const line = { due: "2026-12-15", pending: 50 };
+    const at = (today: string, records: EscRecord[] = []) => poState(line, today, LEVELS, records);
+    expect(at("2026-12-15")).toMatchObject({ status: "Not due", level: null });
+    expect(at("2026-12-17")).toMatchObject({ status: "Overdue", daysOverdue: 2, level: null }); // due + 2 is not over yet
+    expect(at("2026-12-18")).toMatchObject({ status: "To escalate", level: 1, to: "Sanjay", daysOverdue: 3 });
+    expect(at("2026-12-19", [rec(1)])).toMatchObject({ status: "Escalated, not confirmed", level: 1, to: "Sanjay" });
+    expect(at("2026-12-20")).toMatchObject({ status: "To escalate", level: 1 }); // due + 5 is not over yet
+    // due + 5 over: the MD, unless the first level has confirmed
+    expect(at("2026-12-21", [rec(1)])).toMatchObject({ status: "To escalate", level: 2, to: "MD" });
+    expect(at("2026-12-21")).toMatchObject({ status: "To escalate", level: 2, to: "MD" }); // never raised to the first level: still the MD
+    expect(at("2026-12-30", [rec(1, true)])).toMatchObject({ status: "Confirmed", level: 1, to: "Sanjay" });
+    expect(at("2026-12-22", [rec(1), rec(2)])).toMatchObject({ status: "Escalated, not confirmed", level: 2, to: "MD" });
+    expect(at("2026-12-22", [rec(1), rec(2, true)])).toMatchObject({ status: "Confirmed", level: 2 });
+    // GRN done: the line stands nowhere, whatever was raised
+    expect(poState({ due: "2026-12-15", pending: 0 }, "2026-12-30", LEVELS, [rec(1)])).toMatchObject({ status: "Received", level: null });
   });
 });

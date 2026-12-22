@@ -3011,6 +3011,38 @@ model DpPoLine {
   @@map("dp_po_lines")
 }
 
+/// Drum material GRN lines that name their PO (ERP ITX_RECENT, which holds only the last few days): kept from each
+/// sync so a GRN counts on its own PO line. GRNs before the first sync (22-Dec-26) are known only as totals per item.
+model DpGrnLine {
+  vrNo     String   @map("vr_no")
+  slNo     String   @map("sl_no")
+  day      DateTime @db.Date
+  itemCode String   @map("item_code")
+  qty      Float
+  poNo     String   @map("po_no")
+
+  @@id([vrNo, slNo])
+  @@map("dp_grn_lines")
+}
+
+/// PO delivery escalation (MD brief, 22-Dec-26): per late PO line and level (1 = the first senior, 2 = the MD), who said
+/// they escalated it and when, and the confirmation of the person it went to. Kept apart from dp_po_lines, which a sync replaces.
+model DpPoEscalation {
+  poNo        String    @map("po_no")
+  itemCode    String    @map("item_code")
+  due         DateTime  @db.Date
+  level       Int
+  escalatedTo String    @map("escalated_to") // the level's name when it was raised
+  escalatedBy String    @map("escalated_by")
+  escalatedAt DateTime  @default(now()) @map("escalated_at") @db.Timestamptz
+  confirmedBy String?   @map("confirmed_by")
+  confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz
+  remark      String?
+
+  @@id([poNo, itemCode, due, level])
+  @@map("dp_po_escalations")
+}
+
 /// Requisitions, numbers continuing from the sheet's. balance = qty − delivered (col M). status: null (blank) |
 /// PENDING | CLOSED; approval: null (not approved) | APPROVED | CANCELLED.
 model DpRequisition {

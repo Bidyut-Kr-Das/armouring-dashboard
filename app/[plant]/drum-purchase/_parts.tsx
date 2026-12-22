@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { Fragment, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import { decideRequisition, saveSettings, saveVendorRule, type RuleForm, type SettingsForm } from "./actions";
 
 /** Error / done line under a form or a row action. */
-function Said({ error, done }: { error: string | null; done?: string | null }) {
+export function Said({ error, done }: { error: string | null; done?: string | null }) {
   if (error)
     return (
       <span role="alert" className="text-label text-critical">
@@ -177,6 +177,18 @@ export function SettingsEditor({ start }: { start: SettingsForm }) {
       <Field label="Approvers (emails)">
         <Input value={x.f.approvers} onChange={(e) => x.set({ approvers: e.target.value })} placeholder="sanjay@…, sambhu@laserpowerinfra.com" />
       </Field>
+      {/* PO delivery escalation (MD brief, 22-Dec-26): shown on Purchase > Packing material > Drum. */}
+      {([["esc1To", "esc1Emails", "esc1Days", "first"], ["esc2To", "esc2Emails", "esc2Days", "second"]] as const).map(([to, emails, days, nth]) => (
+        <Fragment key={nth}>
+          <Field label={`Late PO, ${nth} escalation: to`}>
+            <Input value={x.f[to]} onChange={(e) => x.set({ [to]: e.target.value } as Partial<SettingsForm>)} required />
+          </Field>
+          <Field label="… their sign-in emails">
+            <Input value={x.f[emails]} onChange={(e) => x.set({ [emails]: e.target.value } as Partial<SettingsForm>)} placeholder="name@laserpowerinfra.com" />
+          </Field>
+          {num(days, "… days after the PO due date")}
+        </Fragment>
+      ))}
     </Form>
   );
 }

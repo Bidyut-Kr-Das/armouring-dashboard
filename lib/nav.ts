@@ -58,7 +58,6 @@ const CLUB_SIDE: SideItem[] = [
 const DRUM_SIDE: SideItem[] = [
   { label: "Requirement", path: "/drum-purchase", icon: "cylinder", exact: true },
   { label: "Requisitions", path: "/drum-purchase/requisitions", icon: "inbox" },
-  { label: "GRN pending", path: "/drum-purchase/grn", icon: "timer" },
   { label: "Production entry", path: "/drum-purchase/production", icon: "factory" },
   { label: "Wrong entries", path: "/drum-purchase/flags", icon: "help" },
   { label: "Masters", path: "/drum-purchase/masters", icon: "book" },
@@ -86,8 +85,11 @@ const flow = (label: string, path: string): SubTab => ({ label, path, abs: true,
 export const stages = (plant: PlantId): Stage[] => [
   // Before an enquiry: tender to bid (MD mail 14-Dec-26, Marketing module; Developer Guide §2: placed before Enquiry).
   { key: "marketing", label: "0 Marketing", subs: [{ label: "Marketing desk", path: "/marketing", abs: true, icon: "file-text", side: marketingSide() }, { label: "Tender desk", path: "/tender-desk", abs: true, icon: "inbox", side: tenderDeskSide() }, flow("Tender flow", "/flow/tenders")] },
-  // Purchase (user, 16-Dec-26): its own stage before an enquiry; pages to come (logic from the user).
-  { key: "purchase", label: "0 Purchase", subs: [{ label: "Purchase", path: "/purchase", abs: true, icon: "inbox" }] },
+  // Purchase (user, 16-Dec-26): its own stage before an enquiry. Packing material > Drum (user, 22-Dec-26): the drum
+  // material PO lines with GRN pending and their escalation (MD brief, 22-Dec-26).
+  // shortcut: one sub-process, so its page key stays /purchase and the grants given on it keep working; give Packing
+  // material its own path (with a page_access migration) when a second sub-process comes.
+  { key: "purchase", label: "0 Purchase", subs: [{ label: "Packing material", path: "/purchase", abs: true, icon: "layers", side: [{ label: "Drum", path: "/purchase/packing-material/drum", icon: "cylinder", abs: true }] }] },
   { key: "enquiry", label: "1 Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, { label: "Standard CSD", path: "/enquiry/standard-csd", abs: true, of: "/enquiry", icon: "layers" }, { label: "Type test reports", path: "/enquiry/type-test-reports", abs: true, of: "/enquiry", icon: "file-text" }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" }] },
   { key: "quotation", label: "2 Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" }] },
   {

@@ -67,7 +67,7 @@ export async function saveVendorRule(f: RuleForm): Promise<string | null> {
   return null;
 }
 
-export type SettingsForm = { readyByCableDays: string; readyByRaccoonDays: string; battenCftPerDay: string; assemblyKgp: string; assemblyPp: string; receiveDays: string; flangeDays: string; flangePerQty: string; graceDays: string; approvers: string };
+export type SettingsForm = { readyByCableDays: string; readyByRaccoonDays: string; battenCftPerDay: string; assemblyKgp: string; assemblyPp: string; receiveDays: string; flangeDays: string; flangePerQty: string; graceDays: string; approvers: string; esc1To: string; esc1Emails: string; esc1Days: string; esc2To: string; esc2Emails: string; esc2Days: string };
 
 /** The drum purchase settings (ready-by days, batten fitting, assembly days, default delivery time, grace, approvers). */
 export async function saveSettings(f: SettingsForm): Promise<string | null> {
@@ -76,12 +76,17 @@ export async function saveSettings(f: SettingsForm): Promise<string | null> {
   const n = (v: string) => Number(v);
   const vals = [f.readyByCableDays, f.readyByRaccoonDays, f.battenCftPerDay, f.assemblyKgp, f.assemblyPp, f.receiveDays, f.flangeDays, f.graceDays].map(n);
   if (vals.some((x) => !(Number.isFinite(x) && x >= 0)) || n(f.battenCftPerDay) <= 0) return "Every value must be a number of 0 or more (CFT per day above 0).";
+  // The PO delivery escalation matrix (MD brief, 22-Dec-26): two levels here; any further level in the stored settings is kept.
+  const emails = (v: string) => String(v ?? "").split(/[,\s]+/).map((a) => a.trim()).filter((a) => a.includes("@"));
+  const levels = [{ to: String(f.esc1To ?? "").trim(), emails: emails(f.esc1Emails), afterDays: n(f.esc1Days) }, { to: String(f.esc2To ?? "").trim(), emails: emails(f.esc2Emails), afterDays: n(f.esc2Days) }];
+  if (levels.some((l) => !l.to || !(Number.isFinite(l.afterDays) && l.afterDays >= 0)) || levels[1].afterDays < levels[0].afterDays) return "Escalation: give each level a name and its days after the due date (the second level not before the first).";
   const old = await dpSettings();
   const next = withDefaults({
     ...old, readyByCableDays: n(f.readyByCableDays), readyByRaccoonDays: n(f.readyByRaccoonDays), battenCftPerDay: n(f.battenCftPerDay), receiveDays: n(f.receiveDays), graceDays: n(f.graceDays),
     assemblyDays: { kgp: n(f.assemblyKgp), dhulagori: n(f.assemblyPp) },
     defaultLead: { ...old.defaultLead, flange: { days: n(f.flangeDays), perQty: String(f.flangePerQty ?? "").trim() ? n(f.flangePerQty) : null } },
-    approvers: String(f.approvers ?? "").split(/[,\s]+/).map((a) => a.trim()).filter((a) => a.includes("@")),
+    approvers: emails(f.approvers),
+    escalation: [...levels, ...old.escalation.slice(2)],
   });
   await db().setting.upsert({ where: { key: DP_SETTINGS }, create: { key: DP_SETTINGS, value: next, updatedBy: me.email }, update: { value: next, updatedBy: me.email } });
   await log(me.email, "settings", DP_SETTINGS, "changed", JSON.stringify(old), JSON.stringify(next));

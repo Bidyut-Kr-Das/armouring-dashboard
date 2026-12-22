@@ -6,6 +6,9 @@ export type DpPlant = Extract<PlantId, "kgp" | "dhulagori">;
 export const DP_PLANTS: readonly DpPlant[] = ["kgp", "dhulagori"];
 export const PLANT_NAME: Record<DpPlant, string> = { kgp: "Kharagpur", dhulagori: "Poly Park" };
 
+/** One level of the PO delivery escalation: who it goes to, the sign-in emails that may confirm it reached them, and the days after the PO due date. */
+export type EscalationLevel = { to: string; emails: string[]; afterDays: number };
+
 export type DpSettings = {
   /** Drum ready-by: days before the outer sheath date (cable) and before the run date (ACSR Raccoon). */
   readyByCableDays: number;
@@ -20,9 +23,9 @@ export type DpSettings = {
   defaultLead: Record<string, { days: number; perQty: number | null }>;
   /** Grace days added to every delivery time (Puja 12-Dec-26: 2 days). */
   graceDays: number;
-  /** GRN escalation (user 22-Dec-26): a pending GRN is escalated when its due date + graceDays falls after the drum
-   *  ready-by date of the production order it feeds − this many days. */
-  escalateBeforeDays: number;
+  /** PO delivery escalation matrix (MD brief, 22-Dec-26), first level first: a PO line whose GRN is still pending once
+   *  its due date + afterDays is over goes to that level; a later level only while no level before it has confirmed. */
+  escalation: EscalationLevel[];
   /** Who approves requisitions besides the MD's "approve" right (emails). Sanjay and Sambhu (Puja 12-Dec-26). */
   approvers: string[];
   /** Plan-backed requisitions approve themselves (later, "based on BOM and delivery requirement"): off for now. */
@@ -39,7 +42,10 @@ export const DEFAULT_SETTINGS: DpSettings = {
   receiveDays: 1,
   defaultLead: { flange: { days: 5, perQty: 100 } },
   graceDays: 2,
-  escalateBeforeDays: 5,
+  escalation: [
+    { to: "Sanjay", emails: [], afterDays: 2 },
+    { to: "MD", emails: ["deepak@laserpowerinfra.com"], afterDays: 5 },
+  ],
   approvers: [],
   autoApprovePlanBacked: false,
   flagMailTo: ["deepak@laserpowerinfra.com", "sambhu@laserpowerinfra.com"],

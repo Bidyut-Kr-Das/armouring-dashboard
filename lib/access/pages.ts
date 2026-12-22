@@ -68,6 +68,8 @@ const TABLE_PAGES: [string, string[]][] = [
   ["gtp-", ["/enquiry"]],
   ["khg-", ["/khg-unit"]],
   ["dp-", ["/drum-purchase"]],
+  // The drum PO lines and their escalation are on Purchase > Packing material > Drum (user, 22-Dec-26).
+  ["dp-po-", ["/purchase"]],
   ["club-", ["/club-run"]],
   ["lots", ["/club-run"]],
   ["entries", ["/club-run"]],

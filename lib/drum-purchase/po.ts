@@ -1,24 +1,30 @@
-// Pending GRN of drum material and its escalation (user 22-Dec-26). A production order (Card 3 drum need) is fed by the
-// flanges in stock, then by the pending PO lines of that flange, earliest due first. A line fed by a PO is escalated when
-//   PO due date + graceDays  >  drum ready-by date − escalateBeforeDays      (settings: 2 and 5 days)
+// Pending GRN of drum material and its escalation (MD brief, 22-Dec-26; the production-plan check comes later). A PO
+// line whose GRN is still pending once its due date + 2 days is over is to be escalated to the first senior (Sanjay); once
+// due date + 5 days is over without his confirmation, to the MD. The purchase person escalates and confirms that here;
+// the person it went to confirms it reached them. Levels, days and people: settings (`escalation`).
 // PO lines: ordered qty and due date from the Power BI Master Data sheet (purchase history). Received: the ERP GRNs of
-// the item this financial year (STK_MOVEMENT_FY, GRNI), filled into the PO lines oldest due first. Pure except sync / load.
+// the item this financial year (STK_MOVEMENT_FY, GRNI), filled into the PO lines oldest due first; a GRN line kept from
+// ITX_RECENT counts on the PO it names. Pure except sync / load.
 import type { PrismaClient } from "../generated/prisma/client.ts";
-import { addDays } from "../cards/calendar.ts";
 import { apiTable } from "../cards/clone.ts";
 import { STK_MOVEMENT } from "./production.ts";
 import { FY_START } from "./flag-mail.ts";
-import type { NeedLine } from "./netting.ts";
-import type { DpPlant, DpSettings } from "./settings.ts";
+import type { EscalationLevel } from "./settings.ts";
 
 export const PO_SHEET = { id: "1tvNGq3F4zridjgrZdk3YqIcC9WkBBk9k4MPo59rEql4", tab: "PH - PURCHASE HISTORY - ORDER NO ITEM_CODE" } as const;
-// shortcut: GRNs are counted from FY_START, so PO lines are taken from a month earlier (a March PO received in April);
-// an older PO still open would take GRNs meant for newer ones. Upgrade: GRN lines with their PO no. from the ERP.
-export const PO_FROM = addDays(FY_START, -31);
+/** ERP ITX_RECENT: the transaction lines of the last few days; a GRN line names its PO (ORDER_VRNO). */
+export const ITX_RECENT = "oracle_itx_recent";
+// shortcut: before the GRN lines were kept (22-Dec-26) GRNs are known only as totals per item from FY_START
+// (STK_MOVEMENT_FY), so PO lines are taken from the same day and filled oldest due first; a PO due before that day and
+// received after it (or the other way round) shifts the filling. A month earlier (tried first) left a month of POs
+// with no GRN: 69 lines falsely pending. Upgrade: the year's GRN lines with their PO no. from the ERP (oracle_itx_lines).
+export const PO_FROM = FY_START;
 const isDrumItem = (code: string) => /^SP07/.test(code);
 
 export type PoLine = { poNo: string; itemCode: string; itemName: string; ordered: number; due: string };
 export type PoOpen = PoLine & { received: number; pending: number };
+/** A GRN line that names its PO. */
+export type GrnLine = { vrNo: string; slNo: string; day: string; itemCode: string; qty: number; poNo: string };
 
 /** The tab holds the due date as ISO text; a real date cell comes as a sheet serial number (days from 1899-12-30). */
 const dayOf = (v: unknown) => (typeof v === "number" ? new Date(Date.UTC(1899, 11, 30) + v * 86_400_000).toISOString().slice(0, 10) : String(v ?? "").slice(0, 10));
@@ -57,85 +63,93 @@ export function grnByItem(rows: Record<string, unknown>[]): Map<string, number> 
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** Received per PO line: the item's GRN qty filled into its lines oldest due first; the rest is pending. */
-export function fillReceived(lines: PoLine[], grn: Map<string, number>): PoOpen[] {
-  const left = new Map(grn);
-  return [...lines]
-    .sort((a, b) => a.due.localeCompare(b.due) || a.poNo.localeCompare(b.poNo))
-    .map((l) => {
-      const received = Math.min(l.ordered, left.get(l.itemCode) ?? 0);
-      left.set(l.itemCode, (left.get(l.itemCode) ?? 0) - received);
-      return { ...l, received: r3(received), pending: r3(l.ordered - received) };
-    });
+/** ITX_RECENT rows → the drum material GRN lines that name a PO, and the first day the rows cover. */
+export function grnLinesOf(rows: Record<string, unknown>[]): { lines: GrnLine[]; from: string | null } {
+  const lines: GrnLine[] = [];
+  let from: string | null = null;
+  for (const r of rows) {
+    const day = String(r.VRDATE ?? "").slice(0, 10);
+    if (/^\d{4}-\d\d-\d\d$/.test(day) && (!from || day < from)) from = day;
+    const l = { vrNo: String(r.VRNO ?? "").trim(), slNo: String(r.SLNO ?? "").trim(), day, itemCode: String(r.ITEM_CODE ?? "").trim(), qty: Number(r.QTYRECD) || 0, poNo: String(r.ORDER_VRNO ?? "").trim() };
+    if (String(r.TNATURE ?? "").trim() === "GRNI" && isDrumItem(l.itemCode) && l.vrNo && l.poNo && l.qty > 0) lines.push(l);
+  }
+  return { lines, from };
 }
 
-export type EscStatus = "Escalate" | "On time" | "No PO" | "No ready-by date";
-export type EscRow = {
-  plant: DpPlant; prodOrder: string; flange: string; readyBy: string | null; flanges: number; fromStock: number; fromPo: number;
-  poNos: string; due: string | null; grnBy: string | null; latestAllowed: string | null; daysLate: number | null; status: EscStatus;
-};
+/**
+ * Received per PO line. A GRN line that names its PO (`known`) counts on that PO's line of the item, or on none when
+ * the PO is not in the list (the purchase history runs days behind). The rest of the item's GRN qty, known only as a
+ * total, is filled into its lines oldest due first. What is left of a line is pending.
+ */
+export function fillReceived(lines: PoLine[], grn: Map<string, number>, known: Pick<GrnLine, "poNo" | "itemCode" | "qty">[] = []): PoOpen[] {
+  const sorted = [...lines].sort((a, b) => a.due.localeCompare(b.due) || a.poNo.localeCompare(b.poNo));
+  const left = new Map(grn);
+  const own = new Map<PoLine, number>();
+  for (const g of known) {
+    left.set(g.itemCode, (left.get(g.itemCode) ?? 0) - g.qty);
+    let q = g.qty;
+    for (const l of sorted) {
+      if (q <= 0) break;
+      if (l.poNo !== g.poNo || l.itemCode !== g.itemCode) continue;
+      const take = Math.min(q, l.ordered - (own.get(l) ?? 0));
+      own.set(l, (own.get(l) ?? 0) + take);
+      q -= take;
+    }
+  }
+  return sorted.map((l) => {
+    const mine = own.get(l) ?? 0;
+    const more = Math.min(l.ordered - mine, Math.max(0, left.get(l.itemCode) ?? 0));
+    left.set(l.itemCode, (left.get(l.itemCode) ?? 0) - more);
+    return { ...l, received: r3(mine + more), pending: r3(l.ordered - mine - more) };
+  });
+}
+
+export const lineKey = (p: { poNo: string; itemCode: string; due: string }) => `${p.poNo}|${p.itemCode}|${p.due}`;
+
+/** One level's record on a PO line: who said they escalated it, and the confirmation of the person it went to. */
+export type EscRecord = { level: number; escalatedTo: string; escalatedBy: string; escalatedAt: string; confirmedBy: string | null; confirmedAt: string | null; remark: string | null };
+export type PoStatus = "To escalate" | "Escalated, not confirmed" | "Confirmed" | "Overdue" | "Not due" | "Received";
+/** `level`: 1 = the first of the settings' levels; null while the line is at no level. */
+export type PoState = { status: PoStatus; daysOverdue: number; level: number | null; to: string | null; record: EscRecord | null };
 
 const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 /**
- * Per production order line and flange: stock of its plant first (earliest ready-by first), then the pending PO lines
- * of the flange (both plants' lines in ready-by order, earliest due first). Lines covered by stock alone are left out.
+ * Where a PO line stands on `today`. A level falls due once the due date + its afterDays is over (due 15-Dec, 2 days:
+ * from 18-Dec) while no level before it has confirmed; the line stands at the highest level that is due or already
+ * raised. A line with its GRN done stands nowhere, whatever was raised.
  */
-export function escalations(lines: NeedLine[], stock: Map<string, number>, pos: PoOpen[], s: Pick<DpSettings, "graceDays" | "escalateBeforeDays">): EscRow[] {
-  const byReady = (a: { readyBy: string | null }, b: { readyBy: string | null }) => (a.readyBy ?? "9").localeCompare(b.readyBy ?? "9");
-  const out: EscRow[] = [];
-  for (const flange of new Set(lines.map((l) => l.flange))) {
-    const rest: { l: NeedLine; need: number; fromStock: number }[] = [];
-    for (const plant of ["kgp", "dhulagori"] as const) {
-      // shortcut: no transfer between plants here (the board proposes those); a PO serves either plant.
-      let left = Math.max(0, stock.get(`${plant}|${flange}`) ?? 0);
-      for (const l of lines.filter((x) => x.flange === flange && x.plant === plant).sort(byReady)) {
-        const need = l.drums * l.perDrum;
-        const fromStock = Math.min(need, left);
-        left -= fromStock;
-        if (need - fromStock > 0) rest.push({ l, need, fromStock });
-      }
-    }
-    const supply = pos.filter((p) => p.itemCode === flange && p.pending > 0).sort((a, b) => a.due.localeCompare(b.due)).map((p) => ({ ...p, left: p.pending }));
-    for (const { l, need, fromStock } of rest.sort((a, b) => byReady(a.l, b.l))) {
-      let want = need - fromStock;
-      const used: typeof supply = [];
-      for (const p of supply) {
-        if (want <= 0) break;
-        const take = Math.min(want, p.left);
-        if (take <= 0) continue;
-        p.left -= take;
-        want -= take;
-        used.push(p);
-      }
-      const due = used.length ? used[used.length - 1].due : null;
-      const grnBy = due ? addDays(due, s.graceDays) : null;
-      const latestAllowed = l.readyBy ? addDays(l.readyBy, -s.escalateBeforeDays) : null;
-      const daysLate = grnBy && latestAllowed ? days(latestAllowed, grnBy) : null;
-      const status: EscStatus = want > 0 ? "No PO" : !latestAllowed ? "No ready-by date" : daysLate! > 0 ? "Escalate" : "On time";
-      out.push({
-        plant: l.plant, prodOrder: l.ref, flange, readyBy: l.readyBy, flanges: r3(need), fromStock: r3(fromStock), fromPo: r3(need - fromStock - Math.max(0, want)),
-        poNos: [...new Set(used.map((p) => p.poNo))].join(", "), due, grnBy, latestAllowed, daysLate, status,
-      });
-    }
+export function poState(p: Pick<PoOpen, "due" | "pending">, today: string, levels: EscalationLevel[], records: EscRecord[]): PoState {
+  if (p.pending <= 0) return { status: "Received", daysOverdue: 0, level: null, to: null, record: null };
+  const over = days(p.due, today);
+  const rec = (n: number) => records.find((r) => r.level === n) ?? null;
+  for (let n = levels.length; n >= 1; n--) {
+    const r = rec(n);
+    const confirmedBefore = levels.slice(0, n - 1).some((_, i) => rec(i + 1)?.confirmedAt);
+    if (!r && !(over > levels[n - 1].afterDays && !confirmedBefore)) continue;
+    return { status: !r ? "To escalate" : r.confirmedAt ? "Confirmed" : "Escalated, not confirmed", daysOverdue: over, level: n, to: r?.escalatedTo ?? levels[n - 1].to, record: r };
   }
-  const rank = (r: EscRow) => ["Escalate", "No PO", "No ready-by date", "On time"].indexOf(r.status);
-  return out.sort((a, b) => rank(a) - rank(b) || (b.daysLate ?? 0) - (a.daysLate ?? 0) || byReady(a, b));
+  return { status: over > 0 ? "Overdue" : "Not due", daysOverdue: Math.max(0, over), level: null, to: null, record: null };
 }
 
 /** Reads the purchase history tab and the ERP GRNs, and replaces the drum PO lines. */
-export async function syncDrumPos(db: Pick<PrismaClient, "dpPoLine" | "$transaction">, base: string, now = new Date()) {
+export async function syncDrumPos(db: Pick<PrismaClient, "dpPoLine" | "dpGrnLine" | "$transaction">, base: string, now = new Date()) {
   const { batchGet } = await import("../sheets/client.ts");
-  const [[values], moves] = await Promise.all([batchGet(PO_SHEET.id, [`'${PO_SHEET.tab}'!A:E`]), apiTable(base, STK_MOVEMENT)]);
-  const open = fillReceived(poLinesOf(values ?? []), grnByItem(moves));
-  await db.$transaction(
+  const [[values], moves, recent] = await Promise.all([batchGet(PO_SHEET.id, [`'${PO_SHEET.tab}'!A:E`]), apiTable(base, STK_MOVEMENT), apiTable(base, ITX_RECENT)]);
+  const grn = grnLinesOf(recent);
+  const date = (d: string) => new Date(`${d}T00:00:00Z`);
+  return db.$transaction(
     async (tx) => {
+      // The days ITX_RECENT covers are replaced (a GRN changed or cancelled in those days); earlier days are kept.
+      if (grn.from) await tx.dpGrnLine.deleteMany({ where: { day: { gte: date(grn.from) } } });
+      await tx.dpGrnLine.createMany({ data: grn.lines.map((g) => ({ ...g, day: date(g.day) })), skipDuplicates: true });
+      const open = fillReceived(poLinesOf(values ?? []), grnByItem(moves), await tx.dpGrnLine.findMany());
       await tx.dpPoLine.deleteMany({});
-      await tx.dpPoLine.createMany({ data: open.map((p) => ({ ...p, due: new Date(`${p.due}T00:00:00Z`), asOf: now })) });
+      await tx.dpPoLine.createMany({ data: open.map((p) => ({ ...p, due: date(p.due), asOf: now })) });
+      return { poLines: open.length, pending: open.filter((p) => p.pending > 0).length, latestDue: open.map((p) => p.due).sort().at(-1) ?? null, grnLinesWithPo: grn.lines.length, grnLinesFrom: grn.from };
     },
     { timeout: 120_000, maxWait: 20_000 },
   );
-  return { poLines: open.length, pending: open.filter((p) => p.pending > 0).length, latestDue: open.map((p) => p.due).sort().at(-1) ?? null };
 }
 
 /** The stored drum PO lines. */
@@ -145,13 +159,22 @@ export async function loadPoLines(): Promise<PoOpen[]> {
   return po.map((p) => ({ poNo: p.poNo, itemCode: p.itemCode, itemName: p.itemName, ordered: p.ordered, due: p.due.toISOString().slice(0, 10), received: p.received, pending: p.pending }));
 }
 
-/** Escalation rows of one plant and the PO lines, from the stored PO lines, the latest cards and the ERP stock. */
-export async function loadGrnPending(plant: DpPlant) {
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+/** Every stored PO line with where it stands today, late lines that need a step first. */
+export async function loadPoStates(today?: string) {
   const { dbFor } = await import("../db.ts");
-  const { cardNeed, dpSettings } = await import("./data.ts");
+  const { dpSettings } = await import("./data.ts");
+  const { plantToday } = await import("../club/load.ts");
   const db = dbFor("kgp");
-  const [settings, items, bom, stock, pos, asOf] = await Promise.all([dpSettings(), db.dpItem.findMany(), db.dpDrumBom.findMany(), db.dpStock.findMany({ where: { source: "erp" } }), loadPoLines(), db.dpPoLine.findFirst({ select: { asOf: true } })]);
-  const need = await cardNeed(items, bom);
-  const rows = escalations(need.lines, new Map(stock.map((x) => [`${x.plant}|${x.itemCode}`, x.qty])), pos, settings).filter((r) => r.plant === plant);
-  return { rows, pos, names: new Map(items.map((i) => [i.code, i.name])), settings, asOf: asOf?.asOf.toISOString() ?? null };
+  const [settings, pos, recs, asOf] = await Promise.all([dpSettings(), loadPoLines(), db.dpPoEscalation.findMany(), db.dpPoLine.findFirst({ select: { asOf: true } })]);
+  const byLine = Map.groupBy(recs, (r) => lineKey({ poNo: r.poNo, itemCode: r.itemCode, due: r.due.toISOString().slice(0, 10) }));
+  const day = today ?? plantToday();
+  const lines = pos.map((p) => {
+    const records = (byLine.get(lineKey(p)) ?? []).map((r): EscRecord => ({ level: r.level, escalatedTo: r.escalatedTo, escalatedBy: r.escalatedBy, escalatedAt: r.escalatedAt.toISOString(), confirmedBy: r.confirmedBy, confirmedAt: iso(r.confirmedAt), remark: r.remark }));
+    return { ...p, ...poState(p, day, settings.escalation, records) };
+  });
+  const rank = (st: PoStatus) => ["To escalate", "Escalated, not confirmed", "Confirmed", "Overdue", "Not due", "Received"].indexOf(st);
+  lines.sort((a, b) => rank(a.status) - rank(b.status) || b.daysOverdue - a.daysOverdue || a.due.localeCompare(b.due) || a.poNo.localeCompare(b.poNo));
+  return { lines, settings, today: day, asOf: iso(asOf?.asOf ?? null) };
 }
