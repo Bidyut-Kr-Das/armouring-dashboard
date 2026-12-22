@@ -1,0 +1,19 @@
+# Quotation price-move trigger (MD mail 10-Dec-26): checks tracked Firm quotations against the day's aluminium price, once a day at 12:00 IST.
+# Makes drafts for approval unless auto-send is on (Price-move trigger page). Needs the repository secret JOB_SECRET (same value as the app's).
+name: price-move
+on:
+  schedule:
+    - cron: "30 6 * * *"
+  workflow_dispatch: {}
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - env:
+          JOB_SECRET: ${{ secrets.JOB_SECRET }}
+        run: |
+          out=$(curl -fsS --max-time 310 -X POST -H "Authorization: Bearer $JOB_SECRET" https://armouring-dashboard-v1.vercel.app/api/jobs/price-move)
+          # the job answers 200 with success:false on a problem (e.g. a stale price); this repository is public, so only counts are logged
+          echo "$out" | jq '{success, checked, drafts, errors: (.errors // [] | length)}'
+          echo "$out" | jq -e '.success == true' > /dev/null
