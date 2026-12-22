@@ -126,6 +126,9 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
   const rdy = (lot: string) => (READY[lot] ?? 0) <= today;
   // MD rule 11-Dec-26 (A–L): on for live cards (prisma/data/kgp_card3_routes.json md.dec11), off for Card No. 3 as issued.
   const R11 = !!md.dec11;
+  /** Rule I (no idle machine: a later lot's ready cable runs when an earlier lot's is not ready) – MD 22-Dec-26: OFF until
+   *  he decides; no machine runs ahead of the Club & Run order. When off, a machine waits for the earliest pending lot. */
+  const RI = R11 && md.ruleI !== false;
   /** L: a machine stops only when the MD marks it "not to run"; no breakdown or maintenance is assumed. */
   const off = (m: string) => !!md.notToRun?.includes(m);
   const D0 = new Date(`${d0}T00:00:00Z`);
@@ -390,12 +393,17 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
     if (R11 && !off("MS-11")) {
       type MJ = { ht?: Ht; o?: Ord; p?: Part; sz: string; cn?: string; left: number; room: string };
       const jobs: MJ[] = [
-        ...seqHtC().filter((h) => h.C > EPS).map((h): MJ => ({ ht: h, sz: h.sz, cn: h.cn, left: h.C, room: "HT" })),
+        ...seqHtC().filter((h) => h.C > EPS).map((h): MJ => ({ ht: h, sz: h.sz, cn: h.cn, left: h.C, room: `HT:${h.k}` })),
         ...LTO.filter((o) => rdy(o.lot)).flatMap((o) =>
           o.P.filter((p) => p.C > EPS && (p.cm === "MS-11" || p.cm === "MS-14")).map((p): MJ => ({ o, p, sz: p.sz, cn: p.cn, left: p.C, room: o.insm ?? "Extruder 22" })),
         ),
       ];
-      const rooms0: Record<string, number> = { HT: 27 - psum(HTO.map((x) => x.cs.w())), ...Object.fromEntries(Object.keys(H11).map((x) => [x, H11[x] - condWait(x)])) };
+      // HT conductor ≤ 27 core km ahead of Sioplas 4, counted in Club & Run order (MD 22-Dec-26): an order's room counts only the
+      // conductor waiting for it and the orders before it, so a later order's stock never holds back the first order's conductor.
+      const HTKEYS = HTSEQ.map((h) => `HT:${h.k}`);
+      let cumHt = 0;
+      const htRooms = Object.fromEntries(HTSEQ.map((h) => ((cumHt += h.cs.w()), [`HT:${h.k}`, 27 - cumHt])));
+      const rooms0: Record<string, number> = { ...htRooms, ...Object.fromEntries(Object.keys(H11).map((x) => [x, H11[x] - condWait(x)])) };
       const configs = (j: MJ) => ms11Configs(wiresOf(sizeNo(j.sz)), shapeOf(j.cn), tapedOf(j.cn));
       type Put = [MJ, string, number];
       const fill = (machines: [name: string, cap: number, fits: (j: MJ) => boolean][]): Put[] => {
@@ -409,7 +417,8 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
             const q = Math.min(left.get(j)!, cap, rooms[j.room] ?? 999);
             if (q <= 0.004) continue;
             left.set(j, left.get(j)! - q);
-            if (j.room in rooms) rooms[j.room] -= q;
+            if (j.room.startsWith("HT:")) for (const kk of HTKEYS.slice(HTKEYS.indexOf(j.room))) rooms[kk] -= q;
+            else if (j.room in rooms) rooms[j.room] -= q;
             cap -= q;
             out.push([j, name, q]);
           }
@@ -642,12 +651,8 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
             }
             const rate = h.kv === 33 ? 6.0 : 10.0;
             const q = Math.min(h.I, h.cs.tot(), cap * rate);
-            // MD rule 11-Dec-26 (I, no idle machine): an order with no conductor ready is passed and the next order of the
-            // same kV with conductor in stock runs (the earlier one goes first again as soon as its conductor comes).
-            if (q <= 0.004) {
-              if (R11 && h.cs.tot() <= 0.004) continue;
-              break;
-            }
+            // MD 22-Dec-26: strict Club & Run order – Sioplas 4 waits for the earliest order's conductor, never skips ahead.
+            if (q <= 0.004) break;
             const src = h.cs.take(q);
             h.I -= q;
             cap -= q / rate;
@@ -674,6 +679,7 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
       const lq = LTO.filter((o) => o.lay === laym && o.L > EPS);
       const r0 = lq.length ? Math.min(...lq.map((o) => o.run)) : 0; // MD 03-Dec-26: strict Club & Run lot run order
       for (const o of R11 ? lq : lq.filter((o) => o.run === r0)) {
+        if (o.L > EPS && !RI && R11 && layReadyOf(o) <= 0.004 && cap > EPS) break; // Rule I off: wait for the earliest lot
         if (o.L <= EPS || cap <= EPS) continue;
         const szn = sizeNo(o.P[0].sz);
         const dt9 = laym === "DT-9";
@@ -682,7 +688,7 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
         const ready = Math.min(...o.P.map((p) => p[fk].tot() / p.r));
         const q = Math.min(o.L, ready, cap * rate, R11 ? 999 : Math.max(0, capw - laidWait(laym, r0)));
         if (q <= 0.004) continue;
-        const ruleI = R11 && lq.some((x) => x !== o && x.run < o.run && x.L > EPS && layReadyOf(x) <= 0.004) ? RULE_I : "";
+        const ruleI = RI && lq.some((x) => x !== o && x.run < o.run && x.L > EPS && layReadyOf(x) <= 0.004) ? RULE_I : "";
         let src: string | null = null;
         for (const p of o.P) src = p[fk].take(q * p.r) ?? src;
         o.L -= q;
@@ -701,11 +707,12 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
       const sq = LTO.filter((o) => o.abc && o.lay !== "DT-9");
       for (const o of sq) {
         if (o.L <= EPS || cap <= EPS) continue;
+        if (R11 && !RI && layReadyOf(o) <= 0.004) break; // Rule I off: wait for the earliest lot
         const fk = o.oc ? "oc" : "ins";
         const ready = Math.min(...o.P.map((p) => p[fk].tot() / p.r));
         const q = Math.min(o.L, ready, cap * 15.0);
         if (q <= 0.004) continue;
-        const ruleI = R11 && sq.some((x) => x !== o && x.run < o.run && x.L > EPS && layReadyOf(x) <= 0.004) ? RULE_I : "";
+        const ruleI = RI && sq.some((x) => x !== o && x.run < o.run && x.L > EPS && layReadyOf(x) <= 0.004) ? RULE_I : "";
         let src: string | null = null;
         for (const p of o.P) src = p[fk].take(q * p.r) ?? src;
         o.L -= q;
@@ -791,8 +798,11 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
           const q = Math.min(qf, o.A <= EPS ? 999 : 20 - stock);
           if (q < qf - 0.004) xwhy(ext, d, "LIMIT");
           else if (o.laid.tot() < Math.min(o.N, CAP[0] * rate) - 0.004) xwhy(ext, d, "FEED");
-          if (q <= 0.004) continue;
-          const ruleI = nq.some((x) => x !== o && x.run < o.run && x.N > EPS && x.laid.tot() <= 0.004) ? RULE_I : "";
+          if (q <= 0.004) {
+            if (!RI && o.laid.tot() <= 0.004) return; // Rule I off: wait for the earliest lot's laid cable
+            continue;
+          }
+          const ruleI = RI && nq.some((x) => x !== o && x.run < o.run && x.N > EPS && x.laid.tot() <= 0.004) ? RULE_I : "";
           const src = o.laid.take(q);
           o.N -= q;
           CAP[0] -= q / rate;
@@ -838,8 +848,11 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
           const rate = xrate(ext, o.bomF);
           const q = Math.min(o.F, o.armd.tot(), cap * rate);
           if (o.armd.tot() < Math.min(o.F, cap * rate) - 0.004) xwhy(ext, d, "FEED");
-          if (q <= 0.004) continue;
-          const ruleI = R11 && fq.some((x) => x !== o && x.run < o.run && x.F > EPS && x.armd.tot() <= 0.004) ? RULE_I : "";
+          if (q <= 0.004) {
+            if (!RI && R11 && o.armd.tot() <= 0.004) return; // Rule I off: wait for the earliest lot's armoured cable
+            continue;
+          }
+          const ruleI = RI && fq.some((x) => x !== o && x.run < o.run && x.F > EPS && x.armd.tot() <= 0.004) ? RULE_I : "";
           const src = o.armd.take(q);
           o.F -= q;
           CAP[0] -= q / rate;

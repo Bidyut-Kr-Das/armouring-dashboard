@@ -54,6 +54,8 @@ export type No3Md = {
   dec11?: boolean;
   /** MD rule 11-Dec-26 (L): the only machines that stop – the MD marked them "not to run". No breakdown is assumed. */
   notToRun?: string[];
+  /** MD rule 11-Dec-26 I (no idle machine). MD 22-Dec-26: false = off until he decides (strict Club & Run order). */
+  ruleI?: boolean;
 };
 
 /** A covered conductor order (MD 17-Dec-26): stranding balance C, insulation balance I (km), their BOMs. */

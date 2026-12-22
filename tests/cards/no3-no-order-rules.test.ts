@@ -11,7 +11,7 @@ const code = (f: string) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g,
 
 describe("No order, party or date priority in the Kharagpur card planner (MD 22-Dec-26)", () => {
   it("keeps only general switches in md", () => {
-    for (const k of Object.keys(CARD3_ROUTES.md)) expect(["dec10", "dec11", "notToRun"], `md.${k} is not a general switch`).toContain(k);
+    for (const k of Object.keys(CARD3_ROUTES.md)) expect(["dec10", "dec11", "notToRun", "ruleI"], `md.${k} is not a general switch`).toContain(k);
     expect(CARD3_ROUTES).not.toHaveProperty("htSeq");
     expect(CARD3_ROUTES).not.toHaveProperty("acsr");
   });

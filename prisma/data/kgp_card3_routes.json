@@ -3,7 +3,8 @@
  "md": {
   "dec10": true,
   "dec11": true,
-  "notToRun": []
+  "notToRun": [],
+  "ruleI": false
  },
  "lt": {
   "P726Y-00267": {
