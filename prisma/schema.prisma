@@ -77,6 +77,7 @@ enum Role {
   operator
   inspection
   hr
+  legal
 }
 
 /// Page access (user, 15-Dec-26): the pages of lib/access/pages.ts one user may open, and change when `write`. Set on /dev/access.

@@ -8,9 +8,10 @@ import { TABLES } from "../../lib/tables/defs.ts";
 const W = { "/legal": "write" } as const, R = { "/legal": "read" } as const;
 
 describe("who may open Legal", () => {
-  it("no role starts with it, not even the admin", () => {
+  it("only the admin and the Legal role start with it (user, 22-Dec-26)", () => {
     expect(isPageKey("/legal")).toBe(true);
-    for (const r of ROLE_KEYS) expect(rolePages(r), r).not.toHaveProperty("/legal");
+    for (const r of ROLE_KEYS) expect(rolePages(r)["/legal"], r).toBe(r === "admin" || r === "legal" ? "write" : undefined);
+    expect(rolePages("legal")).toEqual(W);
   });
   it("its pages and tables are checked as Legal", () => {
     expect([pageKeyOf("/legal"), pageKeyOf("/legal/cards")]).toEqual(["/legal", "/legal"]);

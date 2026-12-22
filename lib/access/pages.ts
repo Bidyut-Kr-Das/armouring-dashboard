@@ -145,14 +145,14 @@ export const apiPageOf = (pathname: string) => (JOB_APIS.some((j) => under(pathn
 
 /** Emails review holds HR, legal and complaint mails, HR candidates' personal details and salaries: no role but admin starts with them (Puja, 17-Dec-26; HR 21-Dec-26). */
 const ADMIN_ONLY = ["/emails-review", "/hr"];
-/** Legal holds cases, notices and counsel's advice: no role starts with it, not even the admin; a person is given it by name on /dev/access (MD, 21-Dec-26). */
+/** Legal holds cases, notices and counsel's advice: only the admin and the Legal role start with it (developers have every page); anyone else is given it by name on /dev/access (MD, 21-Dec-26; user, 22-Dec-26). */
 const BY_NAME_ONLY = ["/legal"];
 const WORK = ACCESS_PAGES.filter((p) => p.key.startsWith("/") && !p.key.startsWith("/admin") && !ADMIN_ONLY.includes(p.key) && !BY_NAME_ONLY.includes(p.key)).map((p) => p.key);
 const ADMIN_KEYS = [...ADMIN.map((p) => p.key), ...ADMIN_ONLY];
 const T = (read: string[], write: string[] = []) => ({ read, write });
 /** What each role starts with: the pages it opens and those it changes. The migration 20261215270000_page_access gave users these. */
 const ROLE_PAGES: Record<string, { read: string[]; write: string[] }> = {
-  admin: T([...WORK, ...ADMIN_KEYS], [...WORK, ...ADMIN_KEYS]),
+  admin: T([...WORK, ...ADMIN_KEYS, ...BY_NAME_ONLY], [...WORK, ...ADMIN_KEYS, ...BY_NAME_ONLY]),
   director: T([...WORK, "/admin/usage"], ["/dist"]),
   costing: T(WORK, ["/quotation"]),
   quotation: T(WORK, ["/quotation"]),
@@ -162,6 +162,7 @@ const ROLE_PAGES: Record<string, { read: string[]; write: string[] }> = {
   user: T(WORK, ["/enquiry"]),
   logistics: T(WORK, ["/logistics"]),
   hr: T(["/hr"], ["/hr"]),
+  legal: T(["/legal"], ["/legal"]),
   viewer: T(WORK),
   projects: T(["/dist"], ["/dist"]),
   accounts: T(["/dist"]),
