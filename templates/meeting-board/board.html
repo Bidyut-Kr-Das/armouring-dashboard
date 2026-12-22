@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meeting board</title>
+<meta name="claude:search" content="A mobile-friendly meeting board built from a Google Calendar. Three tabs: meeting cards for today and the coming days, a seven-day week board coloured by subject, and a follow-up view that groups meetings by subject with open points, trackers and last transcripts. A to-decide list keeps finished meetings and reminders until each gets a next date or is closed. Each meeting can be edited (date, time, title, note) and the change is saved to the calendar. Like a calendar agenda crossed with a project follow-up dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--card:light-dark(#fff7f4,#2a201c);--ink:light-dark(#1a1817,#f3e9e4);--mute:light-dark(#6b5f5a,#b6a69f);--line:light-dark(#efc9bf,#45352f);--teal:light-dark(#0d7680,#4fc0c9);--cl:light-dark(#990f3d,#ff7fa6);--btn:light-dark(#fff,#33271f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+a{color:var(--teal)}
+header{padding:20px max(4vw,16px) 0;max-width:1240px;margin:auto}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;font-weight:800;margin:0}
+#sub{color:var(--mute);font-size:14px;margin:6px 0 14px}
+#sub b{color:var(--ink)}
+nav{display:flex;gap:6px;position:sticky;top:0;z-index:5;background:var(--bg);padding:10px max(4vw,16px);max-width:1240px;margin:auto}
+nav button{flex:1;min-height:44px;border:2px solid var(--ink);background:transparent;color:var(--ink);font:600 16px "Libre Franklin",sans-serif;border-radius:10px;cursor:pointer}
+nav button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+main{max-width:1240px;margin:auto;padding:6px max(4vw,16px) 60px}
+section[hidden]{display:none}
+h2{font-size:22px;font-weight:800;margin:26px 0 10px;line-height:1.15}
+h2 small{font-weight:400;color:var(--mute);font-size:15px}
+.next{background:var(--teal);color:#fff;border-radius:16px;padding:18px;margin-top:8px}
+.next .tm{font-size:clamp(34px,8vw,52px);font-weight:800;line-height:1}
+.next .tt{font-size:20px;font-weight:600;margin:6px 0 2px}
+.next .when{opacity:.85}
+.next .acts a,.next .acts button,.next .acts a.meet{background:#fff;color:#0d7680;border-color:#fff}
+.list{display:grid;gap:10px}
+.c{background:var(--card);border-radius:14px;padding:14px 14px 12px;border-inline-start:6px solid var(--hue);display:grid;grid-template-columns:78px minmax(0,1fr);gap:4px 12px}
+.c .tm{font-weight:800;font-size:17px;line-height:1.1;white-space:nowrap}
+.c .tm span{display:block;font-weight:400;font-size:13px;color:var(--mute)}
+.c .tt{font-weight:600;font-size:17px;line-height:1.3}
+.c .ppl{color:var(--mute);font-size:14px}
+.c .acts,.c details{grid-column:1/-1}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.acts a,.acts button{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:999px;border:1.5px solid var(--line);background:var(--btn);color:var(--ink);text-decoration:none;font:600 14px "Libre Franklin",sans-serif;cursor:pointer}
+.acts a.meet{background:var(--teal);color:#fff;border-color:var(--teal)}
+.acts button.ed{border-color:var(--cl);color:var(--cl)}
+details{margin-top:6px}
+summary{cursor:pointer;color:var(--cl);font-weight:600;font-size:14px;min-height:32px}
+ol{margin:6px 0;padding-inline-start:22px}
+ol li{margin:3px 0;font-size:15px}
+.held{opacity:.6}
+.tag.dn{background:#1f7a46;color:#fff}
+.blk .dn{display:inline-block;background:#fff;color:#1f7a46;border-radius:6px;padding:0 5px;margin-inline-end:4px;font-size:12px}
+.tag{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--line);margin-inline-start:6px;vertical-align:2px}
+/* week */
+.wk{display:grid;grid-template-columns:repeat(7,minmax(150px,1fr));gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
+.day{scroll-snap-align:start;background:var(--card);border-radius:12px;padding:8px;min-height:300px}
+.day h3{margin:0 0 8px;font-size:15px;font-weight:800}
+.day h3 span{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.day.today{outline:3px solid var(--teal)}
+.blk{display:block;width:100%;text-align:start;border:0;border-radius:8px;padding:6px 8px;margin-bottom:6px;background:var(--hue);color:#fff;font:600 13px/1.3 "Libre Franklin",sans-serif;cursor:pointer}
+.blk span{display:block;font-weight:800;font-size:14px}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.legend span{font-size:13px;padding:3px 10px;border-radius:999px;background:var(--hue);color:#fff}
+/* follow-up */
+.fu{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:12px}
+.s{background:var(--card);border-radius:14px;padding:16px;border-top:6px solid var(--hue)}
+.s h3{margin:0;font-size:19px;line-height:1.2}
+.s .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.s .row div{font-size:13px;color:var(--mute)}
+.s .row b{display:block;color:var(--ink);font-size:16px}
+.s .row b.big{font-size:26px;color:var(--cl)}
+dialog{border:0;border-radius:16px;padding:0;width:min(520px,94vw);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#0008}
+dialog form{padding:18px;display:grid;gap:10px}
+dialog h3{margin:0;font-size:20px}
+label{font-size:14px;font-weight:600;display:grid;gap:4px}
+input,textarea{font:16px "Libre Franklin",sans-serif;padding:10px;border-radius:8px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+.two{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.chk{display:flex;gap:8px;align-items:center;font-weight:400}
+.chk input{width:22px;height:22px}
+.dbtn{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.dbtn button{min-height:44px;padding:0 18px;border-radius:10px;font:600 16px "Libre Franklin",sans-serif;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.dbtn button.go{background:var(--cl);border-color:var(--cl);color:#fff}
+#msg{font-size:14px;min-height:20px}
+#live{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--mute);margin-inline-end:6px}
+#live.on{background:#1aa35a}
+#rbtn,#lbtn{margin-inline-start:8px;min-height:32px;padding:0 10px;border-radius:999px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);font:600 13px "Libre Franklin",sans-serif;cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--cl);outline-offset:2px}
+.add{display:flex;gap:8px;margin:0 0 6px}
+.add button{flex:1;min-height:44px;border-radius:10px;border:0;background:var(--cl);color:#fff;font:600 16px "Libre Franklin",sans-serif;cursor:pointer}
+.add button+button{background:var(--teal)}
+#rv{background:var(--bg);border-radius:10px;padding:10px 12px;font-size:15px;white-space:pre-wrap}
+#ddlg{width:min(680px,96vw);max-height:92vh}
+.dv{padding:18px;overflow:auto;max-height:92vh}
+.dtop{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+.dtop h3{margin:0;font-size:22px;line-height:1.2}
+#d-x{min-height:40px;padding:0 14px;border-radius:10px;border:2px solid var(--ink);background:transparent;color:var(--ink);font:600 14px "Libre Franklin",sans-serif;cursor:pointer;flex:none}
+#d-when{color:var(--mute);margin:6px 0}
+.dv h4{margin:16px 0 6px;font-size:15px;color:var(--cl)}
+.dv ul{margin:0;padding-inline-start:20px}.dv li{margin:3px 0;font-size:15px;overflow-wrap:anywhere}
+#d-desc{white-space:pre-wrap;font-size:15px;background:var(--bg);border-radius:10px;padding:10px 12px;overflow-wrap:anywhere}
+.c .tt,.next .tt,.s h3{cursor:pointer;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:var(--line)}
+.next .tt{text-decoration-color:#fff8}
+.rs{font-size:12px;color:var(--mute)}
+nav button{font-size:15px}
+#dcount{display:inline-block;min-width:22px;margin-inline-start:4px;padding:0 6px;border-radius:999px;background:var(--cl);color:#fff;font-size:13px;line-height:20px}
+#dcount:empty{display:none}
+.banner{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--cl);color:#fff;border-radius:14px;padding:12px 14px;margin:8px 0 4px;font-weight:600;cursor:pointer;width:100%;border:0;font:600 16px "Libre Franklin",sans-serif;text-align:start;min-height:52px}
+.pd{background:var(--card);border-radius:14px;padding:14px;border-inline-start:6px solid var(--hue)}
+.pd .tt{font-weight:600;font-size:17px;line-height:1.3}
+.pd .why{color:var(--cl);font-size:14px;font-weight:600;margin-top:4px}
+.pd .meta{color:var(--mute);font-size:14px}
+.acts button.cl{border-color:var(--ink)}
+.acts button.cl.sure{background:var(--cl);color:#fff;border-color:var(--cl)}
+.acts button.nx{background:var(--teal);color:#fff;border-color:var(--teal)}
+.br{background:var(--card);border-radius:14px;padding:14px 16px;margin-bottom:12px;border-inline-start:6px solid var(--teal)}
+.br.evening{border-color:var(--cl)}
+.br .bh{font-weight:800;font-size:18px;line-height:1.2}
+.br .bm{color:var(--mute);font-size:13px;margin:2px 0 8px}
+.br h3{font-size:16px;margin:12px 0 4px}
+.br p{margin:4px 0;font-size:15px}
+.br ul{margin:4px 0;padding-inline-start:20px}.br li{font-size:15px;margin:2px 0}
+.br .tw{overflow-x:auto}.br table{border-collapse:collapse;font-size:14px;margin:6px 0;min-width:100%}
+.br th,.br td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:start;vertical-align:top}
+.br th{font-weight:700}
+.br.old{opacity:.85}
+.br.prompt{border-color:#6b4fbb}
+.pb{border:2px solid #6b4fbb;border-radius:12px;margin:8px 0;overflow:hidden;background:var(--bg)}
+.pbh{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#6b4fbb;color:#fff;padding:6px 10px;font-weight:700;font-size:14px}
+.pbh button{min-height:36px;padding:0 14px;border-radius:999px;border:0;background:#fff;color:#4a3590;font:700 14px "Libre Franklin",sans-serif;cursor:pointer}
+.pb pre{margin:0;padding:10px 12px;white-space:pre-wrap;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;max-height:420px;overflow:auto}
+</style></head><body>
+<header><h1>Meeting board</h1>
+<p id="sub"><span id="live"></span><span id="st">Deepak's calendar</span><button id="lbtn" hidden>Load live</button><button id="rbtn" type="button" hidden>Refresh</button></p>
+<div class="add"><button id="add-m" type="button">+ Add meeting</button><button id="add-r" type="button">+ Add reminder</button></div></header>
+<nav role="tablist"><button id="t-cards" data-v="cards" aria-selected="true">Cards</button><button id="t-week" data-v="week" aria-selected="false">Week</button><button id="t-followup" data-v="followup" aria-selected="false">Follow-up</button><button id="t-decide" data-v="decide" aria-selected="false">To decide<span id="dcount"></span></button><button id="t-manager" data-v="manager" aria-selected="false">Manager</button></nav>
+<main>
+<section id="cards"></section>
+<section id="week" hidden></section>
+<section id="followup" hidden></section>
+<section id="decide" hidden></section>
+<section id="manager" hidden><p class="meta" style="color:var(--mute)">Loading manager briefs…</p></section>
+</main>
+<dialog id="dlg"><form id="ef" method="dialog">
+<h3 id="eh">Edit meeting</h3>
+<label>Title<input id="e-title"></label>
+<div class="two"><label>Date<input id="e-date" type="date" required></label><label>Start<input id="e-st" type="time" required></label><label>End<input id="e-en" type="time" required></label></div>
+<p id="e-prev" style="margin:0;font-weight:600;color:var(--cl)"></p>
+<label>Add a note (goes into the event description)<textarea id="e-note" rows="3"></textarea></label>
+<label class="chk"><input id="e-notify" type="checkbox" checked>Email the guests about this change</label>
+<p id="msg"></p>
+<div class="dbtn"><button type="button" id="e-cancel">Cancel</button><button type="button" id="e-save" class="go">Save to calendar</button></div>
+</form></dialog>
+<dialog id="adlg"><form id="af" method="dialog">
+<h3 id="ah">Add meeting</h3>
+<label>Title<input id="a-title" required></label>
+<div class="two"><label>Date<input id="a-date" type="date" required></label><label>Start<input id="a-st" type="time" required></label><label id="a-enl">End<input id="a-en" type="time"></label></div>
+<label id="a-gl">Guests (emails, separated by commas)<input id="a-guests" list="known" autocomplete="off"></label>
+<datalist id="known"></datalist>
+<label>Agenda / note<textarea id="a-desc" rows="3"></textarea></label>
+<label class="chk" id="a-meetl"><input id="a-meet" type="checkbox" checked>Add a Google Meet link</label>
+<div id="rv" hidden></div>
+<p id="amsg"></p>
+<div class="dbtn"><button type="button" id="a-cancel">Cancel</button><button type="button" id="a-back" hidden>Back</button><button type="button" id="a-next" class="go">Review</button><button type="button" id="a-save" class="go" hidden>Confirm and save</button></div>
+</form></dialog>
+<dialog id="ddlg"><div class="dv">
+<div class="dtop"><h3 id="d-title"></h3><button type="button" id="d-x" aria-label="Close">Close</button></div>
+<p id="d-when"></p>
+<div id="d-acts"></div>
+<h4>People</h4><ul id="d-ppl"></ul>
+<h4>Details</h4><div id="d-desc"></div>
+<h4 id="d-lh">Links and files</h4><ul id="d-links"></ul>
+</div></dialog>
+<script>
+/* DEMO ADAPTER. Replaces the two services the Claude page uses, with made-up data in memory.
+   In the company dashboard, keep the same method names and call your own backend instead. */
+(()=>{
+const CAL='__MD_CAL__',SEC='__SEC_CAL__';
+const p2=n=>String(n).padStart(2,'0');
+const at=(dd,h,m=0)=>{const d=new Date();d.setDate(d.getDate()+dd);d.setHours(h,m,0,0);return d};
+const iso=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+'T'+p2(d.getHours())+':'+p2(d.getMinutes())+':00';
+const G=(...n)=>n.map(x=>({displayName:'Person '+x,email:'person.'+x.toLowerCase()+'@example.com',responseStatus:'accepted'}));
+const doc=(title,k)=>({title,fileUrl:'https://docs.google.com/'+k+'/d/DEMO'});
+const ev=(id,summary,d,h,m,len,o={})=>{const s=at(d,h,m),e=new Date(+s+len*6e4);return {id,summary,status:'confirmed',start:{dateTime:iso(s)},end:{dateTime:iso(e)},conferenceUrl:o.nomeet?null:'https://meet.google.com/demo',attendees:o.g||G('A','B','C'),attachments:o.att||[],description:o.d||'',htmlLink:'https://calendar.google.com/',organizer:{email:o.org||SEC}}};
+const TX=[doc('Notes by Gemini','document'),doc('Demo - Recording','file'),doc('Demo Project Tracker','spreadsheets')];
+let E=[
+ ev('e1','Shed Civil Work – Review',-7,11,0,30,{att:TX,d:'1. Foundation count<br>2. Manpower plan'}),
+ ev('e2','Shed Civil Work – Follow-up',1,11,0,30,{att:[TX[2]],d:'1. Foundation count vs plan<br>2. Extra manpower: arrived or not<br>3. Budget re-submission'}),
+ ev('e3','Storage Yard Review',-3,15,0,30,{att:TX,d:'1. Paver work<br>2. Handover date'}),
+ ev('e4','Test Set Quotation Review',-2,16,0,45,{att:TX}),
+ ev('e5','Reminder: Collect machine catalogue',-1,10,0,15,{org:CAL,g:[],nomeet:true}),
+ ev('e6','Done-Machine Shifting',-1,12,30,15,{att:TX}),
+ ev('e7','Machine Shifting – Follow-up',0,23,0,30,{d:'1. Layout marking<br>2. Shifting date'}),
+ ev('e8','Vendor Presentation',2,14,0,60,{org:CAL,g:G('D','E')}),
+ ev('e9','Process Drum Discussion',-2,15,30,30,{org:'__FYI_ORG__',att:TX}),
+ ev('e10','Power Room Layout – Review',3,12,0,30,{g:G('A','F')})
+];
+const N=Date.now(),H=36e5;
+const day=(n,h=11,m=0)=>iso(at(n,h,m)).slice(0,16);
+const B={
+ 'prio-rules':{kind:'priorules',at:N-9*H,approved:N-8*H,text:'**High**: deadline within 7 days, customer order held, about Rs 5 lakh or more, safety, or waiting for the MD.\n\n**Medium**: moving, with an open point, owner and date.\n\n**Low**: only closing, already booked, or information.'},
+ 'disc-e2':{kind:'disc',eventId:'e2',at:N-H,subject:'Shed Civil Work',lastDate:'last week',last:'- Foundation work 12 of 20 done (Person A)\n- Manpower short by 8 (Person B)',next:'1. Foundation count now vs plan (Person A)\n2. Did the extra men come? (Person B)',src:'Demo transcript'},
+ 'disc-e7':{kind:'disc',eventId:'e7',at:N-H,subject:'Machine Shifting',lastDate:'yesterday',last:'- Two machines to move (Person C)',next:'1. Is the floor marking done? (Person C)',src:'Demo transcript'},
+ 'prop-e3':{kind:'proposal',eventId:'e3',at:N-2*H,title:'Mark Done + open next',next:'in 2 days, 4:00 PM (free slot)',start:day(2,16),end:'16:30',markDone:true,quote:'We will hand over by the weekend. (04:10)',text:'**Decided:** paver work to finish this week.\n\n**Review in next meeting:**\n1. Paver work: finished? – Person A (02:15)\n2. Handover date and to whom – Person B (04:10)',prio:'High',prioWhy:'handover date within 7 days',status:'open'},
+ 'prop-e4':{kind:'proposal',eventId:'e4',at:N-2*H,title:'Mark Done + close',next:'No next meeting needed',markDone:true,text:'All points closed. Order draft goes to the approvals list.',prio:'Low',prioWhy:'closing only',status:'open'},
+ 'prop-e5':{kind:'proposal',eventId:'e5',at:N-2*H,title:'Move the reminder',moveTo:true,next:'tomorrow, 10:30 AM',nextShort:'tomorrow 10:30 AM',start:day(1,10,30),end:'10:45',text:'No reply yet.',prio:'Medium',prioWhy:'reminder date has passed',status:'open'},
+ 'chase1':{kind:'chase',at:N-20*H,due:'tomorrow, 10:45 AM',subject:'Power Room',title:'Detailed layout – Person F',text:'- Mail sent yesterday\n- Needed: dimensions, openings, DWG and PDF',status:'open'},
+ 'check1':{kind:'check',at:N-20*H,title:'Layout ready before the meeting?',text:'Check one day before.',due:'tomorrow',status:'open'},
+ 'problem1':{kind:'problem',at:N-3*H,title:'Two meetings overlap in 2 days, 2:00 PM',text:'Vendor Presentation and a site visit are at the same time.',status:'open'},
+ 'm1':{kind:'morning',at:N-6*H,title:'2 meetings to prepare',text:'## Today\n| Time | Meeting | Discuss |\n|---|---|---|\n| 23:00 | Machine Shifting | Floor marking; shifting date |\n\n## Problems\n- One clash in 2 days.'},
+ 'ev1':{kind:'evening',at:N-18*H,title:'Evening update',text:'## Meetings held\n| Meeting | What happened | Next | Score |\n|---|---|---|---|\n| Machine Shifting | Two machines fixed | Booked | Green |'},
+ 'n1':{kind:'note',at:N-30*H,title:'Lesson – a tile had no points',text:'**Cause:** no end-of-run check.\n\n**Fix:** every run now lists all tiles and fills any empty one.'},
+ 'pr1':{kind:'prompt',at:N-5*H,title:'Layout study',subject:'Power Room',target:'ChatGPT',text:'Run this once.\n```Layout prompt\nStudy the layout below and list the clearances.\n```',status:'open'},
+ 'req1':{kind:'request',at:N-10*H,title:'Weekly project review',from:'Person D',freq:'Weekly',dur:60,chair:'MD',text:'- Progress, blockers, decisions',slots:[{l:'Mon 11:00–12:00',why:'free'},{l:'Tue 4:00–5:00 PM',why:'free'}],status:'open'},
+ 'merge1':{kind:'merge',at:N-40*H,title:'Building meetings',rec:'merge',meetings:[{id:'e2',title:'Shed Civil Work – Follow-up',when:'tomorrow'},{id:'e10',title:'Power Room Layout – Review',when:'in 3 days'}],text:'Same people and the same site. One 45-minute review would cover both.',status:'open'},
+ 'sau1':{kind:'fyisum',at:N-6*H,title:'today',text:'| Meeting | Held? |\n|---|---|\n| Process Drum Discussion | Yes |'},
+ 'assistant':{kind:'assistant',at:N,lastRun:iso(new Date(N-2*H)).slice(0,16).replace('T',' '),checkedAt:N-H,note:'Spot-check: no error found. All events present, times right, links match.',rules:'**When:** 7:45 AM and 7:15 PM IST.\n\n**Reads:** calendar and mail. **Writes:** the digest sheet. **Uses no AI.**',sheet:'https://docs.google.com/spreadsheets/d/DEMO',log:[{at:iso(new Date(N-14*H)).slice(0,16).replace('T',' '),ev:84,sv:7,mails:51,status:'Done'},{at:iso(new Date(N-2*H)).slice(0,16).replace('T',' '),ev:85,sv:7,mails:56,status:'Done'}],checks:[{at:iso(new Date(N-H)).slice(0,16).replace('T',' '),run:'morning',result:'OK',events:'9 of 9',mail:'none missed',links:'match',changedAfter:'',managerMiss:''}]}
+};
+const T={briefs:new Map(Object.entries(B)),closed:new Map()},L={briefs:[],closed:[]};
+const snap=c=>({docs:[...T[c]].map(([id,d])=>({id,data:()=>d}))});
+const fire=c=>L[c].forEach(f=>f(snap(c)));
+const db={collection:c=>({onSnapshot(ok){L[c].push(ok);setTimeout(()=>ok(snap(c)),0);return()=>{}}}),
+ doc:path=>{const [c,id]=path.split('/');return {set:async v=>{T[c].set(id,v);fire(c)},delete:async()=>{T[c].delete(id);fire(c)}}}};
+const call=async(srv,tool,a)=>{
+ if(tool==='list_events'){const s=new Date(a.startTime),e=new Date(a.endTime);return {payload:{events:E.filter(x=>{const d=new Date(x.start.dateTime);return d>=s&&d<e})}}}
+ if(tool==='create_event'){E.push({id:'n'+Date.now(),summary:a.summary,start:{dateTime:a.startTime},end:{dateTime:a.endTime},attendees:a.attendees||[],attachments:[],description:a.description||'',organizer:{email:a.calendarId},conferenceUrl:a.addGoogleMeetUrl?'https://meet.google.com/demo':null});return {payload:{}}}
+ if(tool==='update_event'){const x=E.find(y=>y.id===a.eventId);if(a.summary)x.summary=a.summary;if(a.description)x.description=a.description;if(a.startTime){x.start={dateTime:a.startTime};x.end={dateTime:a.endTime}}return {payload:{}}}};
+const mcp={callTool:call,invalidate:async()=>{},watchTool(s,t,a,cb){const go=()=>call(s,t,a).then(r=>cb({type:'data',result:r}));go();return setInterval(go,5000)}};
+window.claude={use:async n=>n==='db'?db:mcp};
+})();
+
+</script>
+<script id="snap" type="application/json">{"at":"2026-12-22T09:00:00+05:30","events":[]}</script>
+<script>
+{
+const CAL='__MD_CAL__', SRV='Google Calendar';
+const HUES=['#0d7680','#990f3d','#6a4c93','#c2571a','#2f6f3e','#1f4e9c','#8a6d00','#b0306a','#3d5a80','#7a3b2e'];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safe=u=>/^https:\/\//.test(u||'')?u:'';
+const snap=JSON.parse(document.getElementById('snap').textContent);
+let wkOff=0,pastOn=false,small=false, EV=[], live=false, mcp=null, cur=null;
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const hm=d=>d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',hour12:true}).replace(' ','\u00a0');
+const dayName=d=>d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
+const startOf=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
+
+function key(t){
+  t=(t||'');if(t.includes('|'))t=t.slice(t.lastIndexOf('|')+1);
+  let s=t.replace(/^\s*(done|fyi)\b[^|–-]*[|–-]\s*/i,'').replace(/^\s*(done|fyi)\s*[-–|]\s*/i,'');
+  s=s.replace(/\(.*?\)/g,'').toLowerCase()
+   .replace(/follow[- ]?up\s*\d*/g,'').replace(/pre-meeting on/g,'')
+   .replace(/\b(review|meeting|discussion|with|conducted by \w+|\d+\s*min)\b/g,'')
+   .replace(/[–\-|:,&]/g,' ').replace(/\s+/g,' ').trim();
+  return s;
+}
+function clean(t){t=t||'';if(/^\s*(done|fyi)/i.test(t)&&t.includes('|'))t=t.slice(t.lastIndexOf('|')+1);return t.replace(/^\s*(done|fyi)\b[^|]*\|\s*/i,'').replace(/^\s*(done|fyi)\s*[-–]\s*/i,'').trim()}
+function hue(k){let h=0;for(const c of k)h=(h*31+c.charCodeAt(0))>>>0;return HUES[h%HUES.length]}
+
+function parse(e){
+  const st=new Date(e.start?.dateTime||e.start?.date+'T00:00:00'), en=new Date(e.end?.dateTime||e.end?.date+'T00:00:00');
+  const doc=new DOMParser().parseFromString('<div>'+(e.description||'').replace(/<br\s*\/?>/gi,'\n')+'</div>','text/html');
+  const links=[...doc.querySelectorAll('a')].map(a=>({t:a.textContent.trim(),u:a.getAttribute('href')||''}));
+  const text=doc.body.textContent||'';
+  const pts=[];
+  const m=text.split(/(?:^|\s)(\d{1,2})[.)]\s+/);
+  for(let i=1;i<m.length;i+=2){const p=m[i+1].trim().replace(/\s+/g,' ');if(p)pts.push(p.length>260?p.slice(0,257)+'…':p)}
+  const att=(e.attachments||[]).map(a=>({t:a.t??a.title,u:a.u??a.fileUrl}));
+  const all=[...att,...links].filter(l=>safe(l.u));
+  const L={tr:[],tx:[],rec:[],cl:[],doc:[]};const seen=new Set();
+  for(const l of all){ if(seen.has(l.u))continue;seen.add(l.u);
+    if(/Notes by Gemini/i.test(l.t))L.tx.push({t:'Transcript',u:l.u});
+    else if(/Recording/i.test(l.t)||/video recap/i.test(l.t))L.rec.push({t:/recap/i.test(l.t)?'Video recap':'Recording',u:l.u});
+    else if(/spreadsheets/.test(l.u))L.tr.push({t:l.t&&!/^https/.test(l.t)?l.t:'Tracker',u:l.u});
+    else if(/claude\.ai/.test(l.u))L.cl.push({t:/thread|code\//.test(l.u)?'Claude thread':'Claude chat',u:l.u});
+    else if(/meet\.google/.test(l.u)){}
+    else L.doc.push({t:l.t&&!/^https/.test(l.t)?l.t:'Document',u:l.u});
+  }
+  const ppl=(e.attendees||[]).map(a=>a.n??a.displayName??'',).map((n,i)=>{const em=(e.attendees[i].e??e.attendees[i].email)||'';return n||em.split('@')[0]}).filter(n=>n&&!/^(md\.sec|deepak|Deepak Goel)$/.test(n));
+  const k=key(e.summary);
+  return {id:e.id,raw:e,title:clean(e.summary),k,hue:hue(k),st,en,meet:safe(e.conferenceUrl),cal:safe(e.htmlLink),L,pts,ppl,org:(e.organizer?.email||''),mine:(e.organizer?.email||'')===CAL||!!e.organizer?.self,done:/^\s*done/i.test(e.summary||''),personal:/personal review/i.test(e.summary||'')};
+}
+
+function btns(x,full){
+  const a=[];
+  if(x.meet&&x.en>new Date())a.push(`<a class="meet" href="${esc(x.meet)}">Join Meet</a>`);
+  const last=lastHeld(x);
+  for(const l of x.L.tr)a.push(`<a href="${esc(l.u)}">${esc(l.t)}</a>`);
+  const tx=x.L.tx[0]||last?.L.tx[0];
+  if(tx)a.push(`<a href="${esc(tx.u)}">${x.L.tx[0]?'Transcript':'Last transcript'}</a>`);
+  const rec=x.L.rec[0]||last?.L.rec[0];
+  if(rec&&full)a.push(`<a href="${esc(rec.u)}">${esc(rec.t)}</a>`);
+  for(const l of x.L.cl)a.push(`<a href="${esc(l.u)}">${esc(l.t)}</a>`);
+  if(full)for(const l of x.L.doc.slice(0,2))a.push(`<a href="${esc(l.u)}">${esc(l.t.slice(0,40))}</a>`);
+  if(x.cal&&full)a.push(`<a href="${esc(x.cal)}">Calendar</a>`);
+  if(x.mine&&x.st>new Date(Date.now()-864e5))a.push(`<button class="ed" data-id="${esc(x.id)}">Edit</button>`);
+  return `<div class="acts">${a.join('')}</div>`;
+}
+function lastHeld(x){return EV.filter(y=>y.k===x.k&&y.st<x.st&&y.st<new Date()&&(y.L.tx.length||y.L.rec.length)).sort((a,b)=>b.st-a.st)[0]}
+function pts(x){return x.pts.length?`<details><summary>Agenda / open points (${x.pts.length})</summary><ol>${x.pts.map(p=>`<li>${esc(p)}</li>`).join('')}</ol></details>`:''}
+function dbrief(x){if(x.personal||/^\s*reminder/i.test(x.raw.summary||''))return '';const D=[...BRIEFS.values()].filter(b=>b.kind==='disc'&&b.eventId===x.id).sort((a,b)=>(b.at||0)-(a.at||0))[0];
+  const t0=startOf(new Date()),dd=startOf(x.st)-t0;
+  if(!D){if(!DB||x.en<new Date()||dd>864e5)return '';return `<div class="dbx" style="grid-column:1/-1;margin-top:8px;padding:8px 10px;border-radius:8px;background:#fff4e0;color:#7a2e00;font-size:14px;font-weight:600">📋 No discussion brief yet. The manager adds it in the morning run.</div>`}
+  return `<details class="dbx"${dd<=0?' open':''} style="grid-column:1/-1;margin-top:8px;padding:8px 10px;border-radius:8px;background:#eef6ff;color:#0b0b0c;font-size:14px;text-align:start"><summary style="color:#0b3d91">📋 Discussion brief</summary><div style="margin-top:4px"><b>🔙 Last meeting${D.lastDate?' ('+esc(D.lastDate)+')':''}: what was discussed</b>${mdLite(D.last||'No earlier meeting.')}</div><div style="margin-top:6px"><b>➡️ Discuss in this meeting</b>${mdLite(D.next||'')}</div>${D.src?`<div style="margin-top:4px;font-size:12px;color:#5b5350">Source: ${mdLite(D.src)}</div>`:''}</details>`}
+function card(x){
+  const past=x.en<new Date();
+  return `<article class="c${past?' held':''}" style="--hue:${x.hue}"><div class="tm">${esc(hm(x.st))}<span>${Math.round((x.en-x.st)/6e4)} min</span></div>
+  <div><div class="tt" data-open="${esc(x.id)}">${esc(x.title)}${x.done?'<span class="tag dn">Done</span>':past?'<span class="tag">Over</span>':''}</div><div class="ppl">${esc(x.ppl.slice(0,6).join(', '))}${x.ppl.length>6?' +'+(x.ppl.length-6):''}</div></div>
+  ${btns(x,true)}${dbrief(x)}${pts(x)}</article>`;
+}
+
+function renderCards(){
+  const now=new Date(), t0=startOf(now);
+  const from=new Date(t0);from.setDate(from.getDate()-(pastOn?14:0));
+  const up=EV.filter(x=>x.en>=from).sort((a,b)=>a.st-b.st);
+  const nx=up.find(x=>x.en>now&&!x.personal);
+  let h=`<button class="banner" id="dbanner" type="button" hidden><span></span><b>Open ▶</b></button><div class="acts" style="margin:4px 0 0"><button id="pastbtn" type="button">${pastOn?'Hide earlier days':'Show earlier days (last 2 weeks)'}</button></div>`;
+  if(nx&&!pastOn){const d=startOf(nx.st)-t0, when=d===0?'Today':d===864e5?'Tomorrow':dayName(nx.st);
+    h+=`<div class="next"><div class="when">Next meeting · ${esc(when)}</div><div class="tm">${esc(hm(nx.st))}</div><div class="tt" data-open="${esc(nx.id)}">${esc(nx.title)}</div><div>${esc(nx.ppl.join(', '))}</div>${btns(nx,false)}${dbrief(nx)}</div>`;}
+  const days={};for(const x of up){const k=ymd(x.st);(days[k]=days[k]||[]).push(x)}
+  for(const k of Object.keys(days).sort()){
+    const d=days[k][0].st, diff=startOf(d)-t0;
+    h+=`<h2>${diff===0?'Today':diff===864e5?'Tomorrow':esc(d.toLocaleDateString('en-IN',{weekday:'long'}))} <small>${esc(d.toLocaleDateString('en-IN',{day:'numeric',month:'long'}))} · ${days[k].length} meeting${days[k].length>1?'s':''}</small></h2><div class="list">${days[k].map(card).join('')}</div>`;
+  }
+  if(!up.length)h+='<h2>No meetings in the coming week</h2>';
+  document.getElementById('cards').innerHTML=h;const pc=pending().out.length;const bn=document.getElementById('dbanner');if(bn&&pc){bn.hidden=false;bn.querySelector('span').textContent=pc+(pc===1?' meeting or reminder needs your decision':' meetings and reminders need your decision')}
+}
+function renderWeek(){
+  const today=startOf(new Date()),t0=new Date(today);t0.setDate(t0.getDate()+7*wkOff);
+  const t1=new Date(t0);t1.setDate(t1.getDate()+7);fetchRange(t0,t1);
+  let h=`<div class="acts wnav"><button type="button" data-w="-1">◀ Previous week</button><button type="button" data-w="0">This week</button><button type="button" data-w="1">Next week ▶</button></div><p id="wmsg" style="color:var(--mute);font-size:14px;margin:6px 0"></p><div class="wk">`;const seen={};
+  for(let i=0;i<7;i++){const d=new Date(t0);d.setDate(d.getDate()+i);
+    const xs=EV.filter(x=>ymd(x.st)===ymd(d)).sort((a,b)=>a.st-b.st);
+    h+=`<div class="day${+d===+today?' today':''}${d<today?' held':''}"><h3>${esc(d.toLocaleDateString('en-IN',{weekday:'long'}))}<span>${esc(d.toLocaleDateString('en-IN',{day:'numeric',month:'short'}))}</span></h3>`+
+    (xs.map(x=>{if(!x.personal)seen[x.k]=x;return `<button class="blk" style="--hue:${x.personal?'#8c7f79':x.hue}" data-open="${esc(x.id)}"><span>${esc(hm(x.st))}</span>${x.done?'<i class="dn">Done</i>':''}${esc(x.title)}</button>`}).join('')||'<div style="color:var(--mute);font-size:14px">Free</div>')+'</div>';}
+  h+='</div><p style="color:var(--mute);font-size:14px">Swipe sideways on a phone. Tap a meeting to see its full details.</p>';
+  document.getElementById('week').innerHTML=h;
+}
+function renderFU(){
+  const now=new Date(),g={};
+  for(const x of EV){if(x.personal)continue;(g[x.k]=g[x.k]||[]).push(x)}
+  const S=Object.values(g).map(xs=>{xs.sort((a,b)=>a.st-b.st);
+    const next=xs.find(x=>x.en>now), held=xs.filter(x=>x.st<now).reverse(), last=held.find(x=>x.L.tx.length||x.L.rec.length)||held[0];
+    const base=next||xs[xs.length-1];
+    const tr=[...new Map(xs.flatMap(x=>x.L.tr).map(l=>[l.u,l])).values()];
+    const cl=[...new Map(xs.flatMap(x=>x.L.cl).map(l=>[l.u,l])).values()];
+    return {xs,next,last,base,tr,cl};
+  }).filter(s=>s.next).sort((a,b)=>a.next.st-b.next.st);
+  let h=`<h2>${S.length} subjects with a meeting coming up <small>sorted by next meeting</small></h2><div class="fu">`;
+  for(const s of S){const n=s.next,l=s.last,tx=l?.L.tx[0];
+    h+=`<article class="s" style="--hue:${n.hue}"><h3 data-open="${esc(n.id)}">${esc(n.title.replace(/\s*[–-]\s*Follow[- ]?up.*$/i,''))}</h3>
+    <div class="row"><div>Next<b>${esc(dayName(n.st))}</b>${esc(hm(n.st))}</div><div>Last held<b>${l?esc(dayName(l.st)):'First meeting'}</b>${tx?`<a href="${esc(tx.u)}">Transcript</a>`:''}</div><div>Open points<b class="big">${n.pts.length||'–'}</b></div></div>
+    <div class="acts">${s.tr.map(t=>`<a href="${esc(t.u)}">${esc(t.t)}</a>`).join('')}${s.cl.map(t=>`<a href="${esc(t.u)}">${esc(t.t)}</a>`).join('')}${l?.L.rec[0]?`<a href="${esc(l.L.rec[0].u)}">Last recording</a>`:''}${n.meet?`<a class="meet" href="${esc(n.meet)}">Join Meet</a>`:''}${n.mine?`<button class="ed" data-id="${esc(n.id)}">Edit</button>`:''}</div>
+    ${n.pts.length?`<ol>${n.pts.map(p=>`<li>${esc(p)}</li>`).join('')}</ol>`:''}</article>`;}
+  document.getElementById('followup').innerHTML=h+'</div>';
+}
+function render(){renderCards();renderWeek();renderFU();renderDecide()}
+/* to decide */
+let DB=null;const CLOSED=new Map();
+const dkey=k=>(k||'x').replace(/[^a-z0-9]+/gi,'-').slice(0,90)||'x';
+function pending(){
+  const now=new Date(),from=new Date(startOf(now));from.setDate(from.getDate()-14);const g={};
+  for(const x of EV){if(x.personal)continue;(g[x.k]=g[x.k]||[]).push(x)}
+  const out=[],closed=[];
+  for(const xs of Object.values(g)){
+    xs.sort((a,b)=>a.st-b.st);
+    if(xs.some(x=>x.en>now))continue;
+    const last=xs.filter(x=>x.en<=now&&x.st>=from).pop();if(!last)continue;
+    if(/moved to/i.test(last.raw.summary||''))continue;
+    const c=CLOSED.get(dkey(last.k));
+    if(c&&c.at>=+last.st){closed.push({x:last,c});continue}
+    out.push(last);
+  }
+  out.sort((a,b)=>b.st-a.st);closed.sort((a,b)=>b.c.at-a.c.at);
+  return {out,closed};
+}
+function ago(d){const n=Math.round((startOf(new Date())-startOf(d))/864e5);return n<=0?'today':n===1?'yesterday':n+' days ago'}
+function renderDecide(){
+  const {out,closed}=pending();
+  document.getElementById('dcount').textContent=out.length||'';
+  const bn=document.getElementById('dbanner');if(bn)bn.hidden=!out.length,bn.querySelector('span').textContent=out.length+(out.length===1?' meeting or reminder needs your decision':' meetings and reminders need your decision');
+  let h=`<h2>${out.length?out.length+' waiting for your decision':'Nothing waiting for a decision'} <small>last 2 weeks</small></h2>
+  <p class="meta" style="color:var(--mute);margin:0 0 10px">A finished meeting or reminder stays here until you set its next date, move it forward, or close it for good.${DB?'':' Closing needs this page open in Claude.'}</p><div class="list">`;
+  out.sort((a,b)=>(isRem(a)-isRem(b))||prioSort(a,b));let lastG=null;
+  for(const x of out){const rem=/^\s*reminder/i.test(x.raw.summary||''),tx=x.L.tx[0];if(rem!==lastG){lastG=rem;h+=`</div><h3 style="margin:14px 0 6px">${rem?'⏰ Reminders':'🗓️ Decisions'}</h3><div class="list">`}const pp=prioOf(x);
+    h+=`<article class="pd" style="--hue:${x.hue}"><div class="tt" data-open="${esc(x.id)}">${pp?({High:'🔴 ',Medium:'🟠 ',Low:'⚪ '}[pp]):''}${esc(x.title)}</div>
+    <div class="meta">${rem?'Reminder':'Meeting'} · ${esc(dayName(x.st))}, ${esc(hm(x.st))} · ${esc(ago(x.st))}</div>
+    <div class="why">${rem?'Move it forward, or close it if the work is done':'No next meeting set'}</div>
+    <div class="acts">${rem&&x.mine?`<button class="ed nx" data-id="${esc(x.id)}">Move reminder</button>`:`<button class="nx" data-next="${esc(x.id)}">${rem?'New reminder date':'Set next meeting'}</button>`}
+    <button class="cl" data-close="${esc(x.id)}">Close for good</button>${tx?`<a href="${esc(tx.u)}">Transcript</a>`:''}</div></article>`;}
+  h+='</div>';
+  if(closed.length)h+=`<h2>Closed for good <small>tap Reopen if it was a mistake</small></h2><div class="list">`+closed.map(({x})=>`<article class="pd held" style="--hue:${x.hue}"><div class="tt" data-open="${esc(x.id)}">${esc(x.title)}</div><div class="meta">Last on ${esc(dayName(x.st))}</div><div class="acts"><button data-reopen="${esc(x.id)}">Reopen</button></div></article>`).join('')+'</div>';
+  {const RA=reqAll(),nR=RA.filter(([,b])=>rqOpen(b)).length;const MA=mgAll(),nM=MA.filter(([,b])=>mgOpen(b)).length;if(MA.length)h='<h2>🔗 Merge proposals <small>'+(nM?nM+' need your answer':'none waiting')+'</small></h2>'+mgHtml()+h;if(RA.length)h='<h2>📨 New meeting requests <small>'+(nR?nR+' need your yes':'none waiting')+'</small></h2>'+reqHtml()+h;document.getElementById('dcount').textContent=(out.length+nR+nM)||''}
+  document.getElementById('decide').innerHTML=h;
+  try{renderManager()}catch(e){}
+}
+async function setClosed(x,on){
+  if(!DB){alertMsg('Closing needs this page open in Claude.');return}
+  const id=dkey(x.k);
+  try{if(on){const v={k:x.k,title:x.title,at:Date.now(),last:+x.st};await DB.doc('closed/'+id).set(v);CLOSED.set(id,v)}
+      else{await DB.doc('closed/'+id).delete();CLOSED.delete(id)}renderDecide()}
+  catch(e){alertMsg('Could not save: '+(e?.message||e?.code||'error'))}
+}
+function alertMsg(s){const d=document.querySelector('#decide .meta');if(d)d.textContent=s}
+document.body.addEventListener('click',e=>{
+  const c=e.target.closest('[data-close]');
+  if(c){if(!c.classList.contains('sure')){c.classList.add('sure');c.textContent='Tap again to close';setTimeout(()=>{if(c.isConnected){c.classList.remove('sure');c.textContent='Close for good'}},4000);return}
+    const x=EV.find(y=>y.id===c.dataset.close);if(x)setClosed(x,true);return}
+  const r=e.target.closest('[data-reopen]');if(r){const x=EV.find(y=>y.id===r.dataset.reopen);if(x)setClosed(x,false);return}
+  const n=e.target.closest('[data-next]');if(n){const x=EV.find(y=>y.id===n.dataset.next);if(x)planNext(x);return}
+  if(e.target.closest('#dbanner')){history.replaceState(null,'','#decide');show('decide')}
+});
+
+
+const BRIEFS=new Map();
+function pbox(t,lab){return '<div class="pb"><div class="pbh"><span>'+esc(lab||'AI prompt – copy and paste')+'</span><button type="button" class="pcopy">Copy</button></div><pre>'+esc(t)+'</pre></div>'}
+document.body.addEventListener('click',async e=>{const b=e.target.closest('.pcopy');if(!b)return;const t=b.closest('.pb').querySelector('pre').textContent;
+  try{await navigator.clipboard.writeText(t);b.textContent='Copied'}catch(_){const r=document.createRange();r.selectNodeContents(b.closest('.pb').querySelector('pre'));const s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent='Selected – press copy'}setTimeout(()=>{b.textContent='Copy'},2500)});
+function mdLite(t){const L=String(t||'').split('\n');let h='',ul=false,tb=null,fc=null,fl2='';
+  const fl=()=>{if(ul){h+='</ul>';ul=false}if(tb){h+='<div class="tw"><table>'+tb.map((r,i)=>'<tr>'+r.map(c=>i===0?'<th>'+c+'</th>':'<td>'+c+'</td>').join('')+'</tr>').join('')+'</table></div>';tb=null}};
+  const il=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\[([^\]]+)\]\((https:[^)\s]+)\)/g,(m,a,u)=>'<a href="'+u+'">'+a+'</a>');
+  for(const raw of L){const l=raw.trim();
+    if(fc!==null){if(/^```/.test(l)){h+=pbox(fc.join('\n'),fl2);fc=null}else fc.push(raw);continue}
+    if(/^```/.test(l)){fl();fc=[];fl2=l.replace(/^```\s*/,'');continue}
+    if(/^\|/.test(l)){if(ul){h+='</ul>';ul=false}if(/^\|[\s:|-]+\|$/.test(l))continue;(tb=tb||[]).push(l.replace(/^\||\|$/g,'').split('|').map(c=>il(c.trim())));continue}
+    if(tb)fl();
+    if(/^[-•] /.test(l)){if(!ul){h+='<ul>';ul=true}h+='<li>'+il(l.slice(2))+'</li>';continue}
+    fl();if(!l)continue;if(/^#{2,3} /.test(l))h+='<h3>'+il(l.replace(/^#+ /,''))+'</h3>';else h+='<p>'+il(l)+'</p>'}
+  fl();if(fc!==null)h+=pbox(fc.join('\n'),fl2);return h}
+const MP={sel:'',pgo:{o:true,d:false,x:false}};
+const MPAI=['Claude','ChatGPT','Gemini','DeepSeek','Perplexity','Manus','Other AI'];
+const mpSt=b=>b.status==='done'?1:b.status==='skip'?2:0;
+const mpParts=b=>{const t=String(b.text||'');const m=t.match(/```([^\n]*)\n([\s\S]*?)\n?```/);return m?{lab:m[1].trim(),p:m[2],note:t.replace(m[0],'').trim()}:{lab:'',p:t,note:''}};
+const mpDraft=b=>mpSt(b)===0&&(b.draft===true||(b.draft!==false&&/DRAFT/i.test((b.title||'')+' '+mpParts(b).lab)));
+const mpIc=b=>{const t=(b.title||'')+' '+(b.subject||'');const M=[[/layout|shed|building/i,'🏗️','#e37400'],[/minutes|agenda|meeting/i,'📋','#0e7490'],[/mail|message|whatsapp/i,'✉️','#2a6fdb']];const m=M.find(x=>x[0].test(t));return m?[m[1],m[2]]:['🤖','#7c3aed']};
+const mpCol=b=>mpSt(b)===2?'#94a3b8':mpSt(b)===1?'#1f8a4c':mpIc(b)[1];
+const mpShort=b=>{const s=mpSt(b);return s===2?'✖ Not running':s===1?'✅ Done':mpDraft(b)?'📝 Draft – not agreed yet':'Open'};
+const mpBn=b=>{const s=mpSt(b);if(s===2)return['#e2e8f0','#475569'];if(s===1)return['#dcfce7','#14532d'];if(mpDraft(b))return['#fff4e0','#9a3412'];return[mpCol(b),'#fff']};
+const mpTl=b=>String(b.title||'AI prompt').replace(/\s*\(DRAFT[^)]*\)\s*$/i,'').trim();
+const mpBest=b=>b.best||b.target||'Where the note above says';
+const mpWhen=b=>b.at?new Date(b.at).toLocaleDateString('en-IN',{day:'numeric',month:'short'}):(b.date||'');
+function mpBody(id,b){const st=mpSt(b),P=mpParts(b);
+  return `<div class="pbody">${st===1?`<span class="mpdone">✅ Done${b.ranIn?' – run in '+esc(b.ranIn):''} – the manager will check the result</span>`:''}${mpDraft(b)?'<span class="mpdraft">📝 Draft – do not paste until you agree it</span>':''}<div class="mpin"><b>${esc(mpTl(b))}</b><br><span class="m">${esc(b.subject||'')}${b.subject?' · ':''}${esc(mpWhen(b))}</span>${P.note?'<div class="mpnote">'+mdLite(P.note)+'</div>':'<br>'}${st===1?`<span style="font-size:12px;color:#94a3b8">(was) Best run in: ${esc(mpBest(b))}</span>`:`<span style="font-size:13px">💡 <b>Best run in:</b> ${esc(mpBest(b))}</span>`}<div class="row" style="margin-top:6px;gap:8px"><button class="btn" type="button" data-mpcpy="${esc(id)}">📋 Copy prompt</button></div><div class="row" style="margin-top:6px;gap:6px;flex-wrap:wrap"><span class="m" style="align-self:center">Already run it?</span>${(b.target?[b.target]:['']).map(a=>`<button class="btn g" type="button" data-mpran="${esc(a)}" data-mpid="${esc(id)}">✔ Run done${a?' – '+esc(a):''}</button>`).join('')}${st===2?`<button class="btn g" type="button" data-mpopen="${esc(id)}">↩️ Undo “Not running”</button>`:`<button class="btn g" type="button" data-mpskip="${esc(id)}" style="color:#64748b">✖ Not running this</button>`}</div>${st===1&&b.ranAt?`<p class="m" style="color:#1f8a4c;font-weight:600">✔ Run done${b.ranIn?' in '+esc(b.ranIn):''} · ${esc(new Date(b.ranAt).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))}</p>`:''}${st===2?'<p class="m" style="color:#64748b;font-weight:600">✖ You marked this as not running. The manager will not offer it again.</p>':''}<details open style="font-size:13px;margin-top:4px"><summary>See the prompt</summary><pre style="white-space:pre-wrap;font-family:inherit">${esc(P.p)}</pre></details></div></div>`}
+const mpRow=(id,b)=>{const on=MP.sel===id,st=mpSt(b),bn=mpBn(b);const bg=st===1?'#e9f6ee':st===2?'#f1f5f9':'';
+  return `<div class="prw${on?' on':''}" style="--tc:${mpCol(b)}${bg?';--pbg:'+bg:''}"><button type="button" class="pr" data-mpsel="${esc(id)}" aria-expanded="${on}"${st===2?' style="opacity:.7"':''}><span class="ph1"><span class="pri">${mpIc(b)[0]}</span><span class="pt">${esc(mpTl(b))}</span><span class="prc">${on?'▴':'▾'}</span></span><span class="prb" style="background:${bn[0]};color:${bn[1]}">${esc(mpShort(b))}</span></button>${on?mpBody(id,b):''}</div>`};
+function mpBox(){const P=[...BRIEFS.entries()].filter(([,b])=>b.kind==='prompt').sort((a,b)=>mpSt(a[1])-mpSt(b[1])||(b[1].at||0)-(a[1].at||0));if(!P.length)return '';
+  const s=MP.sel&&BRIEFS.get(MP.sel);if(s)MP.pgo['odx'[mpSt(s)]]=true;
+  const G=[['o','📂 Open'],['d','✅ Done'],['x','✖ Not running / Old']].map(([k,l],i)=>[k,l,P.filter(([,b])=>mpSt(b)===i)]);
+  return `<details class="pdef" open style="margin-bottom:12px;border-left:5px solid #7c3aed"><summary><b>🤖 Prompts for AI (${P.length})</b> <span class="m">tap Copy, paste where the tile says, then tap Run done</span></summary>${MP.sel?'':'<p class="m" style="margin:6px 0">Tap a tile to open it and copy. Tap its top again to fold.</p>'}`+G.map(([k,l,L])=>L.length?`<details class="pgrp" data-mpg="${k}"${MP.pgo[k]?' open':''}><summary>${l} (${L.length})</summary><div class="plst">${L.map(([id,b])=>mpRow(id,b)).join('')}</div></details>`:'').join('')+'</details>'}
+document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.dataset.mpg)MP.pgo[d.dataset.mpg]=d.open},true);
+async function mpSave(id,patch,btn){const b=BRIEFS.get(id);if(!b)return;if(!DB){if(btn)btn.textContent='Needs this page open in Claude';return}
+  const v={...b,...patch};for(const k of Object.keys(v))if(v[k]===undefined)delete v[k];if(btn)btn.disabled=true;
+  try{await DB.doc('briefs/'+id).set(v);BRIEFS.set(id,v);MP.sel='';renderManager()}catch(e){if(btn){btn.disabled=false;btn.textContent='Not saved – try again'}}}
+document.body.addEventListener('click',async e=>{const t=e.target;let b;
+  if((b=t.closest('[data-mpsel]'))){const id=b.dataset.mpsel;MP.sel=MP.sel===id?'':id;renderManager();return}
+  if((b=t.closest('[data-mpcpy]'))){const P=mpParts(BRIEFS.get(b.dataset.mpcpy)||{});try{await navigator.clipboard.writeText(P.p);b.textContent='✅ Copied'}catch(err){const ta=document.createElement('textarea');ta.value=P.p;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');b.textContent='✅ Copied'}catch(x){b.textContent='Copy failed – open "See the prompt"'}ta.remove()}setTimeout(()=>{b.textContent='📋 Copy prompt'},2500);return}
+  if((b=t.closest('[data-mpran]'))){mpSave(b.dataset.mpid,{status:'done',ranIn:b.dataset.mpran,ranAt:Date.now()},b);return}
+  if((b=t.closest('[data-mpskip]'))){mpSave(b.dataset.mpskip,{status:'skip',ranIn:undefined,ranAt:undefined},b);return}
+  if((b=t.closest('[data-mpopen]'))){mpSave(b.dataset.mpopen,{status:'open'},b);return}});
+/* new meeting requests */
+const RQ={};
+const rqWhen=s=>{if(!s)return '';const d=new Date(s);return d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})+', '+d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})};
+function reqAll(){return [...BRIEFS.entries()].filter(([,b])=>b.kind==='request').sort((a,b)=>(b[1].at||0)-(a[1].at||0))}
+const rqOpen=b=>!b.approved&&b.hold!=='no'&&!/^(done|closed|no)$/i.test(b.status||'');
+function reqCard(id,b){const sl=b.slots||[];const pk=RQ[id]??(b.pick??0);
+  let body;
+  if(b.status==='done')body=`<div class="mpdone">✅ ${esc(b.result||'Booked')}</div>`;
+  else if(b.hold==='no')body=`<div class="mpdone" style="background:#f1f5f9;color:#475569">✖ You said do not hold this meeting${b.holdAt?' ('+esc(new Date(b.holdAt).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))+')':''}. The manager tells the requester.</div><div class="row" style="margin-top:6px"><button class="btn g" type="button" data-rqhold="${esc(id)}" data-v="">↩️ Change my answer</button></div>`;
+  else if(b.approved){const p=b.pick==='other'?rqWhen(b.otherS)+(b.otherE?' to '+b.otherE:''):(sl[b.pick]||{}).l||'';body=`<div class="mpdone">✅ You approved ${esc(new Date(b.approved).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))}: ${esc(p)}. The manager books it on md.sec (you and Poulomi invited) and tells you when it is done.</div>`}
+  else if(b.hold!=='yes')body=`<div style="font-weight:800;font-size:17px;margin:8px 0 6px">Step 1: Do you want to hold this meeting?</div><div class="row"><button class="btn" type="button" data-rqhold="${esc(id)}" data-v="yes">✅ Yes, hold it</button><button class="btn g" type="button" data-rqhold="${esc(id)}" data-v="no">❌ No, don't hold it</button></div>`;
+  else body=`<div style="font-weight:800;font-size:17px;margin:8px 0 6px">Step 2: Pick the slot</div><div style="display:grid;gap:6px">${sl.map((s,i)=>`<label class="chk" style="font-weight:600"><input type="radio" name="rq-${esc(id)}" data-rqpick="${esc(id)}" value="${i}"${String(pk)===String(i)?' checked':''}>${esc(s.l)}${s.why?` <span class="m">– ${esc(s.why)}</span>`:''}</label>`).join('')}<label class="chk" style="font-weight:600"><input type="radio" name="rq-${esc(id)}" data-rqpick="${esc(id)}" value="other"${pk==='other'?' checked':''}>Another day and time</label>${pk==='other'?`<div class="two" style="grid-template-columns:1fr 1fr 1fr"><label>First date<input type="date" data-rqod value="${esc((b.otherS||'').slice(0,10))}"></label><label>Start<input type="time" data-rqos value="${esc((b.otherS||'').slice(11,16))}"></label><label>End<input type="time" data-rqoe value="${esc(b.otherE||'')}"></label></div>`:''}</div><div class="row" style="margin-top:8px"><button class="btn" type="button" data-rqok="${esc(id)}">✅ Approve – book this slot</button><button class="btn g" type="button" data-rqhold="${esc(id)}" data-v="">↩️ Back</button></div><p class="m" data-rqmsg></p>`;
+  return `<div class="cc" style="--ic:#0f766e"><span class="pic">📨</span><div class="cb"><div class="ct">${esc(b.title||'Meeting request')}</div><div class="cd">${esc([b.from?'Asked by '+b.from:'',b.freq,b.dur?b.dur+' min':'',b.chair?'chair '+b.chair:''].filter(Boolean).join(' · '))}${b.at?' · received '+esc(new Date(b.at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})):''}</div><div class="cx">${mdLite(b.text)}</div>${body}</div></div>`}
+function reqHtml(){const A=reqAll(),O=A.filter(([,b])=>rqOpen(b)),D=A.filter(([,b])=>!rqOpen(b));
+  return '<p class="m" style="margin:0 0 8px">New meetings that someone (a person, a sheet row or another project) has asked for. First you say whether to hold it, then you pick the slot. Nothing goes on the calendar before your Approve.</p>'+(O.length?O.map(([i,b])=>reqCard(i,b)).join(''):'<p class="m">✅ No new meeting requests.</p>')+(D.length?`<details class="psec"><summary>📒 Answered requests (${D.length})</summary>${D.map(([i,b])=>reqCard(i,b)).join('')}</details>`:'')}
+async function rqSave(id,patch,btn){const b=BRIEFS.get(id);if(!b)return;if(!DB){if(btn)btn.textContent='Needs this page open in Claude';return}
+  const v={...b,...patch};for(const k of Object.keys(v))if(v[k]===undefined)delete v[k];if(btn)btn.disabled=true;
+  try{await DB.doc('briefs/'+id).set(v);BRIEFS.set(id,v);delete RQ[id];renderManager();try{renderDecide()}catch(e){}}catch(e){if(btn){btn.disabled=false;btn.textContent='Not saved – try again'}}}
+document.body.addEventListener('click',e=>{const b=e.target.closest('[data-rqhold]');if(!b)return;const v=b.dataset.v;rqSave(b.dataset.rqhold,{hold:v||undefined,holdAt:v?Date.now():undefined,status:v==='no'?'no':'open'},b)});
+document.body.addEventListener('change',e=>{const r=e.target.closest('[data-rqpick]');if(!r)return;RQ[r.dataset.rqpick]=r.value;renderManager();try{renderDecide()}catch(_){}});
+document.body.addEventListener('click',e=>{const b=e.target.closest('[data-rqok]');if(!b)return;const id=b.dataset.rqok,q=BRIEFS.get(id);if(!q)return;const box=b.closest('.cc'),msg=box.querySelector('[data-rqmsg]');
+  const pk=RQ[id]??(q.pick??0);const p={pick:pk==='other'?'other':+pk,approved:Date.now()};
+  if(pk==='other'){const d=box.querySelector('[data-rqod]')?.value,s=box.querySelector('[data-rqos]')?.value,en=box.querySelector('[data-rqoe]')?.value;if(!d||!s||!en||en<=s){msg.textContent='Give the first date, a start time, and an end time after it.';return}if(+s.slice(0,2)<7){msg.textContent='That start time is at night. Please check it.';return}p.otherS=d+'T'+s;p.otherE=en}
+  else if(!(q.slots||[])[+pk]){msg.textContent='Pick a slot first.';return}
+  rqSave(id,p,b)});
+function mgAll(){return [...BRIEFS.entries()].filter(([,b])=>b.kind==='merge').sort((a,b)=>(b[1].at||0)-(a[1].at||0))}
+function mgOpen(b){return !b.answer&&b.status!=='done'&&b.status!=='closed'}
+function mgCard(id,b){const M=b.meetings||[];const when=t=>t?new Date(t).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';let body;
+  if(b.answer)body=`<div class="mpdone">${b.answer==='merge'?'🔗 You said merge':'↔️ You said keep separate'} (${esc(when(b.answeredAt))}).${b.result?' '+esc(b.result):(b.answer==='merge'?' The manager does it at the next run and tells you.':'')}</div>${b.result?'':`<div class="row" style="margin-top:6px"><button class="btn g" type="button" data-mg="${esc(id)}" data-v="">↩️ Change my answer</button></div>`}`;
+  else body=`<div class="row" style="margin-top:8px"><button class="btn" type="button" data-mg="${esc(id)}" data-v="merge">🔗 Merge as proposed</button><button class="btn g" type="button" data-mg="${esc(id)}" data-v="separate">↔️ Keep separate</button></div>`;
+  return `<div class="cc" style="--ic:#6d28d9"><span class="pic">🔗</span><div class="cb"><div class="ct"><span style="background:#ede9fe;color:#5b21b6;border-radius:6px;padding:1px 6px;font-size:12px;margin-right:6px">Merge proposal</span>${esc(b.title||'')}</div><div class="cd">Manager recommends: <b>${b.rec==='separate'?'keep separate':'merge'}</b>${b.at?' · proposed '+esc(new Date(b.at).toLocaleDateString('en-IN',{day:'numeric',month:'short'})):''}</div>${M.length?`<ul style="margin:6px 0 0 18px;padding:0">${M.map(m=>`<li>${esc(m.title||'')}${m.when?' <span class="m">– '+esc(m.when)+'</span>':''}</li>`).join('')}</ul>`:''}<div class="cx">${mdLite(b.text)}</div>${body}</div></div>`}
+function mgHtml(){const A=mgAll(),O=A.filter(([,b])=>mgOpen(b)),D=A.filter(([,b])=>!mgOpen(b));
+  return '<p class="m" style="margin:0 0 8px">Every Sunday the manager looks at your meetings of the last 3 and next 3 months and finds ones on a common subject. Nothing is merged, moved or booked until you tap.</p>'+(O.length?O.map(([i,b])=>mgCard(i,b)).join(''):'<p class="m">✅ No merge proposals waiting.</p>')+(D.length?`<details class="psec"><summary>📒 Answered merge proposals (${D.length})</summary>${D.map(([i,b])=>mgCard(i,b)).join('')}</details>`:'')}
+document.body.addEventListener('click',e=>{const b=e.target.closest('[data-mg]');if(!b)return;const v=b.dataset.v;rqSave(b.dataset.mg,{answer:v||undefined,answeredAt:v?Date.now():undefined},b)});
+function asDoc(){return BRIEFS.get('assistant')}
+function asState(){const a=asDoc();if(!a||!a.lastRun)return {ok:false,txt:'No run seen yet'};const t=Date.parse(a.lastRun.replace(' ','T')+':00+05:30');const h=(Date.now()-t)/36e5;return {ok:h<13,txt:h<13?'Working – last run '+a.lastRun+' IST':'Quiet – no run since '+a.lastRun+' IST'}}
+function asHtml(){const a=asDoc();if(!a)return '<p class="m">The assistant has not reported yet.</p>';const st=asState();const L=(a.log||[]).slice(-14).reverse();
+  return `<div class="mprop" style="background:${st.ok?'#e9f6ee':'#fdecea'}"><b>${st.ok?'🟢':'🔴'} ${esc(st.txt)}</b>${a.note?'<div>'+esc(a.note)+'</div>':''}</div>
+  <details class="psec" open><summary>📏 What the assistant does (its rules)</summary><div class="cx">${mdLite(a.rules||'')}</div></details>
+  <details class="psec" open><summary>📒 Activity (last ${L.length} runs)</summary><table style="width:100%;border-collapse:collapse;font-size:14px"><tr style="text-align:left"><th>Run (IST)</th><th>Your events</th><th>Saurabh</th><th>Mails</th><th>Status</th></tr>${L.map(r=>`<tr style="border-top:1px solid #e5e7eb"><td>${esc(r.at)}</td><td>${esc(r.ev)}</td><td>${esc(r.sv)}</td><td>${esc(r.mails)}</td><td>${esc(r.status)}</td></tr>`).join('')}</table><p class="m">Synced by the manager at each morning and evening run${a.checkedAt?' (last '+esc(new Date(a.checkedAt).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))+')':''}. Live log: <a href="${esc(a.sheet||'#')}" target="_blank" rel="noopener">Digest sheet – Run Log tab</a></p></details>`}
+function sauHtml(){const S=[...BRIEFS.values()].filter(b=>b.kind==='fyisum').sort((a,b)=>(b.at||0)-(a.at||0))[0];if(!S)return '<div class="mprop m" style="margin-bottom:8px">A daily summary of Saurabh\'s calendar comes with the 8 AM morning prep.</div>';return `<div class="mprop" style="margin-bottom:8px"><b>📅 Saurabh's calendar – ${esc(S.title||new Date(S.at).toLocaleDateString('en-IN',{day:'numeric',month:'short'}))}</b>${mdLite(S.text)}</div>`}
+let MSEL='';
+const FYI_ORG=['__FYI_ORG__'];const isFyi=x=>FYI_ORG.includes(String(x.org||'').toLowerCase());
+function mFyi(x){const P=[...BRIEFS.values()].filter(b=>b.kind==='proposal'&&b.eventId===x.id).sort((a,b)=>(b.at||0)-(a.at||0))[0];
+  return `<div class="cc" style="--ic:#64748b"><span class="pic">👀</span><div class="cb"><div class="ct" data-open="${esc(x.id)}" style="cursor:pointer">${esc(x.title)}</div><div class="cd">FYI · called by ${esc(String(x.org||'').split('@')[0])} · ${esc(dayName(x.st))}, ${esc(hm(x.st))} · you were invited for information</div>${P?`<div class="mprop"><b>📝 What happened</b>${mdLite(P.text)}</div>`:'<div class="mprop m">The manager adds a summary of what happened at the next run.</div>'}<div class="row" style="margin-top:8px"><button class="btn g" type="button" data-close="${esc(x.id)}">Seen – remove</button></div></div></div>`}
+const MSC=[['requests','📨','New meeting requests','#0f766e'],['decide','🗓️','To decide – manager\'s proposal','#9a3412'],['fyi','👀','FYI – Saurabh\'s meetings','#64748b'],['assistant','🛠️','Assistant (n8n)','#0f766e'],['inputs','📥','Waiting for inputs','#ff4f00'],['checks','⏰','Reminders & readiness checks','#0e7490'],['problems','❗','Problems','#b3261e'],['morning','🌅','Morning prep','#e37400'],['evening','🌙','Evening update','#2a6fdb'],['prompts','🤖','Prompts for AI','#7c3aed'],['notes','📝','Notes','#455a64']];
+const MKIND={inputs:'chase',checks:'check',problems:'problem',morning:'morning',evening:'evening',notes:'note'};
+const MEMPTY={decide:'✅ Nothing waiting for a decision.',inputs:'✅ Nothing is being chased right now.',checks:'✅ No reminders or readiness checks pending.',problems:'✅ No problems flagged.',morning:'No morning prep yet. It comes between 8 and 9 AM.',evening:'No evening update yet. It comes after your last meeting.',notes:'No notes.'};
+const mOpen=b=>!/^(done|closed|skip)$/i.test(b.status||'');
+const mWhen=b=>b.at?new Date(b.at).toLocaleString('en-IN',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):(b.date||'');
+function mCard(b,c,ic){if(b.kind==='qcard')return `<div class="cc" style="--ic:${mOpen(b)?'#2563eb':'#1f8a4c'}"><span class="pic">📝</span><div class="cb"><div class="ct">${esc(b.title||'')}</div>${qcStatus('qcard-'+b.eventId,b,false)}</div></div>`;const op=mOpen(b);return `<div class="cc" style="--ic:${op?c:'#1f8a4c'}"><span class="pic">${op?ic:'✅'}</span><div class="cb"><div class="ct">${esc(b.title||'')}</div><div class="cd">${esc(mWhen(b))}${b.due?' · by '+esc(b.due):''}${op?'':' · done'}</div><div class="cx">${mdLite(b.text)}</div>${b.update?`<div class="mprop" style="background:#e9f6ee"><b>📬 Latest update${b.updateAt?' ('+esc(new Date(b.updateAt).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))+')':''}</b>${mdLite(b.update)}</div>`:''}${b.kind==='chase'?chActs(b,op):''}</div></div>`}
+function chId(b){const e=[...BRIEFS.entries()].find(([,v])=>v===b);return e?e[0]:''}
+function chActs(b,op){const id=chId(b);const bk=(b.booked||[]).map(s=>`<div class="m" style="color:#1f8a4c;font-weight:600">✅ ${esc(s)}</div>`).join('');
+  return bk+(op&&id?`<div class="row" style="margin-top:8px"><button class="btn g" type="button" data-chrem="${esc(id)}">⏰ Set reminder</button><button class="btn g" type="button" data-chmeet="${esc(id)}">🗓️ Set meeting</button></div>`:'')}
+function mbToast(inp,ok,err){let t=document.getElementById('mbtoast');if(!t){t=document.createElement('div');t.id='mbtoast';t.setAttribute('role','status');t.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:99;max-width:min(560px,94vw);padding:14px 16px;border-radius:12px;font:600 16px/1.35 "Libre Franklin",sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.35);cursor:pointer';t.onclick=()=>t.remove();document.body.appendChild(t)}
+  let s='';if(ok&&inp){const d=new Date(inp.startTime);const cal=inp.calendarId==='__SEC_CAL__'?'md.sec (Poulomi convenes, you are a guest)':'your calendar';s='✅ Saved: '+inp.summary+' – '+d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})+', '+d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})+' on '+cal+'. The old tile leaves To decide because the next date now exists.'}else s='❌ Not saved: '+(err||'unknown error')+'. Nothing was added to the calendar.';
+  t.textContent=s+'  (tap to close)';t.style.background=ok?'#14532d':'#991b1b';t.style.color='#fff';clearTimeout(t._h);t._h=setTimeout(()=>t.remove(),15000)}
+async function svBooked(inp){const id=SRCEV;if(!id||!inp)return;const d=new Date(inp.startTime);const s=(mode==='r'?'Reminder moved to ':'Booked ')+d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})+', '+d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})+(inp.calendarId==='__SEC_CAL__'?' on md.sec':' on your calendar');
+  const x0=EV.find(y=>y.id===id);const k='saved-'+id,old=BRIEFS.get(k)||{},v={kind:'saved',eventId:id,title:x0?x0.title:(old.title||''),at:Date.now(),list:[...(old.list||[]),s]};BRIEFS.set(k,v);renderManager();if(DB)try{await DB.doc('briefs/'+k).set(v)}catch(e){}}
+function svBox(id){const s=BRIEFS.get('saved-'+id);if(!s||!s.list||!s.list.length)return '';return `<div style="margin:6px 0;padding:8px 10px;border-radius:8px;background:#dcfce7;color:#14532d;font-weight:700;font-size:15px">✅ Saved by you: ${s.list.map(esc).join(' · ')}${s.note?`<div style="font-weight:600;color:#991b1b;margin-top:4px">⚠️ ${esc(s.note)}</div>`:''}</div>`}
+async function chBooked(inp){const id=ADDFROM;if(!id||!DB||!inp)return;const b=BRIEFS.get(id);if(!b)return;
+  const d=new Date(inp.startTime);const s=(mode==='r'?'Reminder set: ':'Meeting booked: ')+d.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})+', '+d.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})+(inp.attendees&&inp.attendees.length?' · '+inp.attendees.length+' invited':'');
+  const v={...b,booked:[...(b.booked||[]),s],bookedAt:Date.now(),bookedFor:d.getTime()};try{await DB.doc('briefs/'+id).set(v);BRIEFS.set(id,v);renderManager()}catch(e){}}
+document.body.addEventListener('click',e=>{const r=e.target.closest('[data-chrem]'),m=e.target.closest('[data-chmeet]');if(!r&&!m)return;
+  const id=(r||m).dataset[r?'chrem':'chmeet'],b=BRIEFS.get(id);if(!b)return;const g=k=>document.getElementById(k);
+  const plain=String(b.text||'').replace(/\*\*/g,'').replace(/\[([^\]]+)\]\((https:[^)\s]+)\)/g,'$1 ($2)');
+  const t=new Date();t.setDate(t.getDate()+1);if(t.getDay()===0)t.setDate(t.getDate()+1);const day=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
+  if(r){openAdd('r');ADDFROM=id;g('ah').textContent='Set reminder';g('a-title').value='Follow up: '+(b.title||'');g('a-desc').value=plain;g('a-date').value=day;g('a-st').value='10:30';return}
+  openAdd('m');ADDCAL='__SEC_CAL__';ADDFROM=id;g('ah').textContent='Set meeting (on md.sec, you are a guest)';
+  g('a-title').value=b.title||'';g('a-date').value=day;g('a-st').value='12:00';g('a-en').value='12:30';
+  const em=[...new Set((String(b.text||'').match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g)||[]).filter(x=>x!==CAL&&x!=='__SEC_CAL__'))];g('a-guests').value=em.join(', ');
+  g('a-desc').value='Agenda: '+(b.title||'')+'\n'+plain+'\n\nDeepak (MD) attends as invitee.\nNote for Poulomi (convenor): Please convene and confirm the time with all.';g('a-meet').checked=true});
+const QCD={open:''};
+const qcDate=d=>d?new Date(d+'T00:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'}):'';
+const qcWho=q=>[...(q.toNames||q.to||[]),q.other].filter(Boolean).join(', ')||'nobody yet';
+function qcStatus(id,q,canEdit){const st=q.status==='done'?'✅ Sent':q.qApproved?'⏳ Approved – the manager sends it on '+qcDate(q.sendOn):q.questions?'📝 Questions ready – please check them':'⏳ Requested – the manager drafts the questions from the transcript at the next run';
+  return `<div class="mprop" style="background:#eef6ff"><b>📝 Question card before the meeting</b><br>${esc(st)}<br><span class="m">To: ${esc(qcWho(q))} · send on ${esc(qcDate(q.sendOn))}</span>${q.note?`<br><span class="m">Ask about: ${esc(q.note)}</span>`:''}${q.questions?`<details${q.qApproved?'':' open'}><summary>See the questions</summary>${mdLite(q.questions)}</details>`:''}${q.link?`<p><a href="${esc(q.link)}">Open the form</a></p>`:''}<div class="row" style="margin-top:6px">${q.questions&&!q.qApproved&&q.status!=='done'?`<button class="btn" type="button" data-qcok="${esc(id)}">✅ Approve questions – send on ${esc(qcDate(q.sendOn))}</button>`:''}${canEdit&&q.status!=='done'?`<button class="btn g" type="button" data-qcopen="${esc(q.eventId)}">Change</button>`:''}</div></div>`}
+function qcAuto(P){if(P&&P.qdraft)return P.qdraft;const t=String((P&&P.text)||'');const i=t.indexOf('**Review in next meeting');const it=[];if(i>=0){for(let s of t.slice(i).split('\n').slice(1)){s=s.trim();if(!s){if(it.length)break;continue}const m=s.match(/^(?:-|\d+\.)\s+(.*)/);if(!m){if(it.length)break;continue}it.push(m[1].replace(/\s*\((?:Mohit )?\d\d:\d\d[^)]*\)/g,'').replace(/\*\*/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').trim())}}
+  if(!it.length)return '1. What is done since the last meeting, and what is still open? Give a date for each.\n   Answer: ___\n2. Anything else to raise in the meeting? ___';
+  return it.map((x,n)=>(n+1)+'. '+x+'\n   Answer: ✅ Done · ⏳ In progress – new date ___ · ❌ Not started – reason ___ · 🙋 Not my job – who? ___').join('\n')+'\n'+(it.length+1)+'. Anything else to raise in the meeting? ___'}
+function qcBox(x,P){const id='qcard-'+x.id,q=BRIEFS.get(id);
+  if(QCD.open!==x.id)return q?qcStatus(id,q,true):`<div class="row" style="margin-top:8px"><button class="btn g" type="button" data-qcopen="${esc(x.id)}">📝 Send a question card before the meeting</button></div>`;
+  const G=[...new Map((x.raw.attendees||[]).map(a=>[a.e??a.email,a.n??a.displayName])).entries()].filter(([e])=>e&&e!==CAL&&e!=='__SEC_CAL__');
+  let def;if(P&&P.start){const d=new Date(P.start.slice(0,10)+'T00:00:00');d.setDate(d.getDate()-1);def=ymd(d)}else{const d=new Date();d.setDate(d.getDate()+1);def=ymd(d)}
+  const sel=new Set(q?.to||[]);
+  return `<div class="mprop" style="background:#eef6ff"><b>📝 Question card before the meeting</b><p class="m" style="margin:4px 0">Tick who gets it, pick the send day, check the questions, then tap Approve once. Nothing is sent before that.</p><div style="display:grid;gap:4px">${G.map(([e,n])=>`<label class="chk"><input type="checkbox" data-qcto data-n="${esc(n||e)}" value="${esc(e)}"${sel.has(e)?' checked':''}>${esc(n||e)}${n?` <span class="m">${esc(e)}</span>`:''}</label>`).join('')||'<span class="m">No guests on this meeting.</span>'}</div><label style="margin-top:6px">Someone else (name)<input data-qcother value="${esc(q?.other||'')}"></label><label>Send on<input type="date" data-qcdate value="${esc(q?.sendOn||def)}"></label><div style="margin-top:6px"><b>Questions (drafted from the transcript – answers to pick from):</b><pre style="white-space:pre-wrap;font-family:inherit;font-size:13px;margin:4px 0;max-height:260px;overflow:auto;background:#fff;border:1px solid #c9bdb8;border-radius:8px;padding:8px">${esc(qcAuto(P))}</pre></div><label>Add or change a question (optional)<textarea rows="2" data-qcnote>${esc(q?.note||'')}</textarea></label><div class="row" style="margin-top:6px"><button class="btn" type="button" data-qcsave="${esc(x.id)}">✅ Approve – send these questions on the date above</button><button class="btn g" type="button" data-qccancel>Cancel</button></div><p class="m" data-qcmsg></p></div>`}
+document.body.addEventListener('click',async e=>{const t=e.target;let b;
+  if((b=t.closest('[data-qcopen]'))){QCD.open=b.dataset.qcopen;MSEL='decide';renderManager();return}
+  if(t.closest('[data-qccancel]')){QCD.open='';renderManager();return}
+  if((b=t.closest('[data-qcsave]'))){const box=b.closest('.mprop'),msg=box.querySelector('[data-qcmsg]'),evId=b.dataset.qcsave,x=EV.find(y=>y.id===evId);
+    const ch=[...box.querySelectorAll('[data-qcto]:checked')],to=ch.map(c=>c.value),toNames=ch.map(c=>c.dataset.n||c.value);
+    const other=box.querySelector('[data-qcother]').value.trim(),sendOn=box.querySelector('[data-qcdate]').value,note=box.querySelector('[data-qcnote]').value.trim();
+    if(!to.length&&!other){msg.textContent='Pick at least one person.';return}if(!sendOn){msg.textContent='Pick the day to send it.';return}
+    if(!DB){msg.textContent='Needs this page open in Claude.';return}
+    const id='qcard-'+evId,old=BRIEFS.get(id)||{},subj=x?x.title:(old.subject||'');
+    const v={...old,kind:'qcard',eventId:evId,subject:subj,title:'Question card – '+subj,to,toNames,other,sendOn,note,status:'open',at:old.at||Date.now(),requested:Date.now(),due:qcDate(sendOn)};{const P0=[...BRIEFS.values()].filter(b=>b.kind==='proposal'&&b.eventId===evId).sort((a,b)=>(b.at||0)-(a.at||0))[0];v.questions=qcAuto(P0);v.qApproved=Date.now();}
+    v.text='To: '+qcWho(v)+'. Send on '+qcDate(sendOn)+'.'+(note?' Ask about: '+note:'');
+    b.disabled=true;b.textContent='Saving…';try{await DB.doc('briefs/'+id).set(v);BRIEFS.set(id,v);QCD.open='';renderManager()}catch(err){b.disabled=false;b.textContent='Not saved – try again'}return}
+  if((b=t.closest('[data-qcok]'))){const id=b.dataset.qcok,p=BRIEFS.get(id);if(!p)return;if(!DB){b.textContent='Needs this page open in Claude';return}b.disabled=true;b.textContent='Saving…';const v={...p,qApproved:Date.now()};try{await DB.doc('briefs/'+id).set(v);BRIEFS.set(id,v);renderManager()}catch(err){b.disabled=false;b.textContent='Not saved – try again'}}});
+var PRI={High:0,Medium:1,Low:2};function isRem(x){return /^\s*reminder/i.test(x.raw.summary||'')}
+function prRules(){return BRIEFS.get('prio-rules')}
+function prOn(){const r=prRules();return !!(r&&r.approved)}
+function prRulesHtml(){const r=prRules();if(!r)return '';if(r.approved)return `<details class="psec" style="margin-bottom:8px"><summary>📏 Priority rules (approved ${esc(new Date(r.approved).toLocaleDateString('en-IN',{day:'numeric',month:'short'}))})</summary><div class="cx">${mdLite(r.text)}</div><div class="row" style="margin-top:6px"><button class="btn g" type="button" data-prrule="">↩️ Change the rules</button></div></details>`;
+  return `<div class="cc" style="--ic:#b45309"><span class="pic">📏</span><div class="cb"><div class="ct">Priority rules – draft for your approval</div><div class="cd">Priorities show on the tiles only after you approve these rules. You can change any item's priority yourself.</div><div class="cx">${mdLite(r.text)}</div><div class="row" style="margin-top:8px"><button class="btn" type="button" data-prrule="ok">✅ Approve these rules</button></div><p class="m">To change a rule, tell Claude in the chat.</p></div></div>`}
+document.body.addEventListener('click',e=>{const b=e.target.closest('[data-prrule]');if(!b)return;rqSave('prio-rules',{approved:b.dataset.prrule?Date.now():undefined},b)});
+document.body.addEventListener('change',e=>{const sel=e.target.closest('[data-prset]');if(!sel)return;const id=sel.dataset.prset;rqSave(id,{prio:sel.value||undefined,prioWhy:sel.value?'set by you':undefined,prioBy:sel.value?'you':undefined,prioAt:Date.now()},null)});
+function dProp(x){return [...BRIEFS.values()].filter(b=>b.kind==='proposal'&&b.eventId===x.id&&mOpen(b)).sort((a,b)=>(b.at||0)-(a.at||0))[0]}
+function prioOf(x){if(!prOn())return '';const p=dProp(x);return p&&PRI[p.prio]!=null?p.prio:''}
+function prioSort(a,b){return ((PRI[prioOf(a)]??3)-(PRI[prioOf(b)]??3))||(a.st-b.st)}
+function prioPill(x){const p=dProp(x);if(!p||!prOn())return '';const id=[...BRIEFS.entries()].find(([,b])=>b===p)?.[0]||'';const sel=`<select data-prset="${esc(id)}" style="margin-left:6px;font-size:13px" title="Change priority"><option value="">Set priority…</option>${['High','Medium','Low'].map(v=>`<option${p.prio===v?' selected':''}>${v}</option>`).join('')}</select>`;if(!p.prio)return `<div style="margin:4px 0">${sel}</div>`;const C={High:['#fee2e2','#991b1b','🔴'],Medium:['#ffedd5','#9a3412','🟠'],Low:['#f1f5f9','#475569','⚪']}[p.prio]||['#f1f5f9','#475569',''];return `<div style="margin:4px 0"><span style="background:${C[0]};color:${C[1]};border-radius:6px;padding:2px 8px;font-weight:800;font-size:13px">${C[2]} ${esc(p.prio)} priority</span>${p.prioWhy?` <span class="m">– ${esc(p.prioWhy)}</span>`:''}${sel}</div>`}
+function dGroups(O){const D=O.filter(x=>!isRem(x)).sort(prioSort),R=O.filter(isRem).sort(prioSort),M=mgAll(),nM=M.filter(([,b])=>mgOpen(b)).length;const hd=(ic,t,n,sub)=>`<h3 style="margin:14px 0 6px;font-size:17px">${ic} ${t} <span class="m" style="font-weight:600">(${n}${sub?' · '+sub:''})</span></h3>`;
+  return prRulesHtml()+hd('🗓️','Decisions',D.length,'meetings with no next date')+(D.length?D.map(mDecide).join(''):'<p class="m">✅ No meeting decisions waiting.</p>')+hd('⏰','Reminders',R.length,'move or close')+(R.length?R.map(mDecide).join(''):'<p class="m">✅ No reminders waiting.</p>')+(M.length?hd('🔗','Merge proposals',nM,'weekly, Sunday')+mgHtml():'')}
+function mDecide(x){const rem=/^\s*reminder/i.test(x.raw.summary||'');const P=[...BRIEFS.entries()].filter(([,b])=>b.kind==='proposal'&&b.eventId===x.id&&mOpen(b)).sort((a,b)=>(b[1].at||0)-(a[1].at||0)).map(([id,b])=>({...b,_id:id}))[0];
+  return `<div class="cc" style="--ic:${rem?'#2a6fdb':'#c2410c'};align-items:flex-start"><span class="pic">${rem?'⏰':'🗓️'}</span><div class="cb"><div class="ct" data-open="${esc(x.id)}" style="cursor:pointer">${esc(x.title)}</div>${prioPill(x)}<div class="cd">${rem?'Reminder':'Meeting'} · ${esc(dayName(x.st))}, ${esc(hm(x.st))} · ${esc(ago(x.st))}${P&&P.next?'':' · no next date set'}</div>${P&&P.next?`<div style="font-weight:800;font-size:16px;margin:4px 0 2px;color:#0d7680">🗓️ Next: ${esc(P.next)}</div>`:''}${svBox(x.id)}${P?`<div class="mprop"><b>🧭 Manager proposes: ${esc(P.title||'')}</b>${P.quote?`<div class="mq">💬 From the transcript: “${esc(P.quote)}”</div>`:''}${mdLite(P.text)}</div>`:'<div class="mprop m">🧭 The manager will add its proposal at the next run.</div>'}${P&&P.update?`<div class="mprop" style="background:#e9f6ee"><b>📬 Latest update${P.updateAt?' ('+esc(new Date(P.updateAt).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))+')':''}</b>${mdLite(P.update)}</div>`:''}${P&&P.approved?`<div class="mpdone" style="margin-top:6px">✅ You approved this ${esc(new Date(P.approved).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}))}. ${P.moveTo?'The manager moves the reminder to '+esc(P.nextShort||'')+'.':P.mergeLabel?'The manager marks it Done and adds its open points to '+esc(P.mergeLabel)+'.':P.start?'The manager marks it Done and opens the next meeting.':'The manager marks it Done and closes it.'}</div>`:''}<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin-top:8px"><div class="row" style="flex:1 1 260px;flex-direction:column;align-items:stretch">${P&&(P.markDone||P.moveTo)&&!P.approved?`<button class="btn" type="button" data-mappr="${esc(P._id||'')}">${P.moveTo?'✅ Approve: move to '+esc(P.nextShort||''):P.mergeLabel?'✅ Approve: mark Done + add points to '+esc(P.mergeLabel):P.start?'✅ Approve: mark Done + open next':'✅ Approve: mark Done + close'}</button>`:''}${rem&&x.mine?`<button class="btn g ed" type="button" data-id="${esc(x.id)}">Set a different date</button>`:(P&&P.start&&!P.markDone&&!P.moveTo?`<button class="btn" type="button" data-mnext="${esc(x.id)}" data-ms="${esc(P.start)}" data-me="${esc(P.end||'')}">${rem?'Move to suggested date':'Book suggested date'}</button>`:'')+`<button class="btn${P&&(P.start||P.markDone)?' g':''}" type="button" data-next="${esc(x.id)}">${rem?'New reminder date':(P&&P.mergeLabel?'Set a different date':'Set next meeting')}</button>`}<button class="btn g" type="button" data-close="${esc(x.id)}">Close for good</button></div><div style="flex:1 1 300px;min-width:0">${qcBox(x,P)}</div></div></div></div>`}
+document.body.addEventListener('click',async e=>{const b=e.target.closest('[data-mappr]');if(!b||!b.dataset.mappr)return;if(!DB){b.textContent='Needs this page open in Claude';return}const id=b.dataset.mappr,p=BRIEFS.get(id);if(!p)return;b.disabled=true;b.textContent='Saving…';const v={...p,approved:Date.now()};delete v._id;try{await DB.doc('briefs/'+id).set(v);BRIEFS.set(id,v);renderManager()}catch(err){b.disabled=false;b.textContent='Not saved – try again'}});
+document.body.addEventListener('click',e=>{const b=e.target.closest('[data-mnext]');if(!b)return;const x=EV.find(y=>y.id===b.dataset.mnext);if(!x)return;planNext(x);const [d,t]=b.dataset.ms.split('T');const g=id=>document.getElementById(id);g('a-date').value=d;g('a-st').value=t;if(b.dataset.me)g('a-en').value=b.dataset.me});
+function mBrief(b,i){return `<article class="br ${esc(b.kind||'')}"><div class="bh">${b.title?esc(b.title):'Brief'}</div><div class="bm">${esc(mWhen(b))}</div>${i>0?'<details><summary>Show</summary>'+mdLite(b.text)+'</details>':mdLite(b.text)}</article>`}
+document.body.addEventListener('click',e=>{const b=e.target.closest('[data-msel]');if(!b)return;MSEL=b.dataset.msel;renderManager();const s=document.getElementById('msec');if(s)s.scrollIntoView({behavior:'smooth',block:'start'})});
+function renderManager(){const el=document.getElementById('manager');if(!el)return;
+  const all=[...BRIEFS.values()].sort((a,b)=>(b.at||0)-(a.at||0));
+  const of=k=>all.filter(b=>b.kind===MKIND[k]||(k==='inputs'&&b.kind==='qcard'));
+  const S=MSC.map(([k,ic,l,c])=>{if(k==='requests'){const n=reqAll().filter(([,b])=>rqOpen(b)).length;return {k,ic,l,c,n,sub:n?'needs your yes':'none waiting',html:reqHtml}}if(k==='decide'){const PR=all.filter(b=>b.kind==='proposal');const gone=new Set(PR.filter(b=>b.approved||!mOpen(b)&&b.result).map(b=>b.eventId));const SV=all.filter(b=>b.kind==='saved'&&!b.note&&!b.keep&&b.list&&b.list.length);for(const s of SV)gone.add(s.eventId);const svT=s=>s.title||(EV.find(y=>y.id===s.eventId)||{}).title||'Meeting';let O=[];try{O=pending().out.filter(x=>!gone.has(x.id)&&!isFyi(x))}catch(e){}const LOG=PR.filter(b=>b.approved||b.result).sort((a,b)=>(b.approved||b.at||0)-(a.approved||a.at||0)).slice(0,15);const nMg=mgAll().filter(([,b])=>mgOpen(b)).length,nHi=O.filter(x=>prioOf(x)==='High').length;return {k,ic,l,c,n:O.length+nMg,sub:nHi?nHi+' high priority':(LOG.length?LOG.length+' approved':'You approve each one'),html:()=>'<p class="m" style="margin:0 0 8px">Three groups: Decisions, Reminders and Merge proposals. In each, High priority (deadline, customer order or money) is on top. Nothing changes until you tap.</p>'+dGroups(O)+(LOG.length||SV.length?`<details class="psec"><summary>📒 Done log (${LOG.length+SV.length})</summary>${SV.map(s=>`<div style="margin:8px 0;font-size:14px">✅ <b>${esc(svT(s))}</b><br><span class="m" style="color:#14532d;font-weight:600">Saved by you: ${s.list.map(esc).join(' · ')}</span></div>`).join('')}${LOG.map(b=>`<div style="margin:8px 0;font-size:14px">${b.result?'✅':'⏳'} <b>${esc(b.title||'')}</b><br><span class="m">${b.result?esc(b.result):'Approved – the manager is doing it now'}</span></div>`).join('')}</details>`:'')}}if(k==='assistant'){const st=asState();return {k,ic,l,c,n:st.ok?0:1,sub:st.ok?'working':'check it',html:asHtml}}if(k==='fyi'){let F=[];try{F=pending().out.filter(isFyi)}catch(e){}return {k,ic,l,c,n:F.length,sub:'for your information only',html:()=>'<p class="m" style="margin:0 0 8px">Meetings Saurabh calls, where you are only kept informed. Nothing here needs your decision.</p>'+sauHtml()+(F.length?F.map(mFyi).join(''):'<p class="m">No FYI meetings.</p>')}}
+    if(k==='prompts'){const P=all.filter(b=>b.kind==='prompt');return {k,ic,l,c,n:P.filter(b=>mpSt(b)===0).length,sub:P.length?P.length+' in all':'',html:()=>mpBox()||'<p class="m">No prompts yet.</p>'}}
+    const L=of(k);
+    if(k==='morning'||k==='evening'||k==='notes'){return {k,ic,l,c,n:null,sub:L.length?mWhen(L[0]).replace(/,.*$/,''):'none yet',html:()=>L.length?L.map(mBrief).join(''):'<p class="m">'+MEMPTY[k]+'</p>'}}
+    const pk=b=>k==='inputs'&&b.kind!=='qcard'&&b.booked&&b.booked.length&&!(b.bookedFor&&Date.now()>=b.bookedFor)&&!(b.updateAt&&b.bookedAt&&b.updateAt>b.bookedAt);
+    const O=L.filter(b=>mOpen(b)&&!pk(b)),PK=L.filter(b=>mOpen(b)&&pk(b)),D=L.filter(b=>!mOpen(b));
+    return {k,ic,l,c,n:O.length,sub:[PK.length?PK.length+' set':'',D.length?D.length+' done':''].filter(Boolean).join(' · '),html:()=>(O.length?O.map(b=>mCard(b,c,ic)).join(''):'<p class="m">'+MEMPTY[k]+'</p>')+(PK.length?`<details class="psec"><summary>🗓️ Reminder or meeting set (${PK.length})</summary><p class="m">These come back to the front on the reminder or meeting day, or as soon as a reply arrives.</p>${PK.map(b=>`<div style="margin:8px 0;font-size:14px">✅ <b>${esc(b.title||'')}</b><br><span class="m" style="color:#14532d;font-weight:600">${b.booked.map(esc).join(' · ')}</span></div>`).join('')}</details>`:'')+(D.length?`<details class="psec"><summary>✅ Done (${D.length})</summary>${D.map(b=>mCard(b,c,ic)).join('')}</details>`:'')}});
+  if(!S.some(s=>s.k===MSEL)){const f=S.find(s=>s.k==='requests'&&s.n)||S.find(s=>(s.k==='decide'||s.k==='inputs'||s.k==='problems')&&s.n);MSEL=f?f.k:'morning'}
+  const cur=S.find(s=>s.k===MSEL);
+  let h=`<h2>Manager <small>morning prep and evening update · report-only for now</small></h2>`;
+  if(!DB)h+='<p class="meta" style="color:var(--mute)">The manager\'s items show when this page is open in Claude.</p>';
+  h+='<div class="tiles">'+S.map(s=>`<button type="button" class="tile it${MSEL===s.k?' on':''}" style="--tc:${s.c}${MSEL===s.k?';outline:3px solid '+s.c:''}" data-msel="${s.k}"><span class="ic">${s.ic}</span><span class="tn">${s.n==null?'›':s.n}</span><span class="tl">${esc(s.l)}</span>${s.sub?`<span class="tm">${esc(s.sub)}</span>`:''}</button>`).join('')+'</div>';
+  h+=`<div id="msec"><h3 class="msh" style="--tc:${cur.c}">${cur.ic} ${esc(cur.l)}</h3>${cur.html()}</div>`;
+  const sy=window.scrollY,fb=el.querySelector('[data-qcsave]')?.closest('.mprop');let fs=null;
+  if(fb)fs={to:[...fb.querySelectorAll('[data-qcto]:checked')].map(c=>c.value),o:fb.querySelector('[data-qcother]')?.value,d:fb.querySelector('[data-qcdate]')?.value,n:fb.querySelector('[data-qcnote]')?.value,id:fb.querySelector('[data-qcsave]').dataset.qcsave};
+  el.innerHTML=h;
+  if(fs){const nb=el.querySelector('[data-qcsave="'+fs.id+'"]')?.closest('.mprop');if(nb){nb.querySelectorAll('[data-qcto]').forEach(c=>{c.checked=fs.to.includes(c.value)});const s=(q,v)=>{const e=nb.querySelector(q);if(e&&v!=null)e.value=v};s('[data-qcother]',fs.o);s('[data-qcdate]',fs.d);s('[data-qcnote]',fs.n)}}
+  window.scrollTo(0,sy)}
+function renderManagerOld(){const el=null;if(!el)return;
+  const all=[...BRIEFS.values()].filter(b=>b.kind!=='prompt').sort((a,b)=>(b.at||0)-(a.at||0));
+  const KN={morning:'Morning prep',evening:'Evening update',note:'Note',prompt:'AI prompt'};
+  let h=`<h2>Manager <small>morning prep and evening update · report-only for now</small></h2>`;
+  if(!DB)h+='<p class="meta" style="color:var(--mute)">Briefs show when this page is open in Claude.</p>';
+  h+=mpBox();
+  if(DB&&!all.length)h+='<p class="meta" style="color:var(--mute)">No briefs yet. The first morning prep comes between 8 and 9 AM.</p>';
+  all.forEach((b,i)=>{const at=b.at?new Date(b.at):null;
+    h+=`<article class="br ${esc(b.kind||'')}${i>2?' old':''}"><div class="bh">${esc(KN[b.kind]||'Brief')}${b.title?' · '+esc(b.title):''}</div><div class="bm">${at?esc(at.toLocaleString('en-IN',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})):esc(b.date||'')}</div>${i>2?'<details><summary>Show</summary>'+mdLite(b.text)+'</details>':mdLite(b.text)}</article>`});
+  el.innerHTML=h}
+function show(v){if(!['cards','week','followup','decide','manager'].includes(v))v='cards';
+  for(const s of document.querySelectorAll('main section'))s.hidden=s.id!==v;
+  for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.v===v);
+  try{localStorage.setItem('mb-view',v)}catch(e){}
+}
+document.body.addEventListener('click',e=>{const w=e.target.closest('[data-w]');if(w){const v=+w.dataset.w;wkOff=v===0?0:wkOff+v;renderWeek();return}
+  if(e.target.closest('#pastbtn')){pastOn=!pastOn;if(pastOn){const t=startOf(new Date()),a=new Date(t);a.setDate(a.getDate()-14);fetchRange(a,t)}renderCards()}});
+document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(b){history.replaceState(null,'','#'+b.dataset.v);show(b.dataset.v)}});
+addEventListener('hashchange',()=>show(location.hash.slice(1)));
+
+const STORE=new Map();const LOADED=[];
+function evStart(e){return new Date(e.start?.dateTime||e.start?.date+'T00:00:00')}
+function load(list,label,a,b){
+  if(a&&b){for(const [id,e] of STORE){const s=evStart(e);if(s>=a&&s<b)STORE.delete(id)}LOADED.push([+a,+b])}
+  for(const e of list){if(e&&e.start){if(e.status==='cancelled')STORE.delete(e.id);else STORE.set(e.id,e)}}
+  EV=[...STORE.values()].map(parse);render();if(label)document.getElementById('st').textContent=label}
+function covered(a,b){return LOADED.some(([x,y])=>x<=+a&&y>=+b)}
+const INF=new Set();async function fetchRange(a,b){const k=+a+'-'+(+b);if(!mcp||covered(a,b)||INF.has(k))return;INF.add(k);
+  const w=document.getElementById('wmsg');if(w)w.textContent='Loading these days from your calendar…';
+  try{const r=await mcp.callTool(SRV,'list_events',{calendarId:CAL,startTime:ymd(a)+'T00:00:00',endTime:ymd(b)+'T00:00:00',orderBy:'startTime',pageSize:250},{cache:{staleTime:3e5,gcTime:864e5}});
+    const list=evs(r?.payload);if(list)load(list,null,a,b);else if(w)w.textContent='';}
+  catch(e){const w2=document.getElementById('wmsg');if(w2)w2.textContent='Could not load these days ('+(e?.code||'error')+').'}finally{INF.delete(k)}}
+load(snap.events,'Deepak\'s calendar · saved copy from '+new Date(snap.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}));
+let v0='cards';try{v0=localStorage.getItem('mb-view')||v0}catch(e){}
+show(location.hash.slice(1)||v0);
+
+/* detail + edit */
+const dlg=document.getElementById('dlg');
+document.body.addEventListener('click',e=>{
+  const o=e.target.closest('[data-open]');
+  if(o){const x=EV.find(y=>y.id===o.dataset.open);if(x)detail(x);return}
+  if(!e.target.closest('a,button,summary,dialog')){const art=e.target.closest('article.c');if(art){const id=art.querySelector('[data-open]')?.dataset.open;const x=EV.find(y=>y.id===id);if(x)detail(x);}}
+  const b=e.target.closest('button.ed');
+  if(b){const x=EV.find(y=>y.id===b.dataset.id);if(!x)return;cur=x;if(dd.open)dd.close();
+    document.getElementById('eh').textContent='Edit: '+x.title;
+    document.getElementById('e-title').value=x.raw.summary||'';
+    document.getElementById('e-date').value=ymd(x.st);
+    document.getElementById('e-st').value=pad(x.st.getHours())+':'+pad(x.st.getMinutes());
+    document.getElementById('e-en').value=pad(x.en.getHours())+':'+pad(x.en.getMinutes());
+    document.getElementById('e-note').value='';
+    document.getElementById('msg').textContent=mcp?'':'Saving needs the calendar connection. Open this page in Claude and tap Load live first.';
+    ePrev();dlg.showModal();}
+});
+document.getElementById('e-cancel').onclick=()=>dlg.close();
+function ePrev(){const d=document.getElementById('e-date').value,s=document.getElementById('e-st').value,en=document.getElementById('e-en').value;const p=document.getElementById('e-prev');
+  if(!d||!s||!en){p.textContent='';return}const a=new Date(d+'T'+s),b=new Date(d+'T'+en);
+  p.textContent='New time: '+a.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'})+', '+hm(a)+' to '+hm(b)+(a.getHours()<7?'  (check: this is at night)':'');}
+for(const id of ['e-date','e-st','e-en'])document.getElementById(id).addEventListener('input',ePrev);
+document.getElementById('e-save').onclick=async()=>{
+  const m=document.getElementById('msg');
+  if(!mcp){m.textContent='Not connected to the calendar here, so nothing was saved.';return}
+  const x=cur, d=document.getElementById('e-date').value, s=document.getElementById('e-st').value, en=document.getElementById('e-en').value;
+  if(!d||!s||!en||en<=s){m.textContent='Please give a valid date, and an end time after the start time.';return}
+  const inp={calendarId:CAL,eventId:x.id};
+  const title=document.getElementById('e-title').value.trim();
+  if(title&&title!==x.raw.summary)inp.summary=title;
+  if(d!==ymd(x.st)||s!==pad(x.st.getHours())+':'+pad(x.st.getMinutes())||en!==pad(x.en.getHours())+':'+pad(x.en.getMinutes())){inp.startTime=d+'T'+s+':00';inp.endTime=d+'T'+en+':00'}
+  const note=document.getElementById('e-note').value.trim();
+  if(note)inp.description=(x.raw.description||'')+'<br><br><b>Note ('+new Date().toLocaleDateString('en-IN',{day:'numeric',month:'short'})+'):</b> '+esc(note).replace(/\n/g,'<br>');
+  if(Object.keys(inp).length===2){m.textContent='Nothing changed.';return}
+  inp.notificationLevel=document.getElementById('e-notify').checked?'ALL':'NONE';
+  const btn=document.getElementById('e-save');btn.disabled=true;m.textContent='Saving…';
+  try{await mcp.callTool(SRV,'update_event',inp);m.textContent='Saved to the calendar.';
+    try{await mcp.invalidate(SRV,'list_events')}catch(_){}
+    setTimeout(()=>dlg.close(),900);
+  }catch(err){
+    const c=err?.code;
+    m.textContent=c==='needs_reauth'?'Calendar sign-in has expired. Reconnect Google Calendar in claude.ai Settings, Connectors.':
+      c==='approval_required'?'The change needs your approval. Tap Save again and allow it.':
+      c==='server_unavailable'||c==='upstream_error'?'No clear answer from the calendar. Check the event before trying again.':
+      'Not saved: '+(err?.message||c||'unknown error');
+  }finally{btn.disabled=false}
+};
+
+
+
+/* detail view */
+const dd=document.getElementById('ddlg');
+document.getElementById('d-x').onclick=()=>dd.close();
+dd.addEventListener('click',e=>{if(e.target===dd)dd.close()});
+function descText(html){const d=new DOMParser().parseFromString('<div>'+(html||'').replace(/<br\s*\/?>/gi,'\n').replace(/<\/(p|div|li|h\d)>/gi,'\n').replace(/<li[^>]*>/gi,'• ')+'</div>','text/html');return (d.body.textContent||'').replace(/\n{3,}/g,'\n\n').trim()}
+function detail(x){
+  const $$=id=>document.getElementById(id);
+  $$('d-title').textContent=x.title;
+  $$('d-when').textContent=x.st.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})+', '+hm(x.st)+' to '+hm(x.en)+(x.org?' · organised by '+x.org.split('@')[0]:'');
+  const RS={accepted:'yes',declined:'no',tentative:'maybe',needsAction:'not replied'};
+  $$('d-ppl').innerHTML=(x.raw.attendees||[]).map(a=>{const n=a.n??a.displayName,e=a.e??a.email,r=a.responseStatus;return `<li>${esc(n||e)}${n?` <span class="rs">${esc(e)}</span>`:''}${r?` <span class="rs">(${esc(RS[r]||r)})</span>`:''}</li>`}).join('')||'<li>Only you</li>';
+  const t=descText(x.raw.description);$$('d-desc').textContent=t||'No description';
+  const ls=[...(x.meet?[{t:'Google Meet',u:x.meet}]:[]),...x.L.tr,...x.L.tx,...x.L.rec,...x.L.cl,...x.L.doc,...(x.cal?[{t:'Open in Google Calendar',u:x.cal}]:[])];
+  const last=lastHeld(x);if(last&&!x.L.tx.length&&last.L.tx[0])ls.push({t:'Last transcript ('+dayName(last.st)+')',u:last.L.tx[0].u});
+  $$('d-links').innerHTML=ls.map(l=>`<li><a href="${esc(l.u)}">${esc(l.t)}</a></li>`).join('')||'<li>None</li>';
+  $$('d-acts').innerHTML=x.mine?`<div class="acts"><button class="ed" data-id="${esc(x.id)}">Edit</button></div>`:'';
+  dd.showModal();
+}
+/* add meeting / reminder */
+const ad=document.getElementById('adlg'),$=id=>document.getElementById(id);let mode='m',pend=null;
+function known(){const s=new Set();for(const x of EV)for(const a of (x.raw.attendees||[])){const e=a.e??a.email;if(e&&e!==CAL)s.add(e)}
+  $('known').innerHTML=[...s].sort().map(e=>`<option value="${esc(e)}">`).join('')}
+function planNext(x){PENDSRC=x.id;
+  const rem=/^\s*reminder/i.test(x.raw.summary||'');openAdd(rem?'r':'m');
+  const base=x.title.replace(/\s*[–-]\s*Follow[- ]?up.*$/i,'').replace(/^\s*reminder:\s*/i,'');
+  $('a-title').value=rem?base:base+' – Follow-up';
+  const d=new Date();d.setDate(d.getDate()+1);if(d.getDay()===0)d.setDate(d.getDate()+1);
+  $('a-date').value=ymd(d);$('a-st').value=pad(x.st.getHours())+':'+pad(x.st.getMinutes());$('a-en').value=pad(x.en.getHours())+':'+pad(x.en.getMinutes());
+  if(!rem){$('a-guests').value=(x.raw.attendees||[]).map(a=>a.e??a.email).filter(e=>e&&e!==CAL&&e!=='__SEC_CAL__').join(', ');
+    $('a-desc').value='Follow-up of the '+x.st.toLocaleDateString('en-IN',{day:'numeric',month:'short'})+' meeting.';$('a-meet').checked=!!x.meet;}
+  $('ah').textContent=rem?'New reminder date':'Set next meeting';
+}
+let ADDCAL='',ADDFROM='',SRCEV='',PENDSRC='';
+function openAdd(m){mode=m;ADDCAL=m==='m'?'__SEC_CAL__':CAL;ADDFROM='';SRCEV=PENDSRC;PENDSRC='';known();const n=new Date();n.setMinutes(0,0,0);n.setHours(n.getHours()+1);
+  $('ah').textContent=m==='m'?'Add meeting':'Add reminder';
+  $('a-title').value='';$('a-desc').value='';$('a-guests').value='';$('a-date').value=ymd(n);
+  $('a-st').value=pad(n.getHours())+':00';$('a-en').value=pad((n.getHours()+1)%24)+':00';
+  for(const id of ['a-enl','a-gl','a-meetl'])$(id).hidden=m!=='m';
+  step(1);$('amsg').textContent=mcp?'':'Saving needs the calendar connection, which works when this page is open in Claude.';ad.showModal()}
+function step(s){$('rv').hidden=s===1;$('a-next').hidden=s===2;$('a-save').hidden=s===1;$('a-back').hidden=s===1;
+  for(const el of $('af').querySelectorAll('label'))el.style.display=s===2?'none':''}
+$('add-m').onclick=()=>openAdd('m');$('add-r').onclick=()=>openAdd('r');
+$('a-cancel').onclick=()=>ad.close();$('a-back').onclick=()=>{step(1);$('amsg').textContent=''};
+$('a-next').onclick=()=>{
+  const m=$('amsg'),t=$('a-title').value.trim(),d=$('a-date').value,s=$('a-st').value;let en=$('a-en').value;
+  if(!t||!d||!s){m.textContent='Please fill the title, date and time.';return}
+  if(mode==='r'){const x=new Date(d+'T'+s);x.setMinutes(x.getMinutes()+15);en=pad(x.getHours())+':'+pad(x.getMinutes());}
+  else if(!en||en<=s){m.textContent='The end time must be after the start time.';return}
+  const g=mode==='m'?$('a-guests').value.split(/[,;\s]+/).map(v=>v.trim()).filter(Boolean):[];
+  const bad=g.filter(v=>!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v));if(bad.length){m.textContent='These are not valid emails: '+bad.join(', ');return}
+  const title=mode==='r'&&!/^reminder/i.test(t)?'Reminder: '+t:t;
+  if(mode==='m'&&ADDCAL&&ADDCAL!==CAL){if(!g.includes(CAL))g.push(CAL);if(!g.includes('__CONVENOR__'))g.push('__CONVENOR__')}const inp={calendarId:ADDCAL||CAL,summary:title,startTime:d+'T'+s+':00',endTime:d+'T'+en+':00'};
+  let desc=$('a-desc').value.trim();if(mode==='m'&&!/Poulomi/i.test(desc))desc=(desc?desc+'\n\n':'')+'Deepak (MD) attends as invitee.\nNote for Poulomi (convenor): Please convene and confirm the time with all.';if(desc)inp.description=esc(desc).replace(/\n/g,'<br>');
+  if(mode==='m'){if(g.length){inp.attendees=g.map(e=>({email:e}));inp.notificationLevel='ALL'}if($('a-meet').checked)inp.addGoogleMeetUrl=true}
+  else inp.overrideReminders=[{method:'popup',minutes:10}];
+  pend=inp;const dt=new Date(d+'T'+s);if(dt.getHours()<7)m.textContent='Check the time: this is at night ('+hm(dt)+').';
+  $('rv').textContent=(mode==='m'?'Meeting':'Reminder')+': '+title+'\nWhen: '+dt.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})+', '+hm(dt)+(mode==='m'?' to '+hm(new Date(d+'T'+en)):'')+
+    (g.length?'\nGuests (they get an invite email): '+g.join(', '):'')+(mode==='m'&&$('a-meet').checked?'\nWith Google Meet link':'')+(desc?'\nNote: '+desc:'')+'\nCalendar: '+(ADDCAL||CAL)+(ADDCAL&&ADDCAL!==CAL?' (you are a guest)':'');
+  if(dt.getHours()>=7)m.textContent='Check the details, then confirm.';step(2)};
+$('a-save').onclick=async()=>{const m=$('amsg');
+  if(!mcp){m.textContent='Not connected to the calendar here, so nothing was saved.';return}
+  const b=$('a-save');b.disabled=true;m.textContent='Saving…';
+  try{await mcp.callTool(SRV,'create_event',pend);m.textContent=ADDCAL&&ADDCAL!==CAL?'Booked on md.sec. You are a guest.':'Saved to your calendar.';chBooked(pend);svBooked(pend);mbToast(pend,true);pend=null;
+    try{await mcp.invalidate(SRV,'list_events')}catch(_){}setTimeout(()=>ad.close(),900)}
+  catch(err){const c=err?.code;
+    m.textContent=c==='needs_reauth'?'Calendar sign-in has expired. Reconnect Google Calendar in claude.ai Settings, Connectors.':
+     c==='approval_required'?'This needs your approval. Tap Confirm again and allow it.':
+     c==='server_unavailable'||c==='upstream_error'?'No clear answer from the calendar. Check the calendar before trying again, so it is not added twice.':
+     'Not saved: '+(err?.message||c||'unknown error');mbToast(null,false,m.textContent)}
+  finally{b.disabled=false}};
+/* live data */
+function rangeInput(back=7){const t=startOf(new Date());const a=new Date(t);a.setDate(a.getDate()-back);const b=new Date(t);b.setDate(b.getDate()+22);
+  return {calendarId:CAL,startTime:ymd(a)+'T00:00:00',endTime:ymd(b)+'T00:00:00',orderBy:'startTime',pageSize:250}}
+function evs(p){if(typeof p==='string'){try{p=JSON.parse(p)}catch(e){return null}}return Array.isArray(p?.events)?p.events:null}
+const lb=document.getElementById('lbtn');
+function onData(r){const list=evs(r?.payload);if(!list)return;live=true;document.getElementById('live').classList.add('on');lb.hidden=true;document.getElementById('rbtn').hidden=false;
+  const at=r.cache?.storedAt?new Date(r.cache.storedAt):new Date();
+  const ri=rangeInput(small?7:14);load(list,'Deepak\'s calendar · live, updated '+at.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}),new Date(ri.startTime),new Date(ri.endTime));}
+function onErr(er){const c=er?.code;document.getElementById('live').classList.remove('on');
+  if(['needs_reauth','server_not_connected','blocked_by_policy','not_in_manifest'].includes(c)){load(snap.events,c==='needs_reauth'?'Calendar sign-in expired, showing saved copy':'Calendar not connected here, showing saved copy')}
+  if(c==='response_too_large'&&!small){small=true;mcp.callTool(SRV,'list_events',rangeInput(7)).then(onData,()=>{})}
+  if(c==='approval_required'||c==='needs_reauth'||c==='upstream_error'||c==='server_unavailable')lb.hidden=false;}
+document.getElementById('rbtn').onclick=async e=>{if(!mcp)return;const b=e.currentTarget;b.disabled=true;b.textContent='Refreshing…';
+  try{onData(await mcp.callTool(SRV,'list_events',rangeInput(14),{cache:{refresh:true,staleTime:6e4,gcTime:864e5}}))}catch(err){onErr(err)}finally{b.disabled=false;b.textContent='Refresh'}};
+lb.onclick=async()=>{if(!mcp)return;lb.disabled=true;try{onData(await mcp.callTool(SRV,'list_events',rangeInput(14),{cache:{staleTime:6e4,gcTime:36e5}}))}catch(e){onErr(e)}finally{lb.disabled=false}};
+(async()=>{try{DB=await window.claude?.use?.('db')}catch(e){DB=null}
+  renderManager();if(!DB)return;try{DB.collection('briefs').onSnapshot(s=>{BRIEFS.clear();for(const d of s.docs)BRIEFS.set(d.id,d.data());renderManager();try{renderCards()}catch(e){}},()=>{})}catch(e){}
+  try{DB.collection('closed').onSnapshot(s=>{CLOSED.clear();for(const d of s.docs){const v=d.data();CLOSED.set(d.id,v)}renderDecide();renderCards()},()=>{})}catch(e){}})();
+(async()=>{try{mcp=await window.claude?.use?.('mcp')}catch(e){mcp=null}
+  if(!mcp)return;
+  mcp.watchTool(SRV,'list_events',rangeInput(14),ev=>ev.type==='data'?onData(ev.result):onErr(ev.error),{cache:{staleTime:12e4,gcTime:864e5},refetchInterval:12e4});
+})();
+}
+</script>
+<style>
+#manager,#decide{--acc:#ff4f00}
+#decide .m{font-size:13px;color:var(--mute)}
+#decide .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#decide .btn{min-height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--acc);color:#fff;font:600 15px inherit;font-family:inherit;cursor:pointer}
+#decide .cc{display:flex;align-items:flex-start;gap:10px;background:color-mix(in srgb,var(--ic,#999) 10%,#fff);color:#1a1817;--mute:#5b5350;--ink:#1a1817;border-radius:12px;padding:12px;margin-bottom:16px;border:2px solid color-mix(in srgb,var(--ic,#999) 45%,#fff);border-left:10px solid var(--ic,#999);box-shadow:0 2px 6px rgba(0,0,0,.18)}
+#decide .cc .btn.g{background:#fff;color:#1a1817;border:1.5px solid #c9bdb8}
+#decide .cc .pic{font-size:22px;flex:none}#decide .cc .cb{flex:1;min-width:0}
+#decide .cc .ct{font-weight:700;font-size:16px;line-height:1.25}#decide .cc .cd{font-size:12px;color:var(--mute);margin:2px 0 4px}
+#decide .cc .cx p{margin:4px 0}#decide .cc a{color:#0d7680}
+#decide .mpdone{display:block;font-weight:700;font-size:14px;line-height:1.3;border-radius:8px;padding:6px 8px;margin-bottom:4px;color:#14532d;background:#dcfce7}
+#decide .psec{margin:10px 0;background:var(--card);border-radius:12px;padding:4px 12px}#decide .psec>summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer}
+#manager .pdef{background:var(--card);border-left:4px solid var(--acc);border-radius:10px;padding:10px 12px;font-size:14px;margin:0 0 10px}
+#manager .pdef>summary{cursor:pointer;min-height:40px}
+#manager .m{font-size:13px;color:var(--mute)}
+#manager .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#manager .btn{min-height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--acc);color:#fff;font:600 15px inherit;font-family:inherit;cursor:pointer}
+#manager .btn.g{background:var(--bg,#f2f4f7);color:var(--ink);border:1px solid var(--line)}
+#manager .pgrp{margin:6px 0}
+#manager .pgrp>summary{min-height:40px;display:flex;align-items:center;font-weight:700;font-size:14px;cursor:pointer;padding:4px 2px;border-bottom:1px solid var(--line)}
+#manager .plst{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin:8px 0;align-items:start}
+#manager .prw{background:var(--pbg,color-mix(in srgb,var(--tc,#999) 10%,var(--card)));border-radius:12px;border-top:5px solid var(--tc,#999);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+#manager .prw.on{grid-column:1/-1;outline:2px solid var(--tc)}
+#manager .pr{all:unset;box-sizing:border-box;display:grid;gap:5px;width:100%;padding:8px 10px;cursor:pointer;font-size:14px;line-height:1.3}
+#manager .pr:focus-visible{outline:3px solid var(--acc)}
+#manager .pr .ph1{display:flex;align-items:flex-start;gap:6px}
+#manager .pr .pri{flex:none;font-size:17px;line-height:1.2}
+#manager .pr .pt{flex:1 1 auto;min-width:0;font-weight:700;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#manager .prw.on .pr .pt{-webkit-line-clamp:unset;display:block}
+#manager .pr .prc{flex:none;color:var(--mute);font-size:12px}
+#manager .pr .prb{justify-self:start;max-width:100%;font-size:12px;font-weight:700;padding:3px 8px;border-radius:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#manager .pbody{padding:0 10px 10px}
+#manager .mpin{margin:8px 0 0;padding:8px 10px;border-radius:8px;background:#f5f3ff;color:#0b0b0c}
+#manager .mpnote p{margin:4px 0;font-size:13px}
+#manager .mpdone,#manager .mpdraft{display:block;font-weight:700;font-size:14px;line-height:1.3;border-radius:8px;padding:6px 8px;margin-bottom:4px}
+#manager .mpdone{color:#14532d;background:#dcfce7}
+#manager .mpdraft{color:#9a3412;background:#fff4e0}
+#manager .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:0 0 12px}
+#manager .tile{background:var(--card);border:2px solid transparent;border-radius:12px;padding:12px;text-align:left;color:var(--ink);font:inherit;display:grid;gap:2px;align-content:start;min-height:96px;cursor:pointer}
+#manager .tile.it{border-left:6px solid var(--tc);background:color-mix(in srgb,var(--tc) 12%,var(--card))}
+#manager .tile .ic{display:inline-grid;place-items:center;min-width:34px;height:34px;padding:0 6px;border-radius:9px;background:var(--tc);color:#fff;font-size:18px;font-weight:800;justify-self:start;margin-bottom:4px}
+#manager .tile .tn{font-size:30px;font-weight:700;line-height:1}
+#manager .tile .tl{font-size:14px;font-weight:600;line-height:1.25}
+#manager .tile .tm{font-size:13px;color:var(--tc)}
+#manager .msh{margin:4px 0 10px;padding:6px 10px;border-left:6px solid var(--tc);background:color-mix(in srgb,var(--tc) 10%,var(--card));border-radius:8px;font-size:17px}
+#manager .cc{display:flex;align-items:flex-start;gap:10px;background:color-mix(in srgb,var(--ic,#999) 10%,#fff);color:#1a1817;--mute:#5b5350;--ink:#1a1817;border-radius:12px;padding:12px;margin-bottom:16px;border:2px solid color-mix(in srgb,var(--ic,#999) 45%,#fff);border-left:10px solid var(--ic,#999);box-shadow:0 2px 6px rgba(0,0,0,.18)}
+#manager .cc a{color:#0d7680}
+#manager .cc .btn.g{background:#fff;color:#1a1817;border:1.5px solid #c9bdb8}
+#manager .cc .pic{font-size:22px;flex:none}
+#manager .cc .cb{flex:1;min-width:0}
+#manager .cc .ct{font-weight:700;font-size:16px;line-height:1.25}
+#manager .cc .cd{font-size:12px;color:var(--mute);margin:2px 0 4px}
+#manager .cc .cx p{margin:4px 0}
+#manager .mprop{margin-top:6px;padding:8px 10px;border-radius:8px;background:#fff4e0;color:#0b0b0c;font-size:14px}
+#manager .mprop p{margin:4px 0}
+#manager .mq{margin:4px 0;font-style:italic;color:#5b3a00}
+#manager .psec{margin:10px 0;background:var(--card);border-radius:12px;padding:4px 12px}
+#manager .psec>summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer}
+@media(max-width:700px){#manager .plst{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}#manager .pr .prb{white-space:normal}}
+</style>
+</body></html>

@@ -18,6 +18,8 @@ const nextConfig: NextConfig = {
     "/api/enquiry/gtp-view": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/contract/gtp-view": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/enquiry/gtp-mail": ["./node_modules/@sparticuz/chromium/bin/**", "./templates/gtp/**"],
+    // Meeting Board: its page is read from templates/meeting-board at run time (lib/meeting/board.ts).
+    "/management/meeting/board": ["./templates/meeting-board/**"],
     "/api/gtp/generate": ["./node_modules/@sparticuz/chromium/bin/**", "./templates/gtp/**"],
   },
   // Club & Run is the dashboard now; the old machine dashboard is retired and its URLs land there.

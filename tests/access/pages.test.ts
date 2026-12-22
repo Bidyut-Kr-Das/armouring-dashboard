@@ -96,4 +96,16 @@ describe("role templates", () => {
     expect(rolePages("viewer")).not.toHaveProperty("/hr"); // candidates' personal data: not a work page
     expect(rolePages("developer")).toEqual({});
   });
+  it("gives Management to no role, and the Meeting Board only to the MD's own login", async () => {
+    const { rolePages, pageKeyOf } = await import("../../lib/access/pages.ts");
+    const { ROLE_KEYS } = await import("../../lib/access/roles.ts");
+    const { mayOpenBoard } = await import("../../lib/meeting/board.ts");
+    const { MD_EMAIL } = await import("../../lib/khg/md.ts");
+    for (const r of ROLE_KEYS) expect(rolePages(r), r).not.toHaveProperty("/management");
+    expect(pageKeyOf("/management/meeting/board")).toBe("/management");
+    expect(mayOpenBoard({ email: MD_EMAIL, role: "admin" })).toBe(true);
+    // an admin who is not the MD, even when given the page by name
+    expect(mayOpenBoard({ email: "someone@example.com", role: "admin" })).toBe(false);
+    expect(mayOpenBoard(null)).toBe(false);
+  });
 });
