@@ -621,7 +621,7 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
       }
       state.e51left = e51.length ? Math.max(0.0, cap) : 1.0; // Extruder 51 sheath gets only the capacity left after insulation
     }
-    // Sioplas 4: fixed sequence, 33 kV 6 / 11 kV 10 core km/day, 1-day halt at a 33/11 kV change
+    // Sioplas 4: Club & Run sequence, 33 kV 6 / 11 kV 10 core km/day, 1-day halt at a 33/11 kV change
     if (!off("Sioplas 4")) {
       const seq = seqHt();
       const nxt = seq.find((h) => h.I > EPS);
@@ -642,7 +642,12 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
             }
             const rate = h.kv === 33 ? 6.0 : 10.0;
             const q = Math.min(h.I, h.cs.tot(), cap * rate);
-            if (q <= 0.004) break;
+            // MD rule 11-Dec-26 (I, no idle machine): an order with no conductor ready is passed and the next order of the
+            // same kV with conductor in stock runs (the earlier one goes first again as soon as its conductor comes).
+            if (q <= 0.004) {
+              if (R11 && h.cs.tot() <= 0.004) continue;
+              break;
+            }
             const src = h.cs.take(q);
             h.I -= q;
             cap -= q / rate;

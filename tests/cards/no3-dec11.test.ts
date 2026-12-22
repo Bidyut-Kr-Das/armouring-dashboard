@@ -80,3 +80,15 @@ describe("rule set guard (Card No. 9, 11-Dec-26)", () => {
     await expect(assertLatestRuleSet(db("cards-v5.1"))).resolves.toBe("cards-v5.1");
   });
 });
+
+describe("Sioplas 4 – no idle machine (MD rule 11-Dec-26, I)", () => {
+  it("runs the next HT order with conductor ready when the earlier one has none, and MS-11 then makes the earlier one's", async () => {
+    const { planNo3 } = await import("../../lib/cards/no3/plan.ts");
+    const ht = (k: string, inLot: number, C: number, I: number) => ({ k, po: `X-${k}`, mc: "", party: "P", cable: "3C×400 XLPE 33 kV", lot: "L1", inLot, kv: 33, sz: "400 sq mm", C, I, bomC: null, bomI: null });
+    const p = planNo3({ dataTime: "", bom: {}, lotRun: { L1: 1 }, lt: [], ht: [ht("a", 1, 7.5, 7.5), ht("b", 2, 23.6, 60)], acsr: [], men: {}, md: { dec10: true, dec11: true } }, "2026-12-23");
+    const sio = p.rows.filter((r) => r.machine === "Sioplas 4");
+    expect(sio[0].k).toBe("b");
+    expect(Math.round(sio.filter((r) => r.k === "a").reduce((x, r) => x + r.qty, 0) * 100) / 100).toBe(7.5);
+    expect(Math.round(sio.filter((r) => r.k === "b").reduce((x, r) => x + r.qty, 0) * 100) / 100).toBe(60);
+  });
+});
