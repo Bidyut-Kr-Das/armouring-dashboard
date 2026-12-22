@@ -106,9 +106,9 @@ describe("role templates", () => {
     const { MD_EMAIL } = await import("../../lib/khg/md.ts");
     for (const r of ROLE_KEYS) expect(rolePages(r), r).not.toHaveProperty("/management");
     expect(pageKeyOf("/management/meeting/board")).toBe("/management");
-    expect(mayOpenBoard({ email: MD_EMAIL, role: "admin" })).toBe(true);
+    expect(mayOpenBoard({ email: MD_EMAIL })).toBe(true);
     // an admin who is not the MD, even when given the page by name
-    expect(mayOpenBoard({ email: "someone@example.com", role: "admin" })).toBe(false);
+    expect(mayOpenBoard({ email: "someone@example.com" })).toBe(false);
     expect(mayOpenBoard(null)).toBe(false);
   });
 });

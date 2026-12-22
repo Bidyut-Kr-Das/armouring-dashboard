@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="light"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<base target="_blank">
 <title>Meeting board</title>
 <meta name="claude:search" content="A mobile-friendly meeting board built from a Google Calendar. Three tabs: meeting cards for today and the coming days, a seven-day week board coloured by subject, and a follow-up view that groups meetings by subject with open points, trackers and last transcripts. A to-decide list keeps finished meetings and reminders until each gets a next date or is closed. Each meeting can be edited (date, time, title, note) and the change is saved to the calendar. Like a calendar agenda crossed with a project follow-up dashboard.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -167,65 +168,7 @@ nav button{font-size:15px}
 <h4>Details</h4><div id="d-desc"></div>
 <h4 id="d-lh">Links and files</h4><ul id="d-links"></ul>
 </div></dialog>
-<script>
-/* DEMO ADAPTER. Replaces the two services the Claude page uses, with made-up data in memory.
-   In the company dashboard, keep the same method names and call your own backend instead. */
-(()=>{
-const CAL='__MD_CAL__',SEC='__SEC_CAL__';
-const p2=n=>String(n).padStart(2,'0');
-const at=(dd,h,m=0)=>{const d=new Date();d.setDate(d.getDate()+dd);d.setHours(h,m,0,0);return d};
-const iso=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+'T'+p2(d.getHours())+':'+p2(d.getMinutes())+':00';
-const G=(...n)=>n.map(x=>({displayName:'Person '+x,email:'person.'+x.toLowerCase()+'@example.com',responseStatus:'accepted'}));
-const doc=(title,k)=>({title,fileUrl:'https://docs.google.com/'+k+'/d/DEMO'});
-const ev=(id,summary,d,h,m,len,o={})=>{const s=at(d,h,m),e=new Date(+s+len*6e4);return {id,summary,status:'confirmed',start:{dateTime:iso(s)},end:{dateTime:iso(e)},conferenceUrl:o.nomeet?null:'https://meet.google.com/demo',attendees:o.g||G('A','B','C'),attachments:o.att||[],description:o.d||'',htmlLink:'https://calendar.google.com/',organizer:{email:o.org||SEC}}};
-const TX=[doc('Notes by Gemini','document'),doc('Demo - Recording','file'),doc('Demo Project Tracker','spreadsheets')];
-let E=[
- ev('e1','Shed Civil Work – Review',-7,11,0,30,{att:TX,d:'1. Foundation count<br>2. Manpower plan'}),
- ev('e2','Shed Civil Work – Follow-up',1,11,0,30,{att:[TX[2]],d:'1. Foundation count vs plan<br>2. Extra manpower: arrived or not<br>3. Budget re-submission'}),
- ev('e3','Storage Yard Review',-3,15,0,30,{att:TX,d:'1. Paver work<br>2. Handover date'}),
- ev('e4','Test Set Quotation Review',-2,16,0,45,{att:TX}),
- ev('e5','Reminder: Collect machine catalogue',-1,10,0,15,{org:CAL,g:[],nomeet:true}),
- ev('e6','Done-Machine Shifting',-1,12,30,15,{att:TX}),
- ev('e7','Machine Shifting – Follow-up',0,23,0,30,{d:'1. Layout marking<br>2. Shifting date'}),
- ev('e8','Vendor Presentation',2,14,0,60,{org:CAL,g:G('D','E')}),
- ev('e9','Process Drum Discussion',-2,15,30,30,{org:'__FYI_ORG__',att:TX}),
- ev('e10','Power Room Layout – Review',3,12,0,30,{g:G('A','F')})
-];
-const N=Date.now(),H=36e5;
-const day=(n,h=11,m=0)=>iso(at(n,h,m)).slice(0,16);
-const B={
- 'prio-rules':{kind:'priorules',at:N-9*H,approved:N-8*H,text:'**High**: deadline within 7 days, customer order held, about Rs 5 lakh or more, safety, or waiting for the MD.\n\n**Medium**: moving, with an open point, owner and date.\n\n**Low**: only closing, already booked, or information.'},
- 'disc-e2':{kind:'disc',eventId:'e2',at:N-H,subject:'Shed Civil Work',lastDate:'last week',last:'- Foundation work 12 of 20 done (Person A)\n- Manpower short by 8 (Person B)',next:'1. Foundation count now vs plan (Person A)\n2. Did the extra men come? (Person B)',src:'Demo transcript'},
- 'disc-e7':{kind:'disc',eventId:'e7',at:N-H,subject:'Machine Shifting',lastDate:'yesterday',last:'- Two machines to move (Person C)',next:'1. Is the floor marking done? (Person C)',src:'Demo transcript'},
- 'prop-e3':{kind:'proposal',eventId:'e3',at:N-2*H,title:'Mark Done + open next',next:'in 2 days, 4:00 PM (free slot)',start:day(2,16),end:'16:30',markDone:true,quote:'We will hand over by the weekend. (04:10)',text:'**Decided:** paver work to finish this week.\n\n**Review in next meeting:**\n1. Paver work: finished? – Person A (02:15)\n2. Handover date and to whom – Person B (04:10)',prio:'High',prioWhy:'handover date within 7 days',status:'open'},
- 'prop-e4':{kind:'proposal',eventId:'e4',at:N-2*H,title:'Mark Done + close',next:'No next meeting needed',markDone:true,text:'All points closed. Order draft goes to the approvals list.',prio:'Low',prioWhy:'closing only',status:'open'},
- 'prop-e5':{kind:'proposal',eventId:'e5',at:N-2*H,title:'Move the reminder',moveTo:true,next:'tomorrow, 10:30 AM',nextShort:'tomorrow 10:30 AM',start:day(1,10,30),end:'10:45',text:'No reply yet.',prio:'Medium',prioWhy:'reminder date has passed',status:'open'},
- 'chase1':{kind:'chase',at:N-20*H,due:'tomorrow, 10:45 AM',subject:'Power Room',title:'Detailed layout – Person F',text:'- Mail sent yesterday\n- Needed: dimensions, openings, DWG and PDF',status:'open'},
- 'check1':{kind:'check',at:N-20*H,title:'Layout ready before the meeting?',text:'Check one day before.',due:'tomorrow',status:'open'},
- 'problem1':{kind:'problem',at:N-3*H,title:'Two meetings overlap in 2 days, 2:00 PM',text:'Vendor Presentation and a site visit are at the same time.',status:'open'},
- 'm1':{kind:'morning',at:N-6*H,title:'2 meetings to prepare',text:'## Today\n| Time | Meeting | Discuss |\n|---|---|---|\n| 23:00 | Machine Shifting | Floor marking; shifting date |\n\n## Problems\n- One clash in 2 days.'},
- 'ev1':{kind:'evening',at:N-18*H,title:'Evening update',text:'## Meetings held\n| Meeting | What happened | Next | Score |\n|---|---|---|---|\n| Machine Shifting | Two machines fixed | Booked | Green |'},
- 'n1':{kind:'note',at:N-30*H,title:'Lesson – a tile had no points',text:'**Cause:** no end-of-run check.\n\n**Fix:** every run now lists all tiles and fills any empty one.'},
- 'pr1':{kind:'prompt',at:N-5*H,title:'Layout study',subject:'Power Room',target:'ChatGPT',text:'Run this once.\n```Layout prompt\nStudy the layout below and list the clearances.\n```',status:'open'},
- 'req1':{kind:'request',at:N-10*H,title:'Weekly project review',from:'Person D',freq:'Weekly',dur:60,chair:'MD',text:'- Progress, blockers, decisions',slots:[{l:'Mon 11:00–12:00',why:'free'},{l:'Tue 4:00–5:00 PM',why:'free'}],status:'open'},
- 'merge1':{kind:'merge',at:N-40*H,title:'Building meetings',rec:'merge',meetings:[{id:'e2',title:'Shed Civil Work – Follow-up',when:'tomorrow'},{id:'e10',title:'Power Room Layout – Review',when:'in 3 days'}],text:'Same people and the same site. One 45-minute review would cover both.',status:'open'},
- 'sau1':{kind:'fyisum',at:N-6*H,title:'today',text:'| Meeting | Held? |\n|---|---|\n| Process Drum Discussion | Yes |'},
- 'assistant':{kind:'assistant',at:N,lastRun:iso(new Date(N-2*H)).slice(0,16).replace('T',' '),checkedAt:N-H,note:'Spot-check: no error found. All events present, times right, links match.',rules:'**When:** 7:45 AM and 7:15 PM IST.\n\n**Reads:** calendar and mail. **Writes:** the digest sheet. **Uses no AI.**',sheet:'https://docs.google.com/spreadsheets/d/DEMO',log:[{at:iso(new Date(N-14*H)).slice(0,16).replace('T',' '),ev:84,sv:7,mails:51,status:'Done'},{at:iso(new Date(N-2*H)).slice(0,16).replace('T',' '),ev:85,sv:7,mails:56,status:'Done'}],checks:[{at:iso(new Date(N-H)).slice(0,16).replace('T',' '),run:'morning',result:'OK',events:'9 of 9',mail:'none missed',links:'match',changedAfter:'',managerMiss:''}]}
-};
-const T={briefs:new Map(Object.entries(B)),closed:new Map()},L={briefs:[],closed:[]};
-const snap=c=>({docs:[...T[c]].map(([id,d])=>({id,data:()=>d}))});
-const fire=c=>L[c].forEach(f=>f(snap(c)));
-const db={collection:c=>({onSnapshot(ok){L[c].push(ok);setTimeout(()=>ok(snap(c)),0);return()=>{}}}),
- doc:path=>{const [c,id]=path.split('/');return {set:async v=>{T[c].set(id,v);fire(c)},delete:async()=>{T[c].delete(id);fire(c)}}}};
-const call=async(srv,tool,a)=>{
- if(tool==='list_events'){const s=new Date(a.startTime),e=new Date(a.endTime);return {payload:{events:E.filter(x=>{const d=new Date(x.start.dateTime);return d>=s&&d<e})}}}
- if(tool==='create_event'){E.push({id:'n'+Date.now(),summary:a.summary,start:{dateTime:a.startTime},end:{dateTime:a.endTime},attendees:a.attendees||[],attachments:[],description:a.description||'',organizer:{email:a.calendarId},conferenceUrl:a.addGoogleMeetUrl?'https://meet.google.com/demo':null});return {payload:{}}}
- if(tool==='update_event'){const x=E.find(y=>y.id===a.eventId);if(a.summary)x.summary=a.summary;if(a.description)x.description=a.description;if(a.startTime){x.start={dateTime:a.startTime};x.end={dateTime:a.endTime}}return {payload:{}}}};
-const mcp={callTool:call,invalidate:async()=>{},watchTool(s,t,a,cb){const go=()=>call(s,t,a).then(r=>cb({type:'data',result:r}));go();return setInterval(go,5000)}};
-window.claude={use:async n=>n==='db'?db:mcp};
-})();
-
-</script>
+<!--ADAPTER-->
 <script id="snap" type="application/json">{"at":"2026-12-22T09:00:00+05:30","events":[]}</script>
 <script>
 {

@@ -5244,3 +5244,17 @@ model LegalDoc {
   @@id([collection, docId])
   @@map("legal_doc")
 }
+
+/// Meeting Board (MD, 22-Dec-26): the records of the MD's Meeting Board on claude.ai, one JSON document per
+/// (collection, id) as that app keeps them; /management/meeting is that app's own page on these. MD only.
+/// Kept in step both ways by the MCP tool meeting_sync (lib/meeting/docs.ts, lib/legal/docs.ts docStore).
+model MeetingDoc {
+  collection String // CHECK: briefs | closed (MEETING_COLLECTIONS)
+  docId      String  @map("doc_id")
+  data       Json
+  at         BigInt  @default(0)
+  updatedBy  String? @map("updated_by")
+
+  @@id([collection, docId])
+  @@map("meeting_doc")
+}
