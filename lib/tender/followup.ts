@@ -77,7 +77,8 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   const test = !!opt.to;
   // Status filled on the dashboard meanwhile: that ask is over. One asked again after a "no response" reply holds that reply as
   // its Status: over only when the Status is changed from it.
-  await d.db.query(`UPDATE enquiry_followup f SET state = 'closed' FROM "SmartsheetTender" t
+  // Its call-back is over with it, or the docket would come back each time the Status is edited.
+  await d.db.query(`UPDATE enquiry_followup f SET state = 'closed', call_back_at = NULL FROM "SmartsheetTender" t
                      WHERE f.state = 'waiting' AND t."docketNumber" = f.docket AND NULLIF(btrim(t.status), '') IS NOT NULL
                        AND (f.resend_after IS NULL OR btrim(t.status) IS DISTINCT FROM btrim(f.reply_text))`);
   if (!test && new Date(now.getTime() + 330 * 60_000).getUTCHours() < FIRST_HOUR)
@@ -103,16 +104,18 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   // A docket parked by a "no response" reply comes back from the next morning as the person's next one: never in place of a docket
   // they have not answered yet (user, 16-Dec-26). Not when its Status was changed from that reply, nor after a second "no response"
   // or two unanswered messages.
-  // A call-back whose hour has come (user, 17-Dec-26) goes before any other: first in the person's next turn.
-  const back = (await d.db.query(`SELECT DISTINCT ON (f.person) f.* FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
+  // A call-back whose hour has come (user, 17-Dec-26) goes before any other: first in the person's next turn. It comes whatever the
+  // Status says by then (user, 22-Dec-26: ENQ-22514 never came back, a typo in its Status had been corrected): the Status as it
+  // stands becomes the text it is asked again with.
+  const back = (await d.db.query(`SELECT DISTINCT ON (f.person) f.*, COALESCE(NULLIF(btrim(t.status), ''), f.reply_text) AS reply_text FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
                                     LEFT JOIN enquiry e ON btrim(e.docket_no) = t."docketNumber" AND e.deleted_at IS NULL
-                                    WHERE f.state = 'closed' AND f.test = $1 AND btrim(t.status) = btrim(f.reply_text) AND f.escalation_note IS DISTINCT FROM $3 AND NOT ${LASER_TENDER_SQL()}
+                                    WHERE f.state = 'closed' AND f.test = $1 AND f.escalation_note IS DISTINCT FROM $3 AND NOT ${LASER_TENDER_SQL()}
                                       AND ((f.call_back_at IS NOT NULL AND f.call_back_at <= $2)
-                                        OR (f.verdict = 'no_response' AND f.no_response_count = 1 AND f.resend_after <= $2))
+                                        OR (btrim(t.status) = btrim(f.reply_text) AND f.verdict = 'no_response' AND f.no_response_count = 1 AND f.resend_after <= $2))
                                     ORDER BY f.person, f.call_back_at IS NULL, COALESCE(f.call_back_at, f.resend_after), f.first_sent_at`, [test, now, NO_REPLY])).rows as Ask[];
   for (const b of back) {
     if (asks.has(b.person) || (opt.only && b.person !== opt.only)) continue;
-    await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0, escalated_at = NULL WHERE id = $1`, [b.id]); // a new round: escalated afresh if unanswered
+    await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0, escalated_at = NULL, reply_text = $2 WHERE id = $1`, [b.id, b.reply_text]); // a new round: escalated afresh if unanswered
     asks.set(b.person, { ...b, state: "waiting", sends: 0, escalated_at: null });
   }
   const hold = new Set([...asks].filter(([, a]) => heldAsk(a)).map(([p]) => p));
@@ -277,6 +280,26 @@ export async function handleReply(d: ReplyDeps, msg: Inbound) {
     await log(`Failed: ${e instanceof Error ? e.message : String(e)}`, false);
     throw e;
   }
+}
+
+/**
+ * Replies the judge could not read (no API credit: every reply from 18 to 22-Dec-26) are read again, dated from the day they came, so a
+ * call-back they named is not lost: the docket is parked till that hour, as in answerAsk. Stops at the first reply still unreadable.
+ * shortcut: only the call-back is restored (not a "no response" next-morning ask, Reverse Auction, Lost / Still Scope), widen if asked.
+ */
+export async function rejudge(d: Pick<ReplyDeps, "db" | "client">) {
+  const rows = (await d.db.query(`SELECT id, docket, reply_text, reply_at FROM enquiry_followup WHERE state = 'answered' AND verdict_note = $1 AND reply_text IS NOT NULL ORDER BY reply_at`, [COULD_NOT_JUDGE])).rows as { id: string; docket: string; reply_text: string; reply_at: Date | null }[];
+  const parked: string[] = [];
+  for (const r of rows) {
+    const v = await judgeReply(d.client, r.reply_text, { docket: r.docket, party: null, now: r.reply_at ?? undefined });
+    if (v.note === COULD_NOT_JUDGE) break;
+    const callBack = callBackTime(v.callBackAt);
+    await d.db.query(`UPDATE enquiry_followup SET verdict = $2, verdict_note = $3 WHERE id = $1`, [r.id, v.verdict, v.note]);
+    if (!callBack) continue;
+    await d.db.query(`UPDATE enquiry_followup SET state = 'closed', call_back_at = $2, resend_after = $2, escalated_at = NULL WHERE id = $1`, [r.id, callBack]);
+    parked.push(r.docket);
+  }
+  return parked;
 }
 
 type ReplyDeps = Omit<Deps, "publish"> & { client: () => MessagesClient; notify: <T>(fn: (publish: Publish) => Promise<T>) => Promise<T> };

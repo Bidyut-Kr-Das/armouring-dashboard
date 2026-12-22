@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 process.env.TZ = "UTC"; // PGlite reads TIMESTAMP back as local time; Prisma and Vercel read it as UTC
 import { PGlite } from "@electric-sql/pglite";
 import type { Db } from "../../lib/tender/sql";
-import { readReplies, runFollowups } from "../../lib/tender/followup";
+import { COULD_NOT_JUDGE, readReplies, rejudge, runFollowups } from "../../lib/tender/followup";
 import type { MessagesClient } from "../../lib/tender/mail-extract";
 import { logSent } from "../../lib/tender/whatsapp-log";
 import { schemaSql } from "./_schema";
@@ -355,4 +355,50 @@ it("Laser Tender: an ask already open is closed and never sent again, and a late
   Object.assign(late.data, { contextInfo: { quotedMessage: { conversation: "*Follow-up needed: ENQ-9 (Laser Tender)*\nHi ASMITA" } } });
   await readReplies({ db, client, now, save: async () => ({ success: true }), notify: async <T,>(fn: (p: never) => Promise<T>) => fn(publish as never) }, queue([late]));
   expect(published).toEqual([]);
+});
+
+it("a call-back comes at its hour although the Status was edited meanwhile; a reply the judge could not read is read again and its call-back kept (user, 22-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
+  await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at) VALUES ('a1', 'ASMITA', '919830600932', 'ENQ-1', $1, $1)`, [new Date("2026-12-17T05:00:00Z")]);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "quotationNumber") VALUES ('t1', now(), 'ENQ-1', 'ASMITA', 'Q1')`);
+  let credit = false;
+  const today: string[] = [];
+  const client = (() => ({ messages: { parse: async (req: { messages: { content: string }[] }) => {
+    if (!credit) throw new Error("Your credit balance is too low");
+    today.push(req.messages[0].content.split("\n")[0]);
+    return { stop_reason: "end_turn", parsed_output: { verdict: "update", status: "x", reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: "2026-12-19 10", note: "call back" } };
+  } } })) as unknown as () => MessagesClient;
+  const sent: string[] = [];
+  const publish = async (m: { recipient: { to: string }; text: string }) => (m.recipient.to === "919830600932" && sent.push(m.text.split("\n").slice(0, 3).join(" | ")), true);
+  const save = async (_a: string, docket: string, _f: string, value: string) => (await db.query(`UPDATE "SmartsheetTender" SET status = $2 WHERE "docketNumber" = $1`, [docket, value]), { success: true });
+  const row = async () => (await db.query(`SELECT state, call_back_at, verdict_note FROM enquiry_followup WHERE id = 'a1'`)).rows[0];
+
+  // No credit: the reply is saved as the Status, unread; no call-back.
+  await readReplies({ db, client, now: new Date("2026-12-17T05:10:00Z"), save, notify: async <T,>(fn: (p: typeof publish) => Promise<T>) => fn(publish) } as never,
+    async (each) => (await each({ event: "messages.upsert", data: { key: { id: "r1", remoteJid: "919830600932@s.whatsapp.net" }, message: { conversation: "CALL BACK 19.12.206" }, messageTimestamp: Math.floor(Date.parse("2026-12-17T05:09:00Z") / 1000) } }), 1));
+  expect(await row()).toEqual({ state: "answered", call_back_at: null, verdict_note: COULD_NOT_JUDGE });
+  expect(await rejudge({ db, client })).toEqual([]); // still no credit: left as it is
+  // Credit again: read as on the day it came, parked till 19-Dec 10 am India time.
+  credit = true;
+  expect(await rejudge({ db, client })).toEqual(["ENQ-1"]);
+  expect(today).toEqual(["Today in India: Thu 2026-12-17, 10:00."]);
+  expect(await row()).toEqual({ state: "closed", call_back_at: new Date("2026-12-19T04:30:00Z"), verdict_note: "call back" });
+  expect(await rejudge({ db, client })).toEqual([]); // once
+
+  // The typo in the Status corrected by hand: the call-back still comes, asked with the Status as it stands.
+  await db.query(`UPDATE "SmartsheetTender" SET status = 'CALL BACK 19.12.2026' WHERE "docketNumber" = 'ENQ-1'`);
+  const run = (now: string) => runFollowups({ db, now: new Date(now), save, publish: publish as never });
+  await run("2026-12-19T04:20:00Z");
+  expect(sent).toEqual([]);
+  await run("2026-12-19T04:40:00Z");
+  expect(sent).toEqual([expect.stringContaining('*Follow-up needed: ENQ-1* | Hi ASMITA, enquiry date: not given. | Last update: "CALL BACK 19.12.2026".')]);
+  // Answered on the dashboard instead: over, and it does not come back again.
+  await db.query(`UPDATE "SmartsheetTender" SET status = 'order placed' WHERE "docketNumber" = 'ENQ-1'`);
+  await run("2026-12-19T05:00:00Z");
+  await run("2026-12-19T05:20:00Z");
+  expect(sent).toHaveLength(1);
+  expect(await row()).toMatchObject({ state: "closed", call_back_at: null });
 });
