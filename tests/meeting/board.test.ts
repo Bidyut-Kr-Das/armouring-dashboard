@@ -26,7 +26,7 @@ function fakeDb() {
       if (i >= 0) rows.splice(i, 1);
     },
   };
-  const db = { meetingDoc, $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(db) };
+  const db = { meetingDoc, legalDoc: meetingDoc, $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(db) };
   return { db: db as never, rows };
 }
 const CLAUDE = `MCP ${MD_EMAIL}`;
@@ -102,6 +102,21 @@ describe("the board's records", () => {
     expect(r.removed).toBe(1);
     expect(r.newer_here.map((x) => x.path)).toEqual(["briefs/saved-e9"]);
     await expect(meetingDocs.writeDoc(db, "other/x", "set", {}, MD_EMAIL)).rejects.toThrow("Not a Meeting Board record.");
+  });
+});
+
+describe("the Legal desk's records, on the same store", () => {
+  it("still never removes anything: a document no longer sent comes back as newer here", async () => {
+    const L = await import("../../lib/legal/docs.ts");
+    const { db, rows } = fakeDb();
+    const card = { id: "c1", data: { title: "Reply", updatedAt: 10 } };
+    expect(await L.syncDocs(db, [{ collection: "cards", docs: [card] }], CLAUDE)).toMatchObject({ taken: 1, same: 0, newer_here: [] });
+    expect((await L.syncDocs(db, [{ collection: "cards", docs: [card] }], CLAUDE)).same).toBe(1);
+    const r = await L.syncDocs(db, [{ collection: "cards", docs: [] }], CLAUDE);
+    expect(r).toMatchObject({ removed: 0, deleted_here: [] });
+    expect(r.newer_here.map((x) => x.path)).toEqual(["cards/c1"]);
+    await L.writeDoc(db, "cards/c1", "delete", null, "web");
+    expect(rows).toEqual([]);
   });
 });
 
