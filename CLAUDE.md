@@ -38,3 +38,13 @@
   components/table/data-table.tsx); its rows scroll inside it, not the page.
 - More tables needed → split them into inner tabs on the page (the page's tab row, below the sidebar level), one table per tab;
   text, drawings and source notes go in an Overview tab. Example: `app/[plant]/khg-unit/[section]/page.tsx` (`InnerTabs`, `?tab=`).
+
+# Card priorities come only from Club & Run (hard rule, MD 22-Dec-26)
+
+- The Kharagpur production card plans lots ONLY in Club & Run order: lot run order, then the order inside the lot.
+  A priority is given by changing the run order in Club & Run (app), never in code.
+- Never write a party name, a production order number, a lot number or a fixed date into the planner
+  (`lib/cards/no3/*`) or into `prisma/data/kgp_card3_routes.json` `md` (general switches only: dec10, dec11, notToRun).
+  Code holds general machine rules only: machine, size, cable type, rate, limits.
+- A lot that may not start before a date carries `RM ready: DD-Mon-YY` in its Club & Run remarks.
+- `tests/cards/no3-no-order-rules.test.ts` fails if any of this comes back. Do not weaken it; ask the MD instead.

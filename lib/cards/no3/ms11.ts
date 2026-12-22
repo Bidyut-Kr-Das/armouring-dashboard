@@ -43,7 +43,7 @@ export const MS11_CHECKS = [
   "Wires ≤ 37, round, untaped → MS-19 (or MS-11)",
   "Wires ≤ 37, sector or taped → MS-11 split (or full); never MS-19",
   "Split job: 7-wire core on Skip 8 / Skip 10 only (not Skip 11) → 19-wire on Skip (12+7)-1 / -2 → MS-11 split",
-  "Adani taped 19-wire input → Skip (12+7)-2 only",
+  "Taped 19-wire input → Skip (12+7)-2 only",
   "Same day: MS-11 full OR (MS-19 + MS-11 split), never both",
 ];
 export const MS11_SINGLE_RULE = "MD: run MS-11 single; MS-19 + MS-11 split only if the 37-wire need is above 14 core km a day";

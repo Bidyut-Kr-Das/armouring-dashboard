@@ -3,6 +3,8 @@
 //   0.1 core km = 0, laying / inner / armouring / outer below 0.06 km = 0. Lot and run order (decimal) from Club & Run.
 //   Machines of each order: the Card No. 3 route table (prisma/data/kgp_card3_routes.json, seeded from data.py /
 //   routes.csv); an order not in it gets the default route by size and is listed to confirm.
+//   MD 22-Dec-26: priority only from Club & Run (lot run order, then order inside the lot) – never a party, an order
+//   number or a date in code. HT order = Club & Run; kV from the cable name; a lot's start = "RM ready: DD-Mon-YY" in its remarks.
 import type { Rules } from "../rules.ts";
 import type { Tables } from "../sources.ts";
 import type { Day } from "../sheet.ts";
@@ -17,7 +19,7 @@ import { no3Checks, type No3Checks } from "./checks.ts";
 import routesJson from "../../../prisma/data/kgp_card3_routes.json" with { type: "json" };
 
 type LtRoute = Partial<Pick<LtOrder, "cond" | "pcond" | "insm" | "lay" | "sh" | "arm" | "ins" | "big" | "taped" | "abc">> & { types?: Record<string, string>; oc?: boolean; note?: string; /** Last stage made at Kharagpur; later stages go to Poly Park (0 here). */ kgpUpto?: "INNER" };
-export type Card3Routes = { source: string; md: No3Md; htSeq: string[]; ht: Record<string, { kv: number }>; acsr: string[]; lt: Record<string, LtRoute>; notPlanned?: Record<string, string> };
+export type Card3Routes = { source: string; md: No3Md; lt: Record<string, LtRoute>; notPlanned?: Record<string, string> };
 export const CARD3_ROUTES = routesJson as unknown as Card3Routes;
 
 const COND_CUT = 0.1;
@@ -25,6 +27,15 @@ const CABLE_CUT = 0.06;
 type Line = Tables["lines"][number];
 const maxSizeOf = (sizes: number[]) => Math.max(0, ...sizes);
 const sizeOf = (s: string) => Number(/\d+(\.\d+)?/.exec(s)?.[0] ?? NaN);
+const MON: Record<string, string> = { JAN: "01", FEB: "02", MAR: "03", APR: "04", MAY: "05", JUN: "06", JUL: "07", AUG: "08", SEP: "09", OCT: "10", NOV: "11", DEC: "12" };
+/** "RM ready: 24-Dec-26" (or 2026-12-24) in a Club & Run lot's remarks → "2026-12-24"; none → null. */
+export function rmReadyOf(remarks: string | null | undefined): string | null {
+  const t = remarks ?? "";
+  const m = /RM\s*ready\s*:?\s*(\d{1,2})[-\s]([A-Za-z]{3})[-\s](\d{2,4})/i.exec(t);
+  if (m && MON[m[2].toUpperCase()]) return `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${MON[m[2].toUpperCase()]}-${m[1].padStart(2, "0")}`;
+  const iso = /RM\s*ready\s*:?\s*(\d{4}-\d{2}-\d{2})/i.exec(t);
+  return iso ? iso[1] : null;
+}
 /** The order number as plan.py writes it: P726Y-00294 → "294". */
 export const shortNo = (po: string) => String(Number(po.split("-")[1] ?? po));
 
@@ -100,7 +111,7 @@ export function planCard3(t: Tables, d0: Day, r: Rules, sfgAsOf: string, routes:
     const net = (l?: Line) => (l && !mdc.has(l.stage) ? Math.max(0, l.netQty - l.doneQty) : 0);
     const condBal = (l?: Line) => (net(l) < COND_CUT ? 0 : net(l));
     const cableBal = (l?: Line) => (net(l) < CABLE_CUT ? 0 : net(l));
-    const isHt = o.prodOrder.startsWith("P1") || o.prodOrder in routes.ht;
+    const isHt = o.prodOrder.startsWith("P1");
     // HT: Kharagpur makes the conductor and the insulated core only; laying onwards is Poly Park's.
     const open = isHt
       ? lines.some((l) => ["CONDUCTOR", "INSULATION"].includes(l.stage) && condBal(l) > 0)
@@ -148,24 +159,21 @@ export function planCard3(t: Tables, d0: Day, r: Rules, sfgAsOf: string, routes:
     }
     const stage = (s: string) => lines.filter((l) => l.stage === s);
     const one = (s: string) => stage(s)[0];
-    const head = { k: shortNo(o.prodOrder), po: o.prodOrder, mc: o.mcNo ?? "", party, lot: o.lotNo ?? "" };
+    const head = { k: shortNo(o.prodOrder), po: o.prodOrder, mc: o.mcNo ?? "", party, lot: o.lotNo ?? "", ...(o.runOrderInLot != null ? { inLot: o.runOrderInLot } : {}) };
     const bomOf = (l?: Line) => {
       const b = l?.sfgBom ?? null;
       if (b) bomUsed.add(b);
       return b;
     };
-    const isAcsr = routes.acsr.includes(o.prodOrder) || /ACSR/i.test(`${o.cable ?? ""} ${lines.map((l) => l.sfgItem).join(" ")}`);
+    const isAcsr = /ACSR/i.test(`${o.cable ?? ""} ${lines.map((l) => l.sfgItem).join(" ")}`);
     if (isHt) {
-      if (!routes.htSeq.includes(o.prodOrder)) {
-        notPlanned.push({ orderText, reason: "HT order not in the MD's Sioplas 4 sequence – MD to add it" });
-        np5("htSeq");
-        continue;
-      }
       const c = one("CONDUCTOR");
       const i = one("INSULATION");
       const size = sizeOf(i?.sfgItem ?? c?.sfgItem ?? String(o.sizeSqmm ?? ""));
-      const kv = routes.ht[o.prodOrder]?.kv ?? (/33\s*KV/i.test(`${i?.sfgItem ?? ""} ${o.insulation ?? ""}`) ? 33 : 11);
-      ht.push({ ...head, cable: `${o.cores ?? (/^\s*1\s*CORE/i.test(o.cable ?? "") ? 1 : 3)}C×${size} XLPE ${kv} kV`, kv, sz: `${size} sq mm`, C: condBal(c), I: condBal(i), bomC: bomOf(c), bomI: bomOf(i), ...(c ? { cn: c.sfgItem } : {}) });
+      const kvTxt = `${o.cable ?? ""} ${i?.sfgItem ?? ""} ${o.insulation ?? ""}`;
+      const kv = /33\s*KV/i.test(kvTxt) ? 33 : /11\s*KV/i.test(kvTxt) ? 11 : 0;
+      if (!kv) confirm(`${party} ${o.prodOrder}: kV not in the cable name – planned as 11 kV – to confirm`);
+      ht.push({ ...head, cable: `${o.cores ?? (/^\s*1\s*CORE/i.test(o.cable ?? "") ? 1 : 3)}C×${size} XLPE ${kv || 11} kV`, kv: kv || 11, sz: `${size} sq mm`, C: condBal(c), I: condBal(i), bomC: bomOf(c), bomI: bomOf(i), ...(c ? { cn: c.sfgItem } : {}) });
       continue;
     }
     if (isAcsr) {
@@ -177,7 +185,7 @@ export function planCard3(t: Tables, d0: Day, r: Rules, sfgAsOf: string, routes:
       continue;
     }
     // MD 17-Dec-26: covered conductor – own route (stranding, insulation, curing), not the LT cable route.
-    if (routes.md.cc && /COVERED\s*CONDUCTOR/i.test(`${o.cable ?? ""} ${lines.map((l) => l.sfgItem).join(" ")}`)) {
+    if (/COVERED\s*CONDUCTOR/i.test(`${o.cable ?? ""} ${lines.map((l) => l.sfgItem).join(" ")}`)) {
       const c = one("CONDUCTOR");
       const i = one("INSULATION");
       cc.push({ ...head, cable: (o.cable ?? i?.sfgItem ?? "Covered conductor").replace(/^COVERED CONDUCTOR\s*-\s*/i, "Covered conductor "), C: net(c), I: net(i), bomS: bomOf(c), bomI: bomOf(i) });
@@ -205,12 +213,12 @@ export function planCard3(t: Tables, d0: Day, r: Rules, sfgAsOf: string, routes:
       return [type, `${size} sq mm`, r_, condBal(c), condBal(i), bomOf(c), bomOf(i), ...(c ? [c.sfgItem] : [])] as LtPart;
     }).sort((a, b) => rank[a[0]] - rank[b[0]] || sizeOf(b[1]) - sizeOf(a[1]));
     const oc = ocLines.length ? Object.fromEntries(parts.map((p) => [p[0], bomOf(ocLines.find((l) => sizeOf(l.sfgItem) === sizeOf(p[1]))) ?? ""]).filter(([, b]) => b)) : undefined;
-    // MD 10-Dec-26: Laying 5 work goes to DT-9 (Laying 5 only for md.laying5 orders); AB cable with a PVC outer core to DT-9
+    // MD 10-Dec-26: Laying 5 work goes to DT-9 where DT-9 can take the size; AB cable with a PVC outer core to DT-9
     let lay = route?.lay ?? (abc ? "ABC" : maxSizeOf(sizes) <= 35 ? "Laying 7" : "Laying 5");
     if (routes.md.dec10) {
       const sq = o.sizeSqmm ?? maxSizeOf(sizes);
       if (abc && oc && Object.keys(oc).length) lay = "DT-9";
-      else if (lay === "Laying 5" && !routes.md.laying5?.includes(head.k)) {
+      else if (lay === "Laying 5") {
         if (dt9Ok(sq, o.cores ?? 0)) lay = "DT-9";
         else confirm(`${party} ${o.prodOrder}: ${o.cores ?? "?"}C×${sq} below the DT-9 minimum size – kept on Laying 5 – MD to confirm`);
       }
@@ -278,7 +286,11 @@ export function planCard3(t: Tables, d0: Day, r: Rules, sfgAsOf: string, routes:
     if (list.length) bom[b] = list.map((x) => [shortMat(x.material), x.kgPerKm]);
   }
   const lotRun = Object.fromEntries(t.lots.map((l) => [l.lotNo, l.runOrder]));
-  const input: No3Input = { dataTime: sfgAsOf, bom, lotRun, lt, ht, htSeq: routes.htSeq.map(shortNo), acsr, ...(cc.length ? { cc } : {}), men: Object.fromEntries(t.men.map((m) => [m.machine, m.menPerShift ?? "–"])), md: routes.md };
+  const lotReady = Object.fromEntries(t.lots.flatMap((l) => {
+    const d = rmReadyOf(l.remarks);
+    return d ? [[l.lotNo, d]] : [];
+  }));
+  const input: No3Input = { dataTime: sfgAsOf, bom, lotRun, lt, ht, lotReady, acsr, ...(cc.length ? { cc } : {}), men: Object.fromEntries(t.men.map((m) => [m.machine, m.menPerShift ?? "–"])), md: routes.md };
   // A job with no BOM: the planner cannot rate an extruder without the compound kg per km.
   for (const o of lt) {
     for (const [, sz, , c, i, bC, bI] of o.parts) {

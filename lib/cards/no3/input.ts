@@ -1,6 +1,8 @@
 // Input of the Card No. 3 planner (plan.ts): the same shape as data.py in KGP_Card_No3_Reference_Logic.zip.
 // Balances are SFG line balances (PLANNER_LOGIC.md section 0); machines per order are the routes (routes.csv);
-// the md block holds the MD decisions plan.py writes in its code, kept here so they can be edited as rules.
+// The md block holds only general switches (rule sets in force, machines "not to run"). MD 22-Dec-26: no party, order
+// number or date ever goes in here or in the planner – priority comes only from Club & Run (lot run order, then the
+// order inside the lot); a lot's start date is "RM ready: DD-Mon-YY" in its Club & Run remarks (lotReady).
 
 /** A core size of an LT order: type (FULL / HALF / MSGR / LIGHTING), size ("300 sq mm"), cores per cable km,
  *  conductor balance, insulation balance (core km), conductor BOM, insulation BOM, SFG conductor name (MD 10-Dec-26: shape, taping). */
@@ -8,6 +10,8 @@ export type LtPart = [t: string, sz: string, r: number, balC: number, balI: numb
 
 export type LtOrder = {
   k: string; po: string; mc: string; party: string; cable: string; lot: string;
+  /** Order inside its lot (Club & Run run order in lot). */
+  inLot?: number;
   /** Big cable (laying 5 km/day, armouring 7 km/day) or small. */
   big: boolean;
   parts: LtPart[];
@@ -15,7 +19,7 @@ export type LtOrder = {
   L: number; N: number; A: number; F: number;
   /** Conductor machine, per core type where it differs (pcond); insulation machine (default Extruder 22). */
   cond?: string; pcond?: Record<string, string>; insm?: string;
-  /** Order date (YYYY-MM-DD) for the MD 17-Dec-26 priority. */
+  /** Order date (YYYY-MM-DD), shown only – never used to rank (priority is Club & Run's). */
   odate?: string;
   /** Cores per cable (3.5 for 3.5 core). */
   cores?: number;
@@ -30,49 +34,26 @@ export type LtOrder = {
   route?: string;
 };
 export type HtOrder = {
-  k: string; po: string; mc: string; party: string; cable: string; lot: string;
+  k: string; po: string; mc: string; party: string; cable: string; lot: string; inLot?: number;
   kv: number; sz: string; C: number; I: number; bomC?: string | null; bomI: string | null;
   /** SFG conductor name. */
   cn?: string;
 };
 export type AcsrOrder = {
-  k: string; po: string; mc: string; party: string; cable: string; lot: string;
+  k: string; po: string; mc: string; party: string; cable: string; lot: string; inLot?: number;
   bal: number; m: string; bom: string;
   /** FG drum size and metres per drum (RAW MATERIALS REQUIREMENT sheet). */
   drum: string; mpd: number;
 };
 
-/** MD decisions plan.py carries in its code. */
+/** General switches only (MD 22-Dec-26): never a party, an order number or a date. */
 export type No3Md = {
-  /** MD 03-Dec-26: this party first at every stage, no stock limits. */
-  prioParty: string; prioLabel: string;
-  /** MD 08-Dec-26: lots taken to the front, with their decimal run order. */
-  prioLots: Record<string, number>; prioLotLabel: string;
-  /** MS-14: orders already running, first after the priority party. */
-  ms14First: string[];
-  /** The AB cable order whose 19-wire phase conductor is made on Skip (12+7)-1 from a Skip 10 7-wire core. */
-  skip1Order: string | null;
-  /** Skip 10 makes that 7-wire core only after these ACSR orders are finished. */
-  skip10CoreAfter: string[];
-  /** ACSR machine → the order it starts with (in this order: Skip 8, then Skip 10). */
-  acsrFirst: Record<string, string>;
   /** MD rule update 10-Dec-26 in force (MS-11 / MS-19, wires from IS 8130, DT-9). Off for Card No. 3 as issued. */
   dec10?: boolean;
-  /** MD 10-Dec-26: the only orders still laid on Laying 5; every other Laying 5 order goes to DT-9. */
-  laying5?: string[];
   /** MD rule 11-Dec-26 (A–L) in force: armour size campaign, stock limits, no idle machine, MS-11 / MS-19 capacities. */
   dec11?: boolean;
   /** MD rule 11-Dec-26 (L): the only machines that stop – the MD marked them "not to run". No breakdown is assumed. */
   notToRun?: string[];
-  /**
-   * MD 17-Dec-26 power cable priority (replaces prioParty / prioLots): tier 1 = the `first` orders and `party` orders dated up to
-   * `oldUpTo`; 2 = the rest of `party`; 3 = other power cable dated up to `olderUpTo`; 4 = other power cable, newer; 5 = AB cable.
-   * A lot runs at the best tier of its orders, then its oldest order date (FIFO), then its Club & Run run order.
-   */
-  prio17?: { first: string[]; party: string; oldUpTo: string; olderUpTo: string };
-  /** MD 17-Dec-26: covered conductor – stranding on `strander` from `start` at `strandRate` km/day, insulation on `line` at
-   *  `insRate` km/day (full days only; the last day takes the balance), curing on `cure` the next day, same quantity. */
-  cc?: { start: string; strander: string; strandRate: number; line: string; insRate: number; cure: string };
 };
 
 /** A covered conductor order (MD 17-Dec-26): stranding balance C, insulation balance I (km), their BOMs. */
@@ -84,21 +65,13 @@ export type No3Input = {
   lotRun: Record<string, number>;
   lt: LtOrder[];
   ht: HtOrder[];
-  htSeq: string[];
+  /** Lot → first day (YYYY-MM-DD) its conductor / stranding may be planned: "RM ready: DD-Mon-YY" in Club & Run lot remarks. */
+  lotReady?: Record<string, string>;
   acsr: AcsrOrder[];
   men: Record<string, number | string>;
   md: No3Md;
   cc?: CcOrder[];
 };
 
-/** The MD decisions as plan.py has them for Card No. 3 (08/09-Dec-26). */
-export const CARD3_MD: No3Md = {
-  prioParty: "G.R. Infra",
-  prioLabel: "Priority · MD 03-Dec-26",
-  prioLots: { "PL-037": 25.1, "PL-043": 25.2, "PL-044": 25.3, "PL-045": 25.4 },
-  prioLotLabel: "Priority · MD 08-Dec-26",
-  ms14First: ["294"],
-  skip1Order: "308",
-  skip10CoreAfter: ["321", "300"],
-  acsrFirst: { "Skip 8": "300", "Skip 10": "321" },
-};
+/** Card No. 3 as issued (rule sets of 10 / 11-Dec-26 off). */
+export const CARD3_MD: No3Md = {};

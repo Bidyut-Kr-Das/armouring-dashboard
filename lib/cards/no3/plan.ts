@@ -1,12 +1,21 @@
 // Production Card No. 3 planner (MD 09-Dec-26): a line-for-line port of plan.py in KGP_Card_No3_Reference_Logic.zip
 // (docs/), described in words in its PLANNER_LOGIC.md. Where the words and plan.py differ, plan.py wins, so this file
-// follows plan.py step by step, in the same order, with the same limits. Same input + same planner = same card:
-// tests/cards/no3-plan.test.ts runs it on the Card No. 3 input (data.py) and checks every line against plan.py's output.
+// follows plan.py step by step, in the same order, with the same limits. Same input + same planner = same card
+// (tests/cards/no3-plan.test.ts).
+// MD 22-Dec-26: priority comes ONLY from Club & Run (lot run order, then order inside the lot). This file holds general
+// machine rules (machine, size, cable type, rate, limits) and never a party, an order number or a fixed date
+// (tests/cards/no3-no-order-rules.test.ts fails if one comes back). A lot may carry "RM ready: DD-Mon-YY" in its
+// Club & Run remarks: no conductor / stranding of that lot is planned before that day.
 import type { No3Input, LtOrder, HtOrder, AcsrOrder } from "./input.ts";
 import { dt9Rate, ms11Configs, ms11Mode, shapeOf, tapedOf, wiresIsMin, wiresOf, type SplitCode } from "./ms11.ts";
 
 const EPS = 1e-6;
 const H = 120;
+/** ACSR is stranded on these machines, 60 km a day each, in Club & Run lot run order (general machine rule). */
+const ACSR_MACHINES = ["Skip 8", "Skip 10"] as const;
+/** Covered conductor route (MD 17-Dec-26, general machine rule): stranding on MS-18, insulation on Sioplas 3 (full days
+ *  only; the last day takes the balance), curing on Boiler 7 the next day, same quantity. */
+const CC_ROUTE = { strander: "MS-18", strandRate: 18, line: "Sioplas 3", insRate: 25, cure: "Boiler 7" } as const;
 
 /** Python's sum() of floats (3.12+): Neumaier-compensated, so totals agree with plan.py to the last bit. */
 export function psum(xs: Iterable<number>): number {
@@ -104,17 +113,23 @@ type Part = {
   t: string; sz: string; r: number; cn?: string; C: number; C0: number; I: number; I0: number; cm: string | undefined;
   bomC: string | null; bomI: string | null; cs: Fifo; ins: Fifo; oc: Fifo; O: number; bomO: string | null | undefined;
 };
-type Ord = LtOrder & { gr: boolean; run: number; P: Part[]; core7: Fifo; laid: Fifo; inn: Fifo; armd: Fifo; osh?: string };
+type Ord = LtOrder & { run: number; P: Part[]; core7: Fifo; laid: Fifo; inn: Fifo; armd: Fifo; osh?: string };
 type Ht = HtOrder & { run: number; cs: Fifo };
 type Ac = AcsrOrder & { made?: number; drums?: number };
 
 export function planNo3(input: No3Input, d0: string): No3Plan {
   const { bom: BOM, lotRun: LOTRUN, md } = input;
+  /** Day index (from day 0) a lot may start: Club & Run remarks "RM ready: DD-Mon-YY"; missing = from day 0. */
+  const READY: Record<string, number> = {};
+  /** The day being planned (set at the top of the day loop): conductor of a lot is planned only from its ready day. */
+  let today = 0;
+  const rdy = (lot: string) => (READY[lot] ?? 0) <= today;
   // MD rule 11-Dec-26 (A–L): on for live cards (prisma/data/kgp_card3_routes.json md.dec11), off for Card No. 3 as issued.
   const R11 = !!md.dec11;
   /** L: a machine stops only when the MD marks it "not to run"; no breakdown or maintenance is assumed. */
   const off = (m: string) => !!md.notToRun?.includes(m);
   const D0 = new Date(`${d0}T00:00:00Z`);
+  for (const [lot, iso] of Object.entries(input.lotReady ?? {})) READY[lot] = Math.round((Date.parse(`${iso}T00:00:00Z`) - D0.getTime()) / 86_400_000);
   const ds = (d: number) => {
     const t = new Date(D0.getTime() + d * 86_400_000);
     return `${String(t.getUTCDate()).padStart(2, "0")} ${t.toLocaleString("en-GB", { month: "short", timeZone: "UTC" })}`;
@@ -152,8 +167,6 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
 
   const ROWS: No3Row[] = [];
   const rec = (d: number, machine: string, o: { k: string; po: string; mc: string; party: string; cable: string; lot: string }, job: string, core: string, qty: number, unit: string, b: string | null | undefined, feed: string, extra = "") => {
-    if (!md.prio17 && o.party === md.prioParty && !extra) extra = md.prioLabel;
-    if (!md.prio17 && o.lot in md.prioLots && !extra) extra = md.prioLotLabel;
     ROWS.push({ d, machine, k: o.k, po: o.po, mc: o.mc, pc: `${o.party} · ${o.cable}`, job, core, lot: o.lot, qty, unit, mat: mats(b, qty), feed, extra });
   };
   const s = (x: string | null) => (x === null ? "None" : x);
@@ -167,31 +180,9 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
 
   // ---------------- state ----------------
   const O: Record<string, Ord> = {};
-  // MD 17-Dec-26 priority: lots ranked by the best tier of their orders, then the oldest order date, then Club & Run run order.
-  const P17 = md.prio17;
-  const RUN17: Record<string, number> = {};
-  if (P17) {
-    const tier = (o: LtOrder) => {
-      const dd = o.odate ?? "9999-12-31";
-      if (P17.first.includes(o.k)) return 1;
-      if (o.party === P17.party) return dd <= P17.oldUpTo ? 1 : 2;
-      if (o.abc) return 5;
-      return dd <= P17.olderUpTo ? 3 : 4;
-    };
-    const key: Record<string, [number, string]> = {};
-    for (const o of input.lt) {
-      const k: [number, string] = [tier(o), o.odate ?? "9999-12-31"];
-      const was = key[o.lot];
-      if (!was || k[0] < was[0] || (k[0] === was[0] && k[1] < was[1])) key[o.lot] = k;
-    }
-    Object.keys(key)
-      .sort((a, b) => key[a][0] - key[b][0] || key[a][1].localeCompare(key[b][1]) || (LOTRUN[a] ?? 99) - (LOTRUN[b] ?? 99) || a.localeCompare(b))
-      .forEach((l, i) => (RUN17[l] = i + 1));
-  }
   for (const src of input.lt) {
     const o0 = structuredClone(src);
-    const gr = !P17 && o0.party === md.prioParty;
-    const o: Ord = { ...o0, gr, run: P17 ? RUN17[o0.lot] : gr ? 0 : (md.prioLots[o0.lot] ?? LOTRUN[o0.lot]), P: [], core7: new Fifo(), laid: new Fifo(), inn: new Fifo(), armd: new Fifo() };
+    const o: Ord = { ...o0, run: LOTRUN[o0.lot], P: [], core7: new Fifo(), laid: new Fifo(), inn: new Fifo(), armd: new Fifo() };
     if (o.run === undefined) throw new Error(`${o.po}: lot ${o.lot} has no run order`);
     for (const [t, sz, r, bc, bi, bC, bI, cn] of o0.parts) {
       const p: Part = {
@@ -207,14 +198,19 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
     o.armd.add(Math.max(0, o.F - o.A), "In stock");
     O[o.k] = o;
   }
-  const LTO = Object.values(O).sort(by((o) => [o.run, o.k]));
+  // Club & Run only: lot run order, then the order inside the lot (MD 22-Dec-26).
+  const LTO = Object.values(O).sort(by((o) => [o.run, o.inLot ?? 999, o.k]));
   const HTO: Ht[] = input.ht.map((h0) => {
     const h: Ht = { ...structuredClone(h0), run: LOTRUN[h0.lot], cs: new Fifo() };
     h.cs.add(Math.max(0, h.I - h.C), "In stock");
     return h;
   });
   const HTK: Record<string, Ht> = Object.fromEntries(HTO.map((h) => [h.k, h]));
-  const seqHt = () => input.htSeq.map((k) => HTK[k]).filter(Boolean);
+  // Sioplas 4 sequence = Club & Run: lot run order, then the order inside the lot (MD 22-Dec-26; no fixed order list).
+  const HTSEQ = HTO.toSorted(by((h) => [h.run, h.inLot ?? 999, h.k]));
+  const seqHt = () => HTSEQ;
+  /** HT orders whose conductor may be made today (lot ready). */
+  const seqHtC = () => HTSEQ.filter((h) => rdy(h.lot));
   const AC: Ac[] = input.acsr.map((a) => structuredClone(a));
   const PEND: [Fifo, number, string][] = [];
   const addTomorrow = (f: Fifo, q: number, src: string) => {
@@ -237,19 +233,20 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
     for (const o of LTO)
       for (const p of o.P) {
         if (p.cm !== m) continue;
-        if (p.C > EPS && (m !== "MS-11" || sizeNo(p.sz) > 300) && (m !== "MS-14" || sizeNo(p.sz) <= 300)) js.push([o, p]);
+        if (p.C > EPS && rdy(o.lot) && (m !== "MS-11" || sizeNo(p.sz) > 300) && (m !== "MS-14" || sizeNo(p.sz) <= 300)) js.push([o, p]);
       }
     return js;
   };
 
   for (let d = 0; d < H; d++) {
+    today = d;
     PEND.length = 0;
     // ---------- conductor ----------
     // MS-14: running order first, then lot run order · 12.6 core km/day · <=21 core km waiting per order
     // (MD rule 11-Dec-26, H: no per-order limit, all conductor waiting for Extruder 22 <= 32 core km)
     if (!off("MS-14")) {
-      const ords = LTO.filter((o) => o.P.some((p) => p.C > EPS && (o.cond === "MS-14" || (o.cond === "MS-11" && sizeNo(p.sz) <= 300))));
-      ords.sort(by((o) => [o.gr ? 0 : 1, md.ms14First.includes(o.k) ? 0 : 1, o.run, o.k]));
+      const ords = LTO.filter((o) => rdy(o.lot) && o.P.some((p) => p.C > EPS && (o.cond === "MS-14" || (o.cond === "MS-11" && sizeNo(p.sz) <= 300))));
+      ords.sort(by((o) => [o.run, o.inLot ?? 999, o.k]));
       // MD 03-Dec-26 machine utilisation: MS-14 runs a full day (12.6 core km) or stays off · no 25% per-core limit
       const plan14: [Ord, Part, number][] = [];
       const used: Record<string, number> = {};
@@ -285,7 +282,7 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
     // machine utilisation rule: one job a day, run a full day or stay off (last part of an order excepted)
     if (!off("Skip (12+7)-2")) {
       let usedS2 = false;
-      for (const o of LTO.filter((o) => o.taped && o.cond === "Skip (12+7)-2")) {
+      for (const o of LTO.filter((o) => o.taped && o.cond === "Skip (12+7)-2" && rdy(o.lot))) {
         const p = o.P[0];
         if (p.C <= EPS || usedS2) continue;
         const room = condRoom(o, Math.min(36 - p.cs.w(), 40 - condWait("Extruder 35")));
@@ -297,7 +294,7 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
           rec(d, "Skip (12+7)-2", o, "Conductor · 7-wire · taped", `${p.sz} – FULL core`, q, "core km", p.bomC, "Aluminium wire · WD14");
         }
       }
-      const s2 = LTO.filter((o) => !o.taped).flatMap((o) => o.P.filter((p) => p.cm === "Skip (12+7)-2" && p.C > EPS).map((p) => [o, p] as const));
+      const s2 = LTO.filter((o) => !o.taped && rdy(o.lot)).flatMap((o) => o.P.filter((p) => p.cm === "Skip (12+7)-2" && p.C > EPS).map((p) => [o, p] as const));
       for (const [o, p] of s2) {
         if (usedS2) break;
         const q = Math.min(p.C, 55.0, condRoom(o, 60 - p.cs.w()));
@@ -311,7 +308,7 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
     // Buncher 4 (MD 03-Dec-26): 30 core km a shift · single shift · block of 2 to 3 days when 2 full days fit (cap 90 core km)
     // MD rule 11-Dec-26 (H): conductor waiting for the insulation extruder only – a shift a day while there is room
     if (!off("Buncher 4")) {
-      const bj = LTO.flatMap((o) => o.P.filter((p) => p.cm === "Buncher 4" && p.C > EPS).map((p) => [o, p] as const));
+      const bj = LTO.filter((o) => rdy(o.lot)).flatMap((o) => o.P.filter((p) => p.cm === "Buncher 4" && p.C > EPS).map((p) => [o, p] as const));
       if (bj.length && R11) {
         const [o, p] = bj[0];
         const q = Math.min(p.C, 30.0, condRoom(o, 90 - p.cs.w()));
@@ -336,11 +333,11 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
     }
     // Skip 10: 7-wire core for the 19-wire phase conductor of the AB cable order (MD 03-Dec-26), after the first ACSR orders
     let coreToday = false;
-    const ab = md.skip1Order ? O[md.skip1Order] : undefined;
+    // General rule: an AB cable whose phase conductor is routed to Skip (12+7)-1 (19-wire, core from Skip 10), first in run order.
+    const ab = LTO.find((o) => o.cond === "Skip (12+7)-1" && rdy(o.lot) && o.P.some((p) => p.C > EPS));
     if (ab && !off("Skip 10")) {
       const p0 = ab.P[0];
-      const raccLeft = psum(AC.filter((a) => md.skip10CoreAfter.includes(a.k)).map((a) => a.bal));
-      if (raccLeft <= EPS && p0.C - ab.core7.w() > EPS) {
+      if (p0.C - ab.core7.w() > EPS) {
         const q = Math.min(p0.C - ab.core7.w(), 60.0);
         if (q > 0.05) {
           addTomorrow(ab.core7, q, `Skip 10 · ${ds(d)}`);
@@ -393,8 +390,8 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
     if (R11 && !off("MS-11")) {
       type MJ = { ht?: Ht; o?: Ord; p?: Part; sz: string; cn?: string; left: number; room: string };
       const jobs: MJ[] = [
-        ...seqHt().filter((h) => h.C > EPS).map((h): MJ => ({ ht: h, sz: h.sz, cn: h.cn, left: h.C, room: "HT" })),
-        ...LTO.toSorted(by((o) => [o.gr ? 0 : 1, o.run, o.k])).flatMap((o) =>
+        ...seqHtC().filter((h) => h.C > EPS).map((h): MJ => ({ ht: h, sz: h.sz, cn: h.cn, left: h.C, room: "HT" })),
+        ...LTO.filter((o) => rdy(o.lot)).flatMap((o) =>
           o.P.filter((p) => p.C > EPS && (p.cm === "MS-11" || p.cm === "MS-14")).map((p): MJ => ({ o, p, sz: p.sz, cn: p.cn, left: p.C, room: o.insm ?? "Extruder 22" })),
         ),
       ];
@@ -449,7 +446,7 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
     else if (!R11) {
       const nxtH = seqHt().find((h) => h.I > EPS);
       let room = 27 - psum(HTO.map((x) => x.cs.w()));
-      const htLeft = psum(HTO.map((h) => h.C));
+      const htLeft = psum(seqHtC().map((h) => h.C));
       const want = nxtH && nxtH.kv === 33 ? 1 : 2;
       let htShifts = Math.min(want, Math.floor((room + EPS) / 7.0));
       if (htShifts === 0 && 0 < htLeft && htLeft <= room + EPS) htShifts = 1; // last part of a job
@@ -461,7 +458,7 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
       const h37 = seqHt().find((h) => h.I > EPS && wiresOf(sizeNo(h.sz)) <= 37);
       if (h37) need37 = Math.max(need37, h37.kv === 33 ? 6.0 : 10.0);
       if (htLeft > EPS && htShifts > 0) {
-        for (const h of seqHt()) {
+        for (const h of seqHtC()) {
           if (h.C <= EPS || cap <= EPS || room <= EPS) continue;
           const q = Math.min(h.C, cap, room);
           if (q <= 0.004) break;
@@ -482,14 +479,13 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
         rec(d, "MS-11", o, md.dec10 ? condJob(p.sz, p.cn) : "Conductor · shaped", `${p.sz} – ${p.t} core`, q, "core km", p.bomC, "Aluminium wire · WD14", label);
       }
     }
-    // ACSR (MD 02/03-Dec-26): first orders on Skip 8 and Skip 10, 60 km/day each; then lot run order
-    for (const [mach, first] of Object.entries(md.acsrFirst)) {
+    // ACSR (general machine rule): Skip 8 and Skip 10, 60 km/day each, in Club & Run lot run order (MD 22-Dec-26)
+    for (const mach of ACSR_MACHINES) {
       if (off(mach)) continue;
       const rate = 60.0;
       let cap = mach === "Skip 10" && coreToday ? 0.0 : rate;
-      const firsts = Object.values(md.acsrFirst);
-      for (const a of [...AC].sort(by((x) => [x.k === first ? 0 : 1, firsts.includes(x.k) ? 0 : 1, LOTRUN[x.lot], x.k]))) {
-        if (a.bal <= EPS || cap <= EPS) continue;
+      for (const a of [...AC].sort(by((x) => [LOTRUN[x.lot], x.inLot ?? 999, x.k]))) {
+        if (a.bal <= EPS || cap <= EPS || !rdy(a.lot)) continue;
         const q = Math.min(a.bal, cap);
         a.bal -= q;
         cap -= q;
@@ -537,7 +533,7 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
           const capw = o.lay === "ABC" ? 999 : o.lay === "Laying 5" || o.lay === "DT-9" ? 26 : 44;
           const lead = Math.max(...o.P.map((x) => x.ins.w() / x.r));
           const catchUp = Math.max(0.0, (lead - p.ins.w() / p.r) * p.r);
-          const room = o.gr || R11 ? 999 : Math.max(0, capw - insWait(o.lay, o.run), catchUp);
+          const room = R11 ? 999 : Math.max(0, capw - insWait(o.lay, o.run), catchUp);
           const qf = Math.min(p.I, p.cs.tot());
           const q = Math.min(qf, room);
           if (q < qf - 0.004) xwhy("Extruder 22", d, "LIMIT");
@@ -549,17 +545,15 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
       if (js.length) {
         let cur = state.e22;
         const work: Record<string, number> = { PVC: psum(js.filter((j) => j[4] === "PVC").map((j) => j[3] / j[2])), XLPE: psum(js.filter((j) => j[4] === "XLPE").map((j) => j[3] / j[2])) };
-        const first = minBy(js, (j) => [j[0].run, j[0].k]);
+        const first = minBy(js, (j) => [j[0].run, j[0].inLot ?? 999, j[0].k]);
         if (cur === null || (work[cur] ?? 0) < 0.5 - EPS) {
           const other = cur === "PVC" ? "XLPE" : "PVC";
           if (cur === null || (work[other] ?? 0) > 0) cur = cur === null ? first[4] : (work[other] ?? 0) > 0 ? other : cur;
         }
-        const grj = js.filter((j) => j[0].gr).sort(by((j) => [j[0].k, j[1].t]));
-        if (grj.length && !grj.some((j) => j[4] === cur)) cur = grj[0][4];
         let change = state.e22 !== null && cur !== state.e22;
         state.e22 = cur;
         let cap = 1.0;
-        for (const [o, p, rate, q0, comp] of js.filter((j) => j[4] === cur).sort(by((j) => [j[0].run, j[0].k, j[1].t]))) {
+        for (const [o, p, rate, q0, comp] of js.filter((j) => j[4] === cur).sort(by((j) => [j[0].run, j[0].inLot ?? 999, j[0].k, j[1].t]))) {
           const q = Math.min(q0, cap * rate, p.I, p.cs.tot());
           if (q <= 0.004 || cap <= EPS) continue;
           const src = p.cs.take(q);
@@ -597,7 +591,7 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
             cap -= q / r51;
             xuse("Extruder 51", d, q, r51, p.bomI);
             addTomorrow(p.ins, q, `Extruder 51 · ${ds(d)}`);
-            const core = o.k !== md.skip1Order ? `${p.sz} – ${p.t === "MSGR" ? "messenger" : p.t} core` : `${p.sz} – ${p.t} core`;
+            const core = o.cond !== "Skip (12+7)-1" ? `${p.sz} – ${p.t === "MSGR" ? "messenger" : p.t} core` : `${p.sz} – ${p.t} core`;
             rec(d, "Extruder 51", o, "Insulation · XLPE", core, q, "core km", p.bomI, `Conductor · ${s(src)}`, change ? "Compound change" : "");
             change = false;
             state.e51 = "XLPE";
@@ -681,7 +675,7 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
         const rate = dt9 ? dt9Rate(shapeOf(o.P[0].cn), !!o.abc) : szn >= 300 ? 3.0 : laym === "Laying 7" || !o.big ? 7.0 : 5.0;
         const fk = o.abc && o.oc ? "oc" : "ins";
         const ready = Math.min(...o.P.map((p) => p[fk].tot() / p.r));
-        const q = Math.min(o.L, ready, cap * rate, o.gr || R11 ? 999 : Math.max(0, capw - laidWait(laym, r0)));
+        const q = Math.min(o.L, ready, cap * rate, R11 ? 999 : Math.max(0, capw - laidWait(laym, r0)));
         if (q <= 0.004) continue;
         const ruleI = R11 && lq.some((x) => x !== o && x.run < o.run && x.L > EPS && layReadyOf(x) <= 0.004) ? RULE_I : "";
         let src: string | null = null;
@@ -783,13 +777,13 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
       const CAP = [ext === "Extruder 51" ? state.e51left : 1.0];
       const mine = LTO.filter((o) => o.sh === ext);
       const inner11 = () => {
-        const nq = mine.filter((o) => o.N > EPS).toSorted(by((o) => [o.gr ? 0 : 1, o.arm === state.armType ? 0 : 1, o.run, o.k]));
+        const nq = mine.filter((o) => o.N > EPS).toSorted(by((o) => [o.arm === state.armType ? 0 : 1, o.run, o.inLot ?? 999, o.k]));
         for (const o of nq) {
           if (CAP[0] <= EPS) return;
           const stock = innStock(o.arm);
           const rate = xrate(ext, o.bomN);
           const qf = Math.min(o.N, o.laid.tot(), CAP[0] * rate);
-          const q = Math.min(qf, o.gr || o.A <= EPS ? 999 : 20 - stock);
+          const q = Math.min(qf, o.A <= EPS ? 999 : 20 - stock);
           if (q < qf - 0.004) xwhy(ext, d, "LIMIT");
           else if (o.laid.tot() < Math.min(o.N, CAP[0] * rate) - 0.004) xwhy(ext, d, "FEED");
           if (q <= 0.004) continue;
@@ -809,14 +803,14 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
           const cap = CAP[0];
           if (cap <= EPS) return;
           const stock = psum(mine.filter((x) => x.A > EPS && x.run <= r0).map((x) => x.inn.w()));
-          if (stock >= limit - EPS && !o.gr) {
+          if (stock >= limit - EPS) {
             if (o.laid.tot() > 0.004) xwhy(ext, d, "LIMIT");
             return;
           }
           if (o.N <= EPS) continue;
           const rate = xrate(ext, o.bomN);
           const qf = Math.min(o.N, o.laid.tot(), cap * rate);
-          const q = Math.min(qf, o.gr ? 999 : limit - stock);
+          const q = Math.min(qf, limit - stock);
           if (q < qf - 0.004) xwhy(ext, d, "LIMIT");
           else if (o.laid.tot() < Math.min(o.N, cap * rate) - 0.004) xwhy(ext, d, "FEED");
           if (q <= 0.004) continue;
@@ -865,35 +859,37 @@ export function planNo3(input: No3Input, d0: string): No3Plan {
     }
   }
 
-  // MD 17-Dec-26: covered conductor – stranding, then insulation on full days only (the last day takes the balance), curing next day.
-  const CCR = md.cc;
-  if (CCR && input.cc?.length) {
-    const start = Math.max(0, Math.round((Date.parse(CCR.start) - D0.getTime()) / 86_400_000));
-    const toStrand = input.cc.map((c) => ({ c, left: c.C }));
-    let stock: { c: (typeof input.cc)[number]; q: number; d: number }[] = input.cc.flatMap((c) => (c.I - c.C > EPS ? [{ c, q: c.I - c.C, d: -1 }] : []));
-    let cure: { c: (typeof input.cc)[number]; q: number; d: number }[] = [];
-    for (let d = start; d < H && (toStrand.some((x) => x.left > 0.005) || stock.length || cure.length); d++) {
+  // Covered conductor (general route CC_ROUTE): stranding, then insulation on full days only (the last day takes the
+  // balance), curing next day. Orders in Club & Run lot run order; a lot strands only from its "RM ready" day.
+  const CCR = CC_ROUTE;
+  if (input.cc?.length && !off(CCR.strander)) {
+    const ccs = input.cc.toSorted(by((c) => [LOTRUN[c.lot] ?? 999, c.k]));
+    const toStrand = ccs.map((c) => ({ c, left: c.C }));
+    let stock: { c: (typeof ccs)[number]; q: number; d: number }[] = ccs.flatMap((c) => (c.I - c.C > EPS ? [{ c, q: c.I - c.C, d: -1 }] : []));
+    let cure: { c: (typeof ccs)[number]; q: number; d: number }[] = [];
+    for (let d = 0; d < H && (toStrand.some((x) => x.left > 0.005) || stock.length || cure.length); d++) {
+      today = d;
       for (const x of cure) rec(d, CCR.cure, x.c, "Curing", "–", x.q, "km", null, `${CCR.line} · ${ds(x.d)}`, "Finished goods");
       cure = [];
       let cap = CCR.strandRate;
       for (const x of toStrand) {
-        if (cap <= 0.005 || x.left <= 0.005) continue;
+        if (cap <= 0.005 || x.left <= 0.005 || !rdy(x.c.lot)) continue;
         const q = Math.min(cap, x.left);
         x.left -= q;
         cap -= q;
-        rec(d, CCR.strander, x.c, "Conductor · covered conductor", "–", q, "km", x.c.bomS, "AL-59 wire · ACS wire", "MD 17-Dec-26");
+        rec(d, CCR.strander, x.c, "Conductor · covered conductor", "–", q, "km", x.c.bomS, "AL-59 wire · ACS wire", "Covered conductor route");
         stock.push({ c: x.c, q, d });
       }
       const avail = psum(stock.filter((y) => y.d < d).map((y) => y.q));
       const strandLeft = psum(toStrand.map((x) => x.left));
-      if (avail >= CCR.insRate - 0.005 || (strandLeft <= 0.005 && avail > 0.005)) {
+      if (!off(CCR.line) && (avail >= CCR.insRate - 0.005 || (strandLeft <= 0.005 && avail > 0.005))) {
         let ci = CCR.insRate;
         for (const y of stock) {
           if (ci <= 0.005 || y.d >= d || y.q <= 0.005) continue;
           const q = Math.min(ci, y.q);
           y.q -= q;
           ci -= q;
-          rec(d, CCR.line, y.c, "Covered conductor insulation", "–", q, "km", y.c.bomI, `${CCR.strander} · ${y.d < 0 ? "In stock" : ds(y.d)}`, "MD 17-Dec-26 · FG drum");
+          rec(d, CCR.line, y.c, "Covered conductor insulation", "–", q, "km", y.c.bomI, `${CCR.strander} · ${y.d < 0 ? "In stock" : ds(y.d)}`, "FG drum");
           cure.push({ c: y.c, q, d });
         }
         stock = stock.filter((y) => y.q > 0.005);
