@@ -53,7 +53,29 @@ const poRef = (v: unknown) => {
   return s && /\d/.test(s) && !/^(nill?|na|copies|confirmation|approval|booking)\b/i.test(s) ? s : null;
 };
 
-export function parseMailMapping(values: unknown[][]): MailTrailRow[] {
+/** Mail thread id of a Gmail link ("…/mail/u/0/#all/19b2f…"). */
+export function threadOf(link: string | null): string | null {
+  return /#[a-z]+\/([A-Za-z0-9]{10,})/.exec(link ?? "")?.[1] ?? null;
+}
+
+/**
+ * Sheet tab THREAD REFS (same spreadsheet, filled by the backup's scanThreadRefs): per mail thread, the PO / LOA / LOI / WO /
+ * GeM contract numbers and dockets read from the mail body. Thread id -> { refs, dockets }.
+ */
+export function parseThreadRefs(values: unknown[][]): Map<string, { refs: string[]; dockets: string[] }> {
+  const out = new Map<string, { refs: string[]; dockets: string[] }>();
+  const list = (v: unknown) => (text(v) ?? "").split(",").map((x) => x.replace(/\s+/g, "").toUpperCase()).filter(Boolean);
+  for (const r of values.slice(1)) {
+    const id = text(r[0]);
+    if (!id) continue;
+    const refs = list(r[1]).filter((x) => x.length >= 5 && /\d{4,}/.test(x));
+    const dockets = list(r[2]);
+    if (refs.length || dockets.length) out.set(id, { refs, dockets });
+  }
+  return out;
+}
+
+export function parseMailMapping(values: unknown[][], threadRefs: Map<string, { refs: string[]; dockets: string[] }> = new Map()): MailTrailRow[] {
   const t = byHeader(values);
   const out: MailTrailRow[] = [];
   for (const r of t.rows) {
@@ -83,6 +105,15 @@ export function parseMailMapping(values: unknown[][]): MailTrailRow[] {
     const po = poRef(t.get(r, "PO / LOA no."));
     if (po && !keys.has(po.toUpperCase())) keys.set(po, "partyOrder");
     for (const m of labels.matchAll(/\b[A-Z][A-Z0-9&]*-([A-Z]{3}\d{2})\b/g)) keys.set(m[1], "party");
+    // PO / docket numbers read from the mail body (THREAD REFS), stored the way chainNumbers() writes them (no spaces, upper case).
+    const tr = threadRefs.get(threadOf(mailLink) ?? "");
+    if (tr) {
+      for (const ref of tr.refs) if (!keys.has(ref)) keys.set(ref, "partyOrder");
+      for (const d of tr.dockets) {
+        const k = docketKey(d);
+        if (k && !keys.has(k)) keys.set(k, "docket");
+      }
+    }
     for (const [orderKey, keyType] of keys) out.push({ orderKey, keyType, ...base });
   }
   return out;
@@ -119,8 +150,8 @@ export function parseSfgDocs(balMcDocs: Row[], sampleDocs: Row[]): MailTrailRow[
 }
 
 export async function readMailMapping() {
-  const [values] = await batchGet(MAIL_MAPPING_SHEET.id, [`'${MAIL_MAPPING_SHEET.tab}'!A1:Z`]);
-  return parseMailMapping(values);
+  const [values, refs] = await batchGet(MAIL_MAPPING_SHEET.id, [`'${MAIL_MAPPING_SHEET.tab}'!A1:Z`, `'THREAD REFS'!A1:C`]);
+  return parseMailMapping(values, parseThreadRefs(refs ?? []));
 }
 
 /** LAN only (SFG Data API). */
