@@ -108,7 +108,7 @@ it("follow-up: one docket per person whose Status is empty, Purchase first, then
   expect(msgs.every((m) => !m.text.includes("http"))).toBe(true);
 });
 
-it("follow-up: lists the party's other open enquiries with no order", async () => {
+it("follow-up: lists the party's other open enquiries with no order that are allocated to the person (user, 23-Dec-26)", async () => {
   const pg = new PGlite();
   await pg.exec(schemaSql());
   const db = pg as unknown as Db;
@@ -141,13 +141,14 @@ it("follow-up: lists the party's other open enquiries with no order", async () =
   await add("ENQ-29", "2026-06-01", { app: "ENQ-3" });
   const m = await mine();
   expect(m.docket).toBe("ENQ-50");
-  expect(m.text).toContain("if known).\n\n*Other open enquiries of this party, no order yet: 3*\n1. ENQ-3, 04 May 2026, quotation Q-3\n2. ENQ-2, 24 Mar 2026, not quoted yet\n3. ENQ-1, no date, quotation Q-1\n\n" +
-    "Please ask the party about these too. Your reply here is saved only for ENQ-50.\n\nYour pending follow-ups");
+  expect(m.text).toContain("if known).\n\n*Other open enquiries of this party, no order yet: 2*\n1. ENQ-2, 24 Mar 2026, not quoted yet\n2. ENQ-1, no date, quotation Q-1\n\n" +
+    "Please ask the party about these too. To update one, reply with its docket number and the update. A reply without a docket number is saved for ENQ-50.\n\nYour pending follow-ups");
 
   for (let i = 0; i < 9; i++) await add(`ENQ-3${i}`, "2026-07-01");
   const long = (await mine()).text;
-  expect(long).toContain("no order yet: 12*\n1. ENQ-38, 01 Jul 2026");
-  expect(long).toContain("10. ENQ-3, 04 May 2026, quotation Q-3\n...and 2 more\n");
+  expect(long).toContain("no order yet: 11*\n1. ENQ-38, 01 Jul 2026");
+  expect(long).toContain("10. ENQ-2, 24 Mar 2026, not quoted yet\n...and 1 more\n");
+  expect(long).not.toContain("ENQ-3,"); // RITWICK's: not AKASH's to ask about
   expect(await readPartyOpen(db, [])).toEqual(new Map());
   await pg.close();
 });

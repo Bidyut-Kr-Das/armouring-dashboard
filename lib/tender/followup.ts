@@ -351,6 +351,48 @@ export async function statusCallBacks(d: Pick<ReplyDeps, "db" | "client" | "now"
   return parked;
 }
 
+const DOCKET = /ENQ-\d+(?:-\d+)*(?:-[A-Z])?\b/gi;
+/**
+ * A reply that names dockets, each followed by its update (user, 23-Dec-26): "ENQ-1 order next week. ENQ-2 lost" = one update per docket.
+ * `rest`: the text before the first number, for the asked docket. Numbers in a row share the update after them ("ENQ-1, ENQ-2: lost").
+ */
+export function splitByDocket(text: string): { rest: string; parts: Map<string, string> } {
+  const hits = [...text.matchAll(DOCKET)];
+  const trim = (s: string) => s.replace(/^(?:[\s:;,.=\-–]|and\b|&)+|(?:[\s:;,\-–]|\band|&)+$/gi, "");
+  const parts = new Map<string, string>();
+  let after = "";
+  for (let i = hits.length - 1; i >= 0; i--) {
+    after = trim(text.slice(hits[i].index + hits[i][0].length, hits[i + 1]?.index)) || after;
+    const docket = hits[i][0].toUpperCase();
+    if (after) parts.set(docket, parts.has(docket) ? `${after}\n${parts.get(docket)}` : after);
+  }
+  return { rest: trim(text.slice(0, hits[0]?.index)), parts };
+}
+
+/**
+ * The other dockets a reply names (user, 23-Dec-26): each update is saved as the Status of its docket (with Reverse Auction and Lost / Still Scope
+ * when it says so), only for a docket allocated to the person; the rest are named back to them. Returns the text left for the asked docket.
+ */
+async function saveNamed(d: ReplyDeps, msg: Inbound, ask: Ask, now: Date) {
+  const { rest, parts } = splitByDocket(msg.text);
+  const own = [rest, parts.get(ask.docket.toUpperCase())].filter(Boolean).join("\n");
+  parts.delete(ask.docket.toUpperCase());
+  if (!parts.size) return { text: msg.text, saved: [] as string[] }; // no other docket named: the reply as written
+  const mine = new Set(((await d.db.query(`SELECT upper(t."docketNumber") AS docket FROM "SmartsheetTender" t WHERE upper(t."docketNumber") = ANY($1::text[])
+      AND EXISTS (SELECT 1 FROM unnest(string_to_array(coalesce(t."allocatedTo", ''), ',')) n WHERE upper(btrim(n)) = $2)`, [[...parts.keys()], ask.person.toUpperCase()])).rows as { docket: string }[]).map((r) => r.docket));
+  const saved: string[] = [], not: string[] = [];
+  for (const [docket, text] of parts) {
+    if (!mine.has(docket)) { not.push(docket); continue; }
+    const update = text.slice(0, MAX_TEXT);
+    const v = await judgeReply(d.client, update, { docket, party: null, now });
+    for (const [field, value] of [["status", update], ["reverseAuction", v.reverseAuction], ["lostStillScope", v.lostStillScope]] as const)
+      if (value && !(await d.save(`${ask.person} (WhatsApp reply)`, docket, field, value)).success && field === "status") not.push(docket);
+    if (!not.includes(docket)) saved.push(docket);
+  }
+  if (not.length) await d.notify((publish) => publish(whatsapp(ask.phone, `Not saved: ${not.join(", ")}. A reply can update only the enquiries allocated to you; please check the docket number.`)));
+  return { text: own, saved };
+}
+
 type ReplyDeps = Omit<Deps, "publish"> & { client: () => MessagesClient; notify: <T>(fn: (publish: Publish) => Promise<T>) => Promise<T> };
 
 /** `judged` is told how the reply was read, as soon as it is. */
@@ -364,7 +406,9 @@ async function answerAsk(d: ReplyDeps, msg: Inbound, judged: (ask: Ask, v: Verdi
   if (msg.at && (msg.at <= new Date(ask.first_sent_at ?? ask.last_sent_at) || (ask.reply_at && msg.at <= new Date(ask.reply_at)))) return { matched: true, duplicate: true };
   const now = d.now ?? new Date();
   const party = ((await d.db.query(`SELECT "partyName" AS party FROM "SmartsheetTender" WHERE "docketNumber" = $1`, [ask.docket])).rows[0]?.party as string | null) ?? null;
-  const reply = msg.text.slice(0, MAX_TEXT);
+  const named = await saveNamed(d, msg, ask, now);
+  if (!named.text) return { matched: true, docket: ask.docket, others: named.saved }; // only other dockets updated: the asked one is still asked
+  const reply = named.text.slice(0, MAX_TEXT);
   const v = await judgeReply(d.client, reply, { docket: ask.docket, party, now });
   judged(ask, v);
   if (v.verdict === "no_reply" && ask.state !== "waiting" && ask.reply_text) {

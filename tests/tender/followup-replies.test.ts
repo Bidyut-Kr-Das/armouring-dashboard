@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 process.env.TZ = "UTC"; // PGlite reads TIMESTAMP back as local time; Prisma and Vercel read it as UTC
 import { PGlite } from "@electric-sql/pglite";
 import type { Db } from "../../lib/tender/sql";
-import { COULD_NOT_JUDGE, readReplies, rejudge, runFollowups, statusCallBacks } from "../../lib/tender/followup";
+import { COULD_NOT_JUDGE, readReplies, rejudge, runFollowups, splitByDocket, statusCallBacks } from "../../lib/tender/followup";
 import type { MessagesClient } from "../../lib/tender/mail-extract";
 import { logSent } from "../../lib/tender/whatsapp-log";
 import { schemaSql } from "./_schema";
@@ -447,4 +447,36 @@ it("a call-back typed into Status is read once and asked at its hour; a changed 
   expect(await run("2026-12-22T06:00:00Z")).toEqual(["ENQ-2"]); // Purchase before the newer Tender ENQ-3
   await db.query(`UPDATE "SmartsheetTender" SET status = 'done' WHERE "docketNumber" = 'ENQ-2'`);
   expect(await run("2026-12-23T04:40:00Z")).toEqual(["ENQ-1"]); // the call-back's hour has come: before ENQ-3
+});
+
+it("a reply naming dockets saves each update to its own docket, only those allocated to the person (user, 23-Dec-26)", async () => {
+  expect(splitByDocket("no docket here")).toEqual({ rest: "no docket here", parts: new Map() });
+  expect(splitByDocket("quoted, waiting.\nENQ-2-25-26: order next week\nenq-3-25-26-A, ENQ-4-25-26 - lost")).toEqual({ rest: "quoted, waiting.", parts: new Map([["ENQ-4-25-26", "lost"], ["ENQ-3-25-26-A", "lost"], ["ENQ-2-25-26", "order next week"]]) });
+
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at) VALUES ('a1', 'AKASH', '919830600932', 'ENQ-1', $1, $1)`, [new Date("2026-12-15T10:00:00Z")]);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo") VALUES ('1', now(), 'ENQ-1', 'AKASH'), ('2', now(), 'ENQ-2', 'Ritwick, Akash'), ('3', now(), 'ENQ-3', 'RITWICK')`);
+  const saved: string[] = [], told: string[] = [];
+  const client = (() => ({ messages: { parse: async (req: { messages: { content: string }[] }) => ({ stop_reason: "end_turn",
+    parsed_output: { verdict: "update", status: "s", reverseAuction: null, lostStillScope: /lost/.test(req.messages[0].content) ? "Lost" : null, noContact: false, callBackAt: null, note: "clear" } }) } })) as unknown as () => MessagesClient;
+  const d = { db, client, now: new Date("2026-12-15T10:20:00Z"),
+    save: async (a: string, docket: string, field: string, value: string) => (saved.push(`${a}: ${docket} ${field}=${value}`), { success: true }),
+    notify: async <T,>(fn: (p: (m: { text: string }) => Promise<boolean>) => Promise<T>) => fn(async (m) => (told.push(m.text.split("\n")[0]), true)) };
+  const at = (m: number) => `2026-12-15T10:${m}:00Z`;
+  const me = "919830600932@s.whatsapp.net";
+
+  // only other dockets: ENQ-2 (his too) is saved, ENQ-3 (not his) and ENQ-9 (unknown) are not; ENQ-1 is still asked
+  await readReplies(d as never, queue([rec("m1", me, "ENQ-2 lost to another party. ENQ-3 order expected, ENQ-9 hold", at(5))]));
+  expect(saved).toEqual(["AKASH (WhatsApp reply): ENQ-2 status=lost to another party.", "AKASH (WhatsApp reply): ENQ-2 lostStillScope=Lost"]);
+  expect(told).toEqual(["Not saved: ENQ-9, ENQ-3. A reply can update only the enquiries allocated to you; please check the docket number."]);
+  expect((await db.query(`SELECT state, reply_text FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "waiting", reply_text: null });
+
+  // the asked docket by its text before the first number, another docket after it
+  saved.length = 0;
+  await readReplies(d as never, queue([rec("m2", me, "quotation under review\nENQ-2: revised offer sent", at(10))]));
+  expect(saved).toEqual(["AKASH (WhatsApp reply): ENQ-2 status=revised offer sent", "AKASH (WhatsApp reply): ENQ-1 status=quotation under review"]);
+  expect((await db.query(`SELECT state, reply_text FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "answered", reply_text: "quotation under review" });
+  await pg.close();
 });

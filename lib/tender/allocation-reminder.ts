@@ -144,16 +144,16 @@ const OTHERS_SHOWN = 10;
 const OVER = "\\m(closed|regret\\w*|cancel\\w*|lost|duplicate)\\M|\\morder\\s+(placed|received|awarded)\\M";
 
 /**
- * Per asked docket, the same party's other open enquiries with no order (user, 23-Dec-26), whoever they are allocated to: no contract on the
+ * Per asked docket, the same party's other open enquiries with no order that are allocated to the person asked (user, 23-Dec-26): no contract on the
  * enquiry nor on its quotation in ERP; not Lost, Duplicate, Transfer or Not Approved, nor over by its Status. Laser Tender stays out.
  */
-export async function readPartyOpen(db: Db, dockets: string[]): Promise<Map<string, PartyOpen>> {
+export async function readPartyOpen(db: Db, due: Array<{ docket: string; name: string }>): Promise<Map<string, PartyOpen>> {
   const out = new Map<string, PartyOpen>();
-  if (!dockets.length) return out;
+  if (!due.length) return out;
   const { rows } = await db.query(`
     WITH won AS MATERIALIZED (${WON_SQL}),
          p AS MATERIALIZED (
-           SELECT t."docketNumber" AS docket, ${UTIL_KEY(`coalesce(nullif(btrim(e.party_name), ''), t."partyName")`)} AS party, e.enquiry_date AS d,
+           SELECT t."docketNumber" AS docket, t."allocatedTo" AS allocated, ${UTIL_KEY(`coalesce(nullif(btrim(e.party_name), ''), t."partyName")`)} AS party, e.enquiry_date AS d,
                   coalesce(${FILLED('t."quotationNumber"')}, ${FILLED("e.quotation_no")}) AS quotation,
                   coalesce(${FILLED('t."contractNo"')}, ${FILLED("e.contract_no")}) IS NULL
                     AND 'lost' NOT IN (lower(btrim(coalesce(t."LostStillScope", ''))), lower(btrim(coalesce(e.lost_still_scope, ''))))
@@ -166,9 +166,10 @@ export async function readPartyOpen(db: Db, dockets: string[]): Promise<Map<stri
          o AS (
            SELECT a.docket AS asked, p.docket, p.d, p.quotation, count(*) OVER (PARTITION BY a.docket)::int AS total,
                   row_number() OVER (PARTITION BY a.docket ORDER BY p.d DESC NULLS LAST, p.docket DESC) AS n
-             FROM p a JOIN p ON p.party = a.party AND p.docket <> a.docket
-            WHERE a.docket = ANY($1::text[]) AND a.party <> '' AND p.open AND NOT EXISTS (SELECT 1 FROM won WHERE q = upper(p.quotation)))
-    SELECT asked, docket, to_char(d, 'DD Mon YYYY') AS "dateLabel", quotation, total FROM o WHERE n <= ${OTHERS_SHOWN} ORDER BY asked, n`, [dockets]);
+             FROM unnest($1::text[], $2::text[]) AS ask(docket, person) JOIN p a ON a.docket = ask.docket JOIN p ON p.party = a.party AND p.docket <> a.docket
+            WHERE a.party <> '' AND p.open AND NOT EXISTS (SELECT 1 FROM won WHERE q = upper(p.quotation))
+              AND EXISTS (SELECT 1 FROM unnest(string_to_array(coalesce(p.allocated, ''), ',')) n WHERE upper(btrim(n)) = ask.person))
+    SELECT asked, docket, to_char(d, 'DD Mon YYYY') AS "dateLabel", quotation, total FROM o WHERE n <= ${OTHERS_SHOWN} ORDER BY asked, n`, [due.map((f) => f.docket), due.map((f) => f.name)]);
   for (const { asked, total, ...r } of rows) {
     if (!out.has(asked)) out.set(asked, { total, rows: [] });
     out.get(asked)!.rows.push(r);
@@ -176,12 +177,12 @@ export async function readPartyOpen(db: Db, dockets: string[]): Promise<Map<stri
   return out;
 }
 
-/** A reply is saved to the asked docket only, so the message says so. */
+/** A reply may name these dockets, each with its update (splitByDocket, ./followup.ts); without a number it is the asked docket's. */
 const othersText = (docket: string, o?: PartyOpen) => !o ? "" :
   `*Other open enquiries of this party, no order yet: ${o.total}*\n` +
   o.rows.map((r, i) => `${i + 1}. ${r.docket}, ${r.dateLabel ?? "no date"}, ${r.quotation ? `quotation ${r.quotation}` : "not quoted yet"}\n`).join("") +
   (o.total > o.rows.length ? `...and ${o.total - o.rows.length} more\n` : "") +
-  `\nPlease ask the party about these too. Your reply here is saved only for ${docket}.\n\n`;
+  `\nPlease ask the party about these too. To update one, reply with its docket number and the update. A reply without a docket number is saved for ${docket}.\n\n`;
 
 // Answered by replying on WhatsApp, no form link (user, 15-Dec-26).
 export function buildFollowupText(f: Followup): string {
@@ -221,7 +222,7 @@ export async function followupMessages(db: Db, keep?: Map<string, string>, skip?
   const { rows } = await db.query(`SELECT name, phone FROM tender_assignee`);
   const phones = new Map((rows as Array<{ name: string; phone: string | null }>).map((r) => [r.name.trim().toUpperCase(), toWhatsAppNumber(r.phone)]));
   const due = await readFollowups(db, keep, skip, hold, first);
-  const others = await readPartyOpen(db, due.map((f) => f.docket));
+  const others = await readPartyOpen(db, due);
   return due.map((d) => {
     const f = { ...d, others: others.get(d.docket) };
     return { ...f, to: phones.get(f.name) ?? null, text: buildFollowupText(f) };
