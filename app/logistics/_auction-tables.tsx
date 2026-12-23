@@ -74,6 +74,7 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
   const router = useRouter();
   const [load, setLoad] = useState<{ id: string; reqNo: string } | null>(null), [open, setOpen] = useState(false);
   const [start, setStart] = useState<number[] | null>(null), [starting, setStarting] = useState(false), [done, setDone] = useState(""), [waOpen, setWaOpen] = useState(false), [mailOpen, setMailOpen] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]); // loads ticked on the table, for Start auction (user, 23-Dec-26)
   const show = useCallback((r: Row) => { setLoad({ id: String(r.id), reqNo: String(r.reqNo) }); setOpen(true); }, []);
   useRowEvent("freight-loads", show);
   const begin = (ids: number[]) => { setOpen(false); setDone(""); setStart(ids); setStarting(true); };
@@ -81,7 +82,15 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
     <>
       <ServerDataTable
         {...props}
-        rowActions={{ header: "", width: 90, cell: (r) => <Button size="sm" onClick={(e) => { e.stopPropagation(); show(r); }}>Open</Button> }}
+        rowActions={{ header: "", width: 120, cell: (r) => (
+          <div className="flex items-center gap-2">
+            {mayEdit && r.stage === "New" && (
+              <input type="checkbox" className="size-4 shrink-0" aria-label={`Choose ${String(r.reqNo)} for the auction`} checked={picked.includes(Number(r.id))}
+                onClick={(e) => e.stopPropagation()} onChange={(e) => setPicked((x) => toggle(x, Number(r.id), e.target.checked))} />
+            )}
+            <Button size="sm" onClick={(e) => { e.stopPropagation(); show(r); }}>Open</Button>
+          </div>
+        ) }}
         belowStats={(
           <div className="flex flex-wrap items-center gap-3">
             <Select aria-label="Company" value={company} onChange={(e) => router.push(`?tab=loads${e.target.value ? `&company=${encodeURIComponent(e.target.value)}` : ""}`)}>
@@ -89,7 +98,8 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
               {companies.map((c) => <option key={c} value={c}>{c}</option>)}
             </Select>
             {mayEdit && <>
-            <Button variant="primary" icon={<Gavel className="size-3.5" aria-hidden />} onClick={() => begin([])}>Start auction</Button>
+            <Button variant="primary" icon={<Gavel className="size-3.5" aria-hidden />} onClick={() => begin(picked)}>{picked.length ? `Start auction (${picked.length} chosen)` : "Start auction"}</Button>
+            {picked.length > 0 && <Button onClick={() => setPicked([])}>Clear choice</Button>}
             {wa && <Button icon={<MessageCircle className="size-3.5" aria-hidden />} onClick={() => setWaOpen(true)}>WhatsApp: {WA[wa.mode].label}</Button>}
             <Button icon={<Mail className="size-3.5" aria-hidden />} onClick={() => setMailOpen(true)}>Test email</Button>
             {done && <p role="status" className="text-md text-good">{done}</p>}
@@ -97,7 +107,7 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
           </div>
         )}
       />
-      <Sheet open={open} onClose={() => setOpen(false)} title={load?.reqNo ?? "Load"} width="46rem">
+      <Sheet open={open} onClose={() => setOpen(false)} title={load?.reqNo ?? "Load"} width="75vw">
         {open && load && <LoadWindow key={load.id} id={load.id} mayEdit={mayEdit} onStart={(id) => begin([id])} />}
       </Sheet>
       <Sheet open={waOpen} onClose={() => setWaOpen(false)} title="WhatsApp to transporters" width="32rem">
@@ -106,8 +116,8 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
       <Sheet open={mailOpen} onClose={() => setMailOpen(false)} title="Test email" width="32rem">
         {mailOpen && <TestEmailForm />}
       </Sheet>
-      <Sheet open={starting} onClose={() => setStarting(false)} title="Start auction" width="46rem">
-        {starting && start && <StartForm chosen={start} company={company} onDone={(m) => { setStarting(false); setDone(m); }} />}
+      <Sheet open={starting} onClose={() => setStarting(false)} title="Start auction" width="75vw">
+        {starting && start && <StartForm chosen={start} company={company} onDone={(m) => { setStarting(false); setPicked([]); setDone(m); }} />}
       </Sheet>
     </>
   );
@@ -170,6 +180,9 @@ function StartForm({ chosen, company, onDone }: { chosen: number[]; company: str
   if (!data) return error ? <ErrorNote message={error} onRetry={reload} /> : <Skeleton rows={5} />;
   const invited = data.transporters.filter((t) => !out.includes(t.id)).map((t) => t.id); // all are invited until unticked
   const dateOf = (l: { id: number; requiredDate: string }) => dates[l.id] ?? parseDmy(l.requiredDate);
+  const shownLoads = data.loads.filter((l) => !company || l.company === company);
+  /** One requirement date for every chosen load (user, 23-Dec-26); each load's own box can still be changed after. */
+  const dateForAll = (v: string) => setDates((d) => ({ ...d, ...Object.fromEntries(loads.map((id) => [id, v])) }));
   return (
     <form
       className="space-y-5"
@@ -181,11 +194,20 @@ function StartForm({ chosen, company, onDone }: { chosen: number[]; company: str
       }}
     >
       <fieldset>
-        <legend className="mb-1 text-label font-semibold text-ink">Loads ({loads.length})</legend>
+        <legend className="mb-1 text-label font-semibold text-ink">Loads ({loads.length} of {shownLoads.length})</legend>
         {company && <p className="mb-1 text-xs text-ink-2">Only the loads of {company}, as chosen above the table.</p>}
-        {data.loads.some((l) => !company || l.company === company) ? (
-          <div className="edge max-h-60 overflow-y-auto rounded-lg px-3 py-1">
-            {data.loads.filter((l) => !company || l.company === company).map((l) => (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => setLoads(shownLoads.map((l) => l.id))}>Select all</Button>
+          <Button size="sm" onClick={() => setLoads([])}>Clear all</Button>
+          <label className="ml-auto flex items-center gap-2 text-label text-ink">Requirement date for all chosen
+            <Input type="date" aria-label="Requirement date for all chosen loads" className="w-40" disabled={!loads.length}
+              value={loads.length && loads.every((id) => dates[id] && dates[id] === dates[loads[0]]) ? dates[loads[0]] : ""}
+              onChange={(e) => e.target.value && dateForAll(e.target.value)} />
+          </label>
+        </div>
+        {shownLoads.length ? (
+          <div className="edge max-h-[50vh] overflow-y-auto rounded-lg px-3 py-1">
+            {shownLoads.map((l) => (
               <div key={l.id} className="flex flex-wrap items-center justify-between gap-x-3">
                 <Checkbox checked={loads.includes(l.id)} onChange={(e) => setLoads((x) => toggle(x, l.id, e.target.checked))}
                   label={<span><b className="font-semibold">{l.reqNo}</b> <span className="text-ink-2">{l.company}</span> {l.loading} to {l.unloading || "(see address)"}, {l.truckType}, {l.trucksNeeded} truck{l.requiredDate ? `, sheet date ${l.requiredDate}` : ""}</span>} />
@@ -236,7 +258,7 @@ export function TransportersTable({ props, mayEdit }: { props: ServerDataTablePr
         rowActions={mayEdit ? { header: "", width: 90, cell: (r) => <Button size="sm" onClick={(e) => { e.stopPropagation(); show(r); }}>Edit</Button> } : undefined}
         belowStats={mayEdit ? <Button icon={<Plus className="size-3.5" aria-hidden />} onClick={() => { setAt({ id: null, name: "New transporter" }); setOpen(true); }}>New transporter</Button> : undefined}
       />
-      <Sheet open={open} onClose={() => setOpen(false)} title={at?.name ?? "Transporter"} width="36rem">
+      <Sheet open={open} onClose={() => setOpen(false)} title={at?.name ?? "Transporter"} width="60vw">
         {open && at && (at.id ? <EditTransporter key={at.id} id={at.id} onDone={() => setOpen(false)} /> : <TransporterForm key="new" onDone={() => setOpen(false)} />)}
       </Sheet>
     </>
