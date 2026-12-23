@@ -26,6 +26,7 @@ export const CONNECTORS = [
   { key: "dist-flags", label: "Distribution rule check", path: "/api/jobs/dist-flags", what: "Distribution Projects rule check" },
   { key: "dist-reminder", label: "Distribution reminder", path: "/api/jobs/dist-reminder", what: "Distribution Projects daily reminder" },
   { key: "drum-purchase", label: "Drum purchase", path: "/api/jobs/drum-purchase", what: "ERP stock and drum production movements" },
+  { key: "escalation-reminder", label: "Escalation reminder", path: "/api/jobs/escalation-reminder", what: "Daily mail and WhatsApp reminder of late POs escalated and not confirmed" },
   { key: "allocate-enquiries", label: "Enquiry allocation", path: "/api/jobs/allocate-enquiries", what: "New Smartsheet enquiries allocated by the allocation rule" },
   { key: "dispatch-notice", label: "Dispatch intimation", path: "/api/jobs/dispatch-notice", what: "Dispatch notice to clients after invoicing" },
   { key: "khg-replay", label: "Cable mfg unit sheet replay", path: "/api/jobs/khg-replay", what: "The website's own changes put back on the copied Cable mfg unit sheets" },

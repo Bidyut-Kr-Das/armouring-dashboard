@@ -239,6 +239,7 @@ export const DRUM_TABLES = {
       { key: "pending", label: "GRN pending", kind: "number", format: "plain" },
       { key: "escalatedBy", label: "Escalated by", kind: "text" },
       { key: "escalatedOn", label: "Escalated on", kind: "day" },
+      { key: "notice", label: "Message", kind: "text", wrap: true, width: 320 }, // what went to that person by mail and WhatsApp
       { key: "confirmedBy", label: "Confirmed by", kind: "text" },
       { key: "confirmedOn", label: "Confirmed on", kind: "day" },
       { key: "remark", label: "Remark", kind: "text", editText: "multiline", wrap: true, width: 480 }, // a text area, typed at any stage (the page's EditSpec)
@@ -250,7 +251,7 @@ export const DRUM_TABLES = {
       const { loadPoStates, remarkKey } = await import("../drum-purchase/po.ts");
       return (await loadPoStates()).lines.map((p) => ({
         status: p.status, escalateTo: p.to, level: p.level, poNo: p.poNo, item: p.itemName, due: p.due, daysOverdue: p.daysOverdue || null, ordered: p.ordered, received: p.received, pending: p.pending,
-        escalatedBy: p.record?.escalatedBy ?? null, escalatedOn: p.record?.escalatedAt.slice(0, 10) ?? null, confirmedBy: p.record?.confirmedBy ?? null, confirmedOn: p.record?.confirmedAt?.slice(0, 10) ?? null, remark: p.remark, code: p.itemCode, id: remarkKey(p),
+        escalatedBy: p.record?.escalatedBy ?? null, escalatedOn: p.record?.escalatedAt.slice(0, 10) ?? null, notice: p.record?.notice ?? null, confirmedBy: p.record?.confirmedBy ?? null, confirmedOn: p.record?.confirmedAt?.slice(0, 10) ?? null, remark: p.remark, code: p.itemCode, id: remarkKey(p),
       }));
     },
     50,

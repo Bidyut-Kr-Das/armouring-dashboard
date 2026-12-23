@@ -3051,6 +3051,7 @@ model DpPoEscalation {
   escalatedAt DateTime  @default(now()) @map("escalated_at") @db.Timestamptz
   confirmedBy String?   @map("confirmed_by")
   confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz
+  notice      String? // what was sent to that person (mail, WhatsApp), in words (lib/escalation/notify.ts)
 
   @@id([poNo, itemCode, due, level])
   @@map("dp_po_escalations")

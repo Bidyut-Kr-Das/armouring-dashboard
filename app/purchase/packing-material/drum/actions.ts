@@ -10,26 +10,38 @@ import { viewOnly } from "@/lib/access/roles";
 import { changed } from "@/lib/cached";
 import { dbFor } from "@/lib/db";
 import { loadPoStates, remarkKey } from "@/lib/drum-purchase/po";
+import { escalationNotice } from "@/lib/drum-purchase/po-notify";
+import { notifyPerson, siteUrl } from "@/lib/escalation/send";
 
 const PAGE = "/purchase";
 const REFUSED = "Only people who can change the Purchase page can do this.";
 const db = () => dbFor("kgp");
-const who = async () => {
+const signedIn = async () => {
   const user = (await auth())?.user;
-  return user?.email && !viewOnly(user) && canWrite(user, PAGE) ? user.email : null;
+  return user?.email && !viewOnly(user) && canWrite(user, PAGE) ? { email: user.email, name: user.name?.trim() || user.email } : null;
 };
+const who = async () => (await signedIn())?.email ?? null;
 const log = (by: string, key: string, field: string, oldValue: string | null, newValue: string | null) => db().dpChange.create({ data: { by, tbl: "po_escalation", key, field, oldValue, newValue } });
 const date = (d: string) => new Date(`${d}T00:00:00Z`);
 
-/** "Escalated to <level>": for every line of the PO that is to be escalated to that level today. */
+/**
+ * "Escalated to <level>": for every line of the PO that is to be escalated to that level today. The click is recorded
+ * first; then that level's person is told by mail and WhatsApp (lib/escalation/notify.ts: as the switch on Masters >
+ * Escalation matrix allows), with the person who clicked copied on the mail. What went is kept on the record.
+ */
 export async function markEscalated(poNo: string, level: number): Promise<string | null> {
-  const me = await who();
+  const me = await signedIn();
   if (!me) return REFUSED;
-  const lines = (await loadPoStates()).lines.filter((l) => l.poNo === String(poNo) && l.level === Number(level) && l.status === "To escalate");
+  const { lines: all, levels } = await loadPoStates();
+  const lines = all.filter((l) => l.poNo === String(poNo) && l.level === Number(level) && l.status === "To escalate");
   if (!lines.length) return "Nothing to escalate on this PO now: its lines have moved on. Reload the page.";
   const to = lines[0].to!;
-  await db().dpPoEscalation.createMany({ data: lines.map((l) => ({ poNo: l.poNo, itemCode: l.itemCode, due: date(l.due), level: l.level!, escalatedTo: to, escalatedBy: me })), skipDuplicates: true });
-  await log(me, `${lines[0].poNo}|L${lines[0].level}`, "escalated", null, `to ${to}: ${lines.length} line(s), ${lines[0].daysOverdue} day(s) overdue`);
+  const rows = lines.map((l) => ({ poNo: l.poNo, itemCode: l.itemCode, due: date(l.due), level: l.level! }));
+  await db().dpPoEscalation.createMany({ data: rows.map((r) => ({ ...r, escalatedTo: to, escalatedBy: me.email })), skipDuplicates: true });
+  const person = levels[Number(level) - 1];
+  const told = person ? await notifyPerson(person, escalationNotice(to, me.name, Number(level), lines, siteUrl()), me.email) : { said: "Not sent: this level is no longer in the escalation matrix" };
+  await db().dpPoEscalation.updateMany({ where: { OR: rows }, data: { notice: told.said } });
+  await log(me.email, `${lines[0].poNo}|L${lines[0].level}`, "escalated", null, `to ${to}: ${lines.length} line(s), ${lines[0].daysOverdue} day(s) overdue. ${told.said}`);
   changed();
   return null;
 }

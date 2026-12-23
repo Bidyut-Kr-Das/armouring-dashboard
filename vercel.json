@@ -9,6 +9,10 @@
       "schedule": "0 1 * * *"
     },
     {
+      "path": "/api/jobs/escalation-reminder",
+      "schedule": "30 4 * * *"
+    },
+    {
       "path": "/api/jobs/market-awards",
       "schedule": "0 2 * * *"
     },

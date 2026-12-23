@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fillReceived, grnByItem, grnLinesOf, poLinesOf, poState, type EscRecord } from "../../lib/drum-purchase/po.ts";
 
-const LEVELS = [{ to: "Sanjay", afterDays: 2, userId: null }, { to: "MD", afterDays: 5, userId: null }];
+const LEVELS = [{ to: "Sanjay", afterDays: 2, userId: null }, { to: "MD", afterDays: 5, userId: null }]; // as lib/escalation/matrix.ts gives a section's levels
 const rec = (level: number, confirmed = false): EscRecord => ({ level, escalatedTo: LEVELS[level - 1].to, escalatedBy: "abhirup@x", escalatedAt: "2026-12-18T05:00:00.000Z", confirmedBy: confirmed ? "abhirup@x" : null, confirmedAt: confirmed ? "2026-12-18T09:00:00.000Z" : null });
 
 describe("drum PO lines and GRN pending", () => {

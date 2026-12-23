@@ -6,6 +6,7 @@ import { Panel } from "@/components/ui/panel";
 import { canWrite } from "@/lib/access/pages";
 import { viewOnly } from "@/lib/access/roles";
 import { loadPoStates } from "@/lib/drum-purchase/po";
+import { loadNotify } from "@/lib/escalation/send";
 import { FlowFrame } from "../../../flow/_frame";
 import { EscalationTable } from "./_parts";
 
@@ -17,17 +18,21 @@ export const instant = false;
 
 export default async function PurchaseDrumPage() {
   await connection();
-  const [session, { lines, settings, asOf }] = await Promise.all([auth(), loadPoStates()]);
+  const [session, { lines, levels, asOf }, notify] = await Promise.all([auth(), loadPoStates(), loadNotify()]);
+  const sending = { off: "off, nothing is sent on an escalation", test: "on test", on: "on" }[notify.mode];
   const user = session?.user;
   const mayChange = !!user && !viewOnly(user) && canWrite(user, "/purchase");
   const count = (st: string) => lines.filter((l) => l.status === st).length;
-  const rule = settings.escalation.map((l, i, all) => (i ? `then to ${l.to} once due date + ${l.afterDays} days is over without ${all[i - 1].to}'s confirmation` : `to ${l.to} once its due date + ${l.afterDays} days is over`)).join(", ");
+  // Who and after how many days: Masters > Escalation matrix.
+  const rule = levels.length
+    ? `A PO line with GRN pending is escalated ${levels.map((l, i) => (i ? `then to ${l.to} once due date + ${l.afterDays} days is over without ${levels[i - 1].to}'s confirmation` : `to ${l.to} once its due date + ${l.afterDays} days is over`)).join(", ")}`
+    : "Nobody is set for this escalation yet: add the levels on Masters, Escalation matrix";
   return (
     <FlowFrame>
       <FlowPage
         title="GRN pending · Drum material"
-        subtitle={`A PO line with GRN pending is escalated ${rule}`}
-        updated={asOf ? `Power BI purchase history and ERP GRNs read ${asOf.slice(0, 16).replace("T", " ")} UTC` : "PO lines not read yet: npm run sync:drum-stock on the LAN"}
+        subtitle={rule}
+        updated={`${asOf ? `Power BI purchase history and ERP GRNs read ${asOf.slice(0, 16).replace("T", " ")} UTC` : "PO lines not read yet: npm run sync:drum-stock on the LAN"} · Mail and WhatsApp: ${sending}`}
       >
         <Panel
           id="po"

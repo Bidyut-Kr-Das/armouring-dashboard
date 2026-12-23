@@ -10,6 +10,7 @@ import { FLOW_TABLES } from "./defs-flow.ts";
 import { MISC_TABLES } from "./defs-misc.ts";
 import { HT_TABLES } from "./defs-ht.ts";
 import { DRUM_TABLES } from "./defs-drum.ts";
+import { ESCALATION_TABLES } from "./defs-escalation.ts";
 import { CARD_ACCESS_TABLES } from "./defs-card-access.ts";
 import { KHG_TABLES } from "./defs-khg.ts";
 import { KHG_LIVE_TABLES } from "./defs-khg-live.ts";
@@ -353,6 +354,7 @@ export const TABLES = {
   ...TX_TABLES,
   ...HT_TABLES,
   ...DRUM_TABLES,
+  ...ESCALATION_TABLES,
   ...CARD_ACCESS_TABLES,
   ...KHG_TABLES,
   ...KHG_LIVE_TABLES,

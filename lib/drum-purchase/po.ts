@@ -2,7 +2,8 @@
 // line whose GRN is still pending once its due date + 2 days is over is to be escalated to the first senior (Sanjay); once
 // due date + 5 days is over without his confirmation, to the MD. The purchase person escalates and says so here, then
 // records that it reached that person (who can do the same when signed in); the remark on a PO's item is typed at any
-// stage (user, 22-Dec-26). Levels and days: settings (`escalation`).
+// stage (user, 22-Dec-26). Who and after how many days: the root master Masters > Escalation matrix, section
+// "drum-po-delivery" (lib/escalation/matrix.ts).
 // PO lines: ordered qty and due date from the Power BI Master Data sheet (purchase history). Received: the ERP GRNs of
 // the item this financial year (STK_MOVEMENT_FY, GRNI), filled into the PO lines oldest due first; a GRN line kept from
 // ITX_RECENT counts on the PO it names. Pure except sync / load.
@@ -10,7 +11,7 @@ import type { PrismaClient } from "../generated/prisma/client.ts";
 import { apiTable } from "../cards/clone.ts";
 import { STK_MOVEMENT } from "./production.ts";
 import { FY_START } from "./flag-mail.ts";
-import type { EscalationLevel } from "./settings.ts";
+import type { EscalationLevel } from "../escalation/matrix.ts";
 
 export const PO_SHEET = { id: "1tvNGq3F4zridjgrZdk3YqIcC9WkBBk9k4MPo59rEql4", tab: "PH - PURCHASE HISTORY - ORDER NO ITEM_CODE" } as const;
 /** ERP ITX_RECENT: the transaction lines of the last few days; a GRN line names its PO (ORDER_VRNO). */
@@ -110,9 +111,9 @@ export const lineKey = (p: { poNo: string; itemCode: string; due: string }) => `
 export const remarkKey = (p: { poNo: string; itemCode: string }) => `${p.poNo}|${p.itemCode}`;
 
 /** One level's record on a PO line: who said they escalated it, and who recorded that it reached that person. */
-export type EscRecord = { level: number; escalatedTo: string; escalatedBy: string; escalatedAt: string; confirmedBy: string | null; confirmedAt: string | null };
+export type EscRecord = { level: number; escalatedTo: string; escalatedBy: string; escalatedAt: string; confirmedBy: string | null; confirmedAt: string | null; /** What was sent to that person, in words. */ notice?: string | null };
 export type PoStatus = "To escalate" | "Escalated, not confirmed" | "Confirmed" | "Overdue" | "Not due" | "Received";
-/** `level`: 1 = the first of the settings' levels; null while the line is at no level. */
+/** `level`: 1 = the section's first level in the escalation matrix; null while the line is at no level. */
 export type PoState = { status: PoStatus; daysOverdue: number; level: number | null; to: string | null; record: EscRecord | null };
 
 const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
@@ -175,18 +176,19 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 /** Every stored PO line with where it stands today, late lines that need a step first. */
 export async function loadPoStates(today?: string) {
   const { dbFor } = await import("../db.ts");
-  const { dpSettings } = await import("./data.ts");
+  const { levelsOf, loadMatrix } = await import("../escalation/matrix.ts");
   const { plantToday } = await import("../club/load.ts");
   const db = dbFor("kgp");
-  const [settings, pos, recs, notes, asOf] = await Promise.all([dpSettings(), loadPoLines(), db.dpPoEscalation.findMany(), db.dpPoRemark.findMany(), db.dpPoLine.findFirst({ select: { asOf: true } })]);
+  const [matrix, pos, recs, notes, asOf] = await Promise.all([loadMatrix(), loadPoLines(), db.dpPoEscalation.findMany(), db.dpPoRemark.findMany(), db.dpPoLine.findFirst({ select: { asOf: true } })]);
+  const levels = levelsOf(matrix, "drum-po-delivery");
   const remark = new Map(notes.map((n) => [remarkKey(n), n.remark]));
   const byLine = Map.groupBy(recs, (r) => lineKey({ poNo: r.poNo, itemCode: r.itemCode, due: r.due.toISOString().slice(0, 10) }));
   const day = today ?? plantToday();
   const lines = pos.map((p) => {
-    const records = (byLine.get(lineKey(p)) ?? []).map((r): EscRecord => ({ level: r.level, escalatedTo: r.escalatedTo, escalatedBy: r.escalatedBy, escalatedAt: r.escalatedAt.toISOString(), confirmedBy: r.confirmedBy, confirmedAt: iso(r.confirmedAt) }));
-    return { ...p, ...poState(p, day, settings.escalation, records), remark: remark.get(remarkKey(p)) ?? null };
+    const records = (byLine.get(lineKey(p)) ?? []).map((r): EscRecord => ({ level: r.level, escalatedTo: r.escalatedTo, escalatedBy: r.escalatedBy, escalatedAt: r.escalatedAt.toISOString(), confirmedBy: r.confirmedBy, confirmedAt: iso(r.confirmedAt), notice: r.notice }));
+    return { ...p, ...poState(p, day, levels, records), remark: remark.get(remarkKey(p)) ?? null };
   });
   const rank = (st: PoStatus) => ["To escalate", "Escalated, not confirmed", "Confirmed", "Overdue", "Not due", "Received"].indexOf(st);
   lines.sort((a, b) => rank(a.status) - rank(b.status) || b.daysOverdue - a.daysOverdue || a.due.localeCompare(b.due) || a.poNo.localeCompare(b.poNo));
-  return { lines, settings, today: day, asOf: iso(asOf?.asOf ?? null) };
+  return { lines, levels, today: day, asOf: iso(asOf?.asOf ?? null) };
 }

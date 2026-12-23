@@ -84,6 +84,7 @@ const TABLE_PAGES: [string, string[]][] = [
   ["connectors", ["/connectors"]],
   ["sync-jobs", ["/connectors"]],
   ["master-contacts", ["/contacts"]],
+  ["master-escalation", ["/masters"]], // Masters > Escalation matrix (user, 23-Dec-26)
   ["deliveries", ["/logistics"]],
   ["master-contacts", ["/contacts"]],
   ["offers-", ["/factory/offers"]],
