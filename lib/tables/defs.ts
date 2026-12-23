@@ -96,6 +96,8 @@ export type ColumnDef = {
   editText?: boolean | "multiline";
   /** With `editText`: the hidden column the pencil edits, when the cell shows more than what is typed; list the column in the EditSpec's `refresh`. */
   editKey?: string;
+  /** With `format: "phone"`: the hidden column whose numbers are highlighted in the cell; the cell's other numbers are plain. */
+  markKey?: string;
   /** The cell links to `/<plant>${href}/<value>` (href without the plant, e.g. "/factory/orders"); an href without the leading
    *  slash is from the site root, no plant (e.g. "quotation/costing" -> /quotation/costing/<value>). */
   href?: string;
@@ -370,6 +372,6 @@ export type TableName = keyof typeof TABLES;
 export const isTableName = (s: string): s is TableName => Object.hasOwn(TABLES, s);
 
 /** What the browser needs to draw the table. No SQL crosses to the client. */
-export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "copy" | "words" | "edit" | "editText" | "editKey" | "href" | "hrefKey" | "link" | "tones" | "hidden" | "note" | "wrap" | "width" | "rangeOf" | "ranges" | "group" | "frozen">;
+export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "copy" | "words" | "edit" | "editText" | "editKey" | "markKey" | "href" | "hrefKey" | "link" | "tones" | "hidden" | "note" | "wrap" | "width" | "rangeOf" | "ranges" | "group" | "frozen">;
 export const clientColumns = (def: TableDef): ClientColumn[] =>
-  def.columns.map(({ key, label, kind, format, copy, words, edit, editText, editKey, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf, ranges, group, frozen }) => ({ key, label, kind, format, copy, words, edit, editText, editKey, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf, ranges, group, frozen }));
+  def.columns.map(({ key, label, kind, format, copy, words, edit, editText, editKey, markKey, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf, ranges, group, frozen }) => ({ key, label, kind, format, copy, words, edit, editText, editKey, markKey, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf, ranges, group, frozen }));

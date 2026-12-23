@@ -7,6 +7,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { UTIL_KEY } from "../tables/utility.ts";
 import { FILLED, WON_SQL } from "./allocation.ts";
+import { PHONE_SPLIT } from "./party-contacts.ts";
 import type { Db } from "./sql.ts";
 import { LASER_TENDER_SQL } from "./laser-tender.ts";
 
@@ -137,14 +138,17 @@ export async function noQuotation(db: Db, today: Date): Promise<Array<{ docket: 
   return (await db.query(`SELECT docket, allocated, party, date FROM (${PENDING_SQL}) x WHERE no_status AND quotation IS NULL AND date <= $2 ORDER BY date, docket`, [[], cutoff])).rows as never;
 }
 
-/** The party's other open enquiries with no order: the newest OTHERS_SHOWN, and how many there are in all. */
+/** The party's other open enquiries with no order (same contact number, recent): the newest OTHERS_SHOWN, and how many there are in all. */
 export interface PartyOpen { total: number; rows: Array<{ docket: string; dateLabel: string | null; quotation: string | null }> }
 const OTHERS_SHOWN = 10;
+const OTHERS_MONTHS = 3;
 // shortcut: a Status is free text, so an enquiry over is known by these words only; add a word when a closed one is listed.
 const OVER = "\\m(closed|regret\\w*|cancel\\w*|lost|duplicate)\\M|\\morder\\s+(placed|received|awarded)\\M";
 
 /**
- * Per asked docket, the same party's other open enquiries with no order that are allocated to the person asked (user, 23-Dec-26): no contract on the
+ * Per asked docket, the same party's other open enquiries with no order that are allocated to the person asked (user, 23-Dec-26)
+ * and that carry the same contact number in Sales Enquiry 3, of the last OTHERS_MONTHS months by enquiry date (user, 23-Dec-26): the person asked calls one
+ * contact, who knows only their own recent enquiries. An asked docket with no number there ("NA") lists none. No order: no contract on the
  * enquiry nor on its quotation in ERP; not Lost, Duplicate, Transfer or Not Approved, nor over by its Status. Laser Tender stays out.
  */
 export async function readPartyOpen(db: Db, due: Array<{ docket: string; name: string }>): Promise<Map<string, PartyOpen>> {
@@ -154,6 +158,7 @@ export async function readPartyOpen(db: Db, due: Array<{ docket: string; name: s
     WITH won AS MATERIALIZED (${WON_SQL}),
          p AS MATERIALIZED (
            SELECT t."docketNumber" AS docket, t."allocatedTo" AS allocated, ${UTIL_KEY(`coalesce(nullif(btrim(e.party_name), ''), t."partyName")`)} AS party, e.enquiry_date AS d,
+                  ARRAY(SELECT right(regexp_replace(x, '\\D', '', 'g'), 10) FROM regexp_split_to_table(e.enquiry_contact_no, '${PHONE_SPLIT}') x WHERE length(regexp_replace(x, '\\D', '', 'g')) >= 6) AS phones,
                   coalesce(${FILLED('t."quotationNumber"')}, ${FILLED("e.quotation_no")}) AS quotation,
                   coalesce(${FILLED('t."contractNo"')}, ${FILLED("e.contract_no")}) IS NULL
                     AND 'lost' NOT IN (lower(btrim(coalesce(t."LostStillScope", ''))), lower(btrim(coalesce(e.lost_still_scope, ''))))
@@ -167,9 +172,9 @@ export async function readPartyOpen(db: Db, due: Array<{ docket: string; name: s
            SELECT a.docket AS asked, p.docket, p.d, p.quotation, count(*) OVER (PARTITION BY a.docket)::int AS total,
                   row_number() OVER (PARTITION BY a.docket ORDER BY p.d DESC NULLS LAST, p.docket DESC) AS n
              FROM unnest($1::text[], $2::text[]) AS ask(docket, person) JOIN p a ON a.docket = ask.docket JOIN p ON p.party = a.party AND p.docket <> a.docket
-            WHERE a.party <> '' AND p.open AND NOT EXISTS (SELECT 1 FROM won WHERE q = upper(p.quotation))
+            WHERE a.party <> '' AND p.phones && a.phones AND p.d >= $3::date - interval '${OTHERS_MONTHS} months' AND p.open AND NOT EXISTS (SELECT 1 FROM won WHERE q = upper(p.quotation))
               AND EXISTS (SELECT 1 FROM unnest(string_to_array(coalesce(p.allocated, ''), ',')) n WHERE upper(btrim(n)) = ask.person))
-    SELECT asked, docket, to_char(d, 'DD Mon YYYY') AS "dateLabel", quotation, total FROM o WHERE n <= ${OTHERS_SHOWN} ORDER BY asked, n`, [due.map((f) => f.docket), due.map((f) => f.name)]);
+    SELECT asked, docket, to_char(d, 'DD Mon YYYY') AS "dateLabel", quotation, total FROM o WHERE n <= ${OTHERS_SHOWN} ORDER BY asked, n`, [due.map((f) => f.docket), due.map((f) => f.name), new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)]);
   for (const { asked, total, ...r } of rows) {
     if (!out.has(asked)) out.set(asked, { total, rows: [] });
     out.get(asked)!.rows.push(r);
@@ -179,7 +184,7 @@ export async function readPartyOpen(db: Db, due: Array<{ docket: string; name: s
 
 /** A reply may name these dockets, each with its update (splitByDocket, ./followup.ts); without a number it is the asked docket's. */
 const othersText = (docket: string, o?: PartyOpen) => !o ? "" :
-  `*Other open enquiries of this party, no order yet: ${o.total}*\n` +
+  `*Other open enquiries of this party and contact number, last ${OTHERS_MONTHS} months, no order yet: ${o.total}*\n` +
   o.rows.map((r, i) => `${i + 1}. ${r.docket}, ${r.dateLabel ?? "no date"}, ${r.quotation ? `quotation ${r.quotation}` : "not quoted yet"}\n`).join("") +
   (o.total > o.rows.length ? `...and ${o.total - o.rows.length} more\n` : "") +
   `\nPlease ask the party about these too. To update one, reply with its docket number and the update. A reply without a docket number is saved for ${docket}.\n\n`;

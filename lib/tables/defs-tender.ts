@@ -294,7 +294,7 @@ export const TENDER_TABLES = {
              t."allocatedTo" AS "allocatedTo", t.status AS "status",
              -- laser-tender app/page.tsx:37,775-781: Allocated To may hold several names ("A, B"); its filter offers and matches each name
              ARRAY(SELECT btrim(x) FROM unnest(string_to_array(coalesce(t."allocatedTo", ''), ',')) x WHERE btrim(x) <> '') AS "allocatedToArr", ${edited("emailId", "enquiry_from_email")} AS "emailIdOwn", nullif(array_to_string(ml.list, chr(10)), '') AS "emailId", ml.list AS "emailIdArr",
-             ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNoOwn",
+             ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNoOwn", e.enquiry_contact_no AS "contactNoSheet",
              nullif(array_to_string(ct.list, chr(10)), '') AS "contactNo", ct.list AS "contactNoArr",
              t."reverseAuctionApplicable" AS "reverseAuction", t."cvaValue" AS "cvaValue", nullif(btrim(e.enquiry_category), '') AS "tenderPurchase",
              -- a type the app filled or a person picked here (lib/tender/enquiry-type.ts), not Smartsheet's: it can be changed on the list
@@ -393,7 +393,7 @@ export const TENDER_TABLES = {
       text("priceMove", "Aluminium since quotation", { note: "priceMoveNote", tones: { [PM_RISE]: "warning", [PM_FALL]: "good", [PM_WITHIN]: "neutral" } }), { key: "priceMoveNote", label: "Aluminium rate then and now", kind: "text", hidden: true },
       text("priceMoveStep", "Price-move action", { wrap: true, width: 210, tones: { [PM_STEPS.fall]: "warning", [PM_STEPS.rise]: "warning", [PM_STEPS.discounted]: "good", [PM_STEPS.requoted]: "good", [PM_STEPS.none]: "neutral", [PM_STEPS.over]: "neutral", [PM_STEPS.out]: "neutral" } }),
       // the enquiry's own number, then the party's contacts saved in WhatsApp, one entry per person (user, 17-Dec-26); the pencil edits the enquiry's own number only
-      text("contactNo", "Contact numbers", { format: "phone", array: true, wrap: true, width: 300, editText: true, editKey: "contactNoOwn" }), { key: "contactNoOwn", label: "Contact No", kind: "text", hidden: true },
+      text("contactNo", "Contact numbers", { format: "phone", array: true, wrap: true, width: 300, editText: true, editKey: "contactNoOwn", markKey: "contactNoSheet" }), { key: "contactNoSheet", label: "Contact No in Sales Enquiry 3", kind: "text", hidden: true }, { key: "contactNoOwn", label: "Contact No", kind: "text", hidden: true },
       { key: "enquiryDate", label: "Enquiry Date", kind: "day", hidden: true }, { key: "enquiryDateShort", label: "Enquiry date", kind: "text", hidden: true }, { key: "quotationDateShort", label: "Quotation date", kind: "text", hidden: true },
       text("partyName", "Party Name", { copy: true }),
       text("stage", "Stage", { tones: { Quoted: "good", "Costed, not quoted": "accent", "Not costed": "warning" } }),
