@@ -102,7 +102,7 @@ export const TENDER_PAGES: TenderPage[] = [
   { slug: "ready", table: "tq-log-ready", label: "Ready to ship", group: "Logistics", stage: "logistics", icon: "inbox",
     summary: "DIs made but not yet invoiced: who books the truck, the requisition and FO for each, and gaps where Laser must book but no requisition or FO exists." },
   { slug: "planning", table: "tq-log-planning", label: "Planning", group: "Logistics", stage: "logistics", icon: "calendar",
-    summary: "Truck requisitions to plan today: pending, no freight order yet, needed by tomorrow or earlier. From the truck requirement sheet." },
+    summary: "Truck requisitions to plan: pending, no freight order yet, any requirement date. From the truck requirement sheet." },
   { slug: "auction", table: "tq-log-auction", label: "Freight auction", group: "Logistics", stage: "logistics", icon: "timer",
     summary: "Truck loads auctioned to transporters: start the auction, see the bids live, allot, and keep the FO and truck numbers. Loads come from the truck requirement sheet (Laser manufacturing sale)." },
   { slug: "preplan", table: "tq-log-preplan", label: "Pre-planning", group: "Logistics", stage: "logistics", icon: "layers",

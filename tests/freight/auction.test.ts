@@ -56,9 +56,9 @@ describe.skipIf(!local)("journey", async () => {
     await db.$executeRawUnsafe("TRUNCATE fd_transporter, fd_contact, fd_login_code, fd_session, fd_load, fd_auction, fd_invite, fd_bid, fd_allotment, fd_fo, fd_truck, fd_audit RESTART IDENTITY CASCADE");
   });
 
-  test("loads: Planning's list needed after today, every company; one that leaves the sheet closes, unless it is in auction", async () => {
+  test("loads: Planning's list, any date, every company; one that leaves the sheet closes, unless it is in auction", async () => {
     const rows = openLoads([req(), req({ reqNo: "UI_S-1" }), req({ reqNo: "LP_S-2", fo: "FR1" }), req({ reqNo: "LP_S-3", status: "CANCELLED" }), req({ reqNo: "LP_S-4", reqDate: todayIst() }), req({ reqNo: "LP_S-5", reqDate: day(2) })]);
-    expect(rows.map((r) => r.reqNo)).toEqual(["LP_S-1", "UI_S-1"]);
+    expect(rows.map((r) => r.reqNo)).toEqual(["LP_S-4", "LP_S-1", "UI_S-1", "LP_S-5"]);
     await applyLoads(rows);
     expect(await applyLoads(rows)).toEqual({ added: 0, closed: 0 });
     await applyLoads(openLoads([req({ unloading: "KANPUR" })]));

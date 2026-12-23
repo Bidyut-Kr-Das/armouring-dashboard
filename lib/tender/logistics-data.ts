@@ -32,7 +32,7 @@ export const LOGISTICS = {
     const load = await readyLoadability(db, rows, reqByDi).catch(() => new Map());
     return rows.map((r) => ({ ...r, ...load.get(r.rowId) }));
   },
-  planning: async (db: Db, today: string) => planning((await sheetRequisitions(db)) ?? [], today),
+  planning: async (db: Db) => planning((await sheetRequisitions(db)) ?? []),
   preplan: async (db: Db) => preplan(await erp(db, "oracle_balance_di_ag_ic"), await erp(db, "oracle_open_mc"), await erp(db, "oracle_open_contract")),
   deadlines: async (db: Db, today: string) => bookingDeadlines(await erp(db, "oracle_open_contract"), today, await offDays(db)),
   overdue: async (db: Db, today: string) => scheduleOverdue(await erp(db, "oracle_open_contract"), today, await erp(db, "oracle_last_3_month_sale"), await erp(db, "oracle_balance_inv_ag_di")),

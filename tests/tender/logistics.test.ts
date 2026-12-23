@@ -12,7 +12,7 @@ test('truck sheet: requisitions, planning filter, FO from REQ VS FREIGHT ORDER',
   const base = { col_1: 'LASER MFG SALE', 'CANCELLATION STATUS': 'PENDING', 'TRUCK TYPE\n(ERP)': 'Truck-9MT' };
   const reqs = requisitions([
     { ...base, 'REQ NO': 'LP_S-1', 'REQUIREMENT DATE': '5-Dec-2026', 'ERP DI NO': 'D126Y-10, d126y-11' },   // due tomorrow, no FO: plan
-    { ...base, 'REQ NO': 'LP_S-2', 'REQUIREMENT DATE': '9-Dec-2026' },                                      // later: not yet
+    { ...base, 'REQ NO': 'LP_S-2', 'REQUIREMENT DATE': '9-Dec-2026' },                                      // later: shows too (no date filter)
     { ...base, 'REQ NO': 'LP_S-3', 'REQUIREMENT DATE': '1-Dec-2026', 'ERP DI NO': 'D126Y-12' },             // FO in the other tab: done
     { ...base, 'REQ NO': 'LP_S-4', 'REQUIREMENT DATE': '1-Dec-2026', 'CANCELLATION STATUS': 'CANCEL', 'ERP DI NO': 'D126Y-13' },
     { ...base, 'REQ NO': 'LP_S-5', 'REQUIREMENT DATE': '2-Dec-2026', 'FO NO': 'FR26D-1' },
@@ -22,7 +22,7 @@ test('truck sheet: requisitions, planning filter, FO from REQ VS FREIGHT ORDER',
   assert.equal(reqs[0].truckType, 'Truck-9MT');
   assert.deepEqual(reqs[0].diNos, ['D126Y-10', 'D126Y-11']);
   assert.equal(reqs[2].fo, 'FR26D-9');
-  assert.deepEqual(planning(reqs, '2026-12-04').map(r => r.reqNo), ['LP_S-1']);
+  assert.deepEqual(planning(reqs).map(r => r.reqNo), ['LP_S-1', 'LP_S-2']); // no date filter: the later one shows too
 
   const byDi = requisitionsByDi(reqs);
   assert.equal(byDi.has('D126Y-13'), false);                   // cancelled requisition does not cover the DI

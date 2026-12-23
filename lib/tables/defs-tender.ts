@@ -1010,7 +1010,7 @@ export const TENDER_TABLES = {
     { key: "trucksDiff", label: "Trucks difference (booked - needed)", kind: "number", format: "int" },
     text("loadFlag", "Load flag", { tones: LOAD_TONES }), text("loadWorkings", "Load workings", { wrap: true }),
   ]),
-  "tq-log-planning": logistics("tq-log-planning", "Requisitions to plan: pending, no FO, needed by tomorrow", "planning", [
+  "tq-log-planning": logistics("tq-log-planning", "Requisitions to plan: pending, no FO (any date)", "planning", [
     text("company", "Company"), text("reqNo", "REQ NO"), text("reqDateText", "Requirement date"), text("urgency", "Urgency"),
     text("loading", "Loading"), text("loadingAddress", "Loading full address and contact", { wrap: true, copy: true }),
     text("unloading", "Unloading"), text("unloadingAddress", "Unloading full address and contact", { wrap: true, copy: true }),

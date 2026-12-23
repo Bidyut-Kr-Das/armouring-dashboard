@@ -96,9 +96,10 @@ export function requisitions(merge: SheetRow[], reqVsFo: SheetRow[]): Requisitio
   }));
 }
 
-/** guide 00 §5.1 planning filter: CANCELLATION STATUS = PENDING, FO NO blank, REQUIREMENT DATE tomorrow or earlier. Oldest first. */
-export const planning = (reqs: Requisition[], today: string) =>
-  reqs.filter(r => r.status === "PENDING" && !r.fo && r.reqDate && r.reqDate <= addDays(today, 1)).sort((a, b) => a.reqDate.localeCompare(b.reqDate));
+/** Planning filter: CANCELLATION STATUS = PENDING and FO NO blank. No date filter: every such row of the sheet shows, whatever its
+ *  REQUIREMENT DATE (user, 23-Dec-26). Oldest date first; a row with no readable date last. */
+export const planning = (reqs: Requisition[]) =>
+  reqs.filter(r => r.status === "PENDING" && !r.fo).sort((a, b) => (a.reqDate || "9999").localeCompare(b.reqDate || "9999"));
 
 /** The requisition(s) that name a DI, for the gap check on Ready to ship. Cancelled ones do not count. */
 export function requisitionsByDi(reqs: Requisition[]): Map<string, Requisition[]> {
