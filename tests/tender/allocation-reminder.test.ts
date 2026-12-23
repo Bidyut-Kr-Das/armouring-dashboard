@@ -116,9 +116,9 @@ it("follow-up: lists the party's other open enquiries with no order, allocated t
   const { followupMessages, readPartyOpen } = await import("../../lib/tender/allocation-reminder");
   const add = async (docket: string, date: string | null, o: { party?: string; q?: string; status?: string; contract?: string; lost?: string; accept?: string; category?: string; app?: string; to?: string; no?: string } = {}) => {
     const party = o.party ?? "Acme Cables Pvt. Ltd";
-    await db.query(`INSERT INTO enquiry (docket_no, enquiry_date, enquiry_category, party_name, accept_regret_transfer, smartsheet_docket_no, enquiry_contact_no) VALUES ($1, $2::date, $3, $4, $5, $6, $7)`, [docket, date, o.category ?? "Purchase", party, o.accept ?? "Accept", o.app ?? null, o.no ?? "+91 90000 00001"]);
-    await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName", "quotationNumber", status, "contractNo", "LostStillScope") VALUES ($1, now(), $1, $2, $3, $4, $5, $6, $7)`,
-      [docket, o.to ?? "AKASH", party, o.q ?? null, o.status ?? null, o.contract ?? null, o.lost ?? null]);
+    await db.query(`INSERT INTO enquiry (docket_no, enquiry_date, enquiry_category, party_name, accept_regret_transfer, smartsheet_docket_no) VALUES ($1, $2::date, $3, $4, $5, $6)`, [docket, date, o.category ?? "Purchase", party, o.accept ?? "Accept", o.app ?? null]);
+    await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName", "quotationNumber", status, "contractNo", "LostStillScope", "salesContactNo") VALUES ($1, now(), $1, $2, $3, $4, $5, $6, $7, $8)`,
+      [docket, o.to ?? "AKASH", party, o.q ?? null, o.status ?? null, o.contract ?? null, o.lost ?? null, o.no ?? "+91 90000 00001"]);
   };
   await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('AKASH', '919830000000') ON CONFLICT (name) DO UPDATE SET phone = excluded.phone`);
   await db.query(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES ('TENDER_DUMP', 'CONT DUMP', 1, '{"QUOTATION_NO":"q-won"}'), ('TENDER_DUMP', 'QTN DUMP', 1, '{"QUOTATION_NO":"Q-WON2","CONTRACT_NO":"C2"}'), ('TENDER_DUMP', 'QTN DUMP', 2, '{"QUOTATION_NO":"Q-3","CONTRACT_NO":"0"}')`);

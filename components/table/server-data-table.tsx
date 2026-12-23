@@ -100,10 +100,11 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
   // Phone numbers stand out as badges (user, 15-Dec-26); a tap dials. Several numbers in one cell: split on , ; / or a new line.
   // A line "Name: number, number" is one person: one badge, each number dials by itself (user, 17-Dec-26).
   if (column.format === "phone" && typeof value === "string") {
-    const tail = (n: string) => n.replace(/\D/g, "").slice(-10);
-    const marked = column.markKey ? String(row[column.markKey] ?? "").split(/[,;/\n]+|\s{3,}/).map(tail).filter((d) => d.length >= 6) : null;
-    // With a markKey only its numbers are tinted (user, 23-Dec-26).
-    const badge = (s: string) => cn("rounded-md px-1.5 py-0.5 text-xs", !marked || numbers(s).some((n) => marked.includes(tail(n))) ? "bg-accent-soft font-semibold text-accent-ink" : "bg-hover text-ink-2");
+    // With a markKey only that line is tinted, the others follow as alternative numbers (user, 23-Dec-26).
+    const marked = column.markKey ? row[column.markKey] : undefined;
+    const badge = (line: string) => cn("rounded-md px-1.5 py-0.5 text-xs", !column.markKey || line === marked ? "bg-accent-soft font-semibold text-accent-ink" : "bg-hover text-ink-2");
+    const lines = value.split("\n");
+    const firstOther = column.markKey ? lines.findIndex((l) => l !== marked) : -1;
     const numbers = (s: string) => s.split(/[,;/]+/).map((n) => n.trim()).filter(Boolean);
     const dial = (n: string, className?: string) => (
       <a key={n} href={`tel:${n.replace(/[^\d+]/g, "")}`} className={cn("whitespace-nowrap hover:underline", className)}>
@@ -112,11 +113,10 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
     );
     return (
       <span className="inline-flex flex-wrap gap-1">
-        {value.split("\n").map((line) => {
+        {lines.map((line, l) => {
           const at = line.indexOf(":");
-          if (at < 0) return numbers(line).map((n) => dial(n, badge(n)));
-          return (
-            <span key={line} className={badge(line.slice(at + 1))}>
+          const entry = at < 0 ? numbers(line).map((n) => dial(n, badge(line))) : (
+            <span className={badge(line)}>
               {line.slice(0, at)}:{" "}
               {numbers(line.slice(at + 1)).map((n, i) => (
                 <Fragment key={n}>
@@ -125,6 +125,12 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
                 </Fragment>
               ))}
             </span>
+          );
+          return (
+            <Fragment key={line}>
+              {l === firstOther && <span className="w-full text-xs text-ink-3">Alternative numbers</span>}
+              {entry}
+            </Fragment>
           );
         })}
       </span>

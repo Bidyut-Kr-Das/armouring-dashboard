@@ -36,9 +36,20 @@ it("takes a number added to Sales Enquiry 3 later over NA, keeps a number typed 
   const pg = new PGlite();
   await pg.exec(schemaSql());
   const db = { query: (t, p) => pg.query(t, p as unknown[]) } as Db;
-  const sync = (docketNumber: string, contactNo: string) => upsertSmartsheetTenders(db, [{ docketNumber, contactNo } as TenderRecord]);
-  for (const [d, no] of [["ENQ-1", "NA"], ["ENQ-1", "9000000001"], ["ENQ-2", "9000000002"], ["ENQ-2", "9000000003"], ["ENQ-2", "NA"]]) await sync(d, no);
-  expect((await pg.query(`SELECT "contactNo" AS no FROM "SmartsheetTender" ORDER BY "docketNumber"`)).rows).toEqual([{ no: "9000000001" }, { no: "9000000002" }]);
+  const sync = (docketNumber: string, contactNo: string) => upsertSmartsheetTenders(db, [{ docketNumber, contactNo, salesContactNo: contactNo } as TenderRecord]);
+  for (const [d, no] of [["ENQ-1", "NA"], ["ENQ-1", "9000000001"], ["ENQ-2", "9000000002"], ["ENQ-2", "9000000003"]]) await sync(d, no);
+  expect((await pg.query(`SELECT "contactNo" AS no, "salesContactNo" AS sales FROM "SmartsheetTender" ORDER BY "docketNumber"`)).rows).toEqual([{ no: "9000000001", sales: "9000000001" }, { no: "9000000002", sales: "9000000003" }]);
+  // the sheet's line first with its person (else the saved name), then the others; a contact is dropped only when all its numbers are in that line
+  await pg.exec(`INSERT INTO enquiry (docket_no, party_name, enquiry_date, enquiry_contact_no, enquiry_contact_person) VALUES ('ENQ-1', 'Alpha', '2026-12-04', '9000000001', 'Ramakant  Kushwaha,'), ('ENQ-2', 'Alpha', '2026-12-03', '9000000003', 'NA');
+    INSERT INTO master_contact (whatsapp_no, party_company, contact_name, relation) VALUES ('919000000003', 'Alpha', 'DOM - Asha Rao - Alpha', 'LASER'), ('919000000004', 'Alpha', 'DOM - Asha Rao - Alpha', 'LASER')`);
+  await refreshPartyContacts(db);
+  const def = TABLES["tq-enquiries"], env = { client: { $queryRaw: async (q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows } } as never;
+  const rows = ((await fetchRows(def, defaultParams(def, "FLOW", ""), env)) as { rows: Record<string, unknown>[] }).rows;
+  const asha = "Asha Rao: +919000000003, +919000000004";
+  expect(rows.map((r) => [r.contactNoSheet, String(r.contactNo).split("\n")])).toEqual([
+    ["Ramakant Kushwaha: 9000000001", ["Ramakant Kushwaha: 9000000001", asha, "9000000002"]],
+    ["Asha Rao: 9000000003", ["Asha Rao: 9000000003", "9000000002", asha, "9000000001"]], // 9000000002 was typed in the app
+  ]);
   const cols = clientColumns(TABLES["tq-enquiries"]);
   expect(cols.find((c) => c.key === cols.find((x) => x.key === "contactNo")?.markKey)).toMatchObject({ hidden: true, label: "Contact No in Sales Enquiry 3" });
   await pg.close();

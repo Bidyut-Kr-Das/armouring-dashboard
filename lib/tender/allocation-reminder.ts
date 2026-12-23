@@ -158,7 +158,7 @@ export async function readPartyOpen(db: Db, due: Array<{ docket: string; name: s
     WITH won AS MATERIALIZED (${WON_SQL}),
          p AS MATERIALIZED (
            SELECT t."docketNumber" AS docket, t."allocatedTo" AS allocated, ${UTIL_KEY(`coalesce(nullif(btrim(e.party_name), ''), t."partyName")`)} AS party, e.enquiry_date AS d,
-                  ARRAY(SELECT right(regexp_replace(x, '\\D', '', 'g'), 10) FROM regexp_split_to_table(e.enquiry_contact_no, '${PHONE_SPLIT}') x WHERE length(regexp_replace(x, '\\D', '', 'g')) >= 6) AS phones,
+                  ARRAY(SELECT right(regexp_replace(x, '\\D', '', 'g'), 10) FROM regexp_split_to_table(t."salesContactNo", '${PHONE_SPLIT}') x WHERE length(regexp_replace(x, '\\D', '', 'g')) >= 6) AS phones,
                   coalesce(${FILLED('t."quotationNumber"')}, ${FILLED("e.quotation_no")}) AS quotation,
                   coalesce(${FILLED('t."contractNo"')}, ${FILLED("e.contract_no")}) IS NULL
                     AND 'lost' NOT IN (lower(btrim(coalesce(t."LostStillScope", ''))), lower(btrim(coalesce(e.lost_still_scope, ''))))

@@ -216,9 +216,17 @@ const PARTY_PHONES = `(WITH named AS (SELECT party_key, label || ': ' || string_
 /** The numbers typed on the enquiry, as a set of (x, d = last ten digits); "NA" and other text without a number are left out. */
 const OWN_PHONES = `(SELECT btrim(x) AS x, right(regexp_replace(x, '\\D', '', 'g'), 10) AS d FROM regexp_split_to_table(coalesce(nullif(btrim(t."contactNo"), ''), e.enquiry_contact_no), '${PHONE_SPLIT}') x
                WHERE length(regexp_replace(x, '\\D', '', 'g')) >= 6) o`;
-/** A docket's contact numbers: its own number first (with the name when it is a saved contact's), then the party's other contacts. */
-const CONTACT_LIST = `ARRAY(SELECT x FROM ${OWN_PHONES} WHERE position(d IN coalesce(pc.digits, '')) = 0)
-             || ARRAY(SELECT ph FROM unnest(pc.phones) WITH ORDINALITY u(ph, i) ORDER BY NOT EXISTS (SELECT 1 FROM ${OWN_PHONES} WHERE position(d IN regexp_replace(ph, '\\D', '', 'g')) > 0), i)`;
+/** The Sales Enquiry 3 number(s) of the docket: digits, and the line "Person: number, number"; the person is the sheet's contact person ("NA" or a number typed there is
+ *  no name), else the name saved for the number. (user, 23-Dec-26) */
+const SALES_PHONE = `(SELECT n.ds, coalesce(coalesce(CASE WHEN btrim(e.enquiry_contact_person) !~* '^(n\\.?/?a\\.?|-*)$|[0-9]{5}' THEN btrim(regexp_replace(e.enquiry_contact_person, '[:\\s]+', ' ', 'g'), ' ,') END,
+                      (SELECT split_part(ph, ':', 1) FROM unnest(pc.phones) ph WHERE ph LIKE '%:%' AND EXISTS (SELECT 1 FROM unnest(n.ds) d WHERE position(d IN regexp_replace(ph, '\\D', '', 'g')) > 0) LIMIT 1)) || ': ', '') || n.nums AS line
+               FROM (SELECT array_agg(right(regexp_replace(x, '\\D', '', 'g'), 10)) AS ds, string_agg(btrim(x), ', ') AS nums
+                       FROM regexp_split_to_table(t."salesContactNo", '${PHONE_SPLIT}') x WHERE length(regexp_replace(x, '\\D', '', 'g')) >= 6) n)`;
+/** A docket's contact numbers: the Sales Enquiry 3 line first, then the others: a number typed in the app, and the party's other contacts (one left out only when all its numbers are in the first line). */
+const CONTACT_LIST = `array_remove(ARRAY[sp.line], NULL) || ARRAY(SELECT x FROM ${OWN_PHONES} WHERE position(d IN coalesce(pc.digits, '')) = 0 AND d <> ALL(coalesce(sp.ds, '{}')))
+             || ARRAY(SELECT ph FROM unnest(pc.phones) WITH ORDINALITY u(ph, i)
+                       WHERE sp.ds IS NULL OR EXISTS (SELECT 1 FROM regexp_split_to_table(regexp_replace(ph, '^[^:]*:', ''), '${PHONE_SPLIT}') y WHERE right(regexp_replace(y, '\\D', '', 'g'), 10) <> ALL(sp.ds))
+                       ORDER BY NOT EXISTS (SELECT 1 FROM ${OWN_PHONES} WHERE position(d IN regexp_replace(ph, '\\D', '', 'g')) > 0), i)`;
 /** A docket's emails: its own first, then the party's other ones. */
 const OWN_MAILS = `(SELECT lower(btrim(m)) AS m, i FROM regexp_split_to_table(coalesce(nullif(btrim(t."emailId"), ''), e.enquiry_from_email), '[,;\\s]+') WITH ORDINALITY x(m, i) WHERE btrim(m) <> '') o`;
 const MAIL_LIST = `ARRAY(SELECT m FROM ${OWN_MAILS} ORDER BY i) || ARRAY(SELECT m FROM unnest(pc.mails) WITH ORDINALITY u(m, i) WHERE m NOT IN (SELECT m FROM ${OWN_MAILS}) ORDER BY i)`;
@@ -294,7 +302,7 @@ export const TENDER_TABLES = {
              t."allocatedTo" AS "allocatedTo", t.status AS "status",
              -- laser-tender app/page.tsx:37,775-781: Allocated To may hold several names ("A, B"); its filter offers and matches each name
              ARRAY(SELECT btrim(x) FROM unnest(string_to_array(coalesce(t."allocatedTo", ''), ',')) x WHERE btrim(x) <> '') AS "allocatedToArr", ${edited("emailId", "enquiry_from_email")} AS "emailIdOwn", nullif(array_to_string(ml.list, chr(10)), '') AS "emailId", ml.list AS "emailIdArr",
-             ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNoOwn", e.enquiry_contact_no AS "contactNoSheet",
+             ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNoOwn", sp.line AS "contactNoSheet",
              nullif(array_to_string(ct.list, chr(10)), '') AS "contactNo", ct.list AS "contactNoArr",
              t."reverseAuctionApplicable" AS "reverseAuction", t."cvaValue" AS "cvaValue", nullif(btrim(e.enquiry_category), '') AS "tenderPurchase",
              -- a type the app filled or a person picked here (lib/tender/enquiry-type.ts), not Smartsheet's: it can be changed on the list
@@ -346,6 +354,7 @@ export const TENDER_TABLES = {
       LEFT JOIN ${Prisma.raw(PM_DAYS)} pm ON pm.day = e.quotation_date
       LEFT JOIN ${Prisma.raw(PM_QUOTES)} pq ON pq.docket_no = e.docket_no
       LEFT JOIN ${Prisma.raw(PARTY_PHONES)} pc ON pc.party_name = e.party_name
+      CROSS JOIN LATERAL ${Prisma.raw(SALES_PHONE)} sp
       CROSS JOIN LATERAL (SELECT ${Prisma.raw(CONTACT_LIST)} AS list) ct
       CROSS JOIN LATERAL (SELECT ${Prisma.raw(MAIL_LIST)} AS list) ml
       LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
@@ -392,7 +401,7 @@ export const TENDER_TABLES = {
       text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
       text("priceMove", "Aluminium since quotation", { note: "priceMoveNote", tones: { [PM_RISE]: "warning", [PM_FALL]: "good", [PM_WITHIN]: "neutral" } }), { key: "priceMoveNote", label: "Aluminium rate then and now", kind: "text", hidden: true },
       text("priceMoveStep", "Price-move action", { wrap: true, width: 210, tones: { [PM_STEPS.fall]: "warning", [PM_STEPS.rise]: "warning", [PM_STEPS.discounted]: "good", [PM_STEPS.requoted]: "good", [PM_STEPS.none]: "neutral", [PM_STEPS.over]: "neutral", [PM_STEPS.out]: "neutral" } }),
-      // the enquiry's own number, then the party's contacts saved in WhatsApp, one entry per person (user, 17-Dec-26); the pencil edits the enquiry's own number only
+      // the Sales Enquiry 3 number with its person, highlighted (user, 23-Dec-26), then the party's other contacts, one entry per person (user, 17-Dec-26); the pencil edits the enquiry's own number only
       text("contactNo", "Contact numbers", { format: "phone", array: true, wrap: true, width: 300, editText: true, editKey: "contactNoOwn", markKey: "contactNoSheet" }), { key: "contactNoSheet", label: "Contact No in Sales Enquiry 3", kind: "text", hidden: true }, { key: "contactNoOwn", label: "Contact No", kind: "text", hidden: true },
       { key: "enquiryDate", label: "Enquiry Date", kind: "day", hidden: true }, { key: "enquiryDateShort", label: "Enquiry date", kind: "text", hidden: true }, { key: "quotationDateShort", label: "Quotation date", kind: "text", hidden: true },
       text("partyName", "Party Name", { copy: true }),

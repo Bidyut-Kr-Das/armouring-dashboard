@@ -2113,6 +2113,7 @@ model SmartsheetTender {
   emailId                       String?
   emailSubjectLine              String?
   contactNo                     String?
+  salesContactNo                String? // the number typed in Sales Enquiry 3; only the Smartsheet sync writes it
   LostStillScope               String?
   costingScanAttemptedAt       DateTime?
   lastSyncedAt                  DateTime @default(now())

@@ -204,7 +204,7 @@ export async function runSmartsheetSync(db: Db, want = "all", opts: { since?: st
 // ---------------------------------------------------------------- legacy "SmartsheetTender" (laser-tender lib/smartsheet-sync.ts:20-91)
 export interface TenderRecord {
   enquiryDate: string | null; partyName: string | null; docketNumber: string | null; utility: string | null; quotationNumber: string | null;
-  quotationDate: string | null; accountHolder: string | null; tenderPurchase: string | null; emailId: string | null; emailSubjectLine: string | null; contactNo: string | null;
+  quotationDate: string | null; accountHolder: string | null; tenderPurchase: string | null; emailId: string | null; emailSubjectLine: string | null; contactNo: string | null; salesContactNo: string | null;
 }
 const COLUMN_MAP: Record<keyof TenderRecord, string> = {
   enquiryDate: "Enquiry Date(MM-DD-YY)  (Debosmita Nath)",
@@ -218,6 +218,7 @@ const COLUMN_MAP: Record<keyof TenderRecord, string> = {
   emailId: "Enquiry from Email id  (Debosmita Nath)",
   emailSubjectLine: "Email Subject Line  (Debosmita Nath)",
   contactNo: "Enquiry From Contact No.",
+  salesContactNo: "Enquiry From Contact No.", // always the sheet's; contactNo may be edited in the app
 };
 // Filled only while ours is empty (laser databaseSmartsheetService.js:500-502). A contact number of "NA" (no digit) counts as empty, so the number
 // typed in Sales Enquiry 3 later comes in (user, 23-Dec-26).

@@ -96,7 +96,7 @@ export type ColumnDef = {
   editText?: boolean | "multiline";
   /** With `editText`: the hidden column the pencil edits, when the cell shows more than what is typed; list the column in the EditSpec's `refresh`. */
   editKey?: string;
-  /** With `format: "phone"`: the hidden column whose numbers are highlighted in the cell; the cell's other numbers are plain. */
+  /** With `format: "phone"`: the hidden column holding the one line of the cell that is highlighted; the cell's other lines are plain, under "Alternative numbers". */
   markKey?: string;
   /** The cell links to `/<plant>${href}/<value>` (href without the plant, e.g. "/factory/orders"); an href without the leading
    *  slash is from the site root, no plant (e.g. "quotation/costing" -> /quotation/costing/<value>). */
