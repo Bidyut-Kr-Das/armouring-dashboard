@@ -27,7 +27,7 @@ export const COLUMN_SETS: ColumnSet[] = [
   { key: "col:dd", label: "Drum drawing: auto, real, compare and the drum drawing files", column: /^dd|Dd/, file: DD_FILE, tables: [], apis: [] },
 ];
 /** The tables whose columns are taken out by `column`; a docket's files are filtered wherever they are listed. */
-export const COLUMN_TABLES = ["tq-enquiries", "tq-items", "tq-item-docs"];
+export const COLUMN_TABLES = ["tq-enquiries", "tq-items", "tq-item-docs", "tq-sales-contract"];
 
 type Reader = { role?: string | null; pages?: Record<string, unknown> | null } | null | undefined;
 /** The sets this reader has not been given. */

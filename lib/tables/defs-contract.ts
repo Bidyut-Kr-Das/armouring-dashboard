@@ -55,6 +55,17 @@ const ALL_SC = [...SC_WORDS, ...SC_DAYS, ...SC_NUMS];
 const list = (keys: string[]) => Prisma.raw(keys.map((k) => `"${k}"`).join(", "));
 const TONES = { [STEPS.done]: "good", [STEPS.closed]: "neutral", [STEPS.old]: "neutral" } as const;
 
+// vaPct (user, 23-Dec-26): "T VA %" of the Power BI Master Data sheet (flow_contract_plans, open lines only) = sale rate incl. PV over today's RM cost, not a full
+// margin. Costing: only for those given the Costing columns (COSTING_COLUMNS, lib/access/own-dockets.ts).
+/** The i button of each Sales contract tile (user, 23-Dec-26). */
+const TILE_INFO: Record<string, string> = {
+  [STEPS.mc]: "Items where some of the ordered quantity has no Manufacturing Clearance (MC) yet, so production is not cleared to start on it.",
+  [STEPS.offer]: "Items with an MC where some quantity has not yet been offered to the client for inspection.",
+  [STEPS.inspect]: "Items offered for inspection where the client has not yet inspected some of the quantity.",
+  [STEPS.di]: "Items inspected but still waiting for the client's Dispatch Instruction (DI) for some of the quantity.",
+  [STEPS.dispatch]: "Items with a DI where some quantity has not yet been dispatched and invoiced.",
+  [STEPS.done]: "Items with nothing left waiting at any step. Contracts marked \"Closed Permanently\" in the ERP are not counted here.",
+};
 export const CONTRACT_TABLES = {
   "tq-sales-contract": table({
     name: "tq-sales-contract",
@@ -68,13 +79,14 @@ export const CONTRACT_TABLES = {
       mc AS (SELECT "contractNo", "itemCode", string_agg("mcNo", ', ' ORDER BY "mcNo") AS "mcNos", string_agg(nullif("prodOrders", '0'), ', ' ORDER BY "mcNo") AS "prodOrders", sum(${textNum("producedQty")}) AS "producedQty" FROM ${MC} m GROUP BY 1, 2),
       ic AS (SELECT "contractNo", "itemCode", count(DISTINCT "offerNo")::int AS "offers", max(${textDay("offerDate")}) AS "lastOffer", max(${textDay("inspDate")}) AS "lastInspection", sum(${textNum("rejectQty")}) AS "rejectedQty" FROM ${IC} i GROUP BY 1, 2),
       x AS (SELECT al.*, "mcNos", "prodOrders", round("producedQty"::numeric, 3)::float8 AS "producedQty", "offers", "lastOffer", "lastInspection", round("rejectedQty"::numeric, 3)::float8 AS "rejectedQty",
-                   round(("pendingDIAgainstContract" - "balanceContractQty" - "pendingOfferAgainstMC" + "pendingDIAgainstInspection")::numeric, 3)::float8 AS "pendingInspection", -"pendingDIAgainstInspection" AS "diToIssue",
+                   round(("pendingDIAgainstContract" - "balanceContractQty" - "pendingOfferAgainstMC" + "pendingDIAgainstInspection")::numeric, 3)::float8 AS "pendingInspection", -"pendingDIAgainstInspection" AS "diToIssue", v.today_va_pct AS "vaPct",
                    round(("balanceDispatchQty" - "pendingDIAgainstContract")::numeric, 3)::float8 AS "pendingDispatch"
-              FROM al LEFT JOIN mc ON mc."contractNo" = al."contractNumber" AND mc."itemCode" = al."itemCode" LEFT JOIN ic ON ic."contractNo" = al."contractNumber" AND ic."itemCode" = al."itemCode"),
+              FROM al LEFT JOIN mc ON mc."contractNo" = al."contractNumber" AND mc."itemCode" = al."itemCode" LEFT JOIN ic ON ic."contractNo" = al."contractNumber" AND ic."itemCode" = al."itemCode"
+                   LEFT JOIN flow_contract_plans v ON v.contract_no = al."contractNumber" AND v.item_code = al."itemCode" AND v.gone_at IS NULL),
       y AS (SELECT x.*, ${Prisma.raw(steps([[STEPS.mc, waits('"balanceContractQty"', '"contractQty"')], [STEPS.offer, waits('"pendingOfferAgainstMC"', '"contractQty"')], [STEPS.inspect, waits('"pendingInspection"', '"contractQty"')],
         [STEPS.di, diWaits('"diToIssue"', '"pendingDispatch"', '"contractQty"')], [STEPS.dispatch, waits('"pendingDispatch"', '"contractQty"')]]))} AS pending FROM x),
       z AS (SELECT y.*, CASE WHEN old THEN ARRAY['${Prisma.raw(STEPS.old)}'] WHEN "closedFlag" = 'Closed Permanently' THEN ARRAY['${Prisma.raw(STEPS.closed)}'] WHEN pending = '{}' THEN ARRAY['${Prisma.raw(STEPS.done)}'] ELSE pending END AS "waitingArr" FROM y)
-      SELECT id, ${list(ALL_SC)}, array_to_string("waitingArr", ', ') AS "waiting", "waitingArr", "mcNos", "prodOrders", "producedQty", "offers", "lastOffer", "lastInspection", "rejectedQty", "pendingInspection", "diToIssue", "pendingDispatch",
+      SELECT id, ${list(ALL_SC)}, array_to_string("waitingArr", ', ') AS "waiting", "waitingArr", "mcNos", "prodOrders", "producedQty", "offers", "lastOffer", "lastInspection", "rejectedQty", "pendingInspection", "diToIssue", "pendingDispatch", "vaPct",
              CASE WHEN "balanceDispatchQty" < 0.5 AND "balanceDispatchQty" < 0.02 * "contractQty" THEN 'TO BE SHORT CLOSED' ELSE round((100 * "balanceDispatchQty" / nullif("contractQty", 0))::numeric, 1) || '%' END AS "percentBalContractQty",
              round(("basicValue" / 1e7)::numeric, 4)::float8 AS "basicValue"
       FROM z) t`,
@@ -82,7 +94,7 @@ export const CONTRACT_TABLES = {
       { key: "id", label: "id", kind: "text", hidden: true },
       text("contractNumber", "Contract No", { copy: true }), dayCol("contractDate", "Contract Date"), text("customerName", "Customer Name", { copy: true }), text("itemName", "Item Name", { wrap: true, width: 280 }),
       text("waiting", "Waiting at", { array: true, wrap: true, width: 220, tones: TONES }),
-      num("contractQty", "Contract Qty"), num("rate", "Rate"), num("basicValue", "Basic Value (Cr.)"), num("cancelledQty", "Cancelled Qty"), num("netContractQty", "Net Contract Qty"), num("mfgClrnQty", "Mfg Clrn Qty"), num("producedQty", "Produced Qty"), num("invoiceQty", "Invoice Qty"),
+      num("contractQty", "Contract Qty"), num("rate", "Rate"), num("basicValue", "Basic Value (Cr.)"), num("vaPct", "VA % (on today's RM cost)"), num("cancelledQty", "Cancelled Qty"), num("netContractQty", "Net Contract Qty"), num("mfgClrnQty", "Mfg Clrn Qty"), num("producedQty", "Produced Qty"), num("invoiceQty", "Invoice Qty"),
       num("balanceContractQty", "MC to issue"), num("pendingOfferAgainstMC", "To offer"), num("pendingInspection", "To inspect"), num("diToIssue", "DI to issue"), num("pendingDispatch", "To dispatch"),
       num("pendingDIAgainstContract", "Pending DI against contract"), num("balanceDispatchQty", "Balance Dispatch Qty"), text("percentBalContractQty", "% balance to dispatch"),
       text("mcNos", "MC No.", { wrap: true, width: 220 }), text("prodOrders", "Production orders", { wrap: true, width: 220 }), { key: "offers", label: "Inspection offers", kind: "number", format: "int" }, dayCol("lastOffer", "Last offer date"), dayCol("lastInspection", "Last inspection date"), num("rejectedQty", "Rejected Qty"),
@@ -94,8 +106,8 @@ export const CONTRACT_TABLES = {
     defaultSort: { key: "contractDate", dir: "desc" },
     tiebreak: Prisma.sql`"id" ASC`,
     stats: [
-      { label: "Contract lines", sql: Prisma.sql`count(*)`, filter: { key: "waiting", values: [] } },
-      ...[STEPS.mc, STEPS.offer, STEPS.inspect, STEPS.di, STEPS.dispatch, STEPS.done].map((w) => ({ label: w, sql: Prisma.raw(`count(*) FILTER (WHERE '${w}' = ANY("waitingArr"))`), filter: { key: "waiting", values: [w] } })),
+      { label: "Contract lines", sql: Prisma.sql`count(*)`, info: "All items ordered across all contracts, including older ones no longer in the latest ERP report. A contract for 6 different items is 6 lines. An item can be waiting at more than one step, so the other tiles do not add up to this number.", filter: { key: "waiting", values: [] } },
+      ...[STEPS.mc, STEPS.offer, STEPS.inspect, STEPS.di, STEPS.dispatch, STEPS.done].map((w) => ({ label: w, info: TILE_INFO[w], sql: Prisma.raw(`count(*) FILTER (WHERE '${w}' = ANY("waitingArr"))`), filter: { key: "waiting", values: [w] } })),
     ],
   }),
   "tq-mc-report": table({

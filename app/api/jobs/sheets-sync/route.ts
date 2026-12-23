@@ -2,6 +2,8 @@ import { connection } from "next/server";
 import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
 import { switchedOff } from "@/lib/connectors";
+import { readContractPlans } from "@/lib/flow/sources/contract-cost";
+import { storeSource } from "@/lib/flow/store";
 import { runGsheetsSync } from "@/lib/tender/sync/gsheets";
 import { prismaDb } from "@/lib/tender/sql";
 
@@ -15,9 +17,11 @@ export async function GET() {
   if (off) return off;
   await connection(); // never at build time
   try {
+    // Sales contract's VA % (Power BI Master Data sheet), first: short, and on its own - a failed read keeps the last copy.
+    const va = await storeSource(db, "contractPlans", await readContractPlans().catch((e) => ({ problem: e instanceof Error ? e.message : String(e) })));
     const r = await runGsheetsSync(prismaDb(db, 300_000), "all");
     changedOutside();
-    return Response.json({ ok: !r.failed.length, tabs: r.tabs, failed: r.failed });
+    return Response.json({ ok: va.ok && !r.failed.length, tabs: r.tabs, failed: [...r.failed, ...(va.ok ? [] : ["contract VA %"])] });
   } catch (err) {
     console.error("[SheetsSync]", err);
     return Response.json({ ok: false, error: "sync failed" }, { status: 500 });

@@ -62,7 +62,7 @@ export function buildOrderBy(def: SqlTableDef, p: TableParams): Prisma.Sql {
 /** A bigint column (e.g. enquiry_item.id): JSON cannot carry it, so /api/tables failed with 500 ("Could not load the item lines"). */
 export const bigintValue = (v: bigint): number | string => (Number.isSafeInteger(Number(v)) ? Number(v) : v.toString());
 
-export async function fetchRows(def: TableDef, p: TableParams, env: QueryEnv): Promise<{ rows: Row[]; total: number; stats?: { label: string; value: number; note?: string; filter?: { key: string; values: readonly string[] } }[] }> {
+export async function fetchRows(def: TableDef, p: TableParams, env: QueryEnv): Promise<{ rows: Row[]; total: number; stats?: { label: string; value: number; note?: string; info?: string; filter?: { key: string; values: readonly string[] } }[] }> {
   if (isRowsDef(def)) return memoryPage(def, await def.rows({ machine: p.machine, since: env.since, key: p.key }), p);
   const source = def.source({ machine: p.machine, since: env.since, key: p.key });
   const where = buildWhere(def, p);
@@ -80,7 +80,7 @@ export async function fetchRows(def: TableDef, p: TableParams, env: QueryEnv): P
   const countOf = (st: NonNullable<SqlTableDef["stats"]>[number], i: number) => Number((besides[beside.indexOf(st.filter?.key ?? "")]?.[0] ?? counted)[`s${i}`] ?? 0);
   const n = counted.n;
   return {
-    ...(def.stats ? { stats: def.stats.map((st, i) => ({ label: st.label, value: countOf(st, i), ...(st.note && { note: st.note }), ...(st.filter && { filter: st.filter }) })) } : {}),
+    ...(def.stats ? { stats: def.stats.map((st, i) => ({ label: st.label, value: countOf(st, i), ...(st.note && { note: st.note }), ...(st.info && { info: st.info }), ...(st.filter && { filter: st.filter }) })) } : {}),
     rows: rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : typeof v === "bigint" ? bigintValue(v) : (v as Row[string])]))),
     total: n,
   };

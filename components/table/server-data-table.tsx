@@ -11,12 +11,13 @@ import type { TableParams } from "@/lib/tables/params";
 import { clampPage, createLatest, createSync, tableUrl, getJson } from "@/lib/tables/client";
 import { BLANK, FACET_PAGE, isWebLink, PAGE_SIZES, type FacetOption, type Row, type Tone } from "@/lib/tables/shared";
 import { int, km, shortDay, time } from "@/lib/format";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Stat } from "@/components/ui/panel";
 import { DataTable } from "./data-table";
 import { Button, cn, Dash, EditPencil, FIELD, IconButton, Spinner } from "./ui";
 import type { ColumnFilterType, DataTableColumn, FilterOptions, FilterState } from "./types";
 
-type Page = { rows: Row[]; total: number; stats?: { label: string; value: number; note?: string; filter?: { key: string; values: readonly string[] } }[] };
+type Page = { rows: Row[]; total: number; stats?: { label: string; value: number; note?: string; info?: string; filter?: { key: string; values: readonly string[] } }[] };
 type State = Omit<TableParams, "machine">;
 type Facet = { options: FacetOption[]; hasMore: boolean; loading: boolean; failed: boolean; oq: string };
 
@@ -524,9 +525,12 @@ export function ServerDataTable({
           {stats.map((s) => {
             // A figure with a filter is a button (Puja, 15-Dec-26): it filters the table, and the other figures follow (cascade).
             const f = s.filter;
+            // Beside the button, not in it: a button cannot hold another one.
+            const info = s.info && <span className="absolute right-1 top-1"><InfoTip label={s.label}>{s.info}</InfoTip></span>;
             if (!f) return (
-              <div key={s.label} className="rounded-md border border-line-2 bg-surface px-3 py-2">
+              <div key={s.label} className={cn("relative rounded-md border border-line-2 bg-surface px-3 py-2", info && "pr-8")}>
                 <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
+                {info}
               </div>
             );
             const keys = [...new Set(stats.flatMap((x) => (x.filter ? [x.filter.key] : [])))];
@@ -538,10 +542,13 @@ export function ServerDataTable({
               return { ...st, page: 1, filters };
             });
             return (
-              <button key={s.label} type="button" onClick={pick} aria-pressed={on}
-                className={cn("rounded-md border px-3 py-2 text-left hover:bg-hover", on ? "border-accent bg-accent-soft" : "border-line-2 bg-surface")}>
-                <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
-              </button>
+              <div key={s.label} className="relative">
+                <button type="button" onClick={pick} aria-pressed={on}
+                  className={cn("size-full rounded-md border px-3 py-2 text-left hover:bg-hover", info && "pr-8", on ? "border-accent bg-accent-soft" : "border-line-2 bg-surface")}>
+                  <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
+                </button>
+                {info}
+              </div>
             );
           })}
         </div>
