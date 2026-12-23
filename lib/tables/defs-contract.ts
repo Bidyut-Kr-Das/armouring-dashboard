@@ -5,6 +5,7 @@
 // written the other way round, DI less inspected (-71 = 71 inspected and waiting for a DI); checked against the MC and IC tabs, 17-Dec-26.
 import { Prisma } from "../generated/prisma/client.ts";
 import type { ColumnDef, SqlTableDef } from "./defs.ts";
+import { BOOKING_SQL } from "../tender/booking.ts";
 import { textDay, textNum } from "./text-values.ts";
 
 const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...o });
@@ -25,7 +26,7 @@ const waits = (qty: string, of: string) => `coalesce(${qty}, 0) >= least(0.5, 0.
 /** Goods invoiced without a DI (the report has such lines) wait for none. */
 const diWaits = (toIssue: string, diLessInvoice: string, of: string) => waits(`(${toIssue} + least(coalesce(${diLessInvoice}, 0), 0))`, of);
 const steps = (list: [string, string][]) => `array_remove(ARRAY[${list.map(([word, test]) => `CASE WHEN ${test} THEN '${word}' END`).join(", ")}]::text[], NULL)`;
-export const STEPS = { mc: "MC to issue", make: "To produce", offer: "To offer for inspection", inspect: "Inspection pending", di: "DI to issue", dispatch: "To dispatch", done: "Completed", closed: "Closed", cancelled: "Cancelled", old: "Not in the latest report" } as const;
+export const STEPS = { book: "Contract booking pending", mc: "MC to issue", make: "To produce", offer: "To offer for inspection", inspect: "Inspection pending", di: "DI to issue", dispatch: "To dispatch", done: "Completed", closed: "Closed", cancelled: "Cancelled", old: "Not in the latest report" } as const;
 
 /** Columns the earlier copy ("SalesContract") does not have. */
 const SC_ONLY = ["pvTerms", "pvDays", "customerCode", "brokerName", "costProject", "packingSpecs"];
@@ -57,8 +58,11 @@ const TONES = { [STEPS.done]: "good", [STEPS.closed]: "neutral", [STEPS.old]: "n
 
 // vaPct (user, 23-Dec-26): "T VA %" of the Power BI Master Data sheet (flow_contract_plans, open lines only) = sale rate incl. PV over today's RM cost, not a full
 // margin. Costing: only for those given the Costing columns (COSTING_COLUMNS, lib/access/own-dockets.ts).
+/** An order not booked yet (lib/tender/booking.ts) as a line of Sales contract: the columns it fills. */
+const BOOKING: Record<string, string> = { quotationNumber: "quotation", customerName: "party", ourStaffName: "holder" };
 /** The i button of each Sales contract tile (user, 23-Dec-26). */
 const TILE_INFO: Record<string, string> = {
+  [STEPS.book]: "Enquiries whose Status says the order has come to us, but no contract number is filled yet and ERP has no contract for the quotation. Tashmita and Akash are reminded on WhatsApp once a day to book them.",
   [STEPS.mc]: "Items where some of the ordered quantity has no Manufacturing Clearance (MC) yet, so production is not cleared to start on it.",
   [STEPS.offer]: "Items with an MC where some quantity has not yet been offered to the client for inspection.",
   [STEPS.inspect]: "Items offered for inspection where the client has not yet inspected some of the quantity.",
@@ -88,8 +92,11 @@ export const CONTRACT_TABLES = {
       z AS (SELECT y.*, CASE WHEN old THEN ARRAY['${Prisma.raw(STEPS.old)}'] WHEN "closedFlag" = 'Closed Permanently' THEN ARRAY['${Prisma.raw(STEPS.closed)}'] WHEN pending = '{}' THEN ARRAY['${Prisma.raw(STEPS.done)}'] ELSE pending END AS "waitingArr" FROM y)
       SELECT id, ${list(ALL_SC)}, array_to_string("waitingArr", ', ') AS "waiting", "waitingArr", "mcNos", "prodOrders", "producedQty", "offers", "lastOffer", "lastInspection", "rejectedQty", "pendingInspection", "diToIssue", "pendingDispatch", "vaPct",
              CASE WHEN "balanceDispatchQty" < 0.5 AND "balanceDispatchQty" < 0.02 * "contractQty" THEN 'TO BE SHORT CLOSED' ELSE round((100 * "balanceDispatchQty" / nullif("contractQty", 0))::numeric, 1) || '%' END AS "percentBalContractQty",
-             round(("basicValue" / 1e7)::numeric, 4)::float8 AS "basicValue"
-      FROM z) t`,
+             round(("basicValue" / 1e7)::numeric, 4)::float8 AS "basicValue", NULL AS "docket", NULL AS "enquiryStatus"
+      FROM z
+      UNION ALL
+      SELECT 'B' || docket, ${Prisma.join(ALL_SC.map((k) => Prisma.raw(BOOKING[k] ?? "NULL")))}, '${Prisma.raw(STEPS.book)}', ARRAY['${Prisma.raw(STEPS.book)}'], ${Prisma.raw(Array(13).fill("NULL").join(", "))}, docket, status
+        FROM (${Prisma.raw(BOOKING_SQL)}) b) t`,
     columns: [
       { key: "id", label: "id", kind: "text", hidden: true },
       text("contractNumber", "Contract No", { copy: true }), dayCol("contractDate", "Contract Date"), text("customerName", "Customer Name", { copy: true }), text("itemName", "Item Name", { wrap: true, width: 280 }),
@@ -101,12 +108,14 @@ export const CONTRACT_TABLES = {
       text("quotationNumber", "Quotation Number", { copy: true }), text("partyOrderNo", "Party Order No"), dayCol("partyOrderDate", "Party Order Date"), dayCol("deliveryDate", "Order valid up to"), text("itemCode", "Item Code", { copy: true }),
       text("priceBasis", "Price Basis"), text("pvTerms", "PV Terms"), text("pvDays", "PV Days"), text("closedFlag", "Closed Flag"), text("itemScheduleName", "Item Schedule Name"), text("ourStaffName", "Our Staff Name"), text("accountClass", "Account Class"),
       text("customerCode", "Customer Code"), text("brokerName", "Broker Name"), text("costProject", "Cost/Project"), text("packingSpecs", "Packing Specs"),
+      text("docket", "Enquiry (booking pending)", { copy: true }), text("enquiryStatus", "Enquiry status", { wrap: true, width: 280 }),
     ],
     defaultOrder: Prisma.sql`"contractDate" DESC NULLS LAST`,
     defaultSort: { key: "contractDate", dir: "desc" },
     tiebreak: Prisma.sql`"id" ASC`,
     stats: [
-      { label: "Contract lines", sql: Prisma.sql`count(*)`, info: "All items ordered across all contracts, including older ones no longer in the latest ERP report. A contract for 6 different items is 6 lines. An item can be waiting at more than one step, so the other tiles do not add up to this number.", filter: { key: "waiting", values: [] } },
+      { label: STEPS.book, info: TILE_INFO[STEPS.book], sql: Prisma.raw(`count(*) FILTER (WHERE '${STEPS.book}' = ANY("waitingArr"))`), filter: { key: "waiting", values: [STEPS.book] } },
+      { label: "Contract lines", sql: Prisma.sql`count("contractNumber")`, info: "All items ordered across all contracts, including older ones no longer in the latest ERP report. A contract for 6 different items is 6 lines. An item can be waiting at more than one step, so the other tiles do not add up to this number.", filter: { key: "waiting", values: [] } },
       ...[STEPS.mc, STEPS.offer, STEPS.inspect, STEPS.di, STEPS.dispatch, STEPS.done].map((w) => ({ label: w, info: TILE_INFO[w], sql: Prisma.raw(`count(*) FILTER (WHERE '${w}' = ANY("waitingArr"))`), filter: { key: "waiting", values: [w] } })),
     ],
   }),

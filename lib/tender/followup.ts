@@ -191,7 +191,9 @@ export function parseInbound(body: unknown): Inbound | null {
     const text = b.data?.message?.conversation ?? b.data?.message?.extendedTextMessage?.text;
     const ts = Number(b.data?.messageTimestamp);
     const quoted = (b.data?.contextInfo ?? b.data?.message?.extendedTextMessage?.contextInfo)?.quotedMessage;
-    const docket = String(quoted?.conversation ?? quoted?.extendedTextMessage?.text ?? "").match(/^\*Follow-up needed: (ENQ-[\w-]+)/m)?.[1];
+    const quotedText = String(quoted?.conversation ?? quoted?.extendedTextMessage?.text ?? "");
+    if (quotedText.startsWith("*Contract booking pending")) return null; // a reply to the booking list (./booking.ts) is no status of the docket being asked
+    const docket = quotedText.match(/^\*Follow-up needed: (ENQ-[\w-]+)/m)?.[1];
     return typeof text === "string" && text.trim()
       ? { from: jid.split("@")[0].split(":")[0], text: text.trim(), messageId: typeof key.id === "string" ? key.id : null, ...(ts > 0 ? { at: new Date(ts * 1000) } : {}), ...(docket ? { docket } : {}) }
       : null;
