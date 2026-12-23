@@ -123,6 +123,24 @@ export async function sendTest(actor: string) {
   return w.test;
 }
 
+/** One test email to any address, through the same mail route as the transporters' emails. Not behind the switch. */
+export async function sendTestEmail(to: string, actor: string) {
+  const address = to.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw new FreightError(400, "Write a correct email address.");
+  const { smtpConfig } = await import("../mail/smtp.ts");
+  const { sendMail } = await import("../tender/price-move.ts");
+  const via = smtpConfig().on ? "SMTP" : "n8n";
+  try {
+    await sendMail({ to: address, cc: "", subject: "Laser Group Freight Auction - test email", ref: `freight-test-${randomUUID()}`,
+      body: `This is a test email from the Laser Group Freight Auction (sent through ${via}).\n\nTransporters give their rate here: ${bidLink()}\n\nRegards,\nLogistics, Laser Group` });
+  } catch (e) {
+    console.error("[freight test mail]", e);
+    throw new FreightError(502, `The test email was not sent (${via}): ${e instanceof Error ? e.message.slice(0, 200) : "unknown error"}`);
+  }
+  await audit(db, actor, "EMAIL_TEST", "", `${address} via ${via}`);
+  return { to: address, via };
+}
+
 /**
  * Who may set the switch: the admin and the developers, and the freight auction's own admins (user, 21-Dec-26), whose user
  * ids are kept in app_setting `freight_admins` (a JSON list), not in the code.

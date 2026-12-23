@@ -1,6 +1,6 @@
 "use client";
 
-import { Gavel, MessageCircle, Plus } from "lucide-react";
+import { Gavel, Mail, MessageCircle, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import { Button, Input } from "@/components/table/ui";
@@ -13,7 +13,7 @@ import { parseDmy } from "@/lib/tender/logistics";
 import type { StartView, TransporterDetail } from "@/lib/freight/views";
 import type { WhatsApp } from "@/lib/freight/whatsapp";
 import type { Row } from "@/lib/tables/shared";
-import { issueLoginCode, saveTransporterAction, saveWhatsappAction, sendTestAction, startAuction, type Result } from "./auction-actions";
+import { issueLoginCode, saveTransporterAction, saveWhatsappAction, sendTestAction, sendTestEmailAction, startAuction, type Result } from "./auction-actions";
 import { LoadWindow } from "./_auction-load";
 
 /** Reads one window's data and, with `every`, reads it again while the window is open. */
@@ -73,7 +73,7 @@ function useRowEvent(name: string, open: (row: Row) => void) {
 export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: ServerDataTableProps; mayEdit: boolean; wa: WhatsApp | null; companies: string[]; company: string }) {
   const router = useRouter();
   const [load, setLoad] = useState<{ id: string; reqNo: string } | null>(null), [open, setOpen] = useState(false);
-  const [start, setStart] = useState<number[] | null>(null), [starting, setStarting] = useState(false), [done, setDone] = useState(""), [waOpen, setWaOpen] = useState(false);
+  const [start, setStart] = useState<number[] | null>(null), [starting, setStarting] = useState(false), [done, setDone] = useState(""), [waOpen, setWaOpen] = useState(false), [mailOpen, setMailOpen] = useState(false);
   const show = useCallback((r: Row) => { setLoad({ id: String(r.id), reqNo: String(r.reqNo) }); setOpen(true); }, []);
   useRowEvent("freight-loads", show);
   const begin = (ids: number[]) => { setOpen(false); setDone(""); setStart(ids); setStarting(true); };
@@ -91,6 +91,7 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
             {mayEdit && <>
             <Button variant="primary" icon={<Gavel className="size-3.5" aria-hidden />} onClick={() => begin([])}>Start auction</Button>
             {wa && <Button icon={<MessageCircle className="size-3.5" aria-hidden />} onClick={() => setWaOpen(true)}>WhatsApp: {WA[wa.mode].label}</Button>}
+            <Button icon={<Mail className="size-3.5" aria-hidden />} onClick={() => setMailOpen(true)}>Test email</Button>
             {done && <p role="status" className="text-md text-good">{done}</p>}
             </>}
           </div>
@@ -101,6 +102,9 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
       </Sheet>
       <Sheet open={waOpen} onClose={() => setWaOpen(false)} title="WhatsApp to transporters" width="32rem">
         {waOpen && wa && <WhatsAppForm wa={wa} />}
+      </Sheet>
+      <Sheet open={mailOpen} onClose={() => setMailOpen(false)} title="Test email" width="32rem">
+        {mailOpen && <TestEmailForm />}
       </Sheet>
       <Sheet open={starting} onClose={() => setStarting(false)} title="Start auction" width="46rem">
         {starting && start && <StartForm chosen={start} company={company} onDone={(m) => { setStarting(false); setDone(m); }} />}
@@ -135,6 +139,21 @@ function WhatsAppForm({ wa }: { wa: WhatsApp }) {
         <Button type="submit" variant="primary" disabled={busy || !changed}>Save</Button>
         <Button disabled={busy || changed || wa.mode === "off" || !wa.test} onClick={() => { setSaid(""); void run(() => sendTestAction(), (n) => setSaid(`Test message given to WhatsApp for ${n}.`)); }}>Send test message</Button>
       </div>
+    </form>
+  );
+}
+
+/** Sends one test email to any address, the same way the transporters' emails go (SMTP, or n8n while SMTP is not set). */
+function TestEmailForm() {
+  const [to, setTo] = useState(""), [said, setSaid] = useState("");
+  const { busy, error, run } = useAct();
+  return (
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setSaid(""); void run(() => sendTestEmailAction(to), (r) => setSaid(`Test email sent to ${r.to} through ${r.via}. Check its inbox (and spam).`)); }}>
+      <p className="text-md text-ink-2">The transporters&apos; emails (invitation, login code, offer accepted) go the same way. Write any address to check that mail goes out.</p>
+      <Field label="Email address"><Input type="email" placeholder="name@company.com" value={to} onChange={(e) => setTo(e.target.value)} required /></Field>
+      <Alert>{error}</Alert>
+      {said && <p role="status" className="rounded-sm bg-good-soft px-3 py-2 text-md text-good">{said}</p>}
+      <Button type="submit" variant="primary" disabled={busy || !to.trim()}>{busy ? "Sending" : "Send test email"}</Button>
     </form>
   );
 }

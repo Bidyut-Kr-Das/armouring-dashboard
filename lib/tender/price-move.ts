@@ -137,8 +137,13 @@ export function mailsForItems(items: { q: Quote; d: Acting }[], today: string, c
   ];
 }
 
-/** POST one mail to the n8n workflow. Throws unless n8n says it was sent. laser lib/priceMove.ts:113 */
+/**
+ * Sends one mail. With SMTP_USER / SMTP_PASS set, the app sends it itself over SMTP (lib/mail/smtp.ts, user 23-Dec-26);
+ * otherwise it is POSTed to the n8n workflow as before (laser lib/priceMove.ts:113). Throws unless it was sent.
+ */
 export async function sendMail(m: Mail): Promise<string> {
+  const { smtpConfig, sendSmtp } = await import("../mail/smtp.ts");
+  if (smtpConfig().on) return sendSmtp(m);
   const url = process.env.N8N_QUOTE_MAIL_URL, key = process.env.N8N_QUOTE_MAIL_KEY;
   if (!url || !key) throw new Error("N8N_QUOTE_MAIL_URL / N8N_QUOTE_MAIL_KEY are not set");
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-quote-key": key }, body: JSON.stringify(m) });
