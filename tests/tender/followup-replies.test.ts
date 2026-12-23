@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 process.env.TZ = "UTC"; // PGlite reads TIMESTAMP back as local time; Prisma and Vercel read it as UTC
 import { PGlite } from "@electric-sql/pglite";
 import type { Db } from "../../lib/tender/sql";
-import { COULD_NOT_JUDGE, readReplies, pickUpdates, rejudge, runFollowups, splitByDocket, statusCallBacks } from "../../lib/tender/followup";
+import { COULD_NOT_JUDGE, readReplies, pickUpdates, rejudge, runFollowups, splitByDocket, statusCallBacks, writtenCallBack, callBackTime } from "../../lib/tender/followup";
 import type { MessagesClient } from "../../lib/tender/mail-extract";
 import { logSent } from "../../lib/tender/whatsapp-log";
 import { schemaSql } from "./_schema";
@@ -492,4 +492,37 @@ it("a reply naming dockets saves each update to its own docket, only those alloc
   expect(saved).toEqual(["AKASH (WhatsApp reply): ENQ-2 status=revised offer sent", "AKASH (WhatsApp reply): ENQ-1 status=quotation under review"]);
   expect((await db.query(`SELECT state, reply_text FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "answered", reply_text: "quotation under review" });
   await pg.close();
+});
+
+it("the call-back day and time are read from the words when the judge cannot be reached (user, 23-Dec-26)", () => {
+  const now = new Date("2026-12-23T06:12:00Z");
+  for (const [text, want] of [
+    ["CALL BACK 23.12.2026 5 PM", "2026-12-23 17:00"], ["CALL BACK 24.12.2026 3PM FOR TARGET PRICE", "2026-12-24 15:00"], ["call back 24.12.26 4.30 pm", "2026-12-24 16:30"],
+    ["no response, call back 27/12   //", "2026-12-27 10:00"], ["not finalising yet, call back 3/01 // asked to call 17dec", "2027-01-03 10:00"], ["call 28th dec, client is taking time // call monday 14th dec", "2026-12-28 10:00"],
+    ["will give target rate today evening, call today at 6pm on 23/12. Wants to meet on 1st week of January", "2026-12-23 18:00"], ["call tomorrow 3 pm", "2026-12-24 15:00"],
+    ["TENDER DATE EXTENDED 29.01.2027", null], ["ORDER PLACED TO ANOTHER PARTY // CALL BACK 24.12.2026", null], ["CALL BACK LATER", null], ["call back 31.02.2027", null], ["call after 2 days", null],
+  ] as const) expect([text, writtenCallBack(text, now)]).toEqual([text, want]);
+  expect(writtenCallBack("call tomorrow 3 pm", now, false)).toBeNull(); // the day it was written is not known
+  expect(callBackTime("2026-12-24 16:30")).toEqual(new Date("2026-12-24T11:00:00Z"));
+});
+
+it("a call-back goes at its hour although another docket is unanswered; that one comes back after it (user, 23-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "quotationNumber", status) VALUES
+    ('t1', now(), 'ENQ-1', 'ASMITA', 'Q1', 'CALL BACK 23.12.2026 5 PM'), ('t2', now(), 'ENQ-2', 'ASMITA', 'Q2', NULL)`);
+  const client = (() => ({ messages: { parse: async () => { throw new Error("Your credit balance is too low"); } } })) as unknown as () => MessagesClient;
+  const run = async (at: string) => {
+    const sent: string[] = [];
+    await runFollowups({ db, now: new Date(at), save: async () => ({ success: true }), publish: async (m) => (m.recipient.to === "919830600932" && sent.push(m.text.match(/ENQ-\d/)![0]), true) });
+    return sent;
+  };
+  expect(await statusCallBacks({ db, client, now: new Date("2026-12-23T06:00:00Z") })).toEqual(["ENQ-1"]); // no credit: from the words
+  expect(await run("2026-12-23T11:00:00Z")).toEqual(["ENQ-2"]);
+  expect(await run("2026-12-23T11:20:00Z")).toEqual(["ENQ-2"]);
+  expect(await run("2026-12-23T11:40:00Z")).toEqual(["ENQ-1"]); // 5 pm India time = 11:30Z
+  await db.query(`UPDATE "SmartsheetTender" SET status = 'order placed' WHERE "docketNumber" = 'ENQ-1'`);
+  expect(await run("2026-12-23T12:00:00Z")).toEqual(["ENQ-2"]);
 });
