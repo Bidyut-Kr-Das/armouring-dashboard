@@ -141,7 +141,7 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   // they have not answered yet (user, 16-Dec-26). Not when its Status was changed from that reply, nor after a second "no response"
   // or two unanswered messages.
   // A call-back whose hour has come (user, 17-Dec-26) goes before any other, at that hour, also when the docket being asked is unanswered (user, 23-Dec-26):
-  // that one is still pending, so it comes back in its turn. Only another call-back not yet told to the manager keeps its place. A Status changed since is
+  // that one is still pending, so it comes back in its turn. The latest due goes first, so days-old ones never hold up today's: an older call-back not yet told to the manager steps back and returns after it. A Status changed since is
   // decided by the judge first (statusCallBacks; user, 22-Dec-26); one the judge could not read still comes, asked with the Status as it
   // stands (ENQ-22514 never came back: a typo in its Status had been corrected).
   const back = (await d.db.query(`SELECT DISTINCT ON (f.person) f.*, COALESCE(NULLIF(btrim(t.status), ''), f.reply_text) AS status_now FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
@@ -149,11 +149,14 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
                                     WHERE f.state = 'closed' AND f.test = $1 AND f.escalation_note IS DISTINCT FROM $3 AND NOT ${LASER_TENDER_SQL()}
                                       AND ((f.call_back_at IS NOT NULL AND f.call_back_at <= $2)
                                         OR (btrim(t.status) = btrim(f.reply_text) AND f.verdict = 'no_response' AND f.no_response_count = 1 AND f.resend_after <= $2))
-                                    ORDER BY f.person, f.call_back_at IS NULL, COALESCE(f.call_back_at, f.resend_after), f.first_sent_at`, [test, now, NO_REPLY])).rows as (Ask & { status_now: string | null })[];
+                                    ORDER BY f.person, f.call_back_at DESC NULLS LAST, f.resend_after, f.first_sent_at`, [test, now, NO_REPLY])).rows as (Ask & { status_now: string | null })[];
   for (const b of back) {
     const cur = asks.get(b.person);
-    if ((cur && (!b.call_back_at || heldAsk(cur))) || (opt.only && b.person !== opt.only)) continue;
-    if (cur) await setAside(cur);
+    if (opt.only && b.person !== opt.only) continue;
+    const held = !!cur && heldAsk(cur);
+    if (cur && (!b.call_back_at || (held && !(cur.call_back_at && new Date(cur.call_back_at) < new Date(b.call_back_at))))) continue;
+    if (cur && held) await d.db.query(`UPDATE enquiry_followup SET state = 'closed' WHERE id = $1`, [cur.id]); // its call-back stays: it returns
+    else if (cur) await setAside(cur);
     await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0, escalated_at = NULL, reply_text = $2 WHERE id = $1`, [b.id, b.status_now]); // a new round: escalated afresh if unanswered
     asks.set(b.person, { ...b, state: "waiting", sends: 0, escalated_at: null, reply_text: b.status_now });
   }
@@ -175,7 +178,7 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
     const label = `${m.name}: ${m.docket}`;
     if (!to) { run.noPhone.push(m.name); continue; }
     if (ask && ask.resend_after && now < new Date(ask.resend_after)) { run.waiting.push(label); continue; } // "no response": tomorrow
-    if (ask && now.getTime() - new Date(ask.last_sent_at).getTime() < RESEND_MS) { run.waiting.push(label); continue; }
+    if (ask && ask.sends > 0 && now.getTime() - new Date(ask.last_sent_at).getTime() < RESEND_MS) { run.waiting.push(label); continue; }
     const third = !!ask && ask.sends >= 2;
     if (third && !ask?.escalated_at) { run.waiting.push(label); continue; } // the manager could not be told yet: do not say so
     if (!(await d.publish(whatsapp(to, third ? ESCALATED + m.text : m.text)))) { run.failed.push(label); continue; }
