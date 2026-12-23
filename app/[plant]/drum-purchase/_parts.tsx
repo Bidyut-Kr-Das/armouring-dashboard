@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, useTransition, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
@@ -177,21 +177,6 @@ export function SettingsEditor({ start }: { start: SettingsForm }) {
       <Field label="Approvers (emails)">
         <Input value={x.f.approvers} onChange={(e) => x.set({ approvers: e.target.value })} placeholder="sanjay@…, sambhu@laserpowerinfra.com" />
       </Field>
-      {/* PO delivery escalation (MD brief, 22-Dec-26): shown on Purchase > Packing material > Drum. */}
-      {([["esc1To", "esc1Days", "esc1Emails", "esc1Mobile", "first"], ["esc2To", "esc2Days", "esc2Emails", "esc2Mobile", "second"]] as const).map(([to, days, emails, mobile, nth]) => (
-        <Fragment key={nth}>
-          <Field label={`Late PO, ${nth} escalation: to`}>
-            <Input value={x.f[to]} onChange={(e) => x.set({ [to]: e.target.value } as Partial<SettingsForm>)} required />
-          </Field>
-          {num(days, "… days after the PO due date")}
-          <Field label="… mail to (emails)">
-            <Input value={x.f[emails]} onChange={(e) => x.set({ [emails]: e.target.value } as Partial<SettingsForm>)} placeholder="name@laserpowerinfra.com" />
-          </Field>
-          <Field label="… WhatsApp number (10 digits)">
-            <Input value={x.f[mobile]} onChange={(e) => x.set({ [mobile]: e.target.value } as Partial<SettingsForm>)} inputMode="numeric" placeholder="98xxxxxxxx" />
-          </Field>
-        </Fragment>
-      ))}
     </Form>
   );
 }

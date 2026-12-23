@@ -23,6 +23,7 @@ describe("navigation", () => {
     expect(sideFor("kgp", "/flow/profit")?.length).toBe(4);
     expect(sideFor("kgp", "/admin/users")?.map((i) => i.label)).toContain("Users");
     expect(sideFor("kgp", "/kgp/factory/orders")?.map((i) => i.label)).toContain("Orders");
+    expect(sideFor("kgp", "/masters/escalation")?.map((i) => i.label)).toContain("Escalation matrix"); // a root master (user, 23-Dec-26)
     // 0 Purchase > Packing material > Drum (user, 22-Dec-26).
     expect(locate("kgp", "/purchase/packing-material/drum").stage?.key).toBe("purchase");
     expect(sideFor("kgp", "/purchase/packing-material/drum")?.map((i) => [i.label, i.children?.map((c) => c.label)])).toEqual([["Packing material", ["Drum"]]]);

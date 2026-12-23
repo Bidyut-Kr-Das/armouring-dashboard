@@ -137,7 +137,8 @@ export const stages = (plant: PlantId): Stage[] => [
 /** Pages outside the stages, at the right end of the stage row; their sidebar is their own pages. */
 export const SIDE_TABS: SubTab[] = [
   { label: "Flow overview", path: "/flow", abs: true, side: FLOW_SIDE },
-  { label: "Masters", path: "/masters", abs: true, side: tenderSide("masters") },
+  // Escalation matrix (user, 23-Dec-26): a root master, changed by the admin and the developers only.
+  { label: "Masters", path: "/masters", abs: true, side: [...tenderSide("masters"), { label: "Escalation matrix", path: "/masters/escalation", icon: "user-check", abs: true }] },
   { label: "Asset", path: "/asset", abs: true, side: tenderSide("asset") },
   // EPC projects: the Invoice → Payment follow-up end of the flow (MD mail 14-Dec-26; docs/distribution-projects).
   { label: "Distribution projects", path: "/dist", abs: true, side: DIST_SIDE },

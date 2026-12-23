@@ -44,8 +44,6 @@ export default async function DrumMastersPage({ params, searchParams }: { params
               readyByCableDays: String(s.readyByCableDays), readyByRaccoonDays: String(s.readyByRaccoonDays), battenCftPerDay: String(s.battenCftPerDay), receiveDays: String(s.receiveDays),
               assemblyKgp: String(s.assemblyDays.kgp), assemblyPp: String(s.assemblyDays.dhulagori), flangeDays: String(s.defaultLead.flange?.days ?? 5), flangePerQty: String(s.defaultLead.flange?.perQty ?? ""),
               graceDays: String(s.graceDays), approvers: s.approvers.join(", "),
-              esc1To: s.escalation[0]?.to ?? "", esc1Days: String(s.escalation[0]?.afterDays ?? 2), esc1Emails: (s.escalation[0]?.emails ?? []).join(", "), esc1Mobile: s.escalation[0]?.mobile ?? "",
-              esc2To: s.escalation[1]?.to ?? "", esc2Days: String(s.escalation[1]?.afterDays ?? 5), esc2Emails: (s.escalation[1]?.emails ?? []).join(", "), esc2Mobile: s.escalation[1]?.mobile ?? "",
             }}
           />
         ) : (

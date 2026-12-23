@@ -6,9 +6,9 @@ export type DpPlant = Extract<PlantId, "kgp" | "dhulagori">;
 export const DP_PLANTS: readonly DpPlant[] = ["kgp", "dhulagori"];
 export const PLANT_NAME: Record<DpPlant, string> = { kgp: "Kharagpur", dhulagori: "Poly Park" };
 
-/** One level of the PO delivery escalation: who it goes to, the days after the PO due date, and where the escalation is
- *  sent (user, 22-Dec-26): the mail addresses, and the 10-digit WhatsApp number ("" = none). */
-export type EscalationLevel = { to: string; afterDays: number; emails: string[]; mobile: string };
+/** One level of the PO delivery escalation: the name it goes by, the days after the PO due date, and the app user it is
+ *  linked to (user, 23-Dec-26: only the user is maintained; mail and WhatsApp number are that user's). null = not linked. */
+export type EscalationLevel = { to: string; afterDays: number; userId: string | null };
 
 export type DpSettings = {
   /** Drum ready-by: days before the outer sheath date (cable) and before the run date (ACSR Raccoon). */
@@ -25,7 +25,8 @@ export type DpSettings = {
   /** Grace days added to every delivery time (Puja 12-Dec-26: 2 days). */
   graceDays: number;
   /** PO delivery escalation matrix (MD brief, 22-Dec-26), first level first: a PO line whose GRN is still pending once
-   *  its due date + afterDays is over goes to that level; a later level only while no level before it has confirmed. */
+   *  its due date + afterDays is over goes to that level; a later level only while no level before it has confirmed.
+   *  Kept on the root master Masters > Escalation matrix (app/masters/escalation), the admin and the developers only. */
   escalation: EscalationLevel[];
   /** Who approves requisitions besides the MD's "approve" right (emails). Sanjay and Sambhu (Puja 12-Dec-26). */
   approvers: string[];
@@ -44,8 +45,8 @@ export const DEFAULT_SETTINGS: DpSettings = {
   defaultLead: { flange: { days: 5, perQty: 100 } },
   graceDays: 2,
   escalation: [
-    { to: "Sanjay", afterDays: 2, emails: [], mobile: "" },
-    { to: "MD", afterDays: 5, emails: ["deepak@laserpowerinfra.com"], mobile: "" },
+    { to: "Sanjay", afterDays: 2, userId: null },
+    { to: "MD", afterDays: 5, userId: null },
   ],
   approvers: [],
   autoApprovePlanBacked: false,
@@ -54,8 +55,8 @@ export const DEFAULT_SETTINGS: DpSettings = {
 
 export const withDefaults = (v: unknown): DpSettings => {
   const s = (v ?? {}) as Partial<DpSettings>;
-  // A level saved before it had contact details has none.
-  const escalation = (s.escalation ?? DEFAULT_SETTINGS.escalation).map((l) => ({ to: l.to, afterDays: l.afterDays, emails: l.emails ?? [], mobile: l.mobile ?? "" }));
+  // A level saved before it was linked to a user has none.
+  const escalation = (s.escalation ?? DEFAULT_SETTINGS.escalation).map((l) => ({ to: l.to, afterDays: l.afterDays, userId: l.userId ?? null }));
   return { ...DEFAULT_SETTINGS, ...s, escalation, assemblyDays: { ...DEFAULT_SETTINGS.assemblyDays, ...s.assemblyDays }, defaultLead: { ...DEFAULT_SETTINGS.defaultLead, ...s.defaultLead } };
 };
 

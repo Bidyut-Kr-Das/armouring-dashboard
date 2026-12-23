@@ -18,6 +18,7 @@ describe("page access", () => {
     expect(pageKeyOf("/admin/users")).toBe("/admin/users");
     expect(pageKeyOf("/purchase/packing-material/drum")).toBe("/purchase"); // opened by the Purchase grant
     expect(pageKeyOf("/sales/supply-history")).toBe("/sales");
+    expect(pageKeyOf("/masters/escalation")).toBe("/masters"); // a root master: read with Masters, changed by the admin and the developers
     expect(pageKeyOf("/dev/access")).toBeNull();
     expect(pageKeyOf("/cards")).toBeNull(); // plant pages need a plant
   });
