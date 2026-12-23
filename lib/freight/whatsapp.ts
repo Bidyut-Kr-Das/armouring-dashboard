@@ -7,7 +7,8 @@ import { withNotifier } from "../tender/notify.ts";
 import { audit } from "./core.ts";
 import { cleanMobile, FreightError } from "./rules.ts";
 
-export interface Message { mobile: string; text: string }
+/** `mail`: the same news by email too, to the email saved on the contact with this mobile (user, 23-Dec-26). */
+export interface Message { mobile: string; text: string; mail?: { subject: string; body: string } }
 export const MODES = ["off", "test", "on"] as const;
 export interface WhatsApp { mode: (typeof MODES)[number]; test: string }
 
@@ -52,10 +53,11 @@ export async function saveWhatsapp(input: { mode: WhatsApp["mode"]; test: string
  * Sends what the switch lets through. Never throws: an auction does not wait for WhatsApp; what could not be sent is written in
  * the History tab. `secret`: the text is kept out of the WhatsApp log (login codes).
  */
-export async function sendMessages(messages: Message[], secret = false): Promise<{ sent: number; error: string }> {
+export async function sendMessages(messages: Message[], secret = false): Promise<{ sent: number; error: string; mailed: number }> {
   const w = messages.length ? await whatsapp() : null;
   const list = w ? messages.filter((m) => allowed(w, m.mobile)) : [];
-  if (!list.length) return { sent: 0, error: "" };
+  if (!list.length) return { sent: 0, error: "", mailed: 0 };
+  const mailed = await sendMails(list);
   let sent = 0, error = "";
   try {
     await withNotifier(
@@ -73,8 +75,42 @@ export async function sendMessages(messages: Message[], secret = false): Promise
     error ||= "WhatsApp did not take every message";
     await audit(db, "system", "WHATSAPP_FAILED", "", `${error}: ${sent} of ${list.length} sent`).catch(() => {});
   }
-  return { sent, error };
+  return { sent, error, mailed };
 }
+
+/**
+ * The emails of the messages that carry one: to the email saved on each contact (Transporters tab), through the app's mail route
+ * (lib/tender/price-move.ts sendMail). The same switch as WhatsApp lets them through. Never throws; a failure is in the History tab.
+ */
+async function sendMails(list: Message[]): Promise<number> {
+  const withMail = list.filter((m) => m.mail);
+  if (!withMail.length) return 0;
+  let mailed = 0, failed = 0;
+  try {
+    const contacts = await db.fdContact.findMany({ where: { mobile: { in: withMail.map((m) => m.mobile) }, active: true, email: { not: "" } }, select: { mobile: true, email: true } });
+    const emailOf = new Map(contacts.map((c) => [c.mobile, c.email]));
+    const { sendMail } = await import("../tender/price-move.ts");
+    for (const m of withMail) {
+      const to = emailOf.get(m.mobile);
+      if (!to) continue;
+      try {
+        await sendMail({ to, cc: "", subject: m.mail!.subject, body: m.mail!.body, ref: `freight-${randomUUID()}` });
+        mailed++;
+      } catch (e) {
+        failed++;
+        console.error("[freight mail]", e instanceof Error ? e.message : e);
+      }
+    }
+  } catch (e) {
+    failed++;
+    console.error("[freight mail]", e instanceof Error ? e.message : e);
+  }
+  if (failed) await audit(db, "system", "EMAIL_FAILED", "", `${failed} email${failed > 1 ? "s" : ""} could not be sent, ${mailed} sent`).catch(() => {});
+  return mailed;
+}
+
+/** WhatsApp text as a plain email body: no *bold* marks. */
+export const plain = (text: string) => text.replace(/\*/g, "");
 
 /** One message to the test number, as an invitation looks. */
 export async function sendTest(actor: string) {

@@ -2,7 +2,7 @@ import { db } from "../db.ts";
 import { audit, inTx, lockLoad, type Tx } from "./core.ts";
 import { dmyOf, parseDmy } from "../tender/logistics.ts";
 import { AUCTION, DETAILS, detailsOf, extendedEnd, FreightError, ranking, REJECTED, rupees, todayIst, type LoadDetails } from "./rules.ts";
-import { bidLink, TEST_TRANSPORTER, whatsapp, type Message } from "./whatsapp.ts";
+import { bidLink, plain, TEST_TRANSPORTER, whatsapp, type Message } from "./whatsapp.ts";
 
 /** The auction, with its load row locked. */
 async function lockAuction(tx: Tx, auctionId: number) {
@@ -57,7 +57,11 @@ export async function startAuctions(input: StartInput, actor: string) {
         : `${i + 1}. *${load.reqNo}* ${load.loading} to ${load.unloading || "(see address)"}, ${load.truckType}, ${load.trucksNeeded} truck, ${load.requiredDate}, from ${t}`);
     }
     const text = `*Laser Group Freight Auction*\n${lines.length} load${lines.length > 1 ? "s" : ""} open for rates:\n\n${lines.join(full ? "\n\n" : "\n")}\n\nGive your rate for ${lines.length > 1 ? "all loads" : "it"} here: ${bidLink()}`;
-    const messages: Message[] = transporters.flatMap((t) => t.contacts.map((c) => ({ mobile: c.mobile, text })));
+    const subject = `Laser Group Freight Auction - ${lines.length} load${lines.length > 1 ? "s" : ""} open for rates`;
+    const messages: Message[] = transporters.flatMap((t) => t.contacts.map((c) => ({
+      mobile: c.mobile, text,
+      mail: { subject, body: `Dear ${c.name || t.name},\n\n${plain(text)}\n\nTo sign in: open the link, write your mobile number ${c.mobile} and ask for the login code. The code comes on WhatsApp and on this email.\n\nRegards,\nLogistics, Laser Group` },
+    })));
     return { started: loadIds.length, invited: transporters.length, messages };
   });
 }
