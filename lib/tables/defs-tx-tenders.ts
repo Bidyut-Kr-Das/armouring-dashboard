@@ -39,6 +39,12 @@ const ASSIGNED = `(SELECT string_agg(a.name, ', ' ORDER BY ta.id) FROM tender_as
 const ASSIGNED_DAY = `(SELECT ${day('min(ta."createdAt")')} FROM tender_associations ta WHERE ta."tenderMergedId" = r.id)`;
 const TYPE = `CASE WHEN r."tenderType" = 'GEM' THEN 'Gem' ELSE 'Non-Gem' END`;
 const costing = (expr: string) => `(SELECT string_agg(DISTINCT ${expr}, ' | ') FROM "CostingSheetDetails" csd WHERE csd."tenderMergedId" = ANY(r."docketIds") AND btrim(coalesce(${expr}, '')) <> '')`;
+/**
+ * CVA of a costing item, as the costing sheet heads it: MFG % @ INTT % @ INSP % (lib/tenderexec/services/smartsheetEnrichmentService.ts).
+ * Stored as "9.00@1.00@0.50", shown with its three names. A value that is not exactly three parts is shown as stored:
+ * which part is missing or extra is not known.
+ */
+const CVA = `regexp_replace(btrim(csd.cva), '^([^@]+)@([^@]+)@([^@]+)$', 'MFG \\1% · INTT \\2% · INSP \\3%')`;
 const ERP_ITEMS = costing(`btrim(csd."proposedErpItemName") || coalesce(' (' || nullif(btrim(csd."proposedErpQuantity"), '') || ')', '')`);
 const TYPE_TESTS = `(SELECT string_agg(DISTINCT csd."itemCode" || ' - ' || tt."testCertificateNo", ' | ') FROM "CostingSheetDetails" csd JOIN type_tests tt ON upper(btrim(tt."itemCode")) = upper(btrim(csd."itemCode")) WHERE csd."tenderMergedId" = ANY(r."docketIds"))`;
 /**
@@ -365,6 +371,8 @@ function participationCols(scope: TxScope): Col[] {
     col("proposedErpItemName", "Proposed ERP Items", ERP_ITEMS, { wrap: true }),
     col("typetest", "Type Test", TYPE_TESTS, { wrap: true }),
     col("costingFileUrl", "Costing File", tagged("costingAttachment", TF_LINE, true), { format: "files" }),
+    // Next to the costing file it is read from, not past Remarks as in the source (user, 23-Dec-26).
+    col("cva", "CVA", costing(CVA), { wrap: true }),
     col("tenderFiles", "Files", FILES, { format: "files" }),
     col("boqChart", "Comparative Chart", tagged("boqComparativeChart", TF_LINE), { format: "files" }),
     pick("price", "Price", ["FIRM", "VARIABLE"], { tones: { FIRM: "accent", VARIABLE: "warning" } }),
@@ -401,7 +409,6 @@ function participationCols(scope: TxScope): Col[] {
     col("tenderUpdateStatus", "Tender Update Status", `coalesce(nullif(btrim(r."tenderUpdateStatus"), ''), 'OPEN')`, { edit: ["OPEN", "CLOSED"] }),
     pick("nextAction", "Next Action", NEXT_ACTIONS),
     edit("remarks", "Remarks", { editText: "multiline", wrap: true }),
-    col("cva", "CVA", costing(`btrim(csd.cva)`), { wrap: true }),
     pick("catalogueDone", "Catalogue Done", DECISIONS, { tones: DECISION_TONES }),
     col("assignedTo", "Prep By", ASSIGNED),
     col("officeName", "Office Name @ Consignees Reporting Officer", `concat_ws(' @ ', nullif(r."officeName", ''), nullif(r."consigneesReportingOfficer", ''))`),
