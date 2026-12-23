@@ -119,6 +119,11 @@ async function uploadTenderDocument({ tenderMergedId, fileType, file }: UploadPa
     fileType,
     url: uploadResult.url,
   });
+  // The parsing webhook settles PENDING files only (webhook/parsing): without the status the result is dropped.
+  // shortcut: written after the broker's ack; a worker answering within those milliseconds would be dropped. Write it before publishing if one ever does.
+  if (published) {
+    await prisma.tenderFile.update({ where: { id: created.id }, data: { parseStatus: "PENDING" } });
+  }
 
   return {
     success: true,

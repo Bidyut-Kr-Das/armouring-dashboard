@@ -21,24 +21,25 @@ export interface SyncResult {
   };
 }
 
+/** true = the parse job reached the queue. */
 async function publishCostingParsingJob(params: {
   tenderMergedId: number;
   referenceNo?: string;
   file: { source: string | null; url: string | null };
-}): Promise<void> {
+}): Promise<boolean> {
   try {
     if (!params.referenceNo || params.referenceNo.trim() === "") {
       console.warn(
         `[SheetSync] Tender ${params.tenderMergedId} has no referenceNo, skipping CVA parse job`,
       );
-      return;
+      return false;
     }
     const { file_type, decrypted_fileId } = describeTenderFile(params.file);
     if (!decrypted_fileId) {
       console.warn(
         `[SheetSync] No decrypted file id for costing of tender ${params.tenderMergedId}, skipping CVA parse job`,
       );
-      return;
+      return false;
     }
     const ok = await publishTenderParsingTask({
       type: "COSTING_ATTACHMENT_PARSING",
@@ -58,10 +59,12 @@ async function publishCostingParsingJob(params: {
         `[SheetSync] Published CVA parse job for tender ${params.tenderMergedId} (referenceNo="${params.referenceNo}", file_type="${file_type}", decrypted_fileId="${decrypted_fileId}")`,
       );
     }
+    return ok;
   } catch (err) {
     console.warn(
       `[SheetSync] Error publishing CVA parse job for tender ${params.tenderMergedId}: ${(err as Error).message}`,
     );
+    return false;
   }
 }
 
@@ -168,7 +171,7 @@ export async function syncSheetToTenderMerged(): Promise<SyncResult> {
         extension =
           urlParts.length > 1 ? urlParts[urlParts.length - 1] : "";
       }
-      await prisma.tenderFile.create({
+      const file = await prisma.tenderFile.create({
         data: {
           name,
           extension,
@@ -176,6 +179,9 @@ export async function syncSheetToTenderMerged(): Promise<SyncResult> {
           source: "SHEET_SYNC",
           tags: [TENDER_FILE_TYPES.COSTING_ATTACHMENT],
           tenderMergedId: mergedId,
+          // The parsing webhook settles PENDING files only (webhook/parsing): a costing file left without a status had its
+          // result (items, CVA) dropped. No reference no. = never sent, so no status.
+          parseStatus: refNo?.trim() ? "PENDING" : null,
         },
       });
       costingCount++;
@@ -185,11 +191,18 @@ export async function syncSheetToTenderMerged(): Promise<SyncResult> {
         url: urlStr,
         tenderMergedId: mergedId,
       });
-      await publishCostingParsingJob({
+      const queued = await publishCostingParsingJob({
         tenderMergedId: mergedId,
         referenceNo: refNo,
         file: { source: "SHEET_SYNC", url: urlStr },
       });
+      // A file that never reached the queue must not stay PENDING (as webhook/automation does).
+      if (!queued) {
+        await prisma.tenderFile.updateMany({
+          where: { id: file.id, parseStatus: "PENDING" },
+          data: { parseStatus: "FAILED", parseError: "Parsing job not queued" },
+        });
+      }
     }
   }
   summary.created = costingCount;
