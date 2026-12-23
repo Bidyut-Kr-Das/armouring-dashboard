@@ -10,6 +10,7 @@
 import type { Db } from "../tender/sql.ts";
 import type { GtpItem, GtpValue, SourceType } from "./auto/draft.ts";
 import { startAutoRun, writeBlock, type AutoJob, type GtpUser } from "./desk.ts";
+import { researchPrompt } from "../research/manager.ts";
 
 export const GTP_TYPES = ["Tender / Quotation", "Approval", "Production floor", "Indicative"] as const;
 export type GtpType = (typeof GTP_TYPES)[number];
@@ -18,7 +19,9 @@ export type GtpType = (typeof GTP_TYPES)[number];
 export interface GtpAnswers { type?: GtpType; values?: Record<string, string>; blankOk?: string[];
   /** Referred standards whose copy the person has confirmed is in hand (rule D4), e.g. "ASTM D2863". */
   standards?: string[] }
-export interface GtpQuestion { key: string; question: string; why: string; choices?: readonly string[] }
+export interface GtpQuestion { key: string; question: string; why: string; choices?: readonly string[];
+  /** AI Research Manager: a prompt an employee may run in an outside AI tool to find where the answer is (never the value itself). */
+  prompt?: string }
 export interface GtpCheck { id: string; check: string; pass: boolean | null; note: string }
 
 /** Sources a Tender / Quotation GTP may not use (rule A1, Puja 18-Dec-26): the party's documents and IS only. */
@@ -28,15 +31,17 @@ const valueKey = (i: number, v: GtpValue) => `${i}:${v.param || v.sl}`;
 /** Every question still open, asked together. Empty: the draft may be checked. */
 export function gtpQuestions(items: GtpItem[], a: GtpAnswers): GtpQuestion[] {
   const q: GtpQuestion[] = [];
+  const refs = [...allowedIs(items)];
   if (!a.type) q.push({ key: "type", question: "Which GTP is this?", why: "each type has its own rules (sec. A, B and the proposed C / D)", choices: GTP_TYPES });
   // rule D4: a standard the party refers to, whose text we do not hold, is asked for (base cable IS are held)
   for (const std of allowedIs(items)) if (!BASE_IS.includes(std) && !a.standards?.includes(std))
-    q.push({ key: `standards.${std}`, question: `Copy of ${std} needed: attach it or confirm it is in hand`, why: "the party's documents refer to it; values are taken only from standards we can read (rule D4)", choices: ["In hand"] });
+    q.push({ key: `standards.${std}`, question: `Copy of ${std} needed: attach it or confirm it is in hand`, why: "the party's documents refer to it; values are taken only from standards we can read (rule D4)", choices: ["In hand"], prompt: researchPrompt({ kind: "standard", standard: std }) });
   items.forEach((it, i) => it.values.forEach((v) => {
     const k = valueKey(i, v);
     if (v.status !== "MISSING" || a.values?.[k]?.trim() || a.blankOk?.includes(k)) return;
     q.push({ key: `values.${k}`, question: `${it.erpCode || it.title}: ${v.particulars}${v.unit ? ` (${v.unit})` : ""}?`,
-      why: v.flag || "no source in the party's documents or IS; give the value, or leave it blank and flagged" });
+      why: v.flag || "no source in the party's documents or IS; give the value, or leave it blank and flagged",
+      prompt: researchPrompt({ kind: "value", what: v.particulars, unit: v.unit || undefined, cable: it.title || it.erpCode, standards: refs, why: v.flag || undefined }) });
   }));
   return q;
 }

@@ -15,6 +15,7 @@ import { Button as SmallButton, cn, FIELD } from "@/components/table/ui";
 import { PriceMoveSheet } from "./_price-move";
 import { isWebLink, type Row } from "@/lib/tables/shared";
 import { deskLinks } from "@/lib/flow/types";
+import { RESEARCH_USE } from "@/lib/research/manager";
 import { checkMailNowAction, createFromMailAction, ignoreMailAction, linkMailAction, type MailActionResponse } from "./actions";
 import { Attachments, type AttachedFile } from "./_attachments";
 import { CostingCompareSheet } from "./_costing-compare";
@@ -303,10 +304,23 @@ function DocketGtp({ r }: { r: Row }) {
 }
 
 type GtpManagerReply = { error?: string; stage?: "TOKEN" | "RELEASED" | "SENT BACK" | "EXECUTIVE"; note?: string; added?: string;
-  token?: { id: string; note: string | null; questions: { key: string; question: string; why: string; choices?: string[] }[] }; checks?: { id: string; check: string; pass: boolean | null; note: string }[] };
+  token?: { id: string; note: string | null; questions: { key: string; question: string; why: string; choices?: string[]; prompt?: string }[] }; checks?: { id: string; check: string; pass: boolean | null; note: string }[] };
 
 /** The GTP Manager on a docket's GTP (Deepak, 22-Dec-26; lib/gtp/manager.ts): asks the GTP type and every value without a source in
  *  one token, has the GTP Executive (AUTO GTP) make the draft when there is none, then checks it against its checklist. */
+/** AI Research Manager (Deepak, 23-Dec-26): the prompt is only written here; a person runs it in an outside AI tool. */
+function ResearchPrompt({ prompt }: { prompt: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <details className="text-xs">
+      <summary className="cursor-pointer text-ink-2">AI research prompt</summary>
+      <p className="text-ink-3">{RESEARCH_USE}</p>
+      <textarea readOnly className={cn(FIELD, "h-28 w-full font-mono text-xs")} value={prompt} />
+      <SmallButton size="sm" type="button" onClick={() => void navigator.clipboard.writeText(prompt).then(() => setCopied(true))}>{copied ? "Copied" : "Copy prompt"}</SmallButton>
+    </details>
+  );
+}
+
 function GtpManagerBox({ recordId }: { recordId: string }) {
   const [reply, setReply] = useState<GtpManagerReply | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -341,6 +355,7 @@ function GtpManagerBox({ recordId }: { recordId: string }) {
                     <option value="">Not answered</option>{q.choices.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 ) : <input className={cn(FIELD, "h-7")} onChange={(e) => setAnswers((a) => ({ ...a, [q.key]: e.target.value }))} />}
+                {q.prompt && <ResearchPrompt prompt={q.prompt} />}
               </label>
             ))}
           </div>
