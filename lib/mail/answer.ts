@@ -28,6 +28,8 @@ export const newest = (subject: string, text: string) => (/^\s*(fwd?|fw)\s*:/i.t
 /** What the mail asks for. Empty = nothing this data can answer. */
 export function asksOf(subject: string, text: string): Ask[] {
   const t = `${subject}\n${newest(subject, text)}`.toLowerCase();
+  // PV claims, proforma invoices and bills are worked out by accounts, not read from the order.
+  if (/\b(pv|price variation|ieema|proforma)\b/.test(t)) return [];
   // An order, a price or a complaint is not a status question, whatever else it says.
   if (/\b(discount|revised? (rates?|price|quotation|offer)|negotiat\w+|complaint|defect\w*|rejected|penalty|liquidated)\b/.test(t)) return [];
   const asks: Ask[] = [];

@@ -35,6 +35,7 @@ describe("mail answers from the order data", () => {
   });
   it("leaves price talk, complaints and mails without an order no. alone", () => {
     expect(asksOf("Revised quotation", "please share revised rates and delivery date")).toEqual([]);
+    expect(asksOf("Provide the PV calculation along with IEEMA", "Please provide. Actual Delivery Date 10-12-2026")).toEqual([]);
     expect(asksOf("Complaint", "please update status of defective drum")).toEqual([]);
     expect(run({ ...mail, subject: "delivery date please" }).contracts).toEqual([]);
   });
