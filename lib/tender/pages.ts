@@ -7,9 +7,9 @@ import { rolesWith } from "../access/roles.ts";
 /** Asset pages: the asset role and the roles that may view everything (laser-tender: its ASSET role and admins). */
 const ASSET = [...new Set([...rolesWith("view.asset"), ...rolesWith("view.all")])];
 
-/** Each stage is a route: /enquiry, /quotation, /contract, /logistics, /asset. */
-export type TenderStage = "enquiry" | "quotation" | "masters" | "contract" | "logistics" | "asset";
-export const TENDER_STAGES: readonly TenderStage[] = ["enquiry", "quotation", "masters", "contract", "logistics", "asset"];
+/** Each stage is a route: /enquiry, /quotation, /contract, /logistics, /sales, /asset. */
+export type TenderStage = "enquiry" | "quotation" | "masters" | "contract" | "logistics" | "sales" | "asset";
+export const TENDER_STAGES: readonly TenderStage[] = ["enquiry", "quotation", "masters", "contract", "logistics", "sales", "asset"];
 export type TenderPage = { slug: string; table: string; label: string; group: string; stage: TenderStage; icon: IconName; summary: string; /** Roles that may open it (lib/access/roles.ts); absent = any signed-in user. */ roles?: readonly string[] };
 
 export const TENDER_PAGES: TenderPage[] = [
@@ -77,7 +77,8 @@ export const TENDER_PAGES: TenderPage[] = [
   { slug: "mail-documents", table: "tq-mail-documents", label: "Mail documents", group: "Attachments and Approvals", stage: "masters", icon: "mail",
     summary: "GTPs, QAPs, drawings and tender papers received by mail and saved on Drive, with the source mail." },
 
-  { slug: "supply-history", table: "tq-supply-history", label: "Supply history", group: "Supply and Performance", stage: "masters", icon: "inbox",
+  // 10 Sales (user, 23-Dec-26): moved here from Masters; /masters/supply-history redirects (next.config.ts)
+  { slug: "supply-history", table: "tq-supply-history", label: "Supply history", group: "Sales", stage: "sales", icon: "inbox",
     summary: "Past supplies by party and product (quantities and dates; never prices) for requirements that ask for supply records." },
   { slug: "performance", table: "tq-performance", label: "Performance history", group: "Supply and Performance", stage: "masters", icon: "trophy",
     summary: "Performance certificates on record, by party and utility, with the supplies they cover." },

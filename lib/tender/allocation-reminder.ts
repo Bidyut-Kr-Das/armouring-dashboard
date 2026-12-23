@@ -5,6 +5,8 @@
 // Below it, the follow-up that replaces it here (user, 15-Dec-26): one enquiry per person at a time, Purchase before the others and the latest first, answered by a
 // WhatsApp reply; sent through the same queue (lib/tender/notify.ts) by /api/jobs/enquiry-followup (asks and replies: ./followup.ts).
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { UTIL_KEY } from "../tables/utility.ts";
+import { FILLED, WON_SQL } from "./allocation.ts";
 import type { Db } from "./sql.ts";
 import { LASER_TENDER_SQL } from "./laser-tender.ts";
 
@@ -83,7 +85,7 @@ export const FOLLOWUP_FIELDS = ["status", "reverseAuction", "lostStillScope"] as
 
 /** pending: all of the person's dockets whose Status is empty, as Enquiries shows them with Assigned to = the person and Status = blank (user, 16-Dec-26).
  *  lastStatus: the Status saved from a "no response" reply, when the docket is asked again the next day. */
-export interface Followup { name: string; docket: string; category: string | null; party: string | null; dateLabel: string | null; missing: string; pending: number; lastStatus?: string | null }
+export interface Followup { name: string; docket: string; category: string | null; party: string | null; dateLabel: string | null; missing: string; pending: number; lastStatus?: string | null; others?: PartyOpen }
 
 /**
  * Per allocated person, the one enquiry to ask about now: of those whose Status is empty (user, 15-Dec-26: only those are due),
@@ -135,12 +137,59 @@ export async function noQuotation(db: Db, today: Date): Promise<Array<{ docket: 
   return (await db.query(`SELECT docket, allocated, party, date FROM (${PENDING_SQL}) x WHERE no_status AND quotation IS NULL AND date <= $2 ORDER BY date, docket`, [[], cutoff])).rows as never;
 }
 
+/** The party's other open enquiries with no order: the newest OTHERS_SHOWN, and how many there are in all. */
+export interface PartyOpen { total: number; rows: Array<{ docket: string; dateLabel: string | null; quotation: string | null }> }
+const OTHERS_SHOWN = 10;
+// shortcut: a Status is free text, so an enquiry over is known by these words only; add a word when a closed one is listed.
+const OVER = "\\m(closed|regret\\w*|cancel\\w*|lost|duplicate)\\M|\\morder\\s+(placed|received|awarded)\\M";
+
+/**
+ * Per asked docket, the same party's other open enquiries with no order (user, 23-Dec-26), whoever they are allocated to: no contract on the
+ * enquiry nor on its quotation in ERP; not Lost, Duplicate, Transfer or Not Approved, nor over by its Status. Laser Tender stays out.
+ */
+export async function readPartyOpen(db: Db, dockets: string[]): Promise<Map<string, PartyOpen>> {
+  const out = new Map<string, PartyOpen>();
+  if (!dockets.length) return out;
+  const { rows } = await db.query(`
+    WITH won AS MATERIALIZED (${WON_SQL}),
+         p AS MATERIALIZED (
+           SELECT t."docketNumber" AS docket, ${UTIL_KEY(`coalesce(nullif(btrim(e.party_name), ''), t."partyName")`)} AS party, e.enquiry_date AS d,
+                  coalesce(${FILLED('t."quotationNumber"')}, ${FILLED("e.quotation_no")}) AS quotation,
+                  coalesce(${FILLED('t."contractNo"')}, ${FILLED("e.contract_no")}) IS NULL
+                    AND 'lost' NOT IN (lower(btrim(coalesce(t."LostStillScope", ''))), lower(btrim(coalesce(e.lost_still_scope, ''))))
+                    AND coalesce(e.accept_regret_transfer, '') !~* '^\\s*(duplicate|transfer|regret|not approved)'
+                    AND coalesce(t.status, '') !~* '${OVER}'
+                    AND nullif(btrim(e.smartsheet_docket_no), '') IS NULL -- an app docket that also has its Smartsheet docket is the same enquiry
+                    AND NOT ${LASER_TENDER_SQL()} AS open
+             FROM "SmartsheetTender" t LEFT JOIN enquiry e ON btrim(e.docket_no) = t."docketNumber"
+            WHERE t."docketNumber" IS NOT NULL AND e.deleted_at IS NULL),
+         o AS (
+           SELECT a.docket AS asked, p.docket, p.d, p.quotation, count(*) OVER (PARTITION BY a.docket)::int AS total,
+                  row_number() OVER (PARTITION BY a.docket ORDER BY p.d DESC NULLS LAST, p.docket DESC) AS n
+             FROM p a JOIN p ON p.party = a.party AND p.docket <> a.docket
+            WHERE a.docket = ANY($1::text[]) AND a.party <> '' AND p.open AND NOT EXISTS (SELECT 1 FROM won WHERE q = upper(p.quotation)))
+    SELECT asked, docket, to_char(d, 'DD Mon YYYY') AS "dateLabel", quotation, total FROM o WHERE n <= ${OTHERS_SHOWN} ORDER BY asked, n`, [dockets]);
+  for (const { asked, total, ...r } of rows) {
+    if (!out.has(asked)) out.set(asked, { total, rows: [] });
+    out.get(asked)!.rows.push(r);
+  }
+  return out;
+}
+
+/** A reply is saved to the asked docket only, so the message says so. */
+const othersText = (docket: string, o?: PartyOpen) => !o ? "" :
+  `*Other open enquiries of this party, no order yet: ${o.total}*\n` +
+  o.rows.map((r, i) => `${i + 1}. ${r.docket}, ${r.dateLabel ?? "no date"}, ${r.quotation ? `quotation ${r.quotation}` : "not quoted yet"}\n`).join("") +
+  (o.total > o.rows.length ? `...and ${o.total - o.rows.length} more\n` : "") +
+  `\nPlease ask the party about these too. Your reply here is saved only for ${docket}.\n\n`;
+
 // Answered by replying on WhatsApp, no form link (user, 15-Dec-26).
 export function buildFollowupText(f: Followup): string {
   return `*Follow-up needed: ${f.docket}${f.category ? ` (${f.category})` : ""}*\n` +
     `Hi ${f.name}, ${f.party ? `party: ${f.party}, ` : ""}enquiry date: ${f.dateLabel ?? "not given"}.\n` +
     (f.lastStatus ? `Last update: "${f.lastStatus}". Please reply to this WhatsApp with the latest status of this enquiry ` : `Still to fill: ${f.missing}.\nPlease reply to this WhatsApp with the current status of this enquiry `) +
     `(and Reverse Auction yes / no, Lost / Still Scope, if known).\n\n` +
+    othersText(f.docket, f.others) +
     (f.pending ? `Your pending follow-ups (enquiries with Status empty): ${f.pending}.` : "You have no other pending follow-up.");
 }
 
@@ -171,5 +220,10 @@ export interface FollowupMessage extends Followup { to: string | null; text: str
 export async function followupMessages(db: Db, keep?: Map<string, string>, skip?: Map<string, Set<string>>, hold?: Set<string>, first?: string): Promise<FollowupMessage[]> {
   const { rows } = await db.query(`SELECT name, phone FROM tender_assignee`);
   const phones = new Map((rows as Array<{ name: string; phone: string | null }>).map((r) => [r.name.trim().toUpperCase(), toWhatsAppNumber(r.phone)]));
-  return (await readFollowups(db, keep, skip, hold, first)).map((f) => ({ ...f, to: phones.get(f.name) ?? null, text: buildFollowupText(f) }));
+  const due = await readFollowups(db, keep, skip, hold, first);
+  const others = await readPartyOpen(db, due.map((f) => f.docket));
+  return due.map((d) => {
+    const f = { ...d, others: others.get(d.docket) };
+    return { ...f, to: phones.get(f.name) ?? null, text: buildFollowupText(f) };
+  });
 }

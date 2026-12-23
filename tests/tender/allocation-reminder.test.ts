@@ -108,6 +108,50 @@ it("follow-up: one docket per person whose Status is empty, Purchase first, then
   expect(msgs.every((m) => !m.text.includes("http"))).toBe(true);
 });
 
+it("follow-up: lists the party's other open enquiries with no order", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  const { followupMessages, readPartyOpen } = await import("../../lib/tender/allocation-reminder");
+  const add = async (docket: string, date: string | null, o: { party?: string; q?: string; status?: string; contract?: string; lost?: string; accept?: string; category?: string; app?: string; to?: string } = {}) => {
+    const party = o.party ?? "Acme Cables Pvt. Ltd";
+    await db.query(`INSERT INTO enquiry (docket_no, enquiry_date, enquiry_category, party_name, accept_regret_transfer, smartsheet_docket_no) VALUES ($1, $2::date, $3, $4, $5, $6)`, [docket, date, o.category ?? "Purchase", party, o.accept ?? "Accept", o.app ?? null]);
+    await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "partyName", "quotationNumber", status, "contractNo", "LostStillScope") VALUES ($1, now(), $1, $2, $3, $4, $5, $6, $7)`,
+      [docket, o.to ?? "AKASH", party, o.q ?? null, o.status ?? null, o.contract ?? null, o.lost ?? null]);
+  };
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('AKASH', '919830000000') ON CONFLICT (name) DO UPDATE SET phone = excluded.phone`);
+  await db.query(`INSERT INTO sheet_snapshot (sheet_key, tab_name, row_no, data) VALUES ('TENDER_DUMP', 'CONT DUMP', 1, '{"QUOTATION_NO":"q-won"}'), ('TENDER_DUMP', 'QTN DUMP', 1, '{"QUOTATION_NO":"Q-WON2","CONTRACT_NO":"C2"}'), ('TENDER_DUMP', 'QTN DUMP', 2, '{"QUOTATION_NO":"Q-3","CONTRACT_NO":"0"}')`);
+  const mine = async () => (await followupMessages(db)).find((m) => m.name === "AKASH")!;
+  await add("ENQ-50", "2026-12-17", { q: "Q-50" });
+  await add("ENQ-49", "2026-12-16", { party: "Another Party", to: "RITWICK" });
+  expect((await mine()).text).not.toContain("Other open"); // none: the message as before
+
+  await add("ENQ-3", "2026-05-04", { party: "ACME CABLES LIMITED", q: "Q-3", to: "RITWICK" }); // written differently, someone else's
+  await add("ENQ-2", "2026-03-24", { status: "party will confirm, order not received" });
+  await add("ENQ-1", null, { q: "Q-1", contract: "0" });
+  await add("ENQ-20", "2026-06-01", { contract: "C-1" });
+  await add("ENQ-21", "2026-06-01", { q: "Q-WON" });
+  await add("ENQ-22", "2026-06-01", { q: "q-won2" });
+  await add("ENQ-23", "2026-06-01", { lost: "Lost" });
+  await add("ENQ-24", "2026-06-01", { status: "ENQ CLOSED //" });
+  await add("ENQ-25", "2026-06-01", { status: "Regretted by MD sir" });
+  await add("ENQ-26", "2026-06-01", { status: "order placed to another party" });
+  await add("ENQ-27", "2026-06-01", { accept: "Duplicate" });
+  await add("ENQ-28", "2026-06-01", { category: "Laser Tender" });
+  await add("ENQ-29", "2026-06-01", { app: "ENQ-3" });
+  const m = await mine();
+  expect(m.docket).toBe("ENQ-50");
+  expect(m.text).toContain("if known).\n\n*Other open enquiries of this party, no order yet: 3*\n1. ENQ-3, 04 May 2026, quotation Q-3\n2. ENQ-2, 24 Mar 2026, not quoted yet\n3. ENQ-1, no date, quotation Q-1\n\n" +
+    "Please ask the party about these too. Your reply here is saved only for ENQ-50.\n\nYour pending follow-ups");
+
+  for (let i = 0; i < 9; i++) await add(`ENQ-3${i}`, "2026-07-01");
+  const long = (await mine()).text;
+  expect(long).toContain("no order yet: 12*\n1. ENQ-38, 01 Jul 2026");
+  expect(long).toContain("10. ENQ-3, 04 May 2026, quotation Q-3\n...and 2 more\n");
+  expect(await readPartyOpen(db, [])).toEqual(new Map());
+  await pg.close();
+});
+
 describe("follow-up call-back time", () => {
   it("reads the judge's India date and hour, 10 am when no hour is given", async () => {
     const { callBackTime } = await import("../../lib/tender/followup.ts");

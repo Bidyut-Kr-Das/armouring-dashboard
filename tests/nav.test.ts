@@ -26,6 +26,10 @@ describe("navigation", () => {
     // 0 Purchase > Packing material > Drum (user, 22-Dec-26).
     expect(locate("kgp", "/purchase/packing-material/drum").stage?.key).toBe("purchase");
     expect(sideFor("kgp", "/purchase/packing-material/drum")?.map((i) => [i.label, i.children?.map((c) => c.label)])).toEqual([["Packing material", ["Drum"]]]);
+    // 10 Sales > Supply history, after 9 and no longer on Masters (user, 23-Dec-26).
+    expect(stages("kgp").at(-1)?.label).toBe("10 Sales");
+    expect(sideFor("kgp", "/sales/supply-history")?.map((i) => [i.label, i.children?.map((c) => c.label)])).toEqual([["Sales desk", ["Supply history"]]]);
+    expect(JSON.stringify(sideFor("kgp", "/masters/rates"))).not.toContain("supply-history");
   });
 
   it("lists a page once: no sub-process repeats a label within its stage", () => {

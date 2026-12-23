@@ -928,7 +928,7 @@ export const TENDER_TABLES = {
       text("party", "Party", { copy: true }), text("utility", "Utility"), text("docket", "Docket", { copy: true }), text("itemCode", "Item code"), text("itemSchedule", "Item schedule", { editText: true }),
       text("itemName", "Item name"), num("invoiceQty", "Invoice qty"), text("lrNo", "LR no."), text("truckNo", "Truck no."), text("partyRefNo", "Party ref no."),
       text("partyRefDate", "Party ref date"), text("contractNo", "Contract no."), text("quotationNo", "Quotation no.", { copy: true }),
-      // the tender executive dashboard's edits (Masters page, app/masters/_supply): recipients and the certificate of satisfactory performance
+      // the tender executive dashboard's edits (Sales page, app/masters/_supply): recipients and the certificate of satisfactory performance
       text("email", "Email", { editText: "multiline", wrap: true }), text("contactNo", "Contact no.", { editText: true, format: "phone" }),
       { key: "hasDocuments", label: "Documents", kind: "bool", words: ["Scanned", "None"] }, text("attachmentUrl", "attachmentUrl", { hidden: true }),
       text("certificateUrl", "certificateUrl", { hidden: true }), dayCol("certificateSentDate", "Certificate sent")],

@@ -17,6 +17,7 @@ describe("page access", () => {
     expect(pageKeyOf("/kgp/factory/mails")).toBe("/factory/mails");
     expect(pageKeyOf("/admin/users")).toBe("/admin/users");
     expect(pageKeyOf("/purchase/packing-material/drum")).toBe("/purchase"); // opened by the Purchase grant
+    expect(pageKeyOf("/sales/supply-history")).toBe("/sales");
     expect(pageKeyOf("/dev/access")).toBeNull();
     expect(pageKeyOf("/cards")).toBeNull(); // plant pages need a plant
   });
@@ -84,6 +85,8 @@ describe("tables and plant pages", () => {
     // The drum PO lines are on Purchase > Packing material > Drum; the other drum tables on Drum purchase.
     expect(canReadTable({ role: "viewer", pages: { "/purchase": "read" } }, "dp-po-lines")).toBe(true);
     expect(canReadTable({ role: "viewer", pages: { "/purchase": "read" } }, "dp-requisitions")).toBe(false);
+    expect(canReadTable({ role: "viewer", pages: { "/sales": "read" } }, "tq-supply-history")).toBe(true);
+    expect(canReadTable({ role: "viewer", pages: { "/sales": "read" } }, "tq-performance")).toBe(false);
     expect(canReadTable({ role: "developer", pages: {} }, "anything")).toBe(true);
   });
   it("checks a plant's extra pages as Club & Run", () => {

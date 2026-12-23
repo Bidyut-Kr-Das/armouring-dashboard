@@ -131,6 +131,7 @@ export const stages = (plant: PlantId): Stage[] => [
   { key: "nomination", label: "7 Nomination", subs: [{ label: "Cut-section", path: "/factory/samples", icon: "layers" }] },
   { key: "report", label: "8 Inspection report", subs: [{ label: "Inspection to DI", path: "/factory/di", icon: "file-text" }] },
   { key: "dispatch", label: "9 Dispatch instruction", subs: [{ label: "Logistics", path: "/logistics", abs: true, icon: "calendar", side: [...tenderSide("logistics"), { label: "Rate chart", path: "/logistics/rate-chart", icon: "file-text", abs: true }] }] }, // Rate chart: the transporter delivery log (user, 16-Dec-26)
+  { key: "sales", label: "10 Sales", subs: [{ label: "Sales desk", path: "/sales", abs: true, icon: "trophy", side: tenderSide("sales") }] }, // Supply history, moved from Masters (user, 23-Dec-26)
 ];
 
 /** Pages outside the stages, at the right end of the stage row; their sidebar is their own pages. */

@@ -12,13 +12,13 @@ const TILE = "rounded-md border border-line-2 bg-surface px-3 py-2";
 
 /**
  * The source's components/v3/master-data/overview.tsx, short: the figures the app's tables answer and where each record lives.
- * Supply history and performance certificates are the Masters pages (/masters/supply-history, /masters/performance), not repeated here.
+ * Supply history is a Sales page and performance certificates a Masters page (/sales/supply-history, /masters/performance), not repeated here.
  */
 async function Overview() {
   // The figures need the tender desk's write grant (lib/tenderexec/master-data.ts); a reader sees dashes.
   const [c, boms] = await Promise.all([getMasterDataCounts().catch(() => null), prisma.bom.count().catch(() => undefined)]);
   const chain = [
-    { name: "Supply history", value: c?.supplies, what: "Invoices and dispatches from the ERP sale bills", href: "/masters/supply-history" },
+    { name: "Supply history", value: c?.supplies, what: "Invoices and dispatches from the ERP sale bills", href: "/sales/supply-history" },
     { name: "Performance certificates", value: c?.certificates, what: "Issued by the utility, linked by PO number", href: "/masters/performance" },
     { name: "Type tests", value: c?.typeTests, what: "Lab reports by item code, with validity", href: "?tab=type-tests" },
     { name: "BOM", value: boms, what: "Bill of materials per item and BOM id", href: "?tab=bom" },

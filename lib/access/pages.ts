@@ -95,6 +95,7 @@ const TABLE_PAGES: [string, string[]][] = [
   ["admin-whatsapp", ["/admin/whatsapp"]],
   ["tq-log-", ["/logistics"]],
   ["tq-car", ["/asset"]],
+  ["tq-supply-history", ["/sales", "/enquiry", "/quotation", "/contract", "/masters"]],
   ["standard-csd", ["/enquiry", "/masters"]],
   ["type-test-reports", ["/enquiry", "/masters"]],
   // The tender tables open on the desks and inside an enquiry's row; the desk pages say which one first.
