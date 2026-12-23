@@ -73,7 +73,10 @@ describe.skipIf(!local)("journey", async () => {
     await db.fdLoad.update({ where: { id: ids[0] }, data: { requiredDate: "01-Jan-2099" } });
     const r = await A.startAuctions({ loadIds: ids, transporterIds: [a.transporterId, b.transporterId], startInMin: 0 }, "t");
     expect(r.messages.map((m) => m.mobile)).toEqual(["9000000001", "9000000002"]);
-    for (const part of ["LP_S-1", "LP_S-2", "Dala length (ft): 40", "Unloading full address and contact: Store, 9999911111"]) expect(r.messages[0].text).toContain(part);
+    expect(r.messages[0].text).toContain("A new auction is open for your rates (2 loads"); // WhatsApp: short, the link only
+    expect(r.messages[0].text).toContain("/transporter");
+    expect(r.messages[0].text).not.toContain("LP_S-1");
+    for (const part of ["LP_S-1", "LP_S-2", "Dala length (ft): 40", "Unloading full address and contact: Store, 9999911111"]) expect(r.messages[0].mail?.body).toContain(part);
     // the same invitation by email: plain text, the link, how to get the login code (user, 23-Dec-26)
     expect(r.messages[0].mail?.subject).toContain("2 loads open for rates");
     for (const part of ["LP_S-1", "/transporter", "login code", "9000000001"]) expect(r.messages[0].mail?.body).toContain(part);
@@ -85,7 +88,7 @@ describe.skipIf(!local)("journey", async () => {
     const a = await tp("ALPHA", "9000000001"), id = (await db.fdLoad.findFirstOrThrow()).id;
     await expect(A.startAuctions({ loadIds: [id], transporterIds: [a.transporterId], dates: { [id]: todayIst() } }, "t")).rejects.toThrow("after today");
     const r = await A.startAuctions({ loadIds: [id], transporterIds: [a.transporterId], startInMin: 0, dates: { [id]: "2099-01-05" } }, "t");
-    expect(r.messages[0].text).toContain("05-Jan-2099");
+    expect(r.messages[0].mail?.body).toContain("05-Jan-2099");
     expect((await db.fdLoad.findFirstOrThrow()).requiredDate).toBe("05-Jan-2099");
   });
 

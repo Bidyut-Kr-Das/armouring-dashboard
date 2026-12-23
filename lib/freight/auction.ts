@@ -28,7 +28,8 @@ export async function startAuctions(input: StartInput, actor: string) {
       include: { contacts: { where: { active: true } } },
     });
     if (!transporters.length) throw new FreightError(400, "Choose at least one transporter with a mobile number.");
-    const lines: string[] = [], full = loadIds.length <= 3; // more loads: the long details are on the link, the message stays readable
+    const lines: string[] = [], full = loadIds.length <= 3;
+    let now0 = new Date(); // more loads: the long details are on the link, the message stays readable
     for (const [i, id] of loadIds.entries()) {
       const now = await lockLoad(tx, id);
       let load = await tx.fdLoad.findUnique({ where: { id } });
@@ -46,6 +47,7 @@ export async function startAuctions(input: StartInput, actor: string) {
       if (load.closedInSheet) throw new FreightError(409, `${load.reqNo} is closed in the truck requirement sheet.`);
       const needed = parseDmy(load.requiredDate);
       if (needed && needed <= todayIst()) throw new FreightError(409, `${load.reqNo} is needed on ${load.requiredDate}. Only loads needed after today are auctioned.`);
+      if (i === 0) now0 = now;
       const startsAt = new Date(now.getTime() + (startInMin + gapMin * i) * 60_000);
       const endsAt = new Date(startsAt.getTime() + durationMin * 60_000);
       await tx.fdAuction.create({ data: { loadId: id, startsAt, endsAt, invites: { create: transporters.map((t) => ({ transporterId: t.id })) } } });
@@ -56,11 +58,15 @@ export async function startAuctions(input: StartInput, actor: string) {
         ? [`*${i + 1}. ${load.reqNo}* (rates open at ${t})`, ...DETAILS.filter(([k]) => load[k]).map(([k, label]) => `${label}: ${load[k]}`)].join("\n")
         : `${i + 1}. *${load.reqNo}* ${load.loading} to ${load.unloading || "(see address)"}, ${load.truckType}, ${load.trucksNeeded} truck, ${load.requiredDate}, from ${t}`);
     }
-    const text = `*Laser Group Freight Auction*\n${lines.length} load${lines.length > 1 ? "s" : ""} open for rates:\n\n${lines.join(full ? "\n\n" : "\n")}\n\nGive your rate for ${lines.length > 1 ? "all loads" : "it"} here: ${bidLink()}`;
-    const subject = `Laser Group Freight Auction - ${lines.length} load${lines.length > 1 ? "s" : ""} open for rates`;
+    const loadsWord = `${lines.length} load${lines.length > 1 ? "s" : ""}`;
+    const from = new Date(now0.getTime() + startInMin * 60_000).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+    // WhatsApp: short - the auction has started and the link; the load details are on the link and in the email (user, 23-Dec-26)
+    const text = `*Laser Group Freight Auction*\nA new auction is open for your rates (${loadsWord}, from ${from}).\nGive your rate here: ${bidLink()}`;
+    const detailed = `${loadsWord} open for rates:\n\n${lines.join(full ? "\n\n" : "\n")}\n\nGive your rate for ${lines.length > 1 ? "all loads" : "it"} here: ${bidLink()}`;
+    const subject = `Laser Group Freight Auction - ${loadsWord} open for rates`;
     const messages: Message[] = transporters.flatMap((t) => t.contacts.map((c) => ({
       mobile: c.mobile, text,
-      mail: { subject, body: `Dear ${c.name || t.name},\n\n${plain(text)}\n\nTo sign in: open the link, write your mobile number ${c.mobile} and ask for the login code. The code comes on WhatsApp and on this email.\n\nRegards,\nLogistics, Laser Group` },
+      mail: { subject, body: `Dear ${c.name || t.name},\n\n${plain(detailed)}\n\nTo sign in: open the link, write your mobile number ${c.mobile} and ask for the login code. The code comes on WhatsApp and on this email.\n\nRegards,\nLogistics, Laser Group` },
     })));
     return { started: loadIds.length, invited: transporters.length, messages };
   });
