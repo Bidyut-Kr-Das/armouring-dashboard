@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { fillReceived, grnByItem, grnLinesOf, poLinesOf, poState, type EscRecord } from "../../lib/drum-purchase/po.ts";
 
-const LEVELS = [{ to: "Sanjay", emails: [], afterDays: 2 }, { to: "MD", emails: [], afterDays: 5 }];
-const rec = (level: number, confirmed = false): EscRecord => ({ level, escalatedTo: LEVELS[level - 1].to, escalatedBy: "abhirup@x", escalatedAt: "2026-12-18T05:00:00.000Z", confirmedBy: confirmed ? "senior@x" : null, confirmedAt: confirmed ? "2026-12-18T09:00:00.000Z" : null, remark: null });
+const LEVELS = [{ to: "Sanjay", afterDays: 2, emails: [], mobile: "" }, { to: "MD", afterDays: 5, emails: [], mobile: "" }];
+const rec = (level: number, confirmed = false): EscRecord => ({ level, escalatedTo: LEVELS[level - 1].to, escalatedBy: "abhirup@x", escalatedAt: "2026-12-18T05:00:00.000Z", confirmedBy: confirmed ? "abhirup@x" : null, confirmedAt: confirmed ? "2026-12-18T09:00:00.000Z" : null });
 
 describe("drum PO lines and GRN pending", () => {
   it("keeps drum items due from the financial year's start, adds up repeated lines, reads serial dates", () => {
@@ -63,9 +63,14 @@ describe("drum PO lines and GRN pending", () => {
     expect(at("2026-12-18")).toMatchObject({ status: "To escalate", level: 1, to: "Sanjay", daysOverdue: 3 });
     expect(at("2026-12-19", [rec(1)])).toMatchObject({ status: "Escalated, not confirmed", level: 1, to: "Sanjay" });
     expect(at("2026-12-20")).toMatchObject({ status: "To escalate", level: 1 }); // due + 5 is not over yet
-    // due + 5 over: the MD, unless the first level has confirmed
+    // due + 5 over: the MD, but only after the first level was raised (18-Dec here) and has not confirmed
     expect(at("2026-12-21", [rec(1)])).toMatchObject({ status: "To escalate", level: 2, to: "MD" });
-    expect(at("2026-12-21")).toMatchObject({ status: "To escalate", level: 2, to: "MD" }); // never raised to the first level: still the MD
+    expect(at("2026-12-21")).toMatchObject({ status: "To escalate", level: 1, to: "Sanjay" }); // the MD is never the first step
+    expect(at("2026-12-30")).toMatchObject({ status: "To escalate", level: 1, to: "Sanjay", daysOverdue: 15 });
+    // raised late (22-Dec): Sanjay still gets the 3 days between the levels before the MD's name shows
+    const late = { ...rec(1), escalatedAt: "2026-12-22T05:00:00.000Z" };
+    expect(at("2026-12-24", [late])).toMatchObject({ status: "Escalated, not confirmed", level: 1 });
+    expect(at("2026-12-25", [late])).toMatchObject({ status: "To escalate", level: 2, to: "MD" });
     expect(at("2026-12-30", [rec(1, true)])).toMatchObject({ status: "Confirmed", level: 1, to: "Sanjay" });
     expect(at("2026-12-22", [rec(1), rec(2)])).toMatchObject({ status: "Escalated, not confirmed", level: 2, to: "MD" });
     expect(at("2026-12-22", [rec(1), rec(2, true)])).toMatchObject({ status: "Confirmed", level: 2 });

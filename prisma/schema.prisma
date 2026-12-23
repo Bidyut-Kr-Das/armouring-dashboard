@@ -3025,8 +3025,21 @@ model DpGrnLine {
   @@map("dp_grn_lines")
 }
 
+/// The remark on a PO's item (user, 22-Dec-26): typed on Purchase > Packing material > Drum at any stage, by whoever
+/// can change that page. Per PO and item, so it stays when the PO's due date is changed. Kept apart from dp_po_lines.
+model DpPoRemark {
+  poNo      String   @map("po_no")
+  itemCode  String   @map("item_code")
+  remark    String
+  updatedBy String   @map("updated_by")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@id([poNo, itemCode])
+  @@map("dp_po_remarks")
+}
+
 /// PO delivery escalation (MD brief, 22-Dec-26): per late PO line and level (1 = the first senior, 2 = the MD), who said
-/// they escalated it and when, and the confirmation of the person it went to. Kept apart from dp_po_lines, which a sync replaces.
+/// they escalated it and when, and who recorded that it reached that person. Kept apart from dp_po_lines, which a sync replaces.
 model DpPoEscalation {
   poNo        String    @map("po_no")
   itemCode    String    @map("item_code")
@@ -3037,7 +3050,6 @@ model DpPoEscalation {
   escalatedAt DateTime  @default(now()) @map("escalated_at") @db.Timestamptz
   confirmedBy String?   @map("confirmed_by")
   confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz
-  remark      String?
 
   @@id([poNo, itemCode, due, level])
   @@map("dp_po_escalations")

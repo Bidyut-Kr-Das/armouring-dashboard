@@ -6,8 +6,9 @@ export type DpPlant = Extract<PlantId, "kgp" | "dhulagori">;
 export const DP_PLANTS: readonly DpPlant[] = ["kgp", "dhulagori"];
 export const PLANT_NAME: Record<DpPlant, string> = { kgp: "Kharagpur", dhulagori: "Poly Park" };
 
-/** One level of the PO delivery escalation: who it goes to, the sign-in emails that may confirm it reached them, and the days after the PO due date. */
-export type EscalationLevel = { to: string; emails: string[]; afterDays: number };
+/** One level of the PO delivery escalation: who it goes to, the days after the PO due date, and where the escalation is
+ *  sent (user, 22-Dec-26): the mail addresses, and the 10-digit WhatsApp number ("" = none). */
+export type EscalationLevel = { to: string; afterDays: number; emails: string[]; mobile: string };
 
 export type DpSettings = {
   /** Drum ready-by: days before the outer sheath date (cable) and before the run date (ACSR Raccoon). */
@@ -43,8 +44,8 @@ export const DEFAULT_SETTINGS: DpSettings = {
   defaultLead: { flange: { days: 5, perQty: 100 } },
   graceDays: 2,
   escalation: [
-    { to: "Sanjay", emails: [], afterDays: 2 },
-    { to: "MD", emails: ["deepak@laserpowerinfra.com"], afterDays: 5 },
+    { to: "Sanjay", afterDays: 2, emails: [], mobile: "" },
+    { to: "MD", afterDays: 5, emails: ["deepak@laserpowerinfra.com"], mobile: "" },
   ],
   approvers: [],
   autoApprovePlanBacked: false,
@@ -53,7 +54,9 @@ export const DEFAULT_SETTINGS: DpSettings = {
 
 export const withDefaults = (v: unknown): DpSettings => {
   const s = (v ?? {}) as Partial<DpSettings>;
-  return { ...DEFAULT_SETTINGS, ...s, assemblyDays: { ...DEFAULT_SETTINGS.assemblyDays, ...s.assemblyDays }, defaultLead: { ...DEFAULT_SETTINGS.defaultLead, ...s.defaultLead } };
+  // A level saved before it had contact details has none.
+  const escalation = (s.escalation ?? DEFAULT_SETTINGS.escalation).map((l) => ({ to: l.to, afterDays: l.afterDays, emails: l.emails ?? [], mobile: l.mobile ?? "" }));
+  return { ...DEFAULT_SETTINGS, ...s, escalation, assemblyDays: { ...DEFAULT_SETTINGS.assemblyDays, ...s.assemblyDays }, defaultLead: { ...DEFAULT_SETTINGS.defaultLead, ...s.defaultLead } };
 };
 
 export type LeadRule = { leadDays: number | null; perQty: number | null } | null;

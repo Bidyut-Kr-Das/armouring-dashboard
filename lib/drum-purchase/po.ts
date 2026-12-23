@@ -1,7 +1,8 @@
 // Pending GRN of drum material and its escalation (MD brief, 22-Dec-26; the production-plan check comes later). A PO
 // line whose GRN is still pending once its due date + 2 days is over is to be escalated to the first senior (Sanjay); once
-// due date + 5 days is over without his confirmation, to the MD. The purchase person escalates and confirms that here;
-// the person it went to confirms it reached them. Levels, days and people: settings (`escalation`).
+// due date + 5 days is over without his confirmation, to the MD. The purchase person escalates and says so here, then
+// records that it reached that person (who can do the same when signed in); the remark on a PO's item is typed at any
+// stage (user, 22-Dec-26). Levels and days: settings (`escalation`).
 // PO lines: ordered qty and due date from the Power BI Master Data sheet (purchase history). Received: the ERP GRNs of
 // the item this financial year (STK_MOVEMENT_FY, GRNI), filled into the PO lines oldest due first; a GRN line kept from
 // ITX_RECENT counts on the PO it names. Pure except sync / load.
@@ -105,19 +106,26 @@ export function fillReceived(lines: PoLine[], grn: Map<string, number>, known: P
 }
 
 export const lineKey = (p: { poNo: string; itemCode: string; due: string }) => `${p.poNo}|${p.itemCode}|${p.due}`;
+/** A remark belongs to the PO's item, whatever its due date. */
+export const remarkKey = (p: { poNo: string; itemCode: string }) => `${p.poNo}|${p.itemCode}`;
 
-/** One level's record on a PO line: who said they escalated it, and the confirmation of the person it went to. */
-export type EscRecord = { level: number; escalatedTo: string; escalatedBy: string; escalatedAt: string; confirmedBy: string | null; confirmedAt: string | null; remark: string | null };
+/** One level's record on a PO line: who said they escalated it, and who recorded that it reached that person. */
+export type EscRecord = { level: number; escalatedTo: string; escalatedBy: string; escalatedAt: string; confirmedBy: string | null; confirmedAt: string | null };
 export type PoStatus = "To escalate" | "Escalated, not confirmed" | "Confirmed" | "Overdue" | "Not due" | "Received";
 /** `level`: 1 = the first of the settings' levels; null while the line is at no level. */
 export type PoState = { status: PoStatus; daysOverdue: number; level: number | null; to: string | null; record: EscRecord | null };
 
 const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
+/** The India day of a stored time. */
+const istDay = (at: string) => new Date(Date.parse(at) + 5.5 * 3_600_000).toISOString().slice(0, 10);
+
 /**
- * Where a PO line stands on `today`. A level falls due once the due date + its afterDays is over (due 15-Dec, 2 days:
- * from 18-Dec) while no level before it has confirmed; the line stands at the highest level that is due or already
- * raised. A line with its GRN done stands nowhere, whatever was raised.
+ * Where a PO line stands on `today`. The first level falls due once the due date + its afterDays is over (due 15-Dec,
+ * 2 days: from 18-Dec). A later level is never the first step (user, 22-Dec-26): it falls due only after the level
+ * before it was raised and has not confirmed, once the due date + its own afterDays is over and the days between the
+ * two levels (5 − 2 = 3) have passed since that raising, so a line raised late still gives that person their days.
+ * The line stands at the highest level that is due or already raised. GRN done: nowhere, whatever was raised.
  */
 export function poState(p: Pick<PoOpen, "due" | "pending">, today: string, levels: EscalationLevel[], records: EscRecord[]): PoState {
   if (p.pending <= 0) return { status: "Received", daysOverdue: 0, level: null, to: null, record: null };
@@ -125,8 +133,11 @@ export function poState(p: Pick<PoOpen, "due" | "pending">, today: string, level
   const rec = (n: number) => records.find((r) => r.level === n) ?? null;
   for (let n = levels.length; n >= 1; n--) {
     const r = rec(n);
-    const confirmedBefore = levels.slice(0, n - 1).some((_, i) => rec(i + 1)?.confirmedAt);
-    if (!r && !(over > levels[n - 1].afterDays && !confirmedBefore)) continue;
+    const before = n > 1 ? rec(n - 1) : null;
+    const due =
+      over > levels[n - 1].afterDays &&
+      (n === 1 || (!!before && !levels.slice(0, n - 1).some((_, i) => rec(i + 1)?.confirmedAt) && days(istDay(before.escalatedAt), today) >= levels[n - 1].afterDays - levels[n - 2].afterDays));
+    if (!r && !due) continue;
     return { status: !r ? "To escalate" : r.confirmedAt ? "Confirmed" : "Escalated, not confirmed", daysOverdue: over, level: n, to: r?.escalatedTo ?? levels[n - 1].to, record: r };
   }
   return { status: over > 0 ? "Overdue" : "Not due", daysOverdue: Math.max(0, over), level: null, to: null, record: null };
@@ -167,12 +178,13 @@ export async function loadPoStates(today?: string) {
   const { dpSettings } = await import("./data.ts");
   const { plantToday } = await import("../club/load.ts");
   const db = dbFor("kgp");
-  const [settings, pos, recs, asOf] = await Promise.all([dpSettings(), loadPoLines(), db.dpPoEscalation.findMany(), db.dpPoLine.findFirst({ select: { asOf: true } })]);
+  const [settings, pos, recs, notes, asOf] = await Promise.all([dpSettings(), loadPoLines(), db.dpPoEscalation.findMany(), db.dpPoRemark.findMany(), db.dpPoLine.findFirst({ select: { asOf: true } })]);
+  const remark = new Map(notes.map((n) => [remarkKey(n), n.remark]));
   const byLine = Map.groupBy(recs, (r) => lineKey({ poNo: r.poNo, itemCode: r.itemCode, due: r.due.toISOString().slice(0, 10) }));
   const day = today ?? plantToday();
   const lines = pos.map((p) => {
-    const records = (byLine.get(lineKey(p)) ?? []).map((r): EscRecord => ({ level: r.level, escalatedTo: r.escalatedTo, escalatedBy: r.escalatedBy, escalatedAt: r.escalatedAt.toISOString(), confirmedBy: r.confirmedBy, confirmedAt: iso(r.confirmedAt), remark: r.remark }));
-    return { ...p, ...poState(p, day, settings.escalation, records) };
+    const records = (byLine.get(lineKey(p)) ?? []).map((r): EscRecord => ({ level: r.level, escalatedTo: r.escalatedTo, escalatedBy: r.escalatedBy, escalatedAt: r.escalatedAt.toISOString(), confirmedBy: r.confirmedBy, confirmedAt: iso(r.confirmedAt) }));
+    return { ...p, ...poState(p, day, settings.escalation, records), remark: remark.get(remarkKey(p)) ?? null };
   });
   const rank = (st: PoStatus) => ["To escalate", "Escalated, not confirmed", "Confirmed", "Overdue", "Not due", "Received"].indexOf(st);
   lines.sort((a, b) => rank(a.status) - rank(b.status) || b.daysOverdue - a.daysOverdue || a.due.localeCompare(b.due) || a.poNo.localeCompare(b.poNo));

@@ -10,8 +10,8 @@ import { FlowFrame } from "../../../flow/_frame";
 import { EscalationTable } from "./_parts";
 
 // Purchase > Packing material > Drum (user, 22-Dec-26): the drum material PO lines with GRN pending and the PO delivery
-// escalation matrix (MD brief, 22-Dec-26; lib/drum-purchase/po.ts). Whoever can change the Purchase page says he has
-// escalated a late PO; the level's own people (drum purchase settings) confirm it reached them.
+// escalation matrix (MD brief, 22-Dec-26; lib/drum-purchase/po.ts). Whoever can change the Purchase page says a late PO
+// was escalated, then that it reached that person, and types the remark at any stage (user, 22-Dec-26).
 export const metadata = { title: "Purchase – Drum GRN pending" };
 export const instant = false;
 
@@ -19,9 +19,7 @@ export default async function PurchaseDrumPage() {
   await connection();
   const [session, { lines, settings, asOf }] = await Promise.all([auth(), loadPoStates()]);
   const user = session?.user;
-  const able = !!user && !viewOnly(user);
-  const email = (user?.email ?? "").toLowerCase();
-  const mine = able ? settings.escalation.flatMap((l, i) => (l.emails.some((e) => e.toLowerCase() === email) ? [i + 1] : [])) : [];
+  const mayChange = !!user && !viewOnly(user) && canWrite(user, "/purchase");
   const count = (st: string) => lines.filter((l) => l.status === st).length;
   const rule = settings.escalation.map((l, i, all) => (i ? `then to ${l.to} once due date + ${l.afterDays} days is over without ${all[i - 1].to}'s confirmation` : `to ${l.to} once its due date + ${l.afterDays} days is over`)).join(", ");
   return (
@@ -38,8 +36,7 @@ export default async function PurchaseDrumPage() {
         >
           <EscalationTable
             table={await tableProps({ name: "dp-po-lines", machineCode: "ALL", plant: "kgp", initialFilters: { status: ["To escalate", "Escalated, not confirmed", "Confirmed", "Overdue"] } })}
-            raise={able && canWrite(user, "/purchase")}
-            mine={mine}
+            mayChange={mayChange}
           />
         </Panel>
       </FlowPage>

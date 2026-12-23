@@ -241,15 +241,16 @@ export const DRUM_TABLES = {
       { key: "escalatedOn", label: "Escalated on", kind: "day" },
       { key: "confirmedBy", label: "Confirmed by", kind: "text" },
       { key: "confirmedOn", label: "Confirmed on", kind: "day" },
-      { key: "remark", label: "Remark", kind: "text" },
+      { key: "remark", label: "Remark", kind: "text", editText: "multiline", wrap: true, width: 480 }, // a text area, typed at any stage (the page's EditSpec)
       { key: "code", label: "Item code", kind: "text" },
+      { key: "id", label: "id", kind: "text", hidden: true }, // PO no.|item code: the remark's key
     ],
     null, // lines that need a step first, most days overdue first
     async () => {
-      const { loadPoStates } = await import("../drum-purchase/po.ts");
+      const { loadPoStates, remarkKey } = await import("../drum-purchase/po.ts");
       return (await loadPoStates()).lines.map((p) => ({
         status: p.status, escalateTo: p.to, level: p.level, poNo: p.poNo, item: p.itemName, due: p.due, daysOverdue: p.daysOverdue || null, ordered: p.ordered, received: p.received, pending: p.pending,
-        escalatedBy: p.record?.escalatedBy ?? null, escalatedOn: p.record?.escalatedAt.slice(0, 10) ?? null, confirmedBy: p.record?.confirmedBy ?? null, confirmedOn: p.record?.confirmedAt?.slice(0, 10) ?? null, remark: p.record?.remark ?? null, code: p.itemCode,
+        escalatedBy: p.record?.escalatedBy ?? null, escalatedOn: p.record?.escalatedAt.slice(0, 10) ?? null, confirmedBy: p.record?.confirmedBy ?? null, confirmedOn: p.record?.confirmedAt?.slice(0, 10) ?? null, remark: p.remark, code: p.itemCode, id: remarkKey(p),
       }));
     },
     50,
