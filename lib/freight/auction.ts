@@ -1,6 +1,6 @@
 import { db } from "../db.ts";
 import { audit, inTx, lockLoad, type Tx } from "./core.ts";
-import { parseDmy } from "../tender/logistics.ts";
+import { dmyOf, parseDmy } from "../tender/logistics.ts";
 import { AUCTION, DETAILS, detailsOf, extendedEnd, FreightError, ranking, REJECTED, rupees, todayIst, type LoadDetails } from "./rules.ts";
 import { bidLink, TEST_TRANSPORTER, whatsapp, type Message } from "./whatsapp.ts";
 
@@ -13,7 +13,9 @@ async function lockAuction(tx: Tx, auctionId: number) {
   return { auction, now };
 }
 
-export interface StartInput { loadIds: number[]; transporterIds: number[]; startInMin?: number; gapMin?: number; durationMin?: number }
+/** `dates`: the requirement date Laser sets for a load as the auction starts (load id → "2026-12-24"); it replaces the sheet's date
+ *  on the load (user, 23-Dec-26). A load not in it keeps the sheet's date. */
+export interface StartInput { loadIds: number[]; transporterIds: number[]; startInMin?: number; gapMin?: number; durationMin?: number; dates?: Record<string, string> }
 
 /** Starts one auction per load, `gapMin` apart, for the same transporters. Returns the invitations to send. */
 export async function startAuctions(input: StartInput, actor: string) {
@@ -29,8 +31,17 @@ export async function startAuctions(input: StartInput, actor: string) {
     const lines: string[] = [], full = loadIds.length <= 3; // more loads: the long details are on the link, the message stays readable
     for (const [i, id] of loadIds.entries()) {
       const now = await lockLoad(tx, id);
-      const load = await tx.fdLoad.findUnique({ where: { id } });
+      let load = await tx.fdLoad.findUnique({ where: { id } });
       if (!load) throw new FreightError(404, "Load not found.");
+      const set = input.dates?.[String(id)];
+      if (set !== undefined) {
+        const requiredDate = dmyOf(set);
+        if (!requiredDate) throw new FreightError(400, `Write the requirement date of ${load.reqNo}.`);
+        if (requiredDate !== load.requiredDate) {
+          await audit(tx, actor, "REQUIRED_DATE", load.reqNo, `${load.requiredDate || "(blank)"} to ${requiredDate}`);
+          load = await tx.fdLoad.update({ where: { id }, data: { requiredDate } });
+        }
+      }
       if (load.stage !== "NEW") throw new FreightError(409, `${load.reqNo} already has an auction.`);
       if (load.closedInSheet) throw new FreightError(409, `${load.reqNo} is closed in the truck requirement sheet.`);
       const needed = parseDmy(load.requiredDate);

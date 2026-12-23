@@ -9,6 +9,7 @@ import { Checkbox, Field, Select } from "@/components/ui/field";
 import { Empty, ErrorNote, Skeleton } from "@/components/ui/feedback";
 import { Sheet } from "@/components/ui/sheet";
 import { AUCTION } from "@/lib/freight/rules";
+import { parseDmy } from "@/lib/tender/logistics";
 import type { StartView, TransporterDetail } from "@/lib/freight/views";
 import type { WhatsApp } from "@/lib/freight/whatsapp";
 import type { Row } from "@/lib/tables/shared";
@@ -144,16 +145,19 @@ const whole = (s: string) => (s.trim() === "" ? NaN : Number(s));
 function StartForm({ chosen, company, onDone }: { chosen: number[]; company: string; onDone: (message: string) => void }) {
   const { data, error, reload } = useView<StartView>("start");
   const [loads, setLoads] = useState(chosen), [out, setOut] = useState<number[]>([]);
+  const [dates, setDates] = useState<Record<string, string>>({}); // requirement date set by hand at the start; untouched = the sheet's
   const [startIn, setStartIn] = useState(String(AUCTION.startInMin)), [gap, setGap] = useState(String(AUCTION.gapMin)), [mins, setMins] = useState(String(AUCTION.durationMin));
   const { busy, error: refused, run } = useAct();
   if (!data) return error ? <ErrorNote message={error} onRetry={reload} /> : <Skeleton rows={5} />;
   const invited = data.transporters.filter((t) => !out.includes(t.id)).map((t) => t.id); // all are invited until unticked
+  const dateOf = (l: { id: number; requiredDate: string }) => dates[l.id] ?? parseDmy(l.requiredDate);
   return (
     <form
       className="space-y-5"
       onSubmit={(e) => {
         e.preventDefault();
-        void run(() => startAuction({ loadIds: loads, transporterIds: invited, startInMin: whole(startIn), gapMin: whole(gap), durationMin: whole(mins) }),
+        void run(() => startAuction({ loadIds: loads, transporterIds: invited, startInMin: whole(startIn), gapMin: whole(gap), durationMin: whole(mins),
+          dates: Object.fromEntries(data.loads.filter((l) => loads.includes(l.id)).map((l) => [String(l.id), dateOf(l)])) }),
           (r) => onDone(`${r.started} auction${r.started > 1 ? "s" : ""} started, ${r.invited} transporters invited.${data.whatsapp === "off" ? " Open the load to send them the link." : " WhatsApp messages are going out."}`));
       }}
     >
@@ -163,8 +167,16 @@ function StartForm({ chosen, company, onDone }: { chosen: number[]; company: str
         {data.loads.some((l) => !company || l.company === company) ? (
           <div className="edge max-h-60 overflow-y-auto rounded-lg px-3 py-1">
             {data.loads.filter((l) => !company || l.company === company).map((l) => (
-              <Checkbox key={l.id} checked={loads.includes(l.id)} onChange={(e) => setLoads((x) => toggle(x, l.id, e.target.checked))}
-                label={<span><b className="font-semibold">{l.reqNo}</b> <span className="text-ink-2">{l.company}</span> {l.loading} to {l.unloading || "(see address)"}, {l.truckType}, {l.trucksNeeded} truck, {l.requiredDate}</span>} />
+              <div key={l.id} className="flex flex-wrap items-center justify-between gap-x-3">
+                <Checkbox checked={loads.includes(l.id)} onChange={(e) => setLoads((x) => toggle(x, l.id, e.target.checked))}
+                  label={<span><b className="font-semibold">{l.reqNo}</b> <span className="text-ink-2">{l.company}</span> {l.loading} to {l.unloading || "(see address)"}, {l.truckType}, {l.trucksNeeded} truck{l.requiredDate ? `, sheet date ${l.requiredDate}` : ""}</span>} />
+                {loads.includes(l.id) && (
+                  <label className="flex items-center gap-2 text-xs text-ink-2">Requirement date
+                    <Input type="date" aria-label={`Requirement date of ${l.reqNo}`} value={dateOf(l)} required className="w-40"
+                      onChange={(e) => setDates((d) => ({ ...d, [l.id]: e.target.value }))} />
+                  </label>
+                )}
+              </div>
             ))}
           </div>
         ) : <Empty>No new load is waiting.</Empty>}

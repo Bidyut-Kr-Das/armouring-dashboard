@@ -62,6 +62,14 @@ export function parseDmy(v: string | null | undefined): string {
   return m && mon >= 0 ? iso(m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]), mon + 1, Number(m[1])) : "";
 }
 
+/** "2026-12-24" as the sheet writes it: "24-Dec-2026". Not a date: "". */
+export function dmyOf(isoDay: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay.trim());
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return "";
+  const mon = MONTHS[Number(m[2]) - 1];
+  return `${m[3]}-${mon[0]}${mon.slice(1).toLowerCase()}-${m[1]}`;
+}
+
 type SheetRow = Record<string, string>;
 /** Sheet headers carry line breaks ("TRUCK TYPE\n(ERP)"): look columns up with whitespace collapsed. */
 const cols = (d: SheetRow) => { const o: SheetRow = {}; for (const [k, v] of Object.entries(d)) o[k.replace(/\s+/g, " ").trim()] = v; return o; };

@@ -40,6 +40,7 @@ export async function startAuction(raw: unknown) {
     loadIds: z.array(id).min(1, "Choose at least one load.").max(50), transporterIds: z.array(id).min(1, "Choose at least one transporter.").max(300),
     startInMin: z.number("Write the start time in minutes.").int().min(0).max(1440), gapMin: z.number("Write the gap in minutes.").int().min(0).max(60),
     durationMin: z.number("Write the duration in minutes.").int().min(5, "An auction runs for at least 5 minutes.").max(1440),
+    dates: z.record(z.string(), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Write the requirement date of every chosen load.")).optional(),
   });
   return act(schema, raw, async (b, actor) => {
     const r = await startAuctions(b, actor);

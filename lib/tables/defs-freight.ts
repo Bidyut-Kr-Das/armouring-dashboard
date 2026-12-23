@@ -7,6 +7,10 @@ import { COMPANY_NAMES } from "../freight/rules.ts";
 const sqlDef = (d: SqlTableDef) => d;
 /** The company's short name, as companyName() gives it. */
 export const COMPANY_SQL = Prisma.raw(`CASE l.company_code ${Object.entries(COMPANY_NAMES).map(([k, v]) => `WHEN '${k}' THEN '${v.replace(/'/g, "''")}'`).join(" ")} ELSE l.company END`);
+/** The load's requirement date ("24-Dec-2026" or "24-Dec-26", as the sheet or the start form writes it) as YYYY-MM-DD, so the
+ *  column is a day column and its filter takes a date range (user, 23-Dec-26). Anything else: blank. */
+const REQ_DAY = Prisma.raw(String.raw`CASE WHEN l.required_date ~ '^\s*\d{1,2}-[A-Za-z]{3}-\d{4}\s*$' THEN to_char(to_date(trim(l.required_date), 'DD-Mon-YYYY'), 'YYYY-MM-DD')
+  WHEN l.required_date ~ '^\s*\d{1,2}-[A-Za-z]{3}-\d{2}\s*$' THEN to_char(to_date(trim(l.required_date), 'DD-Mon-YY'), 'YYYY-MM-DD') END`);
 const ist = (col: string) => Prisma.raw(`to_char(${col} AT TIME ZONE 'Asia/Kolkata', 'DD Mon, HH12:MI AM')`);
 
 export const FREIGHT_TABLES = {
@@ -18,7 +22,7 @@ export const FREIGHT_TABLES = {
       SELECT l.id::text AS id, l.req_no AS "reqNo", ${COMPANY_SQL} AS company,
              CASE l.stage WHEN 'NEW' THEN 'New' WHEN 'ALLOTMENT' THEN CASE WHEN x.transporters IS NULL THEN 'Accept or reject' ELSE 'Make FO' END WHEN 'FO_TRUCK' THEN 'Truck number' WHEN 'DONE' THEN 'Done' WHEN 'CANCELLED' THEN 'Cancelled'
                ELSE CASE WHEN a.starts_at > now() THEN 'Scheduled' ELSE 'Live' END END AS stage,
-             l.loading, l.unloading, l.party, l.truck_type AS "truckType", l.trucks_needed AS trucks, l.required_date AS "requiredDate",
+             l.loading, l.unloading, l.party, l.truck_type AS "truckType", l.trucks_needed AS trucks, ${REQ_DAY} AS "requiredDate",
              CASE WHEN l.stage <> 'NEW' THEN ${ist("a.starts_at")} END AS "startsAt", CASE WHEN l.stage <> 'NEW' THEN ${ist("a.ends_at")} END AS "endsAt",
              CASE WHEN l.stage <> 'NEW' THEN b.bids END AS bids, CASE WHEN l.stage <> 'NEW' THEN b.l1 END AS "l1Rate", CASE WHEN l.stage <> 'NEW' THEN b.n1 END AS "l1Name",
              CASE WHEN l.stage <> 'NEW' THEN b.l2 END AS "l2Rate", CASE WHEN l.stage <> 'NEW' THEN b.n2 END AS "l2Name",
@@ -42,7 +46,7 @@ export const FREIGHT_TABLES = {
       { key: "party", label: "Party", kind: "text" },
       { key: "truckType", label: "Truck type", kind: "text" },
       { key: "trucks", label: "Trucks", kind: "number", format: "int" },
-      { key: "requiredDate", label: "Requirement date", kind: "text" },
+      { key: "requiredDate", label: "Requirement date", kind: "day" },
       { key: "startsAt", label: "Auction starts", kind: "text" },
       { key: "endsAt", label: "Auction ends", kind: "text" },
       { key: "bids", label: "Bidders", kind: "number", format: "int" },

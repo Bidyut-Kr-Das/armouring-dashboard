@@ -1,6 +1,6 @@
 import { test } from "vitest";
 import assert from 'node:assert/strict';
-import { bookingDecision, parseSchedule, nextDue, truckNeededBy, bookBy, holidays, readyToShip, preplan, bookingDeadlines, scheduleOverdue, parseDmy, requisitions, planning, requisitionsByDi } from '../../lib/tender/logistics.ts';
+import { bookingDecision, parseSchedule, nextDue, truckNeededBy, bookBy, holidays, readyToShip, preplan, bookingDeadlines, scheduleOverdue, dmyOf, parseDmy, requisitions, planning, requisitionsByDi } from '../../lib/tender/logistics.ts';
 
 const NONE = new Set<string>();
 
@@ -9,6 +9,8 @@ test('truck sheet: requisitions, planning filter, FO from REQ VS FREIGHT ORDER',
   assert.equal(parseDmy('3-Dec-26'), '2026-12-03');
   assert.equal(parseDmy('ASAP'), '');
   assert.equal(parseDmy('04-DEC-2026'), '2026-12-04');
+  assert.equal(dmyOf('2026-12-24'), '24-Dec-2026'); assert.equal(dmyOf(''), ''); assert.equal(dmyOf('2026-13-01'), '');
+  assert.equal(parseDmy(dmyOf('2027-01-04')), '2027-01-04');
   const base = { col_1: 'LASER MFG SALE', 'CANCELLATION STATUS': 'PENDING', 'TRUCK TYPE\n(ERP)': 'Truck-9MT' };
   const reqs = requisitions([
     { ...base, 'REQ NO': 'LP_S-1', 'REQUIREMENT DATE': '5-Dec-2026', 'ERP DI NO': 'D126Y-10, d126y-11' },   // due tomorrow, no FO: plan

@@ -76,6 +76,15 @@ describe.skipIf(!local)("journey", async () => {
     for (const part of ["LP_S-1", "LP_S-2", "Dala length (ft): 40", "Unloading full address and contact: Store, 9999911111"]) expect(r.messages[0].text).toContain(part);
   });
 
+  test("the requirement date set at the start replaces the sheet's date on the load, and is still checked", async () => {
+    await applyLoads(openLoads([req({ reqDateText: "" })]));
+    const a = await tp("ALPHA", "9000000001"), id = (await db.fdLoad.findFirstOrThrow()).id;
+    await expect(A.startAuctions({ loadIds: [id], transporterIds: [a.transporterId], dates: { [id]: todayIst() } }, "t")).rejects.toThrow("after today");
+    const r = await A.startAuctions({ loadIds: [id], transporterIds: [a.transporterId], startInMin: 0, dates: { [id]: "2099-01-05" } }, "t");
+    expect(r.messages[0].text).toContain("05-Jan-2099");
+    expect((await db.fdLoad.findFirstOrThrow()).requiredDate).toBe("05-Jan-2099");
+  });
+
   test("quantity, remark, and a price or detail changed by Laser while the auction runs", async () => {
     const { a, b, loadId, auctionId } = await setup("2");
     await A.placeBid({ auctionId, ...a, rate: 5000, trucks: 1, remark: "Truck by 6 pm" });
