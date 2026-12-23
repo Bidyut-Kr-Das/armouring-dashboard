@@ -15,7 +15,7 @@ const day = (c: string) => `to_char(${c} + ${IST}, 'YYYY-MM-DD')`;
 const stamp = (c: string) => `to_char(${c} + ${IST}, 'YYYY-MM-DD HH24:MI')`;
 /** Today's IST midnight as a stored instant (the source's todayStart). */
 const TODAY = `(date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') - ${IST})`;
-const docketKey = (a: string) => `coalesce(nullif(upper(btrim(${a}."docketNo")), ''), '__row_' || ${a}.id::text)`;
+export const docketKey = (a: string) => `coalesce(nullif(upper(btrim(${a}."docketNo")), ''), '__row_' || ${a}.id::text)`;
 
 export const DECISIONS = ["YES", "NO", "NOT_DECIDED"] as const;
 export const NEXT_ACTIONS = ["UPDATE_FROM_AB_LETTER", "BG_REFUND_LETTER_TO_BE_SENT", "FOLLOW_UP_FOR_FINANCIAL_STATUS", "REVERSE_AUCTION_PENDING", "COUNTER_OFFER_YES", "COUNTER_OFFER_NO", "BID_VALIDITY_NOT_ACCEPTED"] as const;
@@ -44,7 +44,7 @@ const costing = (expr: string) => `(SELECT string_agg(DISTINCT ${expr}, ' | ') F
  * Stored as "9.00@1.00@0.50", shown with its three names. A value that is not exactly three parts is shown as stored:
  * which part is missing or extra is not known.
  */
-const CVA = `regexp_replace(btrim(csd.cva), '^([^@]+)@([^@]+)@([^@]+)$', 'MFG \\1% · INTT \\2% · INSP \\3%')`;
+export const CVA = `regexp_replace(btrim(csd.cva), '^([^@]+)@([^@]+)@([^@]+)$', 'MFG \\1% · INTT \\2% · INSP \\3%')`;
 const ERP_ITEMS = costing(`btrim(csd."proposedErpItemName") || coalesce(' (' || nullif(btrim(csd."proposedErpQuantity"), '') || ')', '')`);
 const TYPE_TESTS = `(SELECT string_agg(DISTINCT csd."itemCode" || ' - ' || tt."testCertificateNo", ' | ') FROM "CostingSheetDetails" csd JOIN type_tests tt ON upper(btrim(tt."itemCode")) = upper(btrim(csd."itemCode")) WHERE csd."tenderMergedId" = ANY(r."docketIds"))`;
 /**
