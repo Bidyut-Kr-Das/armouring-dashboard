@@ -29,6 +29,17 @@ function extractFileId(driveUrl: string): string | null {
 export type GtpSource = "excel" | "auto" | "auto-draft";
 
 /** Builds the GTP document of a docket and takes the next version number. */
+/** Why the party's copy may not be made yet, or null when the GTP Manager released the docket's latest draft. */
+export async function managerBlock(recordId: string, runId: string): Promise<string | null> {
+  const rows = await prisma.$queryRaw<{ status: string; run_id: string | null }[]>`
+    SELECT status, run_id FROM gtp_token WHERE record_id = ${recordId} ORDER BY id DESC LIMIT 1`;
+  const t = rows[0];
+  if (!t) return "The GTP Manager has not checked this GTP yet. Ask the GTP Manager first.";
+  if (t.status !== "RELEASED") return `The GTP Manager has not released this GTP (${t.status === "OPEN" ? "questions open" : "sent back"}). Clear the Manager's points first.`;
+  if (t.run_id !== runId) return "The draft changed after the GTP Manager released it. Ask the GTP Manager to check it again.";
+  return null;
+}
+
 export async function generateGtpForRecord(
   recordId: string,
   outputFormat: "docx" | "pdf",
@@ -52,11 +63,17 @@ export async function generateGtpForRecord(
     const run = await prisma.gtpAutoRun.findFirst({
       where: { recordId, status: "done" },
       orderBy: { createdAt: "desc" },
-      select: { result: true },
+      select: { id: true, result: true },
     });
     const items = (run?.result as { items?: GtpItem[] } | null)?.items;
     if (!items?.length) {
       return { ok: false, status: 400, error: "No AUTO GTP draft for this record. Run AUTO GTP first." };
+    }
+    // Guardrail (Deepak, 23-Dec-26): the party's copy of an AUTO GTP goes out only after the GTP Manager released this
+    // very draft. No override; the internal draft copy stays open for checking.
+    if (source === "auto") {
+      const blocked = await managerBlock(recordId, run!.id);
+      if (blocked) return { ok: false, status: 409, error: blocked };
     }
     autoTables = toTables(items, source === "auto" ? "client" : "internal");
   }
