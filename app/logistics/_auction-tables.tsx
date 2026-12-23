@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import { Button, Input } from "@/components/table/ui";
 import { useRouter } from "next/navigation";
-import { Checkbox, Field, Select } from "@/components/ui/field";
+import { Checkbox, Field, Input as BigInput, Select } from "@/components/ui/field";
 import { Empty, ErrorNote, Skeleton } from "@/components/ui/feedback";
 import { Sheet } from "@/components/ui/sheet";
 import { AUCTION } from "@/lib/freight/rules";
@@ -77,13 +77,24 @@ const inDates = (requiredDate: string, from: string, to: string) => {
   return Boolean(d) && (!from || d >= from) && (!to || d <= to);
 };
 
-export function LoadsTable({ props, mayEdit, wa, companies, company, from = "", to = "" }: { props: ServerDataTableProps; mayEdit: boolean; wa: WhatsApp | null; companies: string[]; company: string; from?: string; to?: string }) {
+export function LoadsTable({ props, mayEdit, wa, companies, company, from: from0 = "", to: to0 = "" }: { props: ServerDataTableProps; mayEdit: boolean; wa: WhatsApp | null; companies: string[]; company: string; from?: string; to?: string }) {
   const router = useRouter();
+  // The date range lives here: a change re-reads only the table's rows (fast), and the address keeps it for a reload.
+  const [dates, setDates] = useState({ from: from0, to: to0 });
+  const { from, to } = dates;
   /** The page address for a company and a Requirement date range: the table opens filtered by them. */
-  const go = (o: { company?: string; from?: string; to?: string }) => {
-    const v = { company, from, to, ...o }, q = new URLSearchParams({ tab: "loads" });
+  const address = (v: { company: string; from: string; to: string }) => {
+    const q = new URLSearchParams({ tab: "loads" });
     for (const k of ["company", "from", "to"] as const) if (v[k]) q.set(k, v[k]);
-    router.push(`?${q}`);
+    return `?${q}`;
+  };
+  const go = (o: { company?: string; from?: string; to?: string }) => {
+    const v = { company, from, to, ...o };
+    if (o.company === undefined) {
+      // dates only: no server round trip for the page, the table asks for its rows
+      setDates({ from: v.from, to: v.to });
+      window.history.replaceState(null, "", address(v));
+    } else router.push(address(v));
   };
   const [load, setLoad] = useState<{ id: string; reqNo: string } | null>(null), [open, setOpen] = useState(false);
   const [start, setStart] = useState<number[] | null>(null), [starting, setStarting] = useState(false), [done, setDone] = useState(""), [waOpen, setWaOpen] = useState(false), [mailOpen, setMailOpen] = useState(false);
@@ -111,6 +122,7 @@ export function LoadsTable({ props, mayEdit, wa, companies, company, from = "", 
     <>
       <ServerDataTable
         {...props}
+        range={{ requiredDate: { ge: from, le: to } }}
         rowActions={{ header: "", width: 110, first: true, cell: (r) => (
           <div className="flex items-center gap-2">
             {mayEdit && r.stage === "New" && (
@@ -126,13 +138,17 @@ export function LoadsTable({ props, mayEdit, wa, companies, company, from = "", 
               <option value="">All companies</option>
               {companies.map((c) => <option key={c} value={c}>{c}</option>)}
             </Select>
-            <label className="flex items-center gap-1.5 text-label text-ink-2">Requirement date from
-              <Input type="date" aria-label="Requirement date from" className="w-38" value={from} onChange={(e) => go({ from: e.target.value })} />
-            </label>
-            <label className="flex items-center gap-1.5 text-label text-ink-2">to
-              <Input type="date" aria-label="Requirement date to" className="w-38" value={to} onChange={(e) => go({ to: e.target.value })} />
-            </label>
-            {(from || to) && <Button onClick={() => go({ from: "", to: "" })}>Clear dates</Button>}
+            {/* full-size date fields, as big as the Company list, in one marked group (user, 23-Dec-26: the filter was too small) */}
+            <div role="group" aria-label="Requirement date filter" className={`flex flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5 ${from || to ? "border-accent bg-accent-soft" : "border-line bg-surface"}`}>
+              <span className="text-label font-semibold text-ink">Requirement date</span>
+              <label className="flex items-center gap-1.5 text-label text-ink-2">From
+                <BigInput type="date" aria-label="Requirement date from" className="w-48!" value={from} max={to || undefined} onChange={(e) => go({ from: e.target.value })} />
+              </label>
+              <label className="flex items-center gap-1.5 text-label text-ink-2">To
+                <BigInput type="date" aria-label="Requirement date to" className="w-48!" value={to} min={from || undefined} onChange={(e) => go({ to: e.target.value })} />
+              </label>
+              {(from || to) && <Button size="sm" onClick={() => go({ from: "", to: "" })}>Clear dates</Button>}
+            </div>
             {mayEdit && <>
             <Button variant="primary" icon={<Gavel className="size-3.5" aria-hidden />} onClick={() => begin(picked)}>{picked.length ? `Start auction (${picked.length} chosen)` : "Start auction"}</Button>
             <Button disabled={picking} onClick={() => void pickAll()}>{picking ? "Selecting" : "Select all"}</Button>
