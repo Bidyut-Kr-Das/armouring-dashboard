@@ -37,11 +37,46 @@ export function nextDayMorning(now: Date): Date {
  * no hour given = 10 am, the first send of the day. null when there is none or it cannot be read.
  */
 export function callBackTime(v: string | null | undefined): Date | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}))?/.exec(v?.trim() ?? "");
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2})(?::(\d{2}))?)?/.exec(v?.trim() ?? "");
   if (!m) return null;
   const [y, mo, day, h] = [+m[1], +m[2], +m[3], m[4] === undefined ? FIRST_HOUR : +m[4]];
   if (mo < 1 || mo > 12 || day < 1 || day > 31 || h > 23) return null;
-  return new Date(Date.UTC(y, mo - 1, day, h) - 330 * 60_000);
+  return new Date(Date.UTC(y, mo - 1, day, h, +(m[5] ?? 0)) - 330 * 60_000);
+}
+const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec";
+const DATE_WORDS = new RegExp([
+  `(?<![\\d./+-])(\\d{1,2})(?:[./](\\d{1,2})|[./-](\\d{1,2})[./-](\\d{4}|\\d{2}))(?!\\d|[./-]\\d|\\s*(?:${MONTHS}|[ap]\\.?m\\b|days?\\b))`,
+  `\\b(\\d{1,2})\\s*(?:st|nd|rd|th)?\\s*(?:of\\s+)?(${MONTHS})[a-z]*(?:[\\s,.'-]*(\\d{4}|\\d{2})(?!\\d|[.:/]\\d|\\s*[ap]\\.?m\\b))?`,
+  "\\b(today)\\b", "\\b(tomorrow)\\b"].join("|"), "i");
+/**
+ * The call-back day and time written in the text ("CALL BACK 23.12.2026 5 PM", "call back 27/12", "call 28th dec", "call tomorrow 3 pm"), as "YYYY-MM-DD HH:MM" India time, for
+ * when the judge cannot be reached (no API credit 18 to 23-Dec-26: no call-back was scheduled). Notes are kept newest first, with // between: the first that speaks of a call counts.
+ * `dated`: `now` is the day it was written; without it a time alone, "today" and "tomorrow" cannot be dated.
+ * shortcut: no weekdays or "after 2 days" / "jan first week"; the judge reads those.
+ */
+export function writtenCallBack(text: string, now: Date, dated = true): string | null {
+  for (const note of text.split(/\/{2,}/)) {
+    if (/\b(closed|regret\w*|cancel\w*|lost)\b|\border\s+(placed?|received)\b/i.test(note)) return null; // over
+    const call = /\b(?:call\w*|cb|follow\w*)\b/i.exec(note);
+    if (!call) continue;
+    const said = note.slice(call.index + call[0].length);
+    const d = DATE_WORDS.exec(said), t = /(?<![\d./])(\d{1,2})(?:[.:](\d{2}))?\s*([ap])\.?\s?m\b/i.exec(said);
+    if ((!d || d[8] || d[9]) && (!dated || !(d || t))) return null;
+    const day = new Date(now.getTime() + 330 * 60_000);
+    day.setUTCHours(0, 0, 0, 0);
+    if (d?.[9]) day.setUTCDate(day.getUTCDate() + 1);
+    if (d && !d[8] && !d[9]) {
+      const dd = +(d[1] ?? d[5]), mo = d[6] ? MONTHS.split("|").indexOf(d[6].toLowerCase()) : +(d[2] ?? d[3]) - 1, y = d[4] ?? d[7], base = day.getTime();
+      const on = (year: number) => Date.UTC(year, mo, dd);
+      // no year: the one that puts the day nearest ("3/01" written in December is next January)
+      const at = y ? on(y.length === 2 ? 2000 + +y : +y) : [-1, 0, 1].map((n) => on(day.getUTCFullYear() + n)).sort((a, b) => Math.abs(a - base) - Math.abs(b - base))[0];
+      day.setTime(at);
+      if (mo < 0 || mo > 11 || day.getUTCMonth() !== mo || day.getUTCDate() !== dd) return null;
+    }
+    const h = t && +t[1] >= 1 && +t[1] <= 12 && +(t[2] ?? 0) < 60 ? (+t[1] % 12) + (/p/i.test(t[3]) ? 12 : 0) : null;
+    return `${day.toISOString().slice(0, 10)} ${h === null ? `${FIRST_HOUR}:00` : `${String(h).padStart(2, "0")}:${t![2] ?? "00"}`}`;
+  }
+  return null;
 }
 /** "Wed 17 Dec 2026, 14:00" India time: the judge's today, so "monday" or "tomorrow 3 pm" can be dated. */
 const istNow = (now: Date) => {
@@ -75,6 +110,7 @@ async function escalate(d: Deps, now: Date, ask: Ask, why: string, party: string
 export async function runFollowups(d: Deps, opt: { only?: string; to?: string | null } = {}) {
   const now = d.now ?? new Date();
   const test = !!opt.to;
+  const setAside = (a: Ask) => d.db.query(`UPDATE enquiry_followup SET state = 'closed', escalation_note = CASE WHEN resend_after IS NULL THEN escalation_note ELSE $2 END WHERE id = $1`, [a.id, NO_REPLY]);
   // Status filled on the dashboard meanwhile: that ask is over. One asked again after a "no response" reply holds that reply as
   // its Status: over only when the Status is changed from it.
   // Its call-back is over with it, or the docket would come back each time the Status is edited.
@@ -104,7 +140,8 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
   // A docket parked by a "no response" reply comes back from the next morning as the person's next one: never in place of a docket
   // they have not answered yet (user, 16-Dec-26). Not when its Status was changed from that reply, nor after a second "no response"
   // or two unanswered messages.
-  // A call-back whose hour has come (user, 17-Dec-26) goes before any other: first in the person's next turn. A Status changed since is
+  // A call-back whose hour has come (user, 17-Dec-26) goes before any other, at that hour, also when the docket being asked is unanswered (user, 23-Dec-26):
+  // that one is still pending, so it comes back in its turn. The latest due goes first, so days-old ones never hold up today's: an older call-back not yet told to the manager steps back and returns after it. A Status changed since is
   // decided by the judge first (statusCallBacks; user, 22-Dec-26); one the judge could not read still comes, asked with the Status as it
   // stands (ENQ-22514 never came back: a typo in its Status had been corrected).
   const back = (await d.db.query(`SELECT DISTINCT ON (f.person) f.*, COALESCE(NULLIF(btrim(t.status), ''), f.reply_text) AS status_now FROM enquiry_followup f JOIN "SmartsheetTender" t ON t."docketNumber" = f.docket
@@ -112,9 +149,14 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
                                     WHERE f.state = 'closed' AND f.test = $1 AND f.escalation_note IS DISTINCT FROM $3 AND NOT ${LASER_TENDER_SQL()}
                                       AND ((f.call_back_at IS NOT NULL AND f.call_back_at <= $2)
                                         OR (btrim(t.status) = btrim(f.reply_text) AND f.verdict = 'no_response' AND f.no_response_count = 1 AND f.resend_after <= $2))
-                                    ORDER BY f.person, f.call_back_at IS NULL, COALESCE(f.call_back_at, f.resend_after), f.first_sent_at`, [test, now, NO_REPLY])).rows as (Ask & { status_now: string | null })[];
+                                    ORDER BY f.person, f.call_back_at DESC NULLS LAST, f.resend_after, f.first_sent_at`, [test, now, NO_REPLY])).rows as (Ask & { status_now: string | null })[];
   for (const b of back) {
-    if (asks.has(b.person) || (opt.only && b.person !== opt.only)) continue;
+    const cur = asks.get(b.person);
+    if (opt.only && b.person !== opt.only) continue;
+    const held = !!cur && heldAsk(cur);
+    if (cur && (!b.call_back_at || (held && !(cur.call_back_at && new Date(cur.call_back_at) < new Date(b.call_back_at))))) continue;
+    if (cur && held) await d.db.query(`UPDATE enquiry_followup SET state = 'closed' WHERE id = $1`, [cur.id]); // its call-back stays: it returns
+    else if (cur) await setAside(cur);
     await d.db.query(`UPDATE enquiry_followup SET state = 'waiting', sends = 0, escalated_at = NULL, reply_text = $2 WHERE id = $1`, [b.id, b.status_now]); // a new round: escalated afresh if unanswered
     asks.set(b.person, { ...b, state: "waiting", sends: 0, escalated_at: null, reply_text: b.status_now });
   }
@@ -129,14 +171,14 @@ export async function runFollowups(d: Deps, opt: { only?: string; to?: string | 
     let ask = asks.get(m.name);
     if (ask && ask.docket !== m.docket) {
       // No longer pending for them, or a newer enquiry goes first. One asked again (call-back, next morning) is done: the manager was told.
-      await d.db.query(`UPDATE enquiry_followup SET state = 'closed', escalation_note = CASE WHEN resend_after IS NULL THEN escalation_note ELSE $2 END WHERE id = $1`, [ask.id, NO_REPLY]);
+      await setAside(ask);
       ask = undefined;
     }
     const to = opt.to ? toWhatsAppNumber(opt.to) : m.to;
     const label = `${m.name}: ${m.docket}`;
     if (!to) { run.noPhone.push(m.name); continue; }
     if (ask && ask.resend_after && now < new Date(ask.resend_after)) { run.waiting.push(label); continue; } // "no response": tomorrow
-    if (ask && now.getTime() - new Date(ask.last_sent_at).getTime() < RESEND_MS) { run.waiting.push(label); continue; }
+    if (ask && ask.sends > 0 && now.getTime() - new Date(ask.last_sent_at).getTime() < RESEND_MS) { run.waiting.push(label); continue; }
     const third = !!ask && ask.sends >= 2;
     if (third && !ask?.escalated_at) { run.waiting.push(label); continue; } // the manager could not be told yet: do not say so
     if (!(await d.publish(whatsapp(to, third ? ESCALATED + m.text : m.text)))) { run.failed.push(label); continue; }
@@ -246,7 +288,10 @@ Return JSON only:
 
 export const followupClient = (): MessagesClient => new Anthropic(gtpEnv("ANTHROPIC_API_KEY") ? { apiKey: gtpEnv("ANTHROPIC_API_KEY") } : undefined); // as lib/gtp/auto
 
-/** The judge (client made on use). Any failure (no key, API error, refusal, bad JSON) = "issue", the raw reply kept as the status, so a person looks at it. */
+/** What the judge could not read: "issue", the raw text as the status, so a person looks at it; a call-back day written in it still counts. */
+const unjudged = (reply: string, now: Date, dated?: boolean): Verdict => ({ verdict: "issue", status: reply, reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: writtenCallBack(reply, now, dated), note: COULD_NOT_JUDGE });
+
+/** The judge (client made on use). Any failure (no key, API error, refusal, bad JSON) = unjudged. */
 export async function judgeReply(client: () => MessagesClient, reply: string, ctx: { docket: string; party: string | null; now?: Date }): Promise<Verdict> {
   try {
     const res = await client().messages.parse({
@@ -262,7 +307,7 @@ export async function judgeReply(client: () => MessagesClient, reply: string, ct
   } catch (e) {
     console.error("[EnquiryFollowup] judge", e);
   }
-  return { verdict: "issue", status: reply, reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: null, note: COULD_NOT_JUDGE };
+  return unjudged(reply, ctx.now ?? new Date());
 }
 
 /**
@@ -288,18 +333,23 @@ export async function handleReply(d: ReplyDeps, msg: Inbound) {
 /**
  * Replies the judge could not read (every reply from 18 to 22-Dec-26; the API key had no credit on 22-Dec-26) are read again, dated from the day they came, so a
  * call-back they named is not lost: the docket is parked till that hour, as in answerAsk.
+ * While the judge is still down, a call-back day written in the reply is taken from its words, if the reply is still the docket's Status.
  * shortcut: only the call-back is restored (not a "no response" next-morning ask, Reverse Auction, Lost / Still Scope), widen if asked.
  */
 export async function rejudge(d: Pick<ReplyDeps, "db" | "client">) {
-  const rows = (await d.db.query(`SELECT id, docket, reply_text, reply_at FROM enquiry_followup WHERE state = 'answered' AND verdict_note = $1 AND reply_text IS NOT NULL ORDER BY reply_at LIMIT ${JUDGE_A_RUN}`, [COULD_NOT_JUDGE])).rows as { id: string; docket: string; reply_text: string; reply_at: Date | null }[];
+  const rows = (await d.db.query(`SELECT f.id, f.docket, f.reply_text, f.reply_at, EXISTS (SELECT 1 FROM "SmartsheetTender" t WHERE t."docketNumber" = f.docket AND btrim(t.status) = btrim(f.reply_text)) AS current
+                                     FROM enquiry_followup f WHERE f.state = 'answered' AND f.verdict_note = $1 AND f.reply_text IS NOT NULL ORDER BY f.reply_at`, [COULD_NOT_JUDGE])).rows as { id: string; docket: string; reply_text: string; reply_at: Date | null; current: boolean }[];
   const parked: string[] = [];
-  let unread = 0;
+  let unread = 0, asked = 0;
   for (const r of rows) {
-    const v = await judgeReply(d.client, r.reply_text, { docket: r.docket, party: null, now: r.reply_at ?? undefined });
-    if (v.note === COULD_NOT_JUDGE) { if (++unread === JUDGE_DOWN) break; continue; }
-    unread = 0;
+    const down = unread >= JUDGE_DOWN;
+    if (!down && asked++ === JUDGE_A_RUN) break;
+    const v = down ? unjudged(r.reply_text, r.reply_at ?? new Date(), !!r.reply_at) : await judgeReply(d.client, r.reply_text, { docket: r.docket, party: null, now: r.reply_at ?? undefined });
+    const failed = v.note === COULD_NOT_JUDGE;
+    unread = failed ? unread + 1 : 0;
     const callBack = callBackTime(v.callBackAt);
-    await d.db.query(`UPDATE enquiry_followup SET verdict = $2, verdict_note = $3 WHERE id = $1`, [r.id, v.verdict, v.note]);
+    if (failed && !(callBack && r.current)) continue;
+    await d.db.query(`UPDATE enquiry_followup SET verdict = $2, verdict_note = $3 WHERE id = $1`, [r.id, v.verdict, failed ? WRITTEN : v.note]);
     if (!callBack) continue;
     await d.db.query(`UPDATE enquiry_followup SET state = 'closed', call_back_at = $2, resend_after = $2, escalated_at = NULL WHERE id = $1`, [r.id, callBack]);
     parked.push(r.docket);
@@ -307,8 +357,10 @@ export async function rejudge(d: Pick<ReplyDeps, "db" | "client">) {
   return parked;
 }
 
-/** Judge calls a run in each of rejudge and statusCallBacks (the job has 300 seconds); three unread in a row = the judge is down, the rest waits. */
+/** Judge calls a run in each of rejudge and statusCallBacks (the job has 300 seconds); three unread in a row = the judge is down: the rest is read by writtenCallBack, or waits. */
 const JUDGE_A_RUN = 25, JUDGE_DOWN = 3;
+const WRITTEN = "call-back day taken from the words (the judge could not be reached)";
+const PARK_A_RUN = 200; // rows written a run while the judge is down
 const STATUS_READ = "read from Status";
 const OLD_CALL_BACK_MS = 7 * 86_400_000;
 /**
@@ -329,14 +381,20 @@ export async function statusCallBacks(d: Pick<ReplyDeps, "db" | "client" | "now"
      WHERE NULLIF(btrim(t.status), '') IS NOT NULL AND NULLIF(btrim(t."allocatedTo"), '') IS NOT NULL AND e.deleted_at IS NULL AND NOT ${LASER_TENDER_SQL()}
        AND NULLIF(btrim(t."quotationNumber"), '') IS NOT NULL AND (f.id IS NOT NULL OR t.status ~* '\\m(call|cb|follow)')
        AND NOT EXISTS (SELECT 1 FROM enquiry_followup x WHERE x.docket = t."docketNumber" AND NOT x.test AND (x.state = 'waiting' OR btrim(x.reply_text) = btrim(t.status)))
-     ORDER BY f.id IS NULL, t."docketNumber" DESC LIMIT ${JUDGE_A_RUN}`)).rows as { id: string | null; person: string | null; docket: string; status: string; allocated: string; typed: Date | null }[];
+     ORDER BY f.id IS NULL, t."docketNumber" DESC`)).rows as { id: string | null; person: string | null; docket: string; status: string; allocated: string; typed: Date | null }[];
   const phone = new Set(((await d.db.query(`SELECT name, phone FROM tender_assignee`)).rows as { name: string; phone: string | null }[]).filter((a) => toWhatsAppNumber(a.phone)).map((a) => a.name.trim().toUpperCase()));
   const parked: string[] = [];
-  let unread = 0;
+  let unread = 0, asked = 0, written = 0;
   for (const r of rows) {
-    const v = await judgeReply(d.client, r.status, { docket: r.docket, party: null, now: r.typed ?? now });
-    if (v.note === COULD_NOT_JUDGE) { if (++unread === JUDGE_DOWN) break; continue; }
-    unread = 0;
+    const down = unread >= JUDGE_DOWN;
+    if ((!down && asked++ === JUDGE_A_RUN) || written === PARK_A_RUN) break;
+    let v = down ? null : await judgeReply(d.client, r.status, { docket: r.docket, party: null, now: r.typed ?? now });
+    if (!v || v.note === COULD_NOT_JUDGE) {
+      unread++;
+      v = { ...unjudged(r.status, r.typed ?? now, !!r.typed), note: WRITTEN };
+      if (!v.callBackAt) continue;
+      written++;
+    } else unread = 0;
     const at = callBackTime(v.callBackAt);
     const who = r.allocated.split(",").map((n) => n.trim().toUpperCase()).filter(Boolean);
     if (r.id && who.includes(r.person!)) await d.db.query(`UPDATE enquiry_followup SET reply_text = $2, call_back_at = $3::timestamp, resend_after = COALESCE($3::timestamp, resend_after) WHERE id = $1`, [r.id, r.status, at]);
