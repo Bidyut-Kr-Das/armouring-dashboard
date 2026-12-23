@@ -9,7 +9,7 @@ import { inTransaction, type Db } from "../sql.ts";
 
 export const LASER_DB_JOB = "laser-db:merge";
 
-/** Tender-row fields people edit in laser-tender's list (lib/tender/enquiry-edit.ts EDIT_COLUMNS): its value wins, an emptied field too. */
+/** Tender-row fields people edit in laser-tender's list (lib/tender/enquiry-edit.ts EDIT_COLUMNS): its value wins, an emptied field too, but never over a field edited here (audit_log): on 22 and 23-Dec-26 it emptied 121 Status values saved here. */
 const EDITED = ["status", "LostStillScope", "contactNo", "emailId", "emailSubjectLine", "reverseAuctionApplicable"];
 /** Allocated here by the rule of lib/tender/allocation.ts (Puja, 17-Dec-26): laser-tender's name only fills an empty one. */
 const OURS = ["allocatedTo"];
@@ -80,7 +80,7 @@ export async function syncLaserDb(src: Db, db: Db, opts: { dryRun?: boolean } = 
     const ROLLBACK = new Error("dry run");
     await inTransaction(db, async () => {
       // By docket: a row's id differs between the two databases.
-      const next = (c: string) => (EDITED.includes(c) ? `r.${q(c)}` : OURS.includes(c) ? `coalesce(nullif(btrim(t.${q(c)}), ''), r.${q(c)})` : `coalesce(r.${q(c)}, t.${q(c)})`);
+      const next = (c: string) => (EDITED.includes(c) ? `CASE WHEN t."docketNumber" IN (SELECT pk FROM audit_log WHERE table_name = 'SmartsheetTender' AND changes ? '${c}') THEN t.${q(c)} ELSE r.${q(c)} END` : OURS.includes(c) ? `coalesce(nullif(btrim(t.${q(c)}), ''), r.${q(c)})` : `coalesce(r.${q(c)}, t.${q(c)})`);
       const all = [...EDITED, ...OURS, ...FILLED];
       counts.tenderRows = (await db.query(
         `WITH up AS (UPDATE "SmartsheetTender" t SET ${all.map((c) => `${q(c)} = ${next(c)}`).join(", ")}

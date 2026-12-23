@@ -282,7 +282,7 @@ Return JSON only:
 - lostStillScope: "Lost" when the reply says the enquiry is lost, "Still Scope" when it says it is still in scope; else null.
 - noContact: true only when the reply says they do not have the client's contact details (phone number, email, contact person's details): "contact no not available", "no contact number", "number not given"; the verdict is then "issue". False when there is a number but no one answered it ("not reachable", "switched off", "contact person not available": "no_response").
 - callBackAt: when the reply asks to follow up or call back at a given day or time ("call back monday 28th dec", "check on 20th", "tomorrow 3 pm",
-  "after 2 days"), that moment in India time as "YYYY-MM-DD HH" (24-hour, hour only; no hour said = "10"), dated from today as given; else null.
+  "after 2 days"), that moment in India time as "YYYY-MM-DD HH:MM" (24-hour; no hour said = "10:00"), dated from today as given; else null.
   "call back later" with no day or time is null.
 - note: one line on why you chose the verdict.`;
 
@@ -290,6 +290,12 @@ export const followupClient = (): MessagesClient => new Anthropic(gtpEnv("ANTHRO
 
 /** What the judge could not read: "issue", the raw text as the status, so a person looks at it; a call-back day written in it still counts. */
 const unjudged = (reply: string, now: Date, dated?: boolean): Verdict => ({ verdict: "issue", status: reply, reverseAuction: null, lostStillScope: null, noContact: false, callBackAt: writtenCallBack(reply, now, dated), note: COULD_NOT_JUDGE });
+
+/** The model gave "call 21/02", written in December, this year's February: a day over half a year back whose year is not in the text is next year's. */
+const comingYear = (at: string | null, text: string, now: Date): string | null => {
+  const t = callBackTime(at), y = at?.trim().slice(0, 4) ?? "";
+  return t && now.getTime() - t.getTime() > 183 * 86_400_000 && !new RegExp(`[./-](?:${y}|${y.slice(2)})\\b|\\b${y}\\b`).test(text) ? at!.trim().replace(y, String(+y + 1)) : at;
+};
 
 /** The judge (client made on use). Any failure (no key, API error, refusal, bad JSON) = unjudged. */
 export async function judgeReply(client: () => MessagesClient, reply: string, ctx: { docket: string; party: string | null; now?: Date }): Promise<Verdict> {
@@ -303,6 +309,7 @@ export async function judgeReply(client: () => MessagesClient, reply: string, ct
       output_config: { format: zodOutputFormat(Verdict) },
     });
     const v = Verdict.safeParse(res.parsed_output);
+    if (v.success) v.data.callBackAt = comingYear(v.data.callBackAt, reply, ctx.now ?? new Date());
     if (res.stop_reason === "end_turn" && v.success) return v.data.noContact ? { ...v.data, verdict: "issue" } : v.data; // never "no_response": that is asked again
   } catch (e) {
     console.error("[EnquiryFollowup] judge", e);
@@ -337,7 +344,7 @@ export async function handleReply(d: ReplyDeps, msg: Inbound) {
  * shortcut: only the call-back is restored (not a "no response" next-morning ask, Reverse Auction, Lost / Still Scope), widen if asked.
  */
 export async function rejudge(d: Pick<ReplyDeps, "db" | "client">) {
-  const rows = (await d.db.query(`SELECT f.id, f.docket, f.reply_text, f.reply_at, EXISTS (SELECT 1 FROM "SmartsheetTender" t WHERE t."docketNumber" = f.docket AND btrim(t.status) = btrim(f.reply_text)) AS current
+  const rows = (await d.db.query(`SELECT f.id, f.docket, f.reply_text, f.reply_at, EXISTS (SELECT 1 FROM "SmartsheetTender" t WHERE t."docketNumber" = f.docket AND COALESCE(NULLIF(btrim(t.status), ''), btrim(f.reply_text)) = btrim(f.reply_text)) AS current
                                      FROM enquiry_followup f WHERE f.state = 'answered' AND f.verdict_note = $1 AND f.reply_text IS NOT NULL ORDER BY f.reply_at`, [COULD_NOT_JUDGE])).rows as { id: string; docket: string; reply_text: string; reply_at: Date | null; current: boolean }[];
   const parked: string[] = [];
   let unread = 0, asked = 0;
@@ -350,7 +357,7 @@ export async function rejudge(d: Pick<ReplyDeps, "db" | "client">) {
     const callBack = callBackTime(v.callBackAt);
     if (failed && !(callBack && r.current)) continue;
     await d.db.query(`UPDATE enquiry_followup SET verdict = $2, verdict_note = $3 WHERE id = $1`, [r.id, v.verdict, failed ? WRITTEN : v.note]);
-    if (!callBack) continue;
+    if (!callBack || !r.current) continue; // a newer Status decides (statusCallBacks)
     await d.db.query(`UPDATE enquiry_followup SET state = 'closed', call_back_at = $2, resend_after = $2, escalated_at = NULL WHERE id = $1`, [r.id, callBack]);
     parked.push(r.docket);
   }
