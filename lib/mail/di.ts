@@ -69,7 +69,8 @@ export function diRequests(mails: DiMailRow[], diPendingInspections: Set<string>
   return out.sort((a, b) => b.requestedAt.getTime() - a.requestedAt.getTime());
 }
 
-export type PendingInspection = { inspectionNo: string; offerNo: string | null; mcNo: string | null; contractNo: string | null; itemCode: string; qtyDiPending: number; inspectionDate: Date | null };
+/** `accountHolder`, `enquiryNo` and `quotationNo` come from the inspection's contract (inspection → MC → contract). */
+export type PendingInspection = { inspectionNo: string; offerNo: string | null; mcNo: string | null; contractNo: string | null; itemCode: string; qtyDiPending: number; inspectionDate: Date | null; accountHolder?: string | null; enquiryNo?: string | null; quotationNo?: string | null };
 
 /** Inspected with DI pending in the ERP, and no DI mail naming its inspection, offer, MC or contract: the DI was never asked for. */
 export function notRequested(pending: PendingInspection[], requests: DiRequest[]): PendingInspection[] {
