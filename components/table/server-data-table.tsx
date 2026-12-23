@@ -398,7 +398,8 @@ export function ServerDataTable({
   /** Column key -> its cell, replacing the default one. */
   cells?: Record<string, (row: Row) => ReactNode>;
   /** A last column with the row's buttons or forms. */
-  rowActions?: { header: string; width?: number; cell: (row: Row) => ReactNode };
+  /** `first`: the actions stand as the first column, pinned, so a tick box or button is seen without scrolling (user, 23-Dec-26). */
+  rowActions?: { header: string; width?: number; first?: boolean; cell: (row: Row) => ReactNode };
 }) {
   const router = useRouter();
   const fresh: State = { key: scopeKey, page: 1, size: defaultSize, sort: null, dir: "desc", filters: {}, text: {}, range: {}, ...start };
@@ -460,6 +461,7 @@ export function ServerDataTable({
   const linkPlant = plant ?? machine.toLowerCase();
   const tableColumns = useMemo(
     (): DataTableColumn<Row>[] => [
+      ...(rowActions?.first ? [{ id: "__actions", header: rowActions.header, width: rowActions.width ?? 140, sortable: false, frozen: true, cell: rowActions.cell }] : []),
       ...columns.filter((c) => !c.hidden).map((c, i): DataTableColumn<Row> => ({
         id: c.key,
         header: c.label,
@@ -490,7 +492,7 @@ export function ServerDataTable({
             return <EditCell key={key} column={c} row={r} plant={linkPlant} options={options} save={save} />;
           })))),
       })),
-      ...(rowActions ? [{ id: "__actions", header: rowActions.header, width: rowActions.width ?? 140, sortable: false, cell: rowActions.cell }] : []),
+      ...(rowActions && !rowActions.first ? [{ id: "__actions", header: rowActions.header, width: rowActions.width ?? 140, sortable: false, cell: rowActions.cell }] : []),
     ],
     [columns, edit, cells, rowActions, linkPlant],
   );

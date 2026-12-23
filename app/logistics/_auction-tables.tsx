@@ -82,7 +82,7 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
     <>
       <ServerDataTable
         {...props}
-        rowActions={{ header: "", width: 120, cell: (r) => (
+        rowActions={{ header: "", width: 110, first: true, cell: (r) => (
           <div className="flex items-center gap-2">
             {mayEdit && r.stage === "New" && (
               <input type="checkbox" className="size-4 shrink-0" aria-label={`Choose ${String(r.reqNo)} for the auction`} checked={picked.includes(Number(r.id))}
