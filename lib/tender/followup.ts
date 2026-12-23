@@ -354,21 +354,69 @@ export async function statusCallBacks(d: Pick<ReplyDeps, "db" | "client" | "now"
 }
 
 const DOCKET = /ENQ-\d+(?:-\d+)*(?:-[A-Z])?\b/gi;
+/** What our own list writes after a docket (othersText, ./allocation-reminder.ts), copied into the reply: no part of the update (user, 23-Dec-26). */
+const LISTED = /^\s*,\s*(?:\d{1,2} [a-z]{3,4} \d{4}|no date)\s*,\s*(?:quotation\s+[\w/-]+(?:\s*,\s*L[\w/]+-\d+)*|not quoted yet)/i;
 /**
  * A reply that names dockets, each followed by its update (user, 23-Dec-26): "ENQ-1 order next week. ENQ-2 lost" = one update per docket.
  * `rest`: the text before the first number, for the asked docket. Numbers in a row share the update after them ("ENQ-1, ENQ-2: lost").
+ * Lines copied from our list lose its numbering, date and quotation; one copied with nothing added is no update.
  */
 export function splitByDocket(text: string): { rest: string; parts: Map<string, string> } {
   const hits = [...text.matchAll(DOCKET)];
   const trim = (s: string) => s.replace(/^(?:[\s:;,.=\-–]|and\b|&)+|(?:[\s:;,\-–]|\band|&)+$/gi, "");
+  const unnumbered = (s: string) => s.replace(/(^|\n)[ \t]*\d{1,2}[.)]\s*$/, "$1"); // the "2." before the next docket
   const parts = new Map<string, string>();
   let after = "";
   for (let i = hits.length - 1; i >= 0; i--) {
-    after = trim(text.slice(hits[i].index + hits[i][0].length, hits[i + 1]?.index)) || after;
+    const raw = text.slice(hits[i].index + hits[i][0].length, hits[i + 1]?.index), said = hits[i + 1] ? unnumbered(raw) : raw;
+    const own = trim(trim(said.replace(LISTED, "")).replace(/^remarks?\s*[:;=\-–]/i, ""));
+    if (!own && LISTED.test(said)) continue;
+    after = own || after;
     const docket = hits[i][0].toUpperCase();
     if (after) parts.set(docket, parts.has(docket) ? `${after}\n${parts.get(docket)}` : after);
   }
-  return { rest: trim(text.slice(0, hits[0]?.index)), parts };
+  return { rest: trim(hits.length ? unnumbered(text.slice(0, hits[0].index)) : text), parts };
+}
+
+const Updates = z.object({ asked: z.string().nullable(), updates: z.array(z.object({ docket: z.string(), update: z.string() })) });
+const PICK_SYSTEM = `A sales person was asked on WhatsApp for the status of one enquiry (the asked docket) and was also sent a numbered list of the party's other enquiries, each line as
+"3. ENQ-22458-25-26, 11 Dec 2026, quotation LQ26Y-01289". Their reply names one or more dockets. Pick out what they say about each docket. Return JSON only:
+- updates: one entry per docket they give an update for. docket: as written in the reply. update: their own words for that docket, copied exactly from the reply and complete (all dates, times, names and prices they give), nothing added or reworded.
+  Leave out what they only copied from the list: the line number, the docket number, the enquiry date and the quotation number right after it, and a label such as "REMARKS :" or "Status -".
+  An update said once for several dockets ("ENQ-1, ENQ-2: lost", "all of these are extended") goes in the entry of each of them. A docket line copied with nothing added has no entry.
+- asked: their words, copied the same way, that are about the asked docket without naming it (such as a sentence before the list); null when there are none. A greeting or a line number is not an update.`;
+
+/**
+ * What a reply says of each docket it names, picked out by the small model (user, 23-Dec-26). Checked: only dockets the reply names, only words that are in the reply;
+ * else, or when the model cannot be read, splitByDocket.
+ */
+export async function pickUpdates(client: () => MessagesClient, text: string, asked: string): Promise<ReturnType<typeof splitByDocket>> {
+  const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+  try {
+    const res = await client().messages.parse({
+      model: JUDGE_MODEL,
+      max_tokens: 4000,
+      thinking: { type: "disabled" },
+      system: PICK_SYSTEM,
+      messages: [{ role: "user", content: `Asked docket: ${asked}.\nTheir reply:\n${text}` }],
+      output_config: { format: zodOutputFormat(Updates) },
+    });
+    const v = Updates.safeParse(res.parsed_output);
+    if (res.stop_reason === "end_turn" && v.success) {
+      const named = new Set([...text.matchAll(DOCKET)].map((m) => m[0].toUpperCase())), all = flat(text);
+      const updates = v.data.updates.map((u) => ({ docket: u.docket.trim().toUpperCase(), update: u.update.trim() })).filter((u) => u.update);
+      const rest = v.data.asked?.trim() ?? "";
+      if (updates.every((u) => named.has(u.docket) && all.includes(flat(u.update))) && all.includes(flat(rest))) {
+        const parts = new Map<string, string>();
+        for (const u of updates) parts.set(u.docket, parts.has(u.docket) ? `${parts.get(u.docket)}\n${u.update}` : u.update);
+        return { rest, parts };
+      }
+      console.error("[EnquiryFollowup] pick: not the reply's own words or dockets", asked);
+    }
+  } catch (e) {
+    console.error("[EnquiryFollowup] pick", e);
+  }
+  return splitByDocket(text);
 }
 
 /**
@@ -376,10 +424,11 @@ export function splitByDocket(text: string): { rest: string; parts: Map<string, 
  * when it says so), only for a docket allocated to the person; the rest are named back to them. Returns the text left for the asked docket.
  */
 async function saveNamed(d: ReplyDeps, msg: Inbound, ask: Ask, now: Date) {
-  const { rest, parts } = splitByDocket(msg.text);
+  if (!msg.text.match(DOCKET)) return { text: msg.text, saved: [] as string[] };
+  const { rest, parts } = await pickUpdates(d.client, msg.text, ask.docket);
   const own = [rest, parts.get(ask.docket.toUpperCase())].filter(Boolean).join("\n");
   parts.delete(ask.docket.toUpperCase());
-  if (!parts.size) return { text: msg.text, saved: [] as string[] }; // no other docket named: the reply as written
+  if (!parts.size) return { text: own || msg.text, saved: [] as string[] }; // no update for another docket
   const mine = new Set(((await d.db.query(`SELECT upper(t."docketNumber") AS docket FROM "SmartsheetTender" t WHERE upper(t."docketNumber") = ANY($1::text[])
       AND EXISTS (SELECT 1 FROM unnest(string_to_array(coalesce(t."allocatedTo", ''), ',')) n WHERE upper(btrim(n)) = $2)`, [[...parts.keys()], ask.person.toUpperCase()])).rows as { docket: string }[]).map((r) => r.docket));
   const saved: string[] = [], not: string[] = [];

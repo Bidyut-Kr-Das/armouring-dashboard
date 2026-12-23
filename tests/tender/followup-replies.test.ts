@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 process.env.TZ = "UTC"; // PGlite reads TIMESTAMP back as local time; Prisma and Vercel read it as UTC
 import { PGlite } from "@electric-sql/pglite";
 import type { Db } from "../../lib/tender/sql";
-import { COULD_NOT_JUDGE, readReplies, rejudge, runFollowups, splitByDocket, statusCallBacks } from "../../lib/tender/followup";
+import { COULD_NOT_JUDGE, readReplies, pickUpdates, rejudge, runFollowups, splitByDocket, statusCallBacks } from "../../lib/tender/followup";
 import type { MessagesClient } from "../../lib/tender/mail-extract";
 import { logSent } from "../../lib/tender/whatsapp-log";
 import { schemaSql } from "./_schema";
@@ -452,6 +452,19 @@ it("a call-back typed into Status is read once and asked at its hour; a changed 
 it("a reply naming dockets saves each update to its own docket, only those allocated to the person (user, 23-Dec-26)", async () => {
   expect(splitByDocket("no docket here")).toEqual({ rest: "no docket here", parts: new Map() });
   expect(splitByDocket("quoted, waiting.\nENQ-2-25-26: order next week\nenq-3-25-26-A, ENQ-4-25-26 - lost")).toEqual({ rest: "quoted, waiting.", parts: new Map([["ENQ-4-25-26", "lost"], ["ENQ-3-25-26-A", "lost"], ["ENQ-2-25-26", "order next week"]]) });
+  // lines copied from our own list, remarks added (user, 23-Dec-26): only the remark is the update; a line with none is no update
+  expect(splitByDocket("1. ENQ-7-25-26, 14 Dec 2026, quotation LT26D-00067 ; REMARKS : TENDER DATE EXTENDED  29.01.2027  \n2. ENQ-6-25-26, 11 Dec 2026, quotation LQ26Y-01286\n3. ENQ-5-25-26, no date, not quoted yet - CALL BACK 24.12.2026 3PM \n10) ENQ-4-25-26, 05 Nov 2026, quotation LQ26Y-01107, LQ26Y-01108;REMARKS: CALL BACK LATER"))
+    .toEqual({ rest: "", parts: new Map([["ENQ-4-25-26", "CALL BACK LATER"], ["ENQ-5-25-26", "CALL BACK 24.12.2026 3PM"], ["ENQ-7-25-26", "TENDER DATE EXTENDED  29.01.2027"]]) });
+  expect(splitByDocket("ENQ-1 11 Dec 2026 delivery agreed\nENQ-2: 2 drums").parts).toEqual(new Map([["ENQ-2", "2 drums"], ["ENQ-1", "11 Dec 2026 delivery agreed"]])); // a date of their own stays
+
+  // the small model picks the updates; what is not in the reply (a docket, a reworded update) or no answer falls back to splitByDocket
+  const says = (parsed_output: unknown) => (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output }) } })) as unknown as () => MessagesClient;
+  const pick = (out: unknown) => pickUpdates(says(out), "both of these extended:\nENQ-2, 11 Dec 2026\nenq-3", "ENQ-1");
+  expect(await pick({ asked: null, updates: [{ docket: "ENQ-2", update: "extended" }, { docket: "enq-3", update: "extended" }] })).toEqual({ rest: "", parts: new Map([["ENQ-2", "extended"], ["ENQ-3", "extended"]]) });
+  const split = splitByDocket("both of these extended:\nENQ-2, 11 Dec 2026\nenq-3");
+  expect(await pick({ asked: null, updates: [{ docket: "ENQ-9", update: "extended" }] })).toEqual(split);
+  expect(await pick({ asked: null, updates: [{ docket: "ENQ-2", update: "Tender date is extended" }] })).toEqual(split);
+  expect(await pick(null)).toEqual(split);
 
   const pg = new PGlite();
   await pg.exec(schemaSql());
