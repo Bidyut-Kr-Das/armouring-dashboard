@@ -10,6 +10,7 @@ export const CONNECTORS = [
   { key: "order-mail", label: "Order mailbox", path: "/api/jobs/order-mail", what: "Order copies and MC mails from the order mailbox" },
   { key: "master-sheets", label: "Master sheets", path: "/api/jobs/master-sheets", what: "Master tables from the Power BI Master Data sheet" },
   { key: "daily-refresh-allocate", label: "Tender daily refresh and allocation", path: "/api/sync/daily-refresh-allocate", what: "Smartsheet refresh, allocation, Google Sheets, supply history, logistics, recost" },
+  { key: "sheets-sync", label: "Google Sheets daily copy", path: "/api/jobs/sheets-sync", what: "Every Google Sheet the desks read (sales contract, MC, inspection offers, masters, rates), once a day" },
   { key: "quote-price-move", label: "Quotation price move", path: "/api/sync/quote-price-move", what: "Aluminium price, contract close and the price-move rules" },
   { key: "enquiry-mail", label: "Enquiry mails", path: "/api/jobs/enquiry-mail", what: "New mails linked to enquiries or made pending enquiries" },
   { key: "enquiry-mailbox", label: "Enquiry mailboxes", path: "/api/jobs/enquiry-mailbox", what: "Enquiry threads read from Laser's own mailboxes (ENQUIRY_MAILBOXES), linked to their dockets with their files" },

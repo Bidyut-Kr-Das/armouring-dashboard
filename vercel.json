@@ -5,6 +5,10 @@
       "schedule": "30 1 * * *"
     },
     {
+      "path": "/api/jobs/sheets-sync",
+      "schedule": "0 1 * * *"
+    },
+    {
       "path": "/api/jobs/market-awards",
       "schedule": "0 2 * * *"
     },
