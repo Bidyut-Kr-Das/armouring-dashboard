@@ -41,6 +41,7 @@ const str = (v: unknown) => (v == null ? "" : String(v));
 /**
  * APP / APS / APM as the source drew them (components/v2/tenders/cells.tsx DecisionCell, user 18-Dec-26): a Y and an N button;
  * pressing the one already on clears it (NOT_DECIDED). Shown at once, put back if the server refuses.
+ * Also Participated? on Prepare (user, 23-Dec-26), which is stored as true / false / empty.
  */
 function DecisionButtons({ row, field, mayWrite }: { row: Row; field: string; mayWrite: boolean }) {
   const saved = str(row[field]) || "NOT_DECIDED";
@@ -48,7 +49,8 @@ function DecisionButtons({ row, field, mayWrite }: { row: Row; field: string; ma
   const [error, setError] = useState<string | null>(null);
   const value = pending ?? saved;
   const label = field.toUpperCase();
-  const choose = async (choice: "YES" | "NO") => {
+  const [yes, no] = field === "participated" ? ["true", "false"] : ["YES", "NO"];
+  const choose = async (choice: string) => {
     const next = value === choice ? "NOT_DECIDED" : choice;
     setPending(next);
     setError(null);
@@ -58,26 +60,26 @@ function DecisionButtons({ row, field, mayWrite }: { row: Row; field: string; ma
       setError(why);
     }
   };
-  const option = (choice: "YES" | "NO") => {
+  const option = (choice: string) => {
     const on = value === choice;
     return (
       <button
         type="button"
         aria-pressed={on}
-        aria-label={`${label} ${choice === "YES" ? "yes" : "no"}`}
+        aria-label={`${label} ${choice === yes ? "yes" : "no"}`}
         disabled={!mayWrite}
         onClick={() => void choose(choice)}
-        className={`press h-6 w-7 rounded-sm text-xs font-semibold ${on ? (choice === "YES" ? "bg-good-soft text-good ring-1 ring-good" : "bg-bad-soft text-bad ring-1 ring-bad") : "text-ink-3 enabled:hover:bg-hover"} disabled:cursor-not-allowed`}
+        className={`press h-6 w-7 rounded-sm text-xs font-semibold ${on ? (choice === yes ? "bg-good-soft text-good ring-1 ring-good" : "bg-bad-soft text-bad ring-1 ring-bad") : "text-ink-3 enabled:hover:bg-hover"} disabled:cursor-not-allowed`}
       >
-        {choice === "YES" ? "Y" : "N"}
+        {choice === yes ? "Y" : "N"}
       </button>
     );
   };
   return (
     <span className="inline-flex flex-col gap-0.5">
       <span className="inline-flex gap-0.5 rounded-md bg-sunken p-0.5">
-        {option("YES")}
-        {option("NO")}
+        {option(yes)}
+        {option(no)}
       </span>
       {error && <span role="alert" className="text-xs text-bad">{error}</span>}
     </span>
@@ -136,7 +138,7 @@ export function TendersTable({ props, mode, mayWrite, developer, people }: { pro
       edit={mayWrite ? { key: "id", save: saveTender, options: { assignedTo: people }, locked: locked(mode, developer), refresh: REFRESH } : undefined}
       cells={{
         // Keyed by row and stored value, so a reload shows what the server holds.
-        ...(mode === "approval" ? Object.fromEntries(DECISION_FIELDS.map((f) => [f, (r: Row) => <DecisionButtons key={`${str(r.id)}:${str(r[f])}`} row={r} field={f} mayWrite={mayWrite} />])) : {}),
+        ...Object.fromEntries((mode === "approval" ? DECISION_FIELDS : mode === "home" ? ["participated"] : []).map((f) => [f, (r: Row) => <DecisionButtons key={`${str(r.id)}:${str(r[f])}`} row={r} field={f} mayWrite={mayWrite} />])),
         ...((mode === "find" || mode === "approval") && { assignedTo: (r: Row) => <AssignCell key={`${str(r.id)}:${str(r.assignedTo)}`} row={r} people={people} mayChange={mayWrite && !locked(mode, developer)(r, "assignedTo")} /> }),
       }}
     />
