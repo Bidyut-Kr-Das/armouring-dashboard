@@ -128,8 +128,8 @@ export async function sendTestEmail(to: string, actor: string) {
   const address = to.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw new FreightError(400, "Write a correct email address.");
   const { smtpConfig } = await import("../mail/smtp.ts");
-  const { sendMail } = await import("../tender/price-move.ts");
-  const via = smtpConfig().on ? "SMTP" : "n8n";
+  const { n8nMail, sendMail } = await import("../tender/price-move.ts");
+  const via = !n8nMail() && smtpConfig().on ? "SMTP" : "n8n"; // as sendMail chooses
   try {
     await sendMail({ to: address, cc: "", subject: "Laser Group Freight Auction - test email", ref: `freight-test-${randomUUID()}`,
       body: `This is a test email from the Laser Group Freight Auction (sent through ${via}).\n\nTransporters give their rate here: ${bidLink()}\n\nRegards,\nLogistics, Laser Group` });
