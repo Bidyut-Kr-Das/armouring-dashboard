@@ -55,7 +55,7 @@ export async function AuctionDesk({ tab, company, from, to }: { tab: unknown; co
   return (
     <>
       <InnerTabs label="Freight auction" tabs={[...TABS]} current={at.id} href={(t) => `?tab=${t.id}`} />
-      {at.id === "loads" ? <LoadsTable key={`${at.id}-${chosen}-${day(from)}-${day(to)}`} props={props} mayEdit={mayEdit} wa={wa} companies={companies} company={chosen} from={day(from)} to={day(to)} /> : at.id === "transporters" ? <TransportersTable key={at.id} props={props} mayEdit={mayEdit} /> : <HistoryTable key={at.id} props={props} />}
+      {at.id === "loads" ? <LoadsTable key={`${at.id}-${chosen}`} props={props} mayEdit={mayEdit} wa={wa} companies={companies} company={chosen} from={day(from)} to={day(to)} /> : at.id === "transporters" ? <TransportersTable key={at.id} props={props} mayEdit={mayEdit} /> : <HistoryTable key={at.id} props={props} />}
     </>
   );
 }

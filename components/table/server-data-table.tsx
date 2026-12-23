@@ -387,6 +387,7 @@ export function ServerDataTable({
   edit,
   cells,
   rowActions,
+  range: outsideRange,
   expand,
   belowStats,
 }: ServerDataTableProps & {
@@ -400,6 +401,9 @@ export function ServerDataTable({
   /** A last column with the row's buttons or forms. */
   /** `first`: the actions stand as the first column, pinned, so a tick box or button is seen without scrolling (user, 23-Dec-26). */
   rowActions?: { header: string; width?: number; first?: boolean; cell: (row: Row) => ReactNode };
+  /** A page's own range filter outside the table (e.g. a date From / To above it): column key -> bounds; a change asks the
+   *  server for the rows only, not the whole page again (user, 23-Dec-26). */
+  range?: Record<string, { ge?: string; le?: string }>;
 }) {
   const router = useRouter();
   const fresh: State = { key: scopeKey, page: 1, size: defaultSize, sort: null, dir: "desc", filters: {}, text: {}, range: {}, ...start };
@@ -423,6 +427,19 @@ export function ServerDataTable({
       // The server just sent a fresh page 1 for the starting view: show it, no request needed.
       setShown({ key, data: initial, failed: false });
     }
+  }
+  // The page's own range filter changed: take it into the table's state (during render, like `seen` above).
+  const [seenRange, setSeenRange] = useState(JSON.stringify(outsideRange ?? null));
+  if (outsideRange && JSON.stringify(outsideRange) !== seenRange) {
+    setSeenRange(JSON.stringify(outsideRange));
+    setState((s) => {
+      const next = { ...s.range };
+      for (const [k, b] of Object.entries(outsideRange)) {
+        if (b.ge || b.le) next[k] = { ...(b.ge && { ge: b.ge }), ...(b.le && { le: b.le }) };
+        else delete next[k];
+      }
+      return { ...s, page: 1, range: next };
+    });
   }
   const loading = shown.key !== key;
 
