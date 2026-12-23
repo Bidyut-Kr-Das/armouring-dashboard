@@ -17,7 +17,8 @@ const MIN_WIDTH = 50;
 /** A header row (h-10) with its border: the second one sticks under it (px). */
 const GROUP_ROW_HEIGHT = 41;
 const PHONE_WIDTH = 640;
-const MAX_FROZEN_SHARE = 0.5;
+// 0.6: the tender desk pins four columns (docket, type, tender no, deadline: ~700 px), which must hold on a 1536 px window (user, 23-Dec-26).
+const MAX_FROZEN_SHARE = 0.6;
 
 interface Placed<Row> {
   column: DataTableColumn<Row>;

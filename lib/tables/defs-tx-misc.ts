@@ -98,10 +98,10 @@ export const TX_MISC_TABLES = {
     columns: [
       text("financialYear", "Financial year"),
       text("railway", "Railway"),
-      text("tenderNo", "Tender no", { copy: true }),
+      text("tenderNo", "Tender no", { copy: true, frozen: true }),
       text("erpTenderNo", "ERP tender no"),
       text("qtnNo", "QTN no"),
-      dayCol("dueDate", "Due date"),
+      dayCol("dueDate", "Due date", { frozen: true }),
       text("erpItemSchedule", "ERP item schedule"),
       // The source's combobox of item codes (Settings > Master item list); the save checks the code is on that list.
       text("erpCode", "ERP code", { editText: true }),
@@ -148,11 +148,11 @@ export const TX_MISC_TABLES = {
       FROM tender_merged WHERE apm = 'YES' AND participated IS TRUE AND "deleteRequestedAt" IS NULL) t`,
     columns: [
       text("docketNo", "Docket", { copy: true }),
-      text("referenceNo", "Reference no", { copy: true }),
+      text("referenceNo", "Reference no", { copy: true, frozen: true }),
       text("result", "Result", { tones: RESULT_TONES }),
       text("tenderBrief", "Brief", { wrap: true }),
       text("organization", "Organisation"),
-      dayCol("deadline", "Deadline"),
+      dayCol("deadline", "Deadline", { frozen: true }),
       text("currentStatus", "Current status", { edit: CURRENT_STATUS_OPTIONS }),
       text("statusCategory", "Status category"),
       text("quotationNo", "Quotation no"),

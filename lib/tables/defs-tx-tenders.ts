@@ -79,12 +79,13 @@ const daysLeft = `(r.deadline + ${IST})::date - (now() AT TIME ZONE 'Asia/Kolkat
 const group = (name: string, cols: Col[]) => cols.map((c) => ({ ...c, group: name }));
 const FIND_COLS: Col[] = [
   ID,
-  col("referenceNo", "Reference", `r."referenceNo"`, { copy: true }),
+  // Tender no, type and deadline stay pinned on every tender desk table (user, 23-Dec-26).
+  col("referenceNo", "Reference", `r."referenceNo"`, { copy: true, frozen: true }),
   field("organization", "Organisation", { note: "departmentName" }),
   field("tenderBrief", "Item", { wrap: true }),
   col("totalQuantity", "Qty", `coalesce(nullif(r."totalQuantity", ''), r.quantity)`),
   field("value", "Value"),
-  dayCol("deadline", "Deadline", { note: "dueIn" }),
+  dayCol("deadline", "Deadline", { note: "dueIn", frozen: true }),
   col("dueIn", "Due", `CASE WHEN r.deadline IS NULL THEN NULL WHEN ${daysLeft} < 0 THEN 'Passed' WHEN ${daysLeft} = 0 THEN 'Today' WHEN ${daysLeft} = 1 THEN 'In 1 day' ELSE 'In ' || ${daysLeft} || ' days' END`, { hidden: true }),
   field("aiRelevanceReason", "AI relevance", { wrap: true }),
   col("assignedTo", "Assigned to", ASSIGNED), // edited through the page's EditSpec options (the people)
@@ -169,7 +170,7 @@ const FIND_KEYS = new Set(FIND_COLS.map((c) => c.key));
 const ALL_COLS: Col[] = [
   ...FIND_COLS.map(({ group: _group, ...c }) => c),
   col("stage", "Stage", STAGE, { tones: STAGE_TONES }),
-  col("type", "Type", TYPE, { tones: { Gem: "accent", "Non-Gem": "neutral" } }),
+  col("type", "Type", TYPE, { tones: { Gem: "accent", "Non-Gem": "neutral" }, width: 110, frozen: true }),
   col("reportings", "Reporting Officers", REPORTINGS, { wrap: true }),
   col("tenderFiles", "Files", FILES, { format: "files" }),
   ...TENDER_FIELDS.filter(([n]) => !FIND_KEYS.has(n) && n !== "id").map(([n, k]) =>
@@ -333,8 +334,9 @@ function stack(cols: Col[]): Col[] {
   const done = new Set<string>();
   for (const c of cols) {
     const s = STACKS.find((x) => x.members.includes(c.key));
-    const members = s ? s.members.flatMap((k) => cols.filter((m) => m.key === k)) : [];
-    if (!s || members.length < 2) out.push(c);
+    // A pinned column (tender no, deadline) stands alone; the stack is what is left of it.
+    const members = s ? s.members.flatMap((k) => cols.filter((m) => m.key === k && !m.frozen)) : [];
+    if (!s || c.frozen || members.length < 2) out.push(c);
     else if (!done.has(s.header)) {
       done.add(s.header);
       out.push(...members.map((m) => ({ ...m, group: s.header })));
@@ -349,10 +351,10 @@ function participationCols(scope: TxScope): Col[] {
     ${notParticipated ? `CASE WHEN r.deadline < ${TODAY} THEN 'Deadline over' END` : "NULL"})`;
   const cols: Col[] = [
     edit("docketNo", "Docket No", { copy: true }),
-    col("type", "Tender Type", TYPE, { tones: { Gem: "accent", "Non-Gem": "neutral" } }),
-    col("referenceNo", "Tender / NIT No", `r."referenceNo"`, { copy: true }),
+    col("type", "Tender Type", TYPE, { tones: { Gem: "accent", "Non-Gem": "neutral" }, width: 130, frozen: true }),
+    col("referenceNo", "Tender / NIT No", `r."referenceNo"`, { copy: true, frozen: true }),
     // Extended only on post participation (DEADLINE_FIELD).
-    dayCol("deadline", "Last Date of Submission", { note: "deadlineNote", ...(scope === "postParticipation" && { editText: true }) }),
+    dayCol("deadline", "Last Date of Submission", { note: "deadlineNote", frozen: true, ...(scope === "postParticipation" && { editText: true }) }),
     dayCol("publishedDate", "Published Date"),
     col("assignedDate", "Assigned Date", ASSIGNED_DAY, { kind: "day" }),
     field("organization", "Client Name"),

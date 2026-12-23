@@ -457,11 +457,11 @@ export function ServerDataTable({
         // an editable date needs room for the date field and its calendar button
         width: c.width ?? (c.wrap ? 360 : Math.max(c.kind === "day" && c.editText && edit ? 180 : WIDTH[c.kind], Math.min(260, 24 + c.label.length * 8))),
         wrap: c.wrap,
-        group: c.group,
+        group: c.frozen ? undefined : c.group, // a pinned column stands alone: the rest of its group scrolls
         ranges: c.ranges,
         rangeOf: c.rangeOf ? { id: c.rangeOf, label: columns.find((x) => x.key === c.rangeOf)?.label ?? c.rangeOf } : undefined,
         align: c.kind === "number" ? "right" : undefined,
-        frozen: i === 0,
+        frozen: i === 0 || !!c.frozen,
         search: c.kind === "text",
         filter:
           c.kind === "text" ? { type: "select" } : c.kind === "bool" ? { type: "boolean", words: c.words } : c.kind === "day" ? { type: "dateRange" } : c.kind === "number" ? { type: "numberRange" } : undefined,
