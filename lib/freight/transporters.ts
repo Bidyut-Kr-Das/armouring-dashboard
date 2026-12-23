@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { db } from "../db.ts";
 import { audit, inTx } from "./core.ts";
 import { cleanMobile, FreightError } from "./rules.ts";
-import { allowed, sendMessages, whatsapp } from "./whatsapp.ts";
+import { allowed, bidLink, sendMessages, whatsapp } from "./whatsapp.ts";
 
 export const TP_COOKIE = "arm.transporter";
 export const SESSION_DAYS = 7;
@@ -60,7 +60,11 @@ export async function requestCode(rawMobile: string) {
   if (!c) return;
   const recent = await db.fdLoginCode.count({ where: { contactId: c.id, createdAt: { gt: new Date(Date.now() - 15 * 60_000) } } });
   if (recent >= CODES_PER_15_MIN) return;
-  await sendMessages([{ mobile, text: `Laser Group Freight Auction login code: *${await makeCode(c.id)}*\nValid for ${CODE_MIN} minutes. Do not share it.` }], true);
+  const code = await makeCode(c.id);
+  await sendMessages([{
+    mobile, text: `Laser Group Freight Auction login code: *${code}*\nValid for ${CODE_MIN} minutes. Do not share it.`,
+    mail: { subject: "Laser Group Freight Auction - login code", body: `Dear ${c.name || c.transporter.name},\n\nYour login code for the Laser Group Freight Auction is: ${code}\n\nIt is valid for ${CODE_MIN} minutes. Do not share it with anyone.\nSign in here: ${bidLink()}\n\nRegards,\nLogistics, Laser Group` },
+  }], true);
 }
 
 /** Staff read a code out on the phone while WhatsApp is closed. */

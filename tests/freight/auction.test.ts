@@ -74,6 +74,10 @@ describe.skipIf(!local)("journey", async () => {
     const r = await A.startAuctions({ loadIds: ids, transporterIds: [a.transporterId, b.transporterId], startInMin: 0 }, "t");
     expect(r.messages.map((m) => m.mobile)).toEqual(["9000000001", "9000000002"]);
     for (const part of ["LP_S-1", "LP_S-2", "Dala length (ft): 40", "Unloading full address and contact: Store, 9999911111"]) expect(r.messages[0].text).toContain(part);
+    // the same invitation by email: plain text, the link, how to get the login code (user, 23-Dec-26)
+    expect(r.messages[0].mail?.subject).toContain("2 loads open for rates");
+    for (const part of ["LP_S-1", "/transporter", "login code", "9000000001"]) expect(r.messages[0].mail?.body).toContain(part);
+    expect(r.messages[0].mail?.body).not.toContain("*");
   });
 
   test("the requirement date set at the start replaces the sheet's date on the load, and is still checked", async () => {
@@ -113,7 +117,9 @@ describe.skipIf(!local)("journey", async () => {
     expect(await stage()).toBe("ALLOTMENT");
     await expect(A.placeBid({ auctionId, ...a, rate: 1000 })).rejects.toThrow("over");
     await expect(L.allot({ loadId, transporterId: a.transporterId, trucks: 1, rate: 40_000 }, "t")).rejects.toThrow("reason");
-    await L.allot({ loadId, transporterId: b.transporterId, trucks: 1, rate: 39_000 }, "t");
+    const won = await L.allot({ loadId, transporterId: b.transporterId, trucks: 1, rate: 39_000 }, "t");
+    expect(won[0].mail?.subject).toContain("your offer is accepted - LP_S-1");
+    for (const part of ["Dear BETA", "accept your offer", "₹39,000 per truck", "/transporter"]) expect(won[0].mail?.body).toContain(part);
     const x = await db.fdAllotment.findFirstOrThrow();
     expect(await L.saveFo(x.id, "fr26-1", "t")).toBe("FO_TRUCK");
     await expect(L.undoAllot(x.id, "why", "t")).rejects.toThrow("FO is made");
