@@ -72,3 +72,6 @@ tools/tender-sync-task/logs/
 
 # Local scratch scripts (scripts/_name.tmp.ts): never committed
 scripts/_*.tmp.*
+
+# Local reference only (user, 23-Dec-26): the business flow link map is not pushed
+/docs/business-flow-link-map.html
