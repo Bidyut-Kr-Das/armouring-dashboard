@@ -199,23 +199,30 @@ function ChildRows<Row>({ row, placed, load }: { row: Row; placed: Placed<Row>[]
   );
 }
 
-function RowInner<Row>({ row, placed, index, measure, onRowClick, expand }: { row: Row; placed: Placed<Row>[]; index: number; measure: (el: Element | null) => void; onRowClick?: (row: Row) => void; expand?: Expand<Row> }) {
+function RowInner<Row>({ row, rowKey, placed, index, measure, onRowClick, expand, focused, onFocus }: { row: Row; rowKey: string; placed: Placed<Row>[]; index: number; measure: (el: Element | null) => void; onRowClick?: (row: Row) => void; expand?: Expand<Row>; focused: boolean; onFocus: (key: string, letGo: boolean) => void }) {
   return (
     <Fragment>
       {/* --row-tint: a page's own highlight colour (Enquiries), also kept on a row while it is open */}
       <tr
         ref={measure}
         data-index={index}
+        data-focus={focused || undefined}
         className={cn("group/row", onRowClick && "cursor-pointer")}
-        // A click on the row opens it; links, buttons and fields inside keep their own click.
-        onClick={onRowClick && ((e) => !(e.target as HTMLElement).closest("a,button,input,select,textarea,label") && onRowClick(row))}
+        onClick={(e) => {
+          const plain = !(e.target as HTMLElement).closest("a,button,input,select,textarea,label");
+          // Focus (user, 23-Dec-26): a click keeps the hover highlight on the row. A second click on its plain part lets it
+          // go; a click on a link, button or field inside, or one that ends a text selection, never does.
+          onFocus(rowKey, plain && !window.getSelection()?.toString());
+          // A click on the row opens it; links, buttons and fields inside keep their own click.
+          if (plain) onRowClick?.(row);
+        }}
       >
         {placed.map(({ column, left, isLastFrozen }, i) => (
           <td
             key={column.id}
             style={left != null ? { left } : undefined}
             className={cn(
-              "h-px border-b border-r px-3 py-2 align-top group-hover/row:bg-(--row-hover-bg)",
+              "h-px border-b border-r px-3 py-2 align-top group-hover/row:bg-(--row-hover-bg) group-data-[focus=true]/row:bg-(--row-hover-bg)",
               expand?.open ? "bg-(--row-tint,var(--surface))" : "bg-surface",
               column.align === "right" && "text-right tabular-nums",
               left != null && "sticky z-(--z-pinned)",
@@ -240,7 +247,7 @@ function RowInner<Row>({ row, placed, index, measure, onRowClick, expand }: { ro
             )}
           </td>
         ))}
-        <td aria-hidden className={cn("border-b group-hover/row:bg-(--row-hover-bg)", expand?.open ? "bg-(--row-tint,var(--surface))" : "bg-surface")} />
+        <td aria-hidden className={cn("border-b group-hover/row:bg-(--row-hover-bg) group-data-[focus=true]/row:bg-(--row-hover-bg)", expand?.open ? "bg-(--row-tint,var(--surface))" : "bg-surface")} />
       </tr>
       {expand?.open && expand.children && <ChildRows row={row} placed={placed} load={expand.children} />}
       {expand?.open && expand.render && (
@@ -268,6 +275,9 @@ function cellContent<Row>(column: DataTableColumn<Row>, row: Row) {
 /** Owns the virtualizer, so a scroll re-renders the rows only. */
 function BodyInner<Row>({ rows, getRowId, scrollRef, placed, loading, onRowClick, expand }: { rows: Row[]; getRowId: DataTableProps<Row>["getRowId"]; scrollRef: RefObject<HTMLDivElement | null>; placed: Placed<Row>[]; loading: boolean; onRowClick?: (row: Row) => void; expand?: DataTableProps<Row>["expand"] }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  // The row kept highlighted by a click; one at a time, and it stays through a reload of the rows.
+  const [focus, setFocus] = useState<string | null>(null);
+  const focusRow = useCallback((key: string, letGo: boolean) => setFocus((f) => (letGo && f === key ? null : key)), []);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -291,10 +301,13 @@ function BodyInner<Row>({ rows, getRowId, scrollRef, placed, loading, onRowClick
         <RowView
           key={item.key}
           row={rows[item.index]}
+          rowKey={String(item.key)}
           index={item.index}
           placed={placed}
           measure={virtualizer.measureElement}
           onRowClick={onRowClick}
+          focused={focus === String(item.key)}
+          onFocus={focusRow}
           expand={
             expand && {
               render: expand.render,
