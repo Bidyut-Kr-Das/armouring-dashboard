@@ -62,6 +62,12 @@ const DRUM_SIDE: SideItem[] = [
   { label: "Wrong entries", path: "/drum-purchase/flags", icon: "help" },
   { label: "Masters", path: "/drum-purchase/masters", icon: "book" },
 ];
+/** Purchase > Packing material: drum material from order to receipt (guide of 23-Dec-26), in the order the work goes. */
+const DRUM_ORDER_SIDE: SideItem[] = [
+  { label: "Drum orders to place", path: "/purchase/packing-material/drum/to-order", icon: "inbox", abs: true },
+  { label: "Drum order tracker", path: "/purchase/packing-material/drum", icon: "cylinder", abs: true, exact: true },
+  { label: "Drum receipts", path: "/purchase/packing-material/drum/receipts", icon: "layers", abs: true },
+];
 /** The Business Flow overview pages; each stage's own flow page is in that stage. */
 const FLOW_SIDE: SideItem[] = [
   { label: "Flow home", path: "/flow", icon: "home", abs: true, exact: true },
@@ -89,7 +95,7 @@ export const stages = (plant: PlantId): Stage[] => [
   // material PO lines with GRN pending and their escalation (MD brief, 22-Dec-26).
   // shortcut: one sub-process, so its page key stays /purchase and the grants given on it keep working; give Packing
   // material its own path (with a page_access migration) when a second sub-process comes.
-  { key: "purchase", label: "0 Purchase", subs: [{ label: "Packing material", path: "/purchase", abs: true, icon: "layers", side: [{ label: "Drum", path: "/purchase/packing-material/drum", icon: "cylinder", abs: true }] }] },
+  { key: "purchase", label: "0 Purchase", subs: [{ label: "Packing material", path: "/purchase", abs: true, icon: "layers", side: DRUM_ORDER_SIDE }] },
   { key: "enquiry", label: "1 Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, { label: "Standard CSD", path: "/enquiry/standard-csd", abs: true, of: "/enquiry", icon: "layers" }, { label: "Type test reports", path: "/enquiry/type-test-reports", abs: true, of: "/enquiry", icon: "file-text" }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" }] },
   { key: "quotation", label: "2 Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" }] },
   {

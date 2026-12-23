@@ -21,7 +21,9 @@ export const ITX_RECENT = "oracle_itx_recent";
 // received after it (or the other way round) shifts the filling. A month earlier (tried first) left a month of POs
 // with no GRN: 69 lines falsely pending. Upgrade: the year's GRN lines with their PO no. from the ERP (oracle_itx_lines).
 export const PO_FROM = FY_START;
-const isDrumItem = (code: string) => /^SP07/.test(code);
+/** Drum material: the ERP group SP07, and the item list's other drum items (outer leggings SP05…, packing gutka SP03…). */
+const isDrumItem = (code: string, known: ReadonlySet<string>) => /^SP07/.test(code) || known.has(code);
+const NONE: ReadonlySet<string> = new Set();
 
 export type PoLine = { poNo: string; itemCode: string; itemName: string; ordered: number; due: string };
 export type PoOpen = PoLine & { received: number; pending: number };
@@ -32,7 +34,7 @@ export type GrnLine = { vrNo: string; slNo: string; day: string; itemCode: strin
 const dayOf = (v: unknown) => (typeof v === "number" ? new Date(Date.UTC(1899, 11, 30) + v * 86_400_000).toISOString().slice(0, 10) : String(v ?? "").slice(0, 10));
 
 /** Sheet rows (header first: ORDER NO, ITEM_CODE, ITEM_NAME, NET_ODR_QTY, DUEDATE) → drum PO lines due from PO_FROM. */
-export function poLinesOf(values: unknown[][]): PoLine[] {
+export function poLinesOf(values: unknown[][], known = NONE): PoLine[] {
   const h = (values[0] ?? []).map((x) => String(x ?? "").trim());
   const at = (name: string) => {
     const i = h.indexOf(name);
@@ -43,7 +45,7 @@ export function poLinesOf(values: unknown[][]): PoLine[] {
   const out = new Map<string, PoLine>();
   for (const r of values.slice(1)) {
     const l = { poNo: String(r[po] ?? "").trim(), itemCode: String(r[code] ?? "").trim(), itemName: String(r[name] ?? "").trim(), ordered: Number(r[qty]) || 0, due: dayOf(r[due]) };
-    if (!l.poNo || !isDrumItem(l.itemCode) || l.ordered <= 0 || !/^\d{4}-\d\d-\d\d$/.test(l.due) || l.due < PO_FROM) continue;
+    if (!l.poNo || !isDrumItem(l.itemCode, known) || l.ordered <= 0 || !/^\d{4}-\d\d-\d\d$/.test(l.due) || l.due < PO_FROM) continue;
     const k = `${l.poNo}|${l.itemCode}|${l.due}`;
     const was = out.get(k);
     if (was) was.ordered += l.ordered;
@@ -53,11 +55,11 @@ export function poLinesOf(values: unknown[][]): PoLine[] {
 }
 
 /** STK_MOVEMENT_FY rows → drum material GRN qty per item (both plants). */
-export function grnByItem(rows: Record<string, unknown>[]): Map<string, number> {
+export function grnByItem(rows: Record<string, unknown>[], known = NONE): Map<string, number> {
   const out = new Map<string, number>();
   for (const r of rows) {
     const code = String(r.ITEM_CODE ?? "").trim();
-    if (String(r.TNATURE ?? "").trim() !== "GRNI" || !isDrumItem(code)) continue;
+    if (String(r.TNATURE ?? "").trim() !== "GRNI" || !isDrumItem(code, known)) continue;
     out.set(code, (out.get(code) ?? 0) + (Number(r.RECD) || 0));
   }
   return out;
@@ -66,14 +68,14 @@ export function grnByItem(rows: Record<string, unknown>[]): Map<string, number> 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** ITX_RECENT rows → the drum material GRN lines that name a PO, and the first day the rows cover. */
-export function grnLinesOf(rows: Record<string, unknown>[]): { lines: GrnLine[]; from: string | null } {
+export function grnLinesOf(rows: Record<string, unknown>[], known = NONE): { lines: GrnLine[]; from: string | null } {
   const lines: GrnLine[] = [];
   let from: string | null = null;
   for (const r of rows) {
     const day = String(r.VRDATE ?? "").slice(0, 10);
     if (/^\d{4}-\d\d-\d\d$/.test(day) && (!from || day < from)) from = day;
     const l = { vrNo: String(r.VRNO ?? "").trim(), slNo: String(r.SLNO ?? "").trim(), day, itemCode: String(r.ITEM_CODE ?? "").trim(), qty: Number(r.QTYRECD) || 0, poNo: String(r.ORDER_VRNO ?? "").trim() };
-    if (String(r.TNATURE ?? "").trim() === "GRNI" && isDrumItem(l.itemCode) && l.vrNo && l.poNo && l.qty > 0) lines.push(l);
+    if (String(r.TNATURE ?? "").trim() === "GRNI" && isDrumItem(l.itemCode, known) && l.vrNo && l.poNo && l.qty > 0) lines.push(l);
   }
   return { lines, from };
 }
@@ -145,17 +147,18 @@ export function poState(p: Pick<PoOpen, "due" | "pending">, today: string, level
 }
 
 /** Reads the purchase history tab and the ERP GRNs, and replaces the drum PO lines. */
-export async function syncDrumPos(db: Pick<PrismaClient, "dpPoLine" | "dpGrnLine" | "$transaction">, base: string, now = new Date()) {
+export async function syncDrumPos(db: Pick<PrismaClient, "dpPoLine" | "dpGrnLine" | "dpItem" | "$transaction">, base: string, now = new Date()) {
   const { batchGet } = await import("../sheets/client.ts");
-  const [[values], moves, recent] = await Promise.all([batchGet(PO_SHEET.id, [`'${PO_SHEET.tab}'!A:E`]), apiTable(base, STK_MOVEMENT), apiTable(base, ITX_RECENT)]);
-  const grn = grnLinesOf(recent);
+  const [[values], moves, recent, items] = await Promise.all([batchGet(PO_SHEET.id, [`'${PO_SHEET.tab}'!A:E`]), apiTable(base, STK_MOVEMENT), apiTable(base, ITX_RECENT), db.dpItem.findMany({ where: { kind: { not: "other" } }, select: { code: true } })]);
+  const known = new Set(items.map((i) => i.code));
+  const grn = grnLinesOf(recent, known);
   const date = (d: string) => new Date(`${d}T00:00:00Z`);
   return db.$transaction(
     async (tx) => {
       // The days ITX_RECENT covers are replaced (a GRN changed or cancelled in those days); earlier days are kept.
       if (grn.from) await tx.dpGrnLine.deleteMany({ where: { day: { gte: date(grn.from) } } });
       await tx.dpGrnLine.createMany({ data: grn.lines.map((g) => ({ ...g, day: date(g.day) })), skipDuplicates: true });
-      const open = fillReceived(poLinesOf(values ?? []), grnByItem(moves), await tx.dpGrnLine.findMany());
+      const open = fillReceived(poLinesOf(values ?? [], known), grnByItem(moves, known), await tx.dpGrnLine.findMany());
       await tx.dpPoLine.deleteMany({});
       await tx.dpPoLine.createMany({ data: open.map((p) => ({ ...p, due: date(p.due), asOf: now })) });
       return { poLines: open.length, pending: open.filter((p) => p.pending > 0).length, latestDue: open.map((p) => p.due).sort().at(-1) ?? null, grnLinesWithPo: grn.lines.length, grnLinesFrom: grn.from };

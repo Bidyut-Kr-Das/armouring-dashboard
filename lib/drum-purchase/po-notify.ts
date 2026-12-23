@@ -7,7 +7,8 @@ import { dmy } from "./flag-mail.ts";
 
 export type NoticeLine = { poNo: string; itemName: string; ordered: number; pending: number; due: string; daysOverdue: number };
 
-const PAGE = "/purchase/packing-material/drum";
+/** The late PO lines are a tab of the order tracker (guide of 23-Dec-26). */
+const PAGE = "/purchase/packing-material/drum?tab=late";
 const SIGN = "Regards,\nBusinessflow Dashboard (automatic message)\nLaser Power & Infra Limited";
 /** A WhatsApp message lists this many lines; the rest are on the page. */
 const TEXT_LINES = 8;

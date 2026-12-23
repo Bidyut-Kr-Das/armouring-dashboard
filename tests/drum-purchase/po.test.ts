@@ -21,6 +21,21 @@ describe("drum PO lines and GRN pending", () => {
     ]);
   });
 
+  it("takes outer leggings and the packing gutka from the item list, and no other SP05 item", () => {
+    const known = new Set(["SP0500069", "SP0300090"]); // dp_items whose kind is not "other"
+    const rows = [
+      ["ORDER NO", "ITEM_CODE", "ITEM_NAME", "NET_ODR_QTY", "DUEDATE"],
+      ["PF26Y-1", "SP0500069", "OUTER LEGGING 42", 900, "2026-12-01"],
+      ["PF26Y-2", "SP0300090", "PACKING GUTKA", 500, "2026-12-01"],
+      ["PF26Y-3", "SP0500001", "PVC TAPE", 10, "2026-12-01"], // SP05, not drum material
+    ];
+    expect(poLinesOf(rows, known).map((l) => l.itemCode)).toEqual(["SP0500069", "SP0300090"]);
+    expect(poLinesOf(rows)).toEqual([]);
+    expect([...grnByItem([{ TNATURE: "GRNI", ITEM_CODE: "SP0500069", RECD: "300" }, { TNATURE: "GRNI", ITEM_CODE: "SP0500001", RECD: "5" }], known)]).toEqual([["SP0500069", 300]]);
+    const recent = [{ TNATURE: "GRNI", VRNO: "G1", SLNO: "1", VRDATE: "2026-12-20", ITEM_CODE: "SP0300090", QTYRECD: "500", ORDER_VRNO: "PF26Y-2" }, { TNATURE: "GRNI", VRNO: "G2", SLNO: "1", VRDATE: "2026-12-20", ITEM_CODE: "SP0500001", QTYRECD: "5", ORDER_VRNO: "PF26Y-3" }];
+    expect(grnLinesOf(recent, known).lines.map((g) => g.vrNo)).toEqual(["G1"]);
+  });
+
   it("fills GRNs into the oldest due first: 150 ordered, 100 received, 50 pending", () => {
     const grn = grnByItem([
       { TNATURE: "GRNI", ITEM_CODE: "SP0700134", RECD: "60" },

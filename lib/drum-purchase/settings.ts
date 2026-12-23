@@ -26,6 +26,14 @@ export type DpSettings = {
   autoApprovePlanBacked: boolean;
   /** Weekly consolidated mail of drum production-entry flags (Puja 12-Dec-26). */
   flagMailTo: string[];
+  /**
+   * Closing tolerance of CFT items: a requisition or order is complete when what is left is within the larger of
+   * `cftTol` CFT and `cftTolPct` % of its quantity (as the sheet is closed today: 1.11 left on 500). Counted items: 0.
+   */
+  cftTol: number;
+  cftTolPct: number;
+  /** The kinds of material the system raises indents for; leggings come on after the drum BOM is confirmed. */
+  autoIndentKinds: string[];
 };
 
 export const DEFAULT_SETTINGS: DpSettings = {
@@ -39,6 +47,9 @@ export const DEFAULT_SETTINGS: DpSettings = {
   approvers: [],
   autoApprovePlanBacked: false,
   flagMailTo: ["deepak@laserpowerinfra.com", "sambhu@laserpowerinfra.com"],
+  cftTol: 1,
+  cftTolPct: 1,
+  autoIndentKinds: ["flange"],
 };
 
 export const withDefaults = (v: unknown): DpSettings => {

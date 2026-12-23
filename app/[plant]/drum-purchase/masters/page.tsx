@@ -3,11 +3,14 @@ import { auth } from "@/auth";
 import { can } from "@/lib/access/roles";
 import { InnerTabs } from "@/components/flow/page";
 import { Panel } from "@/components/ui/panel";
-import { ServerTable } from "@/components/table/server-table";
+import { ServerTable, tableProps } from "@/components/table/server-table";
+import { canWrite } from "@/lib/access/pages";
+import { viewOnly } from "@/lib/access/roles";
+import { dbFor } from "@/lib/db";
 import { dpSettings } from "@/lib/drum-purchase/data";
 import { plantOf } from "@/lib/plant-request";
 import { DrumShell } from "../_shell";
-import { SettingsEditor, VendorRuleForm } from "../_parts";
+import { AddRate, RatesTable, SettingsEditor, VendorDetails, VendorRuleForm } from "../_parts";
 
 // Drum purchase masters (guide 6.1, 5B.1): vendors and the delivery-time master (per vendor × item × plant, filled
 // gradually: blank = default), the drum BOM, items with ERP stock, the drum per contract + item, and the settings.
@@ -20,20 +23,27 @@ export default async function DrumMastersPage({ params, searchParams }: { params
   const [session, s] = await Promise.all([auth(), dpSettings()]);
   const user = session?.user;
   const editSettings = !!user && can(user, "edit.settings");
+  // The purchase team keeps the vendors and their rates (guide of 23-Dec-26), besides the approvers and settings editors.
+  const editMaster = !!user && !viewOnly(user) && (editSettings || canWrite(user, "/purchase") || can(user, "approve") || s.approvers.map((a) => a.toLowerCase()).includes((user.email ?? "").toLowerCase()));
   const code = plant.toUpperCase();
   // One table per tab: stacked tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
-  const tabs = [{ id: "vendors", label: "Vendors and delivery times" }, { id: "bom", label: "Drum BOM" }, { id: "items", label: "Items and ERP stock" }, { id: "order-drums", label: "Drum per contract + item" }, { id: "settings", label: "Settings" }];
+  const tabs = [{ id: "vendors", label: "Vendors and delivery times" }, { id: "rates", label: "Vendor rates" }, { id: "bom", label: "Drum BOM" }, { id: "items", label: "Items and ERP stock" }, { id: "order-drums", label: "Drum per contract + item" }, { id: "settings", label: "Settings" }];
   const asked = (await searchParams).tab;
   const tab = tabs.find((t) => t.id === asked)?.id ?? "vendors";
   return (
     <DrumShell plant={plant} title="Drum purchase masters" subtitle="The app holds these now; the sheets were imported once and are not written. A missing delivery time uses the default in the settings, so nothing waits for the master to be complete.">
       <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}`} />
       {tab === "vendors" && (
-      <Panel id="vendors" title="Vendors and delivery times">
+      <Panel id="vendors" title="Vendors and delivery times" aside={editMaster ? <VendorDetails vendors={await vendors()} /> : undefined}>
         {user ? <VendorRuleForm /> : <p className="text-label text-ink-2">Sign in to add or change a vendor row.</p>}
         <div className="mt-6">
           <ServerTable name="dp-vendor-rules" machineCode={code} />
         </div>
+      </Panel>
+      )}
+      {tab === "rates" && (
+      <Panel id="rates" title="Vendor rates" subtitle="A confirmed rate shows as the last rate in Orders to place, until an order gives a later one. An imported rate is not used until someone confirms it" aside={editMaster ? <AddRate vendors={(await vendors()).map((v) => v.name)} items={await items()} plant={plant === "dhulagori" ? "dhulagori" : "kgp"} /> : undefined}>
+        <RatesTable table={await tableProps({ name: "dp-vendor-rates", machineCode: code })} mayEdit={editMaster} />
       </Panel>
       )}
       {tab === "settings" && (
@@ -69,3 +79,6 @@ export default async function DrumMastersPage({ params, searchParams }: { params
     </DrumShell>
   );
 }
+
+const vendors = () => dbFor("kgp").dpVendor.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { name: true, supplierCode: true, phone: true, email: true } });
+const items = () => dbFor("kgp").dpItem.findMany({ where: { kind: { not: "other" } }, orderBy: [{ kind: "asc" }, { name: "asc" }], select: { code: true, name: true, kind: true } });
