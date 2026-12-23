@@ -357,6 +357,8 @@ function participationCols(scope: TxScope): Col[] {
     col("assignedDate", "Assigned Date", ASSIGNED_DAY, { kind: "day" }),
     field("organization", "Client Name"),
     field("tenderBrief", "Tender Brief", { wrap: true }),
+    // As in the source, only pre participation shows the answer; up front, before the items (user, 23-Dec-26).
+    ...(scope === "home" ? [bool("participated", "Participated?", { edit: BOOL })] : []),
     col("itemSchedules", "Item Schedule", costing(`btrim(csd."itemSchedule")`), { wrap: true }),
     col("proposedErpItemName", "Proposed ERP Items", ERP_ITEMS, { wrap: true }),
     col("typetest", "Type Test", TYPE_TESTS, { wrap: true }),
@@ -400,8 +402,6 @@ function participationCols(scope: TxScope): Col[] {
     col("cva", "CVA", costing(`btrim(csd.cva)`), { wrap: true }),
     pick("catalogueDone", "Catalogue Done", DECISIONS, { tones: DECISION_TONES }),
     col("assignedTo", "Prep By", ASSIGNED),
-    // As in the source, only pre participation shows the answer.
-    ...(scope === "home" ? [bool("participated", "Participated?", { edit: BOOL })] : []),
     col("officeName", "Office Name @ Consignees Reporting Officer", `concat_ws(' @ ', nullif(r."officeName", ''), nullif(r."consigneesReportingOfficer", ''))`),
     pick("miiPurchasePreference", "MII Purchase Preference", YES_NO),
     col("reportings", "Reporting Officers", REPORTINGS, { wrap: true }),
