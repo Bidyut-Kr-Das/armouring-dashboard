@@ -5,15 +5,17 @@
 // Light only (data-theme on its <html>), as every page ported from the MD's apps (docs/khg-apps-rules.md section 7).
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeveloper } from "../access/pages.ts";
 import { isMd, MD_EMAIL } from "../khg/md.ts";
 import { BOARD_SHIM } from "./shim.ts";
 
-type U = { email?: string | null } | null | undefined;
+type U = { email?: string | null; role?: string | null } | null | undefined;
 /**
- * Who may open the board, read its records or touch the calendar: the MD alone, by his own login. Not a role (admin is
- * shared by several people) and not a developer: it holds his calendar and mail extracts (his mail; handover test 9).
+ * Who may open the board, read its records or touch the calendar: the MD, by his own login (not a role: admin is shared
+ * by several people; it holds his calendar and mail extracts), and the developers (user, 23-Dec-26): they built it, hold
+ * its data and keys already, and cannot debug a page they cannot open. Before that the MD alone (handover test 9).
  */
-export const mayOpenBoard = (user: U) => isMd(user);
+export const mayOpenBoard = (user: U) => isMd(user) || isDeveloper(user);
 export const MD_BOARD_ONLY = "The Meeting Board opens only for the MD.";
 
 // The repository is public: the staff addresses the board works with are settings, never in the code.

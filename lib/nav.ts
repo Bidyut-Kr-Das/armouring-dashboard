@@ -159,7 +159,7 @@ export const SIDE_TABS: SubTab[] = [
       { label: "Action cards", path: "/legal/cards", icon: "inbox", abs: true },
     ],
   },
-  // Management (user, 22-Dec-26): the MD's own pages. Meeting is his Meeting Board (lib/meeting/board.ts); given to no role, opened by his login only.
+  // Management (user, 22-Dec-26): the MD's own pages. Meeting is his Meeting Board (lib/meeting/board.ts); given to no role, opened by his login and, to debug it, the developers (user, 23-Dec-26).
   { label: "Management", path: "/management", abs: true, side: [{ label: "Meeting", path: "/management/meeting", icon: "calendar", abs: true }] },
   { label: "Connectors", path: "/connectors" },
 ];
