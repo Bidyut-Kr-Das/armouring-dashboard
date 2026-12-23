@@ -1,20 +1,32 @@
 "use client";
 
-import { Check, KeyRound, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Check, KeyRound, Plus, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import { cn } from "@/components/table/ui";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { Field, Input, Select } from "@/components/ui/field";
 import { Sheet } from "@/components/ui/sheet";
 import { rolePages, type AccessSection, type Grants, type Level } from "@/lib/access/pages";
 import { ROLE_DEFS, roleDef } from "@/lib/access/roles";
 import { dateTime } from "@/lib/format";
 import type { Row } from "@/lib/tables/shared";
-import { resetPassword, saveAccess, saveMobile, sendMobileInvite, signOutEverywhere } from "./actions";
+import { createUser, resetPassword, saveAccess, saveMobile, sendMobileInvite, signOutEverywhere } from "./actions";
 
 const OPEN_EVENT = "dev-access:open";
+const ADD_EVENT = "dev-access:add";
+
+/** The page's button for a new person (the sheet lives in AccessPanel). */
+export function AddPersonButton() {
+  return (
+    <Button variant="primary" onClick={() => window.dispatchEvent(new Event(ADD_EVENT))}>
+      <Plus className="size-3.5" aria-hidden />
+      Add person
+    </Button>
+  );
+}
 
 /** "3 h ago", "2 days ago"; the full time is in the title. */
 function ago(at: unknown): string {
@@ -41,14 +53,20 @@ const grantsOf = (row: Row): Grants =>
 export function AccessPanel({ props, sections }: { props: ServerDataTableProps; sections: AccessSection[] }) {
   const [row, setRow] = useState<Row | null>(null);
   const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const total = sections.reduce((n, s) => n + s.pages.length, 0);
   useEffect(() => {
     const on = (e: Event) => {
       setRow((e as CustomEvent<Row>).detail);
       setOpen(true);
     };
+    const add = () => setAdding(true);
     window.addEventListener(OPEN_EVENT, on);
-    return () => window.removeEventListener(OPEN_EVENT, on);
+    window.addEventListener(ADD_EVENT, add);
+    return () => {
+      window.removeEventListener(OPEN_EVENT, on);
+      window.removeEventListener(ADD_EVENT, add);
+    };
   }, []);
   // The editor asks before closing over unsaved changes; it registers how here.
   const guardRef = useRef<() => boolean>(() => true);
@@ -86,7 +104,95 @@ export function AccessPanel({ props, sections }: { props: ServerDataTableProps; 
       >
         {row && <PersonEditor key={String(row.id)} row={row} sections={sections} total={total} guardRef={guardRef} />}
       </Sheet>
+      <Sheet open={adding} onClose={() => setAdding(false)} title="Add a person">
+        <NewPerson onClose={() => setAdding(false)} />
+      </Sheet>
     </>
+  );
+}
+
+/**
+ * A new person, added on the spot (user, 23-Dec-26): name, email, role and, if known, mobile. They start with the role's
+ * pages; the temporary password is shown once, here. Their pages are then changed from their row, as for anyone.
+ */
+function NewPerson({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
+  const [f, setF] = useState({ name: "", email: "", mobile: "", role: "viewer" });
+  const [error, setError] = useState<string | null>(null);
+  const [made, setMade] = useState<{ temp: string; name: string; email: string; role: string; mobile: string } | null>(null);
+  const [busy, start] = useTransition();
+  const set = (patch: Partial<typeof f>) => (setF((x) => ({ ...x, ...patch })), setError(null));
+  if (made)
+    return (
+      <>
+        <p role="status" className="flex items-start gap-2 text-label text-good">
+          <Check className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            {made.name} is added as {roleDef(made.role).label}, with that role&apos;s pages.
+          </span>
+        </p>
+        <div className="space-y-1.5 rounded-sm bg-accent-soft px-3.5 py-3 text-label text-accent-ink">
+          <p>Temporary password, shown only now</p>
+          <code className="block select-all font-mono text-body font-semibold">{made.temp}</code>
+          <p className="text-caption font-normal">
+            Give it to {made.name}. They sign in with {made.email} and this password, then set their own. With a Google account of that email they can use Google instead.
+          </p>
+        </div>
+        <p className="text-caption text-ink-2">
+          {made.mobile ? "Their mobile number is saved: open them in the list to send the WhatsApp invite, or to change their pages." : "Open them in the list to change their pages or add a mobile number."}
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <Button variant="primary" className="max-sm:flex-1" onClick={onClose}>
+            Done
+          </Button>
+          <Button className="max-sm:flex-1" onClick={() => (setMade(null), setF({ name: "", email: "", mobile: "", role: f.role }))}>
+            Add another
+          </Button>
+        </div>
+      </>
+    );
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const r = await createUser(f);
+          if (!r.ok) return setError(r.error);
+          setMade({ temp: r.temp, name: f.name.trim(), email: f.email.trim().toLowerCase(), role: f.role, mobile: f.mobile.trim() });
+          router.refresh();
+        });
+      }}
+    >
+      <Field label="Name">
+        <Input value={f.name} onChange={(e) => set({ name: e.target.value })} required maxLength={100} autoComplete="off" />
+      </Field>
+      <Field label="Email">
+        <Input type="email" inputMode="email" value={f.email} onChange={(e) => set({ email: e.target.value })} required maxLength={200} autoComplete="off" autoCapitalize="none" />
+      </Field>
+      <Field label="Mobile number (optional)">
+        <Input type="tel" inputMode="numeric" value={f.mobile} onChange={(e) => set({ mobile: e.target.value })} placeholder="10-digit mobile" autoComplete="off" />
+      </Field>
+      <Field label="Role">
+        <Select value={f.role} onChange={(e) => set({ role: e.target.value })} className="w-full">
+          {ROLE_DEFS.map((r) => (
+            <option key={r.key} value={r.key}>
+              {r.label}
+              {r.legacy ? " (earlier role)" : ""}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <p className="text-caption text-ink-2">{roleDef(f.role).description}</p>
+      {error && (
+        <p role="alert" className="text-label text-critical">
+          {error}
+        </p>
+      )}
+      <Button type="submit" variant="primary" loading={busy} className="max-sm:w-full">
+        Add person
+      </Button>
+    </form>
   );
 }
 
@@ -242,7 +348,7 @@ function PersonEditor({ row, sections, total, guardRef }: { row: Row; sections: 
               setStatus(null);
             }}
             aria-describedby="role-d"
-            className="h-9 w-full max-w-sm rounded-control border border-line bg-surface px-2.5 text-label text-ink hover:border-ink-3"
+            className="h-9 w-full max-w-sm rounded-control border border-line bg-surface px-2.5 text-label text-ink hover:border-ink-3 pointer-coarse:h-11 pointer-coarse:text-body"
           >
             {ROLE_DEFS.map((r) => (
               <option key={r.key} value={r.key}>
@@ -304,8 +410,8 @@ function PersonEditor({ row, sections, total, guardRef }: { row: Row; sections: 
         </section>
       </div>
 
-      <div className="flex shrink-0 items-center gap-3 border-t border-line bg-surface px-5 py-3">
-        <p className="min-w-0 flex-1 text-caption" role="status" aria-live="polite">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface px-5 py-3">
+        <p className="min-w-0 text-caption max-sm:basis-full sm:flex-1" role="status" aria-live="polite">
           {status?.kind === "error" ? (
             <span className="font-medium text-critical">{status.text}</span>
           ) : dirty ? (
@@ -322,6 +428,7 @@ function PersonEditor({ row, sections, total, guardRef }: { row: Row; sections: 
           )}
         </p>
         <Button
+          className="max-sm:flex-1"
           disabled={!dirty || saving}
           onClick={() => {
             setRole(saved.role);
@@ -331,7 +438,7 @@ function PersonEditor({ row, sections, total, guardRef }: { row: Row; sections: 
           <RotateCcw className="size-3.5" aria-hidden />
           Undo changes
         </Button>
-        <Button variant="primary" disabled={!dirty} loading={saving} onClick={save}>
+        <Button variant="primary" className="max-sm:flex-1" disabled={!dirty} loading={saving} onClick={save}>
           Save changes
         </Button>
       </div>
@@ -353,7 +460,7 @@ function SectionRows({ section, pages, setPage, setSection }: { section: AccessS
 
   return (
     <div className="py-1.5">
-      <div className="flex h-10 items-center gap-3">
+      <div className="flex min-h-10 items-center gap-3 pointer-coarse:min-h-12">
         <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
           <input
             ref={box}
@@ -361,10 +468,10 @@ function SectionRows({ section, pages, setPage, setSection }: { section: AccessS
             checked={all}
             // Ticking a section opens all its pages, read only to start (the user, 15-Dec-26); writing is chosen per page.
             onChange={() => setSection(section, all ? null : "read")}
-            className="size-4 shrink-0 accent-[var(--primary)]"
+            className="size-4 shrink-0 accent-[var(--primary)] pointer-coarse:size-5"
             aria-describedby={`${id}-n`}
           />
-          <span className="truncate text-label font-semibold text-ink">{section.label}</span>
+          <span className="truncate text-label font-semibold text-ink max-sm:whitespace-normal">{section.label}</span>
           <span id={`${id}-n`} className="num shrink-0 text-caption text-ink-3">
             {on.length} of {section.pages.length}
           </span>
@@ -375,10 +482,10 @@ function SectionRows({ section, pages, setPage, setSection }: { section: AccessS
         {section.pages.map((p) => {
           const level = pages[p.key] ?? null;
           return (
-            <li key={p.key} className="flex h-9 items-center gap-3 rounded-sm pl-7 hover:bg-ground/70">
-              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-                <input type="checkbox" checked={!!level} onChange={() => setPage(p.key, level ? null : "read")} className="size-4 shrink-0 accent-[var(--primary)]" />
-                <span className={cn("truncate text-label", level ? "text-ink" : "text-ink-2")}>{p.label}</span>
+            <li key={p.key} className="flex min-h-9 items-center gap-3 rounded-sm pl-7 hover:bg-ground/70 max-sm:pl-3 pointer-coarse:min-h-11">
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch">
+                <input type="checkbox" checked={!!level} onChange={() => setPage(p.key, level ? null : "read")} className="size-4 shrink-0 accent-[var(--primary)] pointer-coarse:size-5" />
+                <span className={cn("truncate text-label max-sm:whitespace-normal max-sm:py-1", level ? "text-ink" : "text-ink-2")}>{p.label}</span>
               </label>
               <LevelPicker name={`${id}-${p.key}`} label={p.label} value={level} onChange={(l) => setPage(p.key, l)} dim={!level} />
             </li>
@@ -400,7 +507,7 @@ function LevelPicker({ name, label, value, onChange, dim }: { name: string; labe
         <label
           key={l}
           className={cn(
-            "press relative flex h-6 w-14 cursor-pointer items-center justify-center rounded-[3px] text-caption transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-primary",
+            "press relative flex h-6 w-14 cursor-pointer items-center justify-center rounded-[3px] text-caption transition-colors duration-150 pointer-coarse:h-9 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-primary",
             value === l ? (l === "write" ? "bg-primary font-semibold text-white" : "bg-accent-soft font-semibold text-accent-ink") : "text-ink-2 hover:text-ink",
           )}
         >
@@ -435,7 +542,7 @@ function MobileSignIn({ row }: { row: Row }) {
           value={mobile}
           onChange={(e) => { setMobile(e.target.value); setSaid(null); }}
           type="tel" inputMode="numeric" placeholder="10-digit mobile" aria-label="Mobile number"
-          className="h-9 min-w-0 flex-1 rounded-control border border-line bg-surface px-2.5 text-label text-ink hover:border-ink-3"
+          className="h-9 min-w-0 flex-1 rounded-control border border-line bg-surface px-2.5 text-label text-ink hover:border-ink-3 pointer-coarse:h-11 pointer-coarse:text-body"
         />
         <Button disabled={busy || mobile === String(row.mobile ?? "")} onClick={() => run(() => saveMobile({ id: String(row.id), mobile }), mobile ? "Saved. They get a WhatsApp code the first time they sign in." : "Removed.")}>Save number</Button>
       </div>

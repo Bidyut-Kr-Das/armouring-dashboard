@@ -1,7 +1,7 @@
 "use server";
 
 import { auth } from "@/auth";
-import { isDeveloper, isPageKey, type Level } from "@/lib/access/pages";
+import { isDeveloper, isPageKey, rolePages, type Level } from "@/lib/access/pages";
 import { isRole, roleDef } from "@/lib/access/roles";
 import { logUsage } from "@/lib/access/usage-log";
 import { db } from "@/lib/db";
@@ -44,6 +44,38 @@ export async function saveAccess(input: { id: string; role: string; pages: Recor
     ...(before !== after ? [{ kind: "edit" as const, screen: "/dev/access", what, field: "pages", old: before, new: after }] : []),
   ]);
   return { ok: true };
+}
+
+/**
+ * A new person, added by a developer on the spot (user, 23-Dec-26): name, email, role and, if given, the mobile number.
+ * They start with the role's pages. A temporary password is returned once for the developer to pass on: they sign in
+ * with it and must set their own before any page opens (a Google account of that email can use Google instead, which
+ * drops the password). Developers only. Logged, without the password.
+ */
+export async function createUser(input: { name: string; email: string; role: string; mobile: string }): Promise<{ ok: true; temp: string } | { ok: false; error: string }> {
+  const me = (await auth())?.user;
+  if (!isDeveloper(me)) return { ok: false, error: "Only a developer can add a person." };
+  const name = String(input.name ?? "").trim().slice(0, 100);
+  const email = String(input.email ?? "").trim().toLowerCase();
+  const typed = String(input.mobile ?? "").trim();
+  const role = String(input.role ?? "");
+  if (!name) return { ok: false, error: "Write the person's name." };
+  if (email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Write a valid email." };
+  if (!isRole(role)) return { ok: false, error: `Unknown role ${role}.` };
+  const mobile = typed ? cleanMobile(typed) : null;
+  if (typed && !mobile) return { ok: false, error: "Write the mobile number in 10 digits." };
+  if (await db.user.findUnique({ where: { email }, select: { id: true } })) return { ok: false, error: `${email} is already in the list: open that person.` };
+  const taken = mobile ? await db.user.findFirst({ where: { mobile }, select: { email: true } }) : null;
+  if (taken) return { ok: false, error: `${mobile} is already saved for ${taken.email}.` };
+  const temp = tempPassword();
+  const pages = Object.entries(rolePages(role)).map(([page, level]) => ({ page, write: level === "write", updatedBy: me!.email ?? "" }));
+  try {
+    await db.user.create({ data: { name, email, role, mobile, passwordHash: await hashPassword(temp), mustSetPassword: true, pages: { create: pages } } });
+  } catch {
+    return { ok: false, error: "Could not add: that email or mobile was taken just now. Reload the list." }; // a parallel add or sign-up
+  }
+  await logUsage(me!, [{ kind: "edit", screen: "/dev/access", what: `user:${email}`, field: "added", old: "", new: `${roleDef(role).label}, ${pages.length} pages${mobile ? `, mobile ${mobile}` : ""}` }]);
+  return { ok: true, temp };
 }
 
 /** A person's mobile number for mobile sign-in (user, 21-Dec-26); empty removes it. Developers only. Logged. */
