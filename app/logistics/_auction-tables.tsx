@@ -70,8 +70,21 @@ function useRowEvent(name: string, open: (row: Row) => void) {
   }, [name, open]);
 }
 
-export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: ServerDataTableProps; mayEdit: boolean; wa: WhatsApp | null; companies: string[]; company: string }) {
+/** A load's requirement date inside the From / To chosen above the table (blank bound = open); a load with no date only when no bound is set. */
+const inDates = (requiredDate: string, from: string, to: string) => {
+  if (!from && !to) return true;
+  const d = parseDmy(requiredDate);
+  return Boolean(d) && (!from || d >= from) && (!to || d <= to);
+};
+
+export function LoadsTable({ props, mayEdit, wa, companies, company, from = "", to = "" }: { props: ServerDataTableProps; mayEdit: boolean; wa: WhatsApp | null; companies: string[]; company: string; from?: string; to?: string }) {
   const router = useRouter();
+  /** The page address for a company and a Requirement date range: the table opens filtered by them. */
+  const go = (o: { company?: string; from?: string; to?: string }) => {
+    const v = { company, from, to, ...o }, q = new URLSearchParams({ tab: "loads" });
+    for (const k of ["company", "from", "to"] as const) if (v[k]) q.set(k, v[k]);
+    router.push(`?${q}`);
+  };
   const [load, setLoad] = useState<{ id: string; reqNo: string } | null>(null), [open, setOpen] = useState(false);
   const [start, setStart] = useState<number[] | null>(null), [starting, setStarting] = useState(false), [done, setDone] = useState(""), [waOpen, setWaOpen] = useState(false), [mailOpen, setMailOpen] = useState(false);
   const [picked, setPicked] = useState<number[]>([]); // loads ticked on the table, for Start auction (user, 23-Dec-26)
@@ -84,7 +97,7 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
       const r = await fetch("/api/freight-auction/start", { cache: "no-store" });
       const body = (await r.json()) as StartView & { error?: string };
       if (!r.ok) throw new Error(body.error);
-      setPicked(body.loads.filter((l) => !company || l.company === company).map((l) => l.id));
+      setPicked(body.loads.filter((l) => (!company || l.company === company) && inDates(l.requiredDate, from, to)).map((l) => l.id));
     } catch {
       setPickError("Could not select the loads. Reload the page and try again.");
     } finally {
@@ -109,14 +122,21 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
         ) }}
         belowStats={(
           <div className="flex flex-wrap items-center gap-3">
-            <Select aria-label="Company" value={company} onChange={(e) => router.push(`?tab=loads${e.target.value ? `&company=${encodeURIComponent(e.target.value)}` : ""}`)}>
+            <Select aria-label="Company" value={company} onChange={(e) => go({ company: e.target.value })}>
               <option value="">All companies</option>
               {companies.map((c) => <option key={c} value={c}>{c}</option>)}
             </Select>
+            <label className="flex items-center gap-1.5 text-label text-ink-2">Requirement date from
+              <Input type="date" aria-label="Requirement date from" className="w-38" value={from} onChange={(e) => go({ from: e.target.value })} />
+            </label>
+            <label className="flex items-center gap-1.5 text-label text-ink-2">to
+              <Input type="date" aria-label="Requirement date to" className="w-38" value={to} onChange={(e) => go({ to: e.target.value })} />
+            </label>
+            {(from || to) && <Button onClick={() => go({ from: "", to: "" })}>Clear dates</Button>}
             {mayEdit && <>
             <Button variant="primary" icon={<Gavel className="size-3.5" aria-hidden />} onClick={() => begin(picked)}>{picked.length ? `Start auction (${picked.length} chosen)` : "Start auction"}</Button>
             <Button disabled={picking} onClick={() => void pickAll()}>{picking ? "Selecting" : "Select all"}</Button>
-            {picked.length > 0 && <Button onClick={() => setPicked([])}>Clear choice</Button>}
+            <Button disabled={!picked.length} onClick={() => setPicked([])}>Clear all</Button>
             {pickError && <p role="alert" className="text-md text-bad">{pickError}</p>}
             {wa && <Button icon={<MessageCircle className="size-3.5" aria-hidden />} onClick={() => setWaOpen(true)}>WhatsApp: {WA[wa.mode].label}</Button>}
             <Button icon={<Mail className="size-3.5" aria-hidden />} onClick={() => setMailOpen(true)}>Test email</Button>
@@ -135,7 +155,7 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
         {mailOpen && <TestEmailForm />}
       </Sheet>
       <Sheet open={starting} onClose={() => setStarting(false)} title="Start auction" width="75vw">
-        {starting && start && <StartForm chosen={start} company={company} onDone={(m) => { setStarting(false); setPicked([]); setDone(m); }} />}
+        {starting && start && <StartForm chosen={start} company={company} from={from} to={to} onDone={(m) => { setStarting(false); setPicked([]); setDone(m); }} />}
       </Sheet>
     </>
   );
@@ -189,7 +209,7 @@ function TestEmailForm() {
 const toggle = (list: number[], id: number, on: boolean) => (on ? [...list, id] : list.filter((x) => x !== id));
 const whole = (s: string) => (s.trim() === "" ? NaN : Number(s));
 
-function StartForm({ chosen, company, onDone }: { chosen: number[]; company: string; onDone: (message: string) => void }) {
+function StartForm({ chosen, company, from = "", to = "", onDone }: { chosen: number[]; company: string; from?: string; to?: string; onDone: (message: string) => void }) {
   const { data, error, reload } = useView<StartView>("start");
   const [loads, setLoads] = useState(chosen), [out, setOut] = useState<number[]>([]);
   const [dates, setDates] = useState<Record<string, string>>({}); // requirement date set by hand at the start; untouched = the sheet's
@@ -198,7 +218,7 @@ function StartForm({ chosen, company, onDone }: { chosen: number[]; company: str
   if (!data) return error ? <ErrorNote message={error} onRetry={reload} /> : <Skeleton rows={5} />;
   const invited = data.transporters.filter((t) => !out.includes(t.id)).map((t) => t.id); // all are invited until unticked
   const dateOf = (l: { id: number; requiredDate: string }) => dates[l.id] ?? parseDmy(l.requiredDate);
-  const shownLoads = data.loads.filter((l) => !company || l.company === company);
+  const shownLoads = data.loads.filter((l) => (!company || l.company === company) && (inDates(l.requiredDate, from, to) || loads.includes(l.id)));
   /** One requirement date for every chosen load (user, 23-Dec-26); each load's own box can still be changed after. */
   const dateForAll = (v: string) => setDates((d) => ({ ...d, ...Object.fromEntries(loads.map((id) => [id, v])) }));
   return (
@@ -213,7 +233,7 @@ function StartForm({ chosen, company, onDone }: { chosen: number[]; company: str
     >
       <fieldset>
         <legend className="mb-1 text-label font-semibold text-ink">Loads ({loads.length} of {shownLoads.length})</legend>
-        {company && <p className="mb-1 text-xs text-ink-2">Only the loads of {company}, as chosen above the table.</p>}
+        {(company || from || to) && <p className="mb-1 text-xs text-ink-2">Only the loads {company && `of ${company} `}{(from || to) && `with requirement date ${from ? `from ${from} ` : ""}${to ? `to ${to}` : ""}`}, as chosen above the table.</p>}
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <Button size="sm" onClick={() => setLoads(shownLoads.map((l) => l.id))}>Select all</Button>
           <Button size="sm" onClick={() => setLoads([])}>Clear all</Button>
