@@ -3,6 +3,7 @@ import { prisma } from "@/lib/tenderexec/prisma";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { createWebhookHandler, httpError, type WebhookEvent } from "@/lib/tenderexec/webhook-event";
 import { TENDER_FILE_TYPES } from "@/lib/tenderexec/tender-file-types";
+import { placeCostingRows } from "@/lib/tenderexec/costing-merge";
 
 const SUCCESS_EVENT = "file.parsed_success";
 const FAILED_EVENT = "file.parsed_failed";
@@ -45,7 +46,15 @@ async function syncCostingResult(tenderMergedId: number, result: unknown) {
       location: r.location?.trim() || null,
       cva: r.cva?.trim() || null,
     }));
-  if (rows.length > 0) await prisma.costingSheetDetails.createMany({ data: rows });
+  if (rows.length > 0) {
+    // An item already entered by the item sync is completed in place, not entered twice (lib/tenderexec/costing-merge.ts).
+    const existing = await prisma.costingSheetDetails.findMany({ where: { tenderMergedId }, select: { id: true, itemCode: true, cva: true } });
+    const { fill, add } = placeCostingRows(existing, rows);
+    for (const { id, row } of fill) {
+      await prisma.costingSheetDetails.update({ where: { id }, data: { cva: row.cva, priceOfFullQuantity: row.priceOfFullQuantity, location: row.location } });
+    }
+    if (add.length > 0) await prisma.costingSheetDetails.createMany({ data: add });
+  }
 
   const materials: Record<string, number> = {};
   for (const t of tables) {
