@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { pageKeyOf } from "../lib/access/pages";
 import { locate, pathOf, sideActive, sideFor, sideTabOf, stages } from "../lib/nav";
 
 describe("navigation", () => {
@@ -31,6 +32,12 @@ describe("navigation", () => {
     expect(stages("kgp").at(-1)?.label).toBe("10 Sales");
     expect(sideFor("kgp", "/sales/supply-history")?.map((i) => [i.label, i.children?.map((c) => c.label)])).toEqual([["Sales desk", ["Supply history"]]]);
     expect(JSON.stringify(sideFor("kgp", "/masters/rates"))).not.toContain("supply-history");
+    // Manufacturing clearance is under 4 MC and Inspection offers under 6 Inspection call, not under 3 Contract; the Contract desk's access opens them (user, 23-Dec-26).
+    expect(sideFor("kgp", "/contract/mc")?.map((i) => i.label)).toEqual(["MC to production order", "Manufacturing clearance", "BOM checks"]);
+    expect(sideFor("kgp", "/contract/inspection-offers")?.map((i) => i.label)).toEqual(["Offers to raise", "Inspection offers"]);
+    expect(JSON.stringify(sideFor("kgp", "/contract/sales-contract"))).not.toMatch(/contract\/(mc|inspection-offers)/);
+    expect(sideFor("kgp", "/contract/mc", (k) => k === "/contract")?.map((i) => i.label)).toEqual(["Manufacturing clearance"]);
+    expect(pageKeyOf("/contract/mc")).toBe("/contract");
   });
 
   it("lists a page once: no sub-process repeats a label within its stage", () => {

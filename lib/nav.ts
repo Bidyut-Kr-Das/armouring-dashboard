@@ -108,6 +108,8 @@ export const stages = (plant: PlantId): Stage[] => [
     label: "4 MC",
     subs: [
       { label: "MC to production order", path: "/factory/mc", icon: "file-text" },
+      // Moved from the Contract desk (user, 23-Dec-26); the address and the access stay the Contract desk's. Inspection offers too, under 6.
+      { label: "Manufacturing clearance", path: "/contract/mc", abs: true, of: "/contract", icon: "file-text" },
       { label: "BOM checks", path: "/factory/bom", icon: "book" },
     ],
   },
@@ -127,7 +129,7 @@ export const stages = (plant: PlantId): Stage[] => [
     ],
   },
   // After production: inspection call, nomination, inspection report (user, 14-Dec-26).
-  { key: "inspection", label: "6 Inspection call", subs: [{ label: "Offers to raise", path: "/factory/offers", icon: "user-check" }] },
+  { key: "inspection", label: "6 Inspection call", subs: [{ label: "Offers to raise", path: "/factory/offers", icon: "user-check" }, { label: "Inspection offers", path: "/contract/inspection-offers", abs: true, of: "/contract", icon: "file-text" }] },
   { key: "nomination", label: "7 Nomination", subs: [{ label: "Cut-section", path: "/factory/samples", icon: "layers" }] },
   { key: "report", label: "8 Inspection report", subs: [{ label: "Inspection to DI", path: "/factory/di", icon: "file-text" }] },
   { key: "dispatch", label: "9 Dispatch instruction", subs: [{ label: "Logistics", path: "/logistics", abs: true, icon: "calendar", side: [...tenderSide("logistics"), { label: "Rate chart", path: "/logistics/rate-chart", icon: "file-text", abs: true }] }] }, // Rate chart: the transporter delivery log (user, 16-Dec-26)
