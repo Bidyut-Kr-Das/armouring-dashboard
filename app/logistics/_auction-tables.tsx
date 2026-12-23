@@ -75,6 +75,22 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
   const [load, setLoad] = useState<{ id: string; reqNo: string } | null>(null), [open, setOpen] = useState(false);
   const [start, setStart] = useState<number[] | null>(null), [starting, setStarting] = useState(false), [done, setDone] = useState(""), [waOpen, setWaOpen] = useState(false), [mailOpen, setMailOpen] = useState(false);
   const [picked, setPicked] = useState<number[]>([]); // loads ticked on the table, for Start auction (user, 23-Dec-26)
+  const [picking, setPicking] = useState(false), [pickError, setPickError] = useState("");
+  /** Ticks every New load (of the company chosen above the table), on every page of the table, not only the rows in view. */
+  const pickAll = async () => {
+    setPicking(true);
+    setPickError("");
+    try {
+      const r = await fetch("/api/freight-auction/start", { cache: "no-store" });
+      const body = (await r.json()) as StartView & { error?: string };
+      if (!r.ok) throw new Error(body.error);
+      setPicked(body.loads.filter((l) => !company || l.company === company).map((l) => l.id));
+    } catch {
+      setPickError("Could not select the loads. Reload the page and try again.");
+    } finally {
+      setPicking(false);
+    }
+  };
   const show = useCallback((r: Row) => { setLoad({ id: String(r.id), reqNo: String(r.reqNo) }); setOpen(true); }, []);
   useRowEvent("freight-loads", show);
   const begin = (ids: number[]) => { setOpen(false); setDone(""); setStart(ids); setStarting(true); };
@@ -99,7 +115,9 @@ export function LoadsTable({ props, mayEdit, wa, companies, company }: { props: 
             </Select>
             {mayEdit && <>
             <Button variant="primary" icon={<Gavel className="size-3.5" aria-hidden />} onClick={() => begin(picked)}>{picked.length ? `Start auction (${picked.length} chosen)` : "Start auction"}</Button>
+            <Button disabled={picking} onClick={() => void pickAll()}>{picking ? "Selecting" : "Select all"}</Button>
             {picked.length > 0 && <Button onClick={() => setPicked([])}>Clear choice</Button>}
+            {pickError && <p role="alert" className="text-md text-bad">{pickError}</p>}
             {wa && <Button icon={<MessageCircle className="size-3.5" aria-hidden />} onClick={() => setWaOpen(true)}>WhatsApp: {WA[wa.mode].label}</Button>}
             <Button icon={<Mail className="size-3.5" aria-hidden />} onClick={() => setMailOpen(true)}>Test email</Button>
             {done && <p role="status" className="text-md text-good">{done}</p>}
