@@ -36,10 +36,11 @@ const send = (briefs: { id: string; data: Record<string, unknown> }[], closed: {
 ];
 
 describe("who opens the Meeting Board", () => {
-  it("is the MD's own login, not a role and not a developer (handover test 9)", () => {
+  it("is the MD's own login, not a role (handover test 9), and the developers, who debug it (user, 23-Dec-26)", () => {
     expect(mayOpenBoard({ email: MD_EMAIL })).toBe(true);
     expect(mayOpenBoard({ email: ` ${MD_EMAIL.toUpperCase()} ` })).toBe(true);
-    for (const role of ["developer", "admin", "director"]) expect(mayOpenBoard({ email: "someone@example.com", role } as never), role).toBe(false);
+    for (const role of ["admin", "director", "viewer"]) expect(mayOpenBoard({ email: "someone@example.com", role }), role).toBe(false);
+    expect(mayOpenBoard({ email: "someone@example.com", role: "developer" })).toBe(true);
     expect(mayOpenBoard(null)).toBe(false);
   });
   it("lets only the MD's own Claude connection sync the records", async () => {

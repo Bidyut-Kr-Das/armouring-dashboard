@@ -118,6 +118,9 @@ export async function cachedDiNotRequested(plant: PlantId) {
     offerNo: p.offerNo,
     mcNo: p.mcNo,
     contractNo: p.contractNo,
+    accountHolder: p.accountHolder ?? null,
+    enquiryNo: p.enquiryNo ?? null,
+    quotationNo: p.quotationNo ?? null,
     itemCode: p.itemCode,
     qty: p.qtyDiPending,
   }));

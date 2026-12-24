@@ -84,7 +84,7 @@ describe("contract, logistics and asset desks (laser-tender merge, part 2)", () 
     const sql = d.source({ machine: "FLOW", since: new Date() }).sql;
     expect(sql).toContain("'TO BE SHORT CLOSED'");
     expect(sql).toContain("< 0.02 *");
-    expect(d.stats?.map((s) => s.label)).toEqual(["Contract lines", "MC to issue", "To offer for inspection", "Inspection pending", "DI to issue", "To dispatch", "Completed"]);
+    expect(d.stats?.map((s) => s.label)).toEqual(["Contract booking pending", "Contract lines", "MC to issue", "To offer for inspection", "Inspection pending", "DI to issue", "To dispatch", "Completed"]);
   });
 
   it("exports the shown columns with their labels; numbers stay numbers, yes/no in the column's words", () => {

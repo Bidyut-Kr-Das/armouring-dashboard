@@ -143,7 +143,7 @@ function RunButton({ icon, label, busyLabel, run }: { icon: ReactNode; label: st
 }
 
 /**
- * Masters > Supply history with the tender executive dashboard's edits: item schedule, email and contact no in the rows, each bill's
+ * Sales > Supply history with the tender executive dashboard's edits: item schedule, email and contact no in the rows, each bill's
  * scanned documents, and the certificate of satisfactory performance per party ref (generate, open, email).
  */
 export function SupplyTable({ props, mayWrite }: { props: ServerDataTableProps; mayWrite: boolean }) {

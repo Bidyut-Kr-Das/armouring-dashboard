@@ -145,6 +145,18 @@ describe("golden thread", () => {
   });
 });
 
+describe("party PO numbers", () => {
+  it("also keeps the number-like parts of a long PO cell, so a mail naming only the number finds the order", () => {
+    const { items } = buildChain({
+      tenders: [], enquiries: [], quotations: [], mcs: [], prodOrders: [],
+      contracts: [cline({ contractNo: "S2", slno: 1, partyOrderNo: "4500117600 DT 12.11.26" })],
+    } as unknown as ChainInput);
+    const n = chainNumbers(items[0]);
+    expect(n.has("4500117600")).toBe(true);
+    expect(n.has("12.11.26")).toBe(false);
+  });
+});
+
 describe("tender dashboard links", () => {
   it("links tender → enquiry by docket (primary) and flags a different ERP tender", () => {
     const { items, unlinked } = buildChain({

@@ -56,9 +56,9 @@ describe.skipIf(!local)("journey", async () => {
     await db.$executeRawUnsafe("TRUNCATE fd_transporter, fd_contact, fd_login_code, fd_session, fd_load, fd_auction, fd_invite, fd_bid, fd_allotment, fd_fo, fd_truck, fd_audit RESTART IDENTITY CASCADE");
   });
 
-  test("loads: Planning's list needed after today, every company; one that leaves the sheet closes, unless it is in auction", async () => {
+  test("loads: Planning's list, any date, every company; one that leaves the sheet closes, unless it is in auction", async () => {
     const rows = openLoads([req(), req({ reqNo: "UI_S-1" }), req({ reqNo: "LP_S-2", fo: "FR1" }), req({ reqNo: "LP_S-3", status: "CANCELLED" }), req({ reqNo: "LP_S-4", reqDate: todayIst() }), req({ reqNo: "LP_S-5", reqDate: day(2) })]);
-    expect(rows.map((r) => r.reqNo)).toEqual(["LP_S-1", "UI_S-1"]);
+    expect(rows.map((r) => r.reqNo)).toEqual(["LP_S-4", "LP_S-1", "UI_S-1", "LP_S-5"]);
     await applyLoads(rows);
     expect(await applyLoads(rows)).toEqual({ added: 0, closed: 0 });
     await applyLoads(openLoads([req({ unloading: "KANPUR" })]));
@@ -73,7 +73,23 @@ describe.skipIf(!local)("journey", async () => {
     await db.fdLoad.update({ where: { id: ids[0] }, data: { requiredDate: "01-Jan-2099" } });
     const r = await A.startAuctions({ loadIds: ids, transporterIds: [a.transporterId, b.transporterId], startInMin: 0 }, "t");
     expect(r.messages.map((m) => m.mobile)).toEqual(["9000000001", "9000000002"]);
-    for (const part of ["LP_S-1", "LP_S-2", "Dala length (ft): 40", "Unloading full address and contact: Store, 9999911111"]) expect(r.messages[0].text).toContain(part);
+    expect(r.messages[0].text).toContain("A new auction is open for your rates (2 loads"); // WhatsApp: short, the link only
+    expect(r.messages[0].text).toContain("/transporter");
+    expect(r.messages[0].text).not.toContain("LP_S-1");
+    for (const part of ["LP_S-1", "LP_S-2", "Dala length (ft): 40", "Unloading full address and contact: Store, 9999911111"]) expect(r.messages[0].mail?.body).toContain(part);
+    // the same invitation by email: plain text, the link, how to get the login code (user, 23-Dec-26)
+    expect(r.messages[0].mail?.subject).toContain("2 loads open for rates");
+    for (const part of ["LP_S-1", "/transporter", "login code", "9000000001"]) expect(r.messages[0].mail?.body).toContain(part);
+    expect(r.messages[0].mail?.body).not.toContain("*");
+  });
+
+  test("the requirement date set at the start replaces the sheet's date on the load, and is still checked", async () => {
+    await applyLoads(openLoads([req({ reqDateText: "" })]));
+    const a = await tp("ALPHA", "9000000001"), id = (await db.fdLoad.findFirstOrThrow()).id;
+    await expect(A.startAuctions({ loadIds: [id], transporterIds: [a.transporterId], dates: { [id]: todayIst() } }, "t")).rejects.toThrow("after today");
+    const r = await A.startAuctions({ loadIds: [id], transporterIds: [a.transporterId], startInMin: 0, dates: { [id]: "2099-01-05" } }, "t");
+    expect(r.messages[0].mail?.body).toContain("05-Jan-2099");
+    expect((await db.fdLoad.findFirstOrThrow()).requiredDate).toBe("05-Jan-2099");
   });
 
   test("quantity, remark, and a price or detail changed by Laser while the auction runs", async () => {
@@ -104,7 +120,9 @@ describe.skipIf(!local)("journey", async () => {
     expect(await stage()).toBe("ALLOTMENT");
     await expect(A.placeBid({ auctionId, ...a, rate: 1000 })).rejects.toThrow("over");
     await expect(L.allot({ loadId, transporterId: a.transporterId, trucks: 1, rate: 40_000 }, "t")).rejects.toThrow("reason");
-    await L.allot({ loadId, transporterId: b.transporterId, trucks: 1, rate: 39_000 }, "t");
+    const won = await L.allot({ loadId, transporterId: b.transporterId, trucks: 1, rate: 39_000 }, "t");
+    expect(won[0].mail?.subject).toContain("your offer is accepted - LP_S-1");
+    for (const part of ["Dear BETA", "accept your offer", "₹39,000 per truck", "/transporter"]) expect(won[0].mail?.body).toContain(part);
     const x = await db.fdAllotment.findFirstOrThrow();
     expect(await L.saveFo(x.id, "fr26-1", "t")).toBe("FO_TRUCK");
     await expect(L.undoAllot(x.id, "why", "t")).rejects.toThrow("FO is made");
@@ -166,18 +184,26 @@ describe.skipIf(!local)("journey", async () => {
     expect(await all()).toEqual([false, false]);
     await expect(W.sendTest("t")).rejects.toThrow("is off");
     const a = await tp("ALPHA", "9000000001");
-    await expect(W.saveWhatsapp({ mode: "test", test: "" }, "t")).rejects.toThrow("test number");
-    await expect(W.saveWhatsapp({ mode: "test", test: "9000000001" }, "t")).rejects.toThrow("belongs to ALPHA");
-    await W.saveWhatsapp({ mode: "test", test: "91238 35780" }, "t");
+    await expect(W.saveWhatsapp({ mode: "test", list: [] }, "t")).rejects.toThrow("test number");
+    await expect(W.saveWhatsapp({ mode: "test", list: [{ mobile: "9123835780", name: "", on: true }, { mobile: "12345", name: "", on: true }] }, "t")).rejects.toThrow("10 digits: 12345");
+    await W.saveWhatsapp({ mode: "test", list: [{ mobile: "91238 35780", name: "", on: true }] }, "t");
     expect(await all()).toEqual([true, false]);
     expect((await V.startView()).transporters.map((t) => t.name)).toEqual([W.TEST_TRANSPORTER]);
+    // several test numbers: one of our own people added as a transporter (OURS) is a test transporter, not in a real auction
+    const ours = await tp("OURS", "9000000009");
+    await W.saveWhatsapp({ mode: "test", list: [{ mobile: "9123835780", name: "", on: true }, { mobile: "9000000009", name: "", on: true }, { mobile: "9000000008", name: "", on: false }] }, "t");
+    expect(W.allowed(await W.whatsapp(), "9000000008")).toBe(false); // off: gets nothing
+    await W.saveWhatsapp({ mode: "test", list: [{ mobile: "9123835780", name: "", on: true }, { mobile: "9000000009", name: "", on: true }] }, "t");
+    expect([(await W.whatsapp()).tests, W.allowed(await W.whatsapp(), "9000000009")]).toEqual([["9123835780", "9000000009"], true]);
+    expect((await V.startView()).transporters.map((t) => t.name).sort()).toEqual(["OURS", W.TEST_TRANSPORTER]);
+    expect((await db.fdContact.findUniqueOrThrow({ where: { mobile: "9000000009" } })).transporterId).toBe(ours.transporterId);
     await applyLoads(openLoads([req()]));
     const l = await db.fdLoad.findFirstOrThrow();
     await expect(A.startAuctions({ loadIds: [l.id], transporterIds: [a.transporterId] }, "t")).rejects.toThrow("at least one transporter");
     await expect(W.sendTest("t")).rejects.toThrow("Nothing went out");
-    await W.saveWhatsapp({ mode: "on", test: "9123835780" }, "t");
+    await W.saveWhatsapp({ mode: "on", list: [{ mobile: "9123835780", name: "", on: true }, { mobile: "9000000009", name: "", on: true }] }, "t");
     expect(await all()).toEqual([true, true]);
-    expect((await V.startView()).transporters.map((t) => t.name)).toEqual(["ALPHA"]);
+    expect((await V.startView()).transporters.map((t) => t.name)).toEqual(["ALPHA"]); // OURS has a test number: never in a real auction
     await db.appSetting.deleteMany({ where: { key: "freight_whatsapp" } });
   });
 

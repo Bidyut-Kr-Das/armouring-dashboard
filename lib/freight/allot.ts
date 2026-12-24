@@ -1,7 +1,7 @@
 import { wonText } from "./auction.ts";
 import { audit, inTx, lockLoad, type Tx } from "./core.ts";
 import { cleanMobile, cleanTruckNo, FreightError, ranking, rupees } from "./rules.ts";
-import type { Message } from "./whatsapp.ts";
+import { bidLink, type Message } from "./whatsapp.ts";
 
 async function locked(tx: Tx, loadId: number) {
   await lockLoad(tx, loadId);
@@ -41,7 +41,16 @@ export const allot = (input: { loadId: number; transporterId: number; trucks: nu
     const t = await tx.fdTransporter.findUniqueOrThrow({ where: { id: input.transporterId }, include: { contacts: { where: { active: true } } } });
     await tx.fdAllotment.create({ data: { loadId: load.id, transporterId: t.id, trucks: input.trucks, rate: input.rate, reason, confirmedBy: actor } });
     await audit(tx, actor, "ALLOT", load.reqNo, `${t.name}, ${input.trucks} truck at ${rupees(input.rate)}${reason ? `: ${reason}` : ""}`);
-    return t.contacts.map((c) => ({ mobile: c.mobile, text: wonText(load, input.trucks) }));
+    const body = [
+      `Dear ${t.name},`,
+      `We are pleased to accept your offer in the Laser Group Freight Auction for requisition ${load.reqNo}:`,
+      [`Loading: ${load.loading}`, `Unloading: ${load.unloading || "(see address)"}`, load.unloadingAddress && `Unloading address: ${load.unloadingAddress}`,
+        load.truckType && `Truck type: ${load.truckType}`, `Trucks: ${input.trucks}`, `Rate: ${rupees(input.rate)} per truck`, load.requiredDate && `Requirement date: ${load.requiredDate}`].filter(Boolean).join("\n"),
+      `Please enter the truck and driver numbers here: ${bidLink()}`,
+      "Regards,\nLogistics, Laser Group",
+    ].join("\n\n");
+    const mail = { subject: `Laser Group Freight Auction - your offer is accepted - ${load.reqNo}`, body };
+    return t.contacts.map((c) => ({ mobile: c.mobile, text: wonText(load, input.trucks), mail }));
   });
 
 export const undoAllot = (allotmentId: number, reason: string, actor: string) =>

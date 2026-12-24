@@ -144,14 +144,25 @@ async function createFromMail(db: Db, t: FeedThread, r: ReadResult, ix: EnquiryI
   // the client's contact details from the mail (Smartsheet "CONTACT LIST OF AC HOLDER", Puja 15-Dec-26: the account's contact person)
   const g = r.reading!, contact = [g.contact_person || displayName(t.first_from), g.contact_no?.value, t.first_from_email].filter(Boolean).join(' | ');
   if (!orphan && contact) await db.query(`UPDATE enquiry SET acc_holder_contact_list = $2 WHERE docket_no = $1`, [docketNo, contact]);
-  if (!orphan) for (const it of r.reading!.items) {
+  if (!orphan) await fillFromReading(db, docketNo, t, r, today);
+  return docketNo;
+}
+
+
+/**
+ * A reading's item lines on a docket, then the same chain as a docket made from a mail (Puja, 15-Dec-26): PV terms, base date, ERP
+ * items, draft costing. Used for a mail-made docket and for a docket that got its mail later but had no items (Puja, 24-Dec-26).
+ */
+async function fillFromReading(db: Db, docketNo: string, t: FeedThread, r: ReadResult, today: string) {
+  const g = r.reading!;
+  for (const it of r.reading!.items) {
     // the existing rule refuses a second line with the same item name in one docket: such a line is skipped, the rest go in
     try { await addItem(db, docketNo, { party_item_name: it.name, ...(it.qty != null ? { qty: it.qty } : {}), ...(it.unit ? { unit: it.unit } : {}) }, MAIL_ACTOR); }
     catch (e) { if (!/Duplicate item line/.test((e as Error).message)) throw e; }
   }
   // Same run, no approval in between (Puja, 15-Dec-26): PV terms on each line, the base date (checked twice, client asked only if
   // both checks find none), then the ERP items, then the draft costing for Touhid's review.
-  if (!orphan) {
+  {
     const notes: string[] = [];
     const pr = g.price;
     // enquiry.price_basis is an app column (not on the screen form): set here from the mail, the line Offer basis below
@@ -176,7 +187,6 @@ async function createFromMail(db: Db, t: FeedThread, r: ReadResult, ix: EnquiryI
     } catch (e) { notes.push(`auto proposal/costing stopped: ${(e as Error).message}`); }
     await db.query(`UPDATE enquiry_mail SET reason = coalesce(reason, '') || ' | ' || $2, updated_at = now() WHERE thread_id = $1`, [t.thread_id, notes.join('; ')]);
   }
-  return docketNo;
 }
 
 const saveReading = (db: Db, threadId: string, r: ReadResult) => db.query(
@@ -353,9 +363,39 @@ export async function runMailboxIngest(client: PrismaClient, put: import('./mail
   const cfg = mailboxConfig();
   if (!cfg.mailboxes.length) return null;
   const db = prismaDb(client, 280_000);
-  const res = await ingestMail(db, { feed: mailboxFeed(db, put, cfg), today: istToday(), job: 'mail:mailboxes', firstRunDays: cfg.firstDays });
+  const today = istToday(), started = Date.now();
+  const res = await ingestMail(db, { feed: mailboxFeed(db, put, cfg), today, job: 'mail:mailboxes', firstRunDays: cfg.firstDays });
   await annexMailFiles(db);
-  return res;
+  const read = await aiReader(db, today);
+  const filled = read ? await fillEmptyDockets(db, read, today, started + 240_000) : [];
+  return { ...res, dockets: [...res.dockets, ...filled] };
+}
+
+/**
+ * A docket that got its mail but has no item lines (made on the form, say): the mail is read once and its lines put on, then the
+ * same chain as a mail-made docket: PV terms, base date, ERP items, draft costing (Puja, 24-Dec-26). No limit on how many (Puja,
+ * 24-Dec-26): every such docket, as long as the run has time (the rest go in the next run, 15 minutes later); a mail already read is
+ * not read again. Returns the dockets that got lines.
+ */
+export async function fillEmptyDockets(db: Db, read: (t: FeedThread) => Promise<ReadResult>, today: string, untilMs = Date.now() + 200_000): Promise<string[]> {
+  const rows = (await db.query(`SELECT ${mailSelect('m.')}, m.docket_no FROM enquiry_mail m
+     WHERE m.status = 'linked' AND m.docket_no IS NOT NULL AND m.extracted IS NULL
+       AND NOT EXISTS (SELECT 1 FROM enquiry_item i WHERE i.docket_no = m.docket_no AND i.deleted_at IS NULL)
+     ORDER BY m.mail_date DESC NULLS LAST`)).rows;
+  const done: string[] = [];
+  for (const row of rows) {
+    if (Date.now() > untilMs) break; // out of time: the next run goes on from here
+    const t = rowToThread(row);
+    const r = await read(t);
+    await saveReading(db, t.thread_id, r);
+    if (!r.reading?.items?.length) continue;
+    // two mails of one docket in one run: the second finds the first one's lines
+    const has = (await db.query(`SELECT 1 FROM enquiry_item WHERE docket_no = $1 AND deleted_at IS NULL LIMIT 1`, [row.docket_no])).rows.length;
+    if (has) continue;
+    await fillFromReading(db, row.docket_no, t, r, today);
+    done.push(row.docket_no);
+  }
+  return done;
 }
 
 /** laser-tender lib/mailRun.ts:27. A person asked for one mail to be read (again) and, with `force`, created whatever the AI advises. */

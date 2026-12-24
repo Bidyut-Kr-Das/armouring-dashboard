@@ -204,7 +204,7 @@ export async function runSmartsheetSync(db: Db, want = "all", opts: { since?: st
 // ---------------------------------------------------------------- legacy "SmartsheetTender" (laser-tender lib/smartsheet-sync.ts:20-91)
 export interface TenderRecord {
   enquiryDate: string | null; partyName: string | null; docketNumber: string | null; utility: string | null; quotationNumber: string | null;
-  quotationDate: string | null; accountHolder: string | null; tenderPurchase: string | null; emailId: string | null; emailSubjectLine: string | null; contactNo: string | null;
+  quotationDate: string | null; accountHolder: string | null; tenderPurchase: string | null; emailId: string | null; emailSubjectLine: string | null; contactNo: string | null; salesContactNo: string | null;
 }
 const COLUMN_MAP: Record<keyof TenderRecord, string> = {
   enquiryDate: "Enquiry Date(MM-DD-YY)  (Debosmita Nath)",
@@ -218,8 +218,10 @@ const COLUMN_MAP: Record<keyof TenderRecord, string> = {
   emailId: "Enquiry from Email id  (Debosmita Nath)",
   emailSubjectLine: "Email Subject Line  (Debosmita Nath)",
   contactNo: "Enquiry From Contact No.",
+  salesContactNo: "Enquiry From Contact No.", // always the sheet's; contactNo may be edited in the app
 };
-// Filled only while ours is empty (laser databaseSmartsheetService.js:500-502).
+// Filled only while ours is empty (laser databaseSmartsheetService.js:500-502). A contact number of "NA" (no digit) counts as empty, so the number
+// typed in Sales Enquiry 3 later comes in (user, 23-Dec-26).
 const FILL_EMPTY_ONLY = new Set<keyof TenderRecord>(["emailId", "emailSubjectLine", "contactNo"]);
 
 /** Pure: one sheet -> records, by column title (spaces and case ignored), display value first. */
@@ -258,7 +260,7 @@ const UPSERT = `INSERT INTO "SmartsheetTender" AS t (id, "createdAt", "updatedAt
   FROM jsonb_to_recordset($1::jsonb) AS x("docketNumber" text, ${FIELDS.map((k) => `${q(k)} text`).join(", ")})
   ON CONFLICT ("docketNumber") DO UPDATE SET "lastSyncedAt" = now(), "updatedAt" = now(), ${FIELDS.map((k) =>
     FILL_EMPTY_ONLY.has(k)
-      ? `${q(k)} = CASE WHEN coalesce(t.${q(k)}, '') = '' AND coalesce(EXCLUDED.${q(k)}, '') <> '' THEN EXCLUDED.${q(k)} ELSE t.${q(k)} END`
+      ? `${q(k)} = CASE WHEN coalesce(t.${q(k)}, '') ${k === "contactNo" ? "!~ '[0-9]'" : "= ''"} AND coalesce(EXCLUDED.${q(k)}, '') <> '' THEN EXCLUDED.${q(k)} ELSE t.${q(k)} END`
       : `${q(k)} = coalesce(nullif(EXCLUDED.${q(k)}, ''), t.${q(k)})`,
   ).join(", ")}
   RETURNING (xmax = 0) AS inserted`;

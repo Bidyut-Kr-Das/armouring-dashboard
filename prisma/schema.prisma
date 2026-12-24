@@ -2113,6 +2113,7 @@ model SmartsheetTender {
   emailId                       String?
   emailSubjectLine              String?
   contactNo                     String?
+  salesContactNo                String? // the number typed in Sales Enquiry 3; only the Smartsheet sync writes it
   LostStillScope               String?
   costingScanAttemptedAt       DateTime?
   lastSyncedAt                  DateTime @default(now())
@@ -2341,11 +2342,29 @@ model EnquiryItem {
   attachments                          Attachment[]
   costing_input                        CostingItemInput?
 
+  /// C (cable) / CO (conductor): CHECK in the migration; null = not decided yet (lib/tender/part.ts)
+  part                                 String?
+  part_source                          String?
   @@index([docket_no], map: "enquiry_item_docket_idx")
   @@index([propose_erp_item], map: "enquiry_item_erp_idx")
   @@index([utility], map: "enquiry_item_utility_idx")
   @@index([updated_at], map: "enquiry_item_updated_idx")
   @@map("enquiry_item")
+}
+
+/// A part's own values on a docket holding cables and conductors; null = the docket's value holds (lib/tender/part.ts)
+model EnquiryPart {
+  docket_no      String
+  part           String
+  status         String?
+  allocated_to   String?
+  quotation_no   String?
+  quotation_date DateTime? @db.Date
+  updated_at     DateTime  @default(now()) @db.Timestamptz(6)
+  updated_by     String?
+
+  @@id([docket_no, part])
+  @@map("enquiry_part")
 }
 
 model RefParty {
@@ -2921,9 +2940,12 @@ model DpDrumBom {
 }
 
 model DpVendor {
-  name    String   @id
-  aliases String[] @default([])
-  active  Boolean  @default(true)
+  name         String   @id
+  aliases      String[] @default([])
+  active       Boolean  @default(true)
+  supplierCode String?  @map("supplier_code")
+  phone        String?
+  email        String?
 
   @@map("dp_vendors")
 }
@@ -3025,8 +3047,21 @@ model DpGrnLine {
   @@map("dp_grn_lines")
 }
 
+/// The remark on a PO's item (user, 22-Dec-26): typed on Purchase > Packing material > Drum at any stage, by whoever
+/// can change that page. Per PO and item, so it stays when the PO's due date is changed. Kept apart from dp_po_lines.
+model DpPoRemark {
+  poNo      String   @map("po_no")
+  itemCode  String   @map("item_code")
+  remark    String
+  updatedBy String   @map("updated_by")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@id([poNo, itemCode])
+  @@map("dp_po_remarks")
+}
+
 /// PO delivery escalation (MD brief, 22-Dec-26): per late PO line and level (1 = the first senior, 2 = the MD), who said
-/// they escalated it and when, and the confirmation of the person it went to. Kept apart from dp_po_lines, which a sync replaces.
+/// they escalated it and when, and who recorded that it reached that person. Kept apart from dp_po_lines, which a sync replaces.
 model DpPoEscalation {
   poNo        String    @map("po_no")
   itemCode    String    @map("item_code")
@@ -3037,7 +3072,7 @@ model DpPoEscalation {
   escalatedAt DateTime  @default(now()) @map("escalated_at") @db.Timestamptz
   confirmedBy String?   @map("confirmed_by")
   confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz
-  remark      String?
+  notice      String? // what was sent to that person (mail, WhatsApp), in words (lib/escalation/notify.ts)
 
   @@id([poNo, itemCode, due, level])
   @@map("dp_po_escalations")
@@ -3062,13 +3097,104 @@ model DpRequisition {
   planBacked  Boolean?  @map("plan_backed")
   reason      String?
   remarks     String?
-  source      String    @default("app") // sheet | app | draft
+  source      String    @default("app") // sheet | app | draft | auto (system indent)
   importNote  String?   @map("import_note")
   createdBy   String?   @map("created_by")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  needBy      DateTime? @map("need_by") @db.Date
+  sheetRef    String?   @unique @map("sheet_ref") // the sheet's own number when the app had to give another one
+  closedBy    String?   @map("closed_by")
+  closedAt    DateTime? @map("closed_at") @db.Timestamptz
+  closeReason String?   @map("close_reason")
 
   @@index([plant, itemCode])
   @@map("dp_requisitions")
+}
+
+/// A drum material order placed with one vendor for one plant (guide of 23-Dec-26). The PO is raised in ERP; only its number is kept here.
+model DpOrder {
+  id            Int           @id @default(autoincrement())
+  plant         String
+  vendor        String // dp_vendors.name
+  orderedOn     DateTime      @map("ordered_on") @db.Date
+  promisedOn    DateTime?     @map("promised_on") @db.Date
+  poNo          String?       @map("po_no")
+  poBy          String?       @map("po_by")
+  poAt          DateTime?     @map("po_at") @db.Timestamptz
+  status        String        @default("OPEN") // OPEN | CANCELLED
+  source        String        @default("app") // app | opening (ordered before the cutover)
+  receiptsAfter DateTime?     @map("receipts_after") @db.Date // opening orders: GRNs up to this day are in the sheet's delivered figure
+  remark        String?
+  cancelReason  String?       @map("cancel_reason")
+  createdBy     String        @map("created_by")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  lines         DpOrderLine[]
+
+  @@index([poNo])
+  @@map("dp_orders")
+}
+
+model DpOrderLine {
+  id       Int          @id @default(autoincrement())
+  orderId  Int          @map("order_id")
+  itemCode String       @map("item_code") // dp_items.code
+  qty      Float
+  rate     Float?
+  order    DpOrder      @relation(fields: [orderId], references: [id])
+  reqs     DpOrderReq[]
+  receipts DpReceipt[]
+
+  @@unique([orderId, itemCode])
+  @@map("dp_order_lines")
+}
+
+/// The part of an order line that covers a requisition; a line may hold more than its requisitions (a minimum order).
+model DpOrderReq {
+  lineId Int         @map("line_id")
+  reqNo  Int         @map("req_no") // dp_requisitions.req_no
+  qty    Float
+  line   DpOrderLine @relation(fields: [lineId], references: [id])
+
+  @@id([lineId, reqNo])
+  @@index([reqNo])
+  @@map("dp_order_reqs")
+}
+
+/// Material arrived, typed by purchase or stores; matched to its ERP GRN line (dp_grn_lines) when that comes.
+model DpReceipt {
+  id          Int         @id @default(autoincrement())
+  lineId      Int         @map("line_id")
+  qty         Float
+  arrivedOn   DateTime    @map("arrived_on") @db.Date
+  invoiceNo   String?     @map("invoice_no")
+  photoPath   String?     @map("photo_path")
+  note        String?
+  grnVrNo     String?     @map("grn_vr_no")
+  grnSlNo     String?     @map("grn_sl_no")
+  matchedBy   String?     @map("matched_by")
+  cancelledAt DateTime?   @map("cancelled_at") @db.Timestamptz
+  cancelledBy String?     @map("cancelled_by")
+  createdBy   String      @map("created_by")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  line        DpOrderLine @relation(fields: [lineId], references: [id])
+
+  @@index([lineId])
+  @@map("dp_receipts")
+}
+
+model DpVendorRate {
+  id          Int       @id @default(autoincrement())
+  vendor      String // dp_vendors.name
+  itemCode    String    @map("item_code")
+  plant       String
+  rate        Float
+  asOf        DateTime? @map("as_of") @db.Date
+  source      String
+  confirmedBy String?   @map("confirmed_by") // blank = not confirmed: not used as a last rate
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([itemCode, plant])
+  @@map("dp_vendor_rates")
 }
 
 /// Who changed what and when (section 8: every approval, transfer and receipt).

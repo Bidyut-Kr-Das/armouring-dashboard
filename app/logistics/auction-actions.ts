@@ -9,7 +9,7 @@ import { addTruck, allot, cancelLoad, clearSheetNotice, removeTruck, saveFo, und
 import { addTime, cancelAuction, closeNow, editLoad, rejectOffer, setRate, startAuctions, voidBid } from "@/lib/freight/auction";
 import { FreightError } from "@/lib/freight/rules";
 import { issueCode, saveTransporter } from "@/lib/freight/transporters";
-import { mayRunSwitch, MODES, saveWhatsapp, sendMessages, sendTest, type Message } from "@/lib/freight/whatsapp";
+import { mayRunSwitch, MODES, saveWhatsapp, sendMessages, sendTest, sendTestEmail, type Message } from "@/lib/freight/whatsapp";
 
 // Every change on /logistics/auction: whoever may change the Logistics pages (the admin, the developers and the Logistics role).
 export type Result<T = null> = { ok: true; data: T } | { ok: false; error: string };
@@ -40,6 +40,7 @@ export async function startAuction(raw: unknown) {
     loadIds: z.array(id).min(1, "Choose at least one load.").max(50), transporterIds: z.array(id).min(1, "Choose at least one transporter.").max(300),
     startInMin: z.number("Write the start time in minutes.").int().min(0).max(1440), gapMin: z.number("Write the gap in minutes.").int().min(0).max(60),
     durationMin: z.number("Write the duration in minutes.").int().min(5, "An auction runs for at least 5 minutes.").max(1440),
+    dates: z.record(z.string(), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Write the requirement date of every chosen load.")).optional(),
   });
   return act(schema, raw, async (b, actor) => {
     const r = await startAuctions(b, actor);
@@ -106,10 +107,14 @@ export async function saveTransporterAction(raw: unknown) {
 }
 /** The WhatsApp switch: the admin and the developers only. */
 export async function saveWhatsappAction(raw: unknown) {
-  return act(z.object({ mode: z.enum(MODES), test: z.string().max(20) }), raw, async (b, actor) => { await saveWhatsapp(b, actor); return null; }, true);
+  return act(z.object({ mode: z.enum(MODES), list: z.array(z.object({ mobile: z.string().max(20), name: z.string().max(60), on: z.boolean() })).max(20) }), raw, async (b, actor) => { await saveWhatsapp(b, actor); return null; }, true);
 }
 export async function sendTestAction() {
   return act(z.null(), null, (_, actor) => sendTest(actor), true);
+}
+/** A test email to any address: whoever may change Logistics (user, 23-Dec-26). */
+export async function sendTestEmailAction(to: string) {
+  return act(z.string().max(200), to, (address, actor) => sendTestEmail(address, actor));
 }
 export async function issueLoginCode(contactId: number) {
   return act(id, contactId, issueCode);

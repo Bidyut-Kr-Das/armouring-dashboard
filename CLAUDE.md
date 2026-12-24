@@ -49,6 +49,18 @@
   a chat bubble, a chip or select that must not overflow (`max-w-full`, truncation), the one centred card of a page that is
   only that card (sign-in, no access, "no cards yet"), and printed documents (production cards, CSD, mail templates).
 
+# Mail goes through n8n (hard rule, user 23-Dec-26)
+
+- Every mail the app sends goes through `sendMail` (`lib/tender/price-move.ts`) to the ONE n8n workflow
+  "Mail – send via Gmail (all mails)": a POST with the header `x-mail-key` and the body `to`, `cc`, `bcc`, `subject`,
+  `body` (plain text) or `html`, `replyTo`, `senderName`, `ref`; it answers `{ ok, messageId, threadId }`.
+- Its address and key are the settings `N8N_MAIL_URL` and `N8N_MAIL_KEY`, never written in the code or the docs (this
+  repository is public).
+- Never add another mail route: no new SMTP call, no mail API, no n8n webhook for one feature. Something missing (an
+  attachment, another sending mailbox) is added to that workflow, so every mail gets it.
+- `lib/mail/smtp.ts` and the old quotation webhook (`N8N_QUOTE_MAIL_URL`) are used only while `N8N_MAIL_URL` is not set.
+- WhatsApp has its one route too: `withNotifier` (`lib/tender/notify.ts`) to the RabbitMQ queue `notifications`.
+
 # Card priorities come only from Club & Run (hard rule, MD 22-Dec-26)
 
 - The Kharagpur production card plans lots ONLY in Club & Run order: lot run order, then the order inside the lot.

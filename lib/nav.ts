@@ -62,6 +62,12 @@ const DRUM_SIDE: SideItem[] = [
   { label: "Wrong entries", path: "/drum-purchase/flags", icon: "help" },
   { label: "Masters", path: "/drum-purchase/masters", icon: "book" },
 ];
+/** Purchase > Packing material: drum material from order to receipt (guide of 23-Dec-26), in the order the work goes. */
+const DRUM_ORDER_SIDE: SideItem[] = [
+  { label: "Drum orders to place", path: "/purchase/packing-material/drum/to-order", icon: "inbox", abs: true },
+  { label: "Drum order tracker", path: "/purchase/packing-material/drum", icon: "cylinder", abs: true, exact: true },
+  { label: "Drum receipts", path: "/purchase/packing-material/drum/receipts", icon: "layers", abs: true },
+];
 /** The Business Flow overview pages; each stage's own flow page is in that stage. */
 const FLOW_SIDE: SideItem[] = [
   { label: "Flow home", path: "/flow", icon: "home", abs: true, exact: true },
@@ -89,7 +95,7 @@ export const stages = (plant: PlantId): Stage[] => [
   // material PO lines with GRN pending and their escalation (MD brief, 22-Dec-26).
   // shortcut: one sub-process, so its page key stays /purchase and the grants given on it keep working; give Packing
   // material its own path (with a page_access migration) when a second sub-process comes.
-  { key: "purchase", label: "0 Purchase", subs: [{ label: "Packing material", path: "/purchase", abs: true, icon: "layers", side: [{ label: "Drum", path: "/purchase/packing-material/drum", icon: "cylinder", abs: true }] }] },
+  { key: "purchase", label: "0 Purchase", subs: [{ label: "Packing material", path: "/purchase", abs: true, icon: "layers", side: DRUM_ORDER_SIDE }] },
   { key: "enquiry", label: "1 Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, { label: "Standard CSD", path: "/enquiry/standard-csd", abs: true, of: "/enquiry", icon: "layers" }, { label: "Type test reports", path: "/enquiry/type-test-reports", abs: true, of: "/enquiry", icon: "file-text" }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" }] },
   { key: "quotation", label: "2 Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" }] },
   {
@@ -108,6 +114,8 @@ export const stages = (plant: PlantId): Stage[] => [
     label: "4 MC",
     subs: [
       { label: "MC to production order", path: "/factory/mc", icon: "file-text" },
+      // Moved from the Contract desk (user, 23-Dec-26); the address and the access stay the Contract desk's. Inspection offers too, under 6.
+      { label: "Manufacturing clearance", path: "/contract/mc", abs: true, of: "/contract", icon: "file-text" },
       { label: "BOM checks", path: "/factory/bom", icon: "book" },
     ],
   },
@@ -127,16 +135,18 @@ export const stages = (plant: PlantId): Stage[] => [
     ],
   },
   // After production: inspection call, nomination, inspection report (user, 14-Dec-26).
-  { key: "inspection", label: "6 Inspection call", subs: [{ label: "Offers to raise", path: "/factory/offers", icon: "user-check" }] },
+  { key: "inspection", label: "6 Inspection call", subs: [{ label: "Offers to raise", path: "/factory/offers", icon: "user-check" }, { label: "Inspection offers", path: "/contract/inspection-offers", abs: true, of: "/contract", icon: "file-text" }] },
   { key: "nomination", label: "7 Nomination", subs: [{ label: "Cut-section", path: "/factory/samples", icon: "layers" }] },
   { key: "report", label: "8 Inspection report", subs: [{ label: "Inspection to DI", path: "/factory/di", icon: "file-text" }] },
   { key: "dispatch", label: "9 Dispatch instruction", subs: [{ label: "Logistics", path: "/logistics", abs: true, icon: "calendar", side: [...tenderSide("logistics"), { label: "Rate chart", path: "/logistics/rate-chart", icon: "file-text", abs: true }] }] }, // Rate chart: the transporter delivery log (user, 16-Dec-26)
+  { key: "sales", label: "10 Sales", subs: [{ label: "Sales desk", path: "/sales", abs: true, icon: "trophy", side: tenderSide("sales") }] }, // Supply history, moved from Masters (user, 23-Dec-26)
 ];
 
 /** Pages outside the stages, at the right end of the stage row; their sidebar is their own pages. */
 export const SIDE_TABS: SubTab[] = [
   { label: "Flow overview", path: "/flow", abs: true, side: FLOW_SIDE },
-  { label: "Masters", path: "/masters", abs: true, side: tenderSide("masters") },
+  // Escalation matrix (user, 23-Dec-26): a root master, changed by the admin and the developers only.
+  { label: "Masters", path: "/masters", abs: true, side: [...tenderSide("masters"), { label: "Escalation matrix", path: "/masters/escalation", icon: "user-check", abs: true }] },
   { label: "Asset", path: "/asset", abs: true, side: tenderSide("asset") },
   // EPC projects: the Invoice → Payment follow-up end of the flow (MD mail 14-Dec-26; docs/distribution-projects).
   { label: "Distribution projects", path: "/dist", abs: true, side: DIST_SIDE },
@@ -157,7 +167,7 @@ export const SIDE_TABS: SubTab[] = [
       { label: "Action cards", path: "/legal/cards", icon: "inbox", abs: true },
     ],
   },
-  // Management (user, 22-Dec-26): the MD's own pages. Meeting is his Meeting Board (lib/meeting/board.ts); given to no role, opened by his login only.
+  // Management (user, 22-Dec-26): the MD's own pages. Meeting is his Meeting Board (lib/meeting/board.ts); given to no role, opened by his login and, to debug it, the developers (user, 23-Dec-26).
   { label: "Management", path: "/management", abs: true, side: [{ label: "Meeting", path: "/management/meeting", icon: "calendar", abs: true }] },
   { label: "Connectors", path: "/connectors" },
 ];

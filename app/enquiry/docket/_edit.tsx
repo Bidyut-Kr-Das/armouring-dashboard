@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/panel";
 import { Field, Input, Select } from "@/components/ui/field";
 import { EditPencil } from "@/components/table/ui";
-import { editEnquiry, refreshEnquiriesAction } from "./actions";
+import { editEnquiry, refreshEnquiriesAction, setItemPart } from "./actions";
 
 export type Editable = {
   docketNumber: string;
@@ -51,7 +51,10 @@ function Shown({ label, pencil, children }: { label: string; pencil?: () => void
 const plain = (v: string | null) => (v ? <span className="whitespace-pre-wrap wrap-break-word font-normal text-body text-ink">{v}</span> : <span className="font-normal text-ink-3">–</span>);
 
 /** `save`: the WhatsApp follow-up form's own action (app/enquiry/followup); with it only Status, Reverse Auction and Lost / Still Scope are shown. */
-export function EditableFields({ row, options, canEdit, save: saveWith }: { row: Editable; options: string[]; canEdit: boolean; save?: typeof editEnquiry }) {
+/** `part`: the docket's cable (C) or conductor (CO) part: Status and Allocated To are saved as that part's own; `partAllocated`: the part has its own person already. */
+export function EditableFields({ row, options, canEdit, save: saveWith, part = null, partAllocated = false }: { row: Editable; options: string[]; canEdit: boolean; save?: typeof editEnquiry; part?: string | null; partAllocated?: boolean }) {
+  // Allocated To is permanent once set; on a part, once the part has its own (the docket's person is only where it starts from)
+  const [allocated, setAllocated] = useState(part ? partAllocated : !!row.allocatedTo);
   const [saved, setSaved] = useState(row);
   const [draft, setDraft] = useState(row);
   const [busy, setBusy] = useState<string | null>(null);
@@ -66,13 +69,14 @@ export function EditableFields({ row, options, canEdit, save: saveWith }: { row:
     setBusy(field);
     setError(null);
     setNote(null);
-    const r = await (saveWith ?? editEnquiry)(row.docketNumber, field, value).catch(() => ({ success: false, error: "Could not save. Try again." }) as const);
+    const r = await (saveWith ?? editEnquiry)(row.docketNumber, field, value, field === "status" || field === "allocatedTo" ? part : null).catch(() => ({ success: false, error: "Could not save. Try again." }) as const);
     setBusy(null);
     if (!r.success) {
       setError(r.error ?? "Could not save the change.");
       setDraft((d) => ({ ...d, [field]: before }));
       return;
     }
+    if (field === "allocatedTo") setAllocated(true);
     setSaved((s) => ({ ...s, [field]: value || null }));
     setDraft((d) => ({ ...d, [field]: value || null }));
     if ("updatedDocketNumbers" in r && r.updatedDocketNumbers?.length) setNote(`Also allocated the same party's ${r.updatedDocketNumbers.length} other docket(s): ${r.updatedDocketNumbers.join(", ")}`);
@@ -108,16 +112,16 @@ export function EditableFields({ row, options, canEdit, save: saveWith }: { row:
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {!saveWith && open !== "allocatedTo" && (
-        <Shown label={`Allocated To${saving("allocatedTo")}`} pencil={saved.allocatedTo ? undefined : pencil("allocatedTo")}>
+        <Shown label={`Allocated To${saving("allocatedTo")}`} pencil={allocated ? undefined : pencil("allocatedTo")}>
           {plain(saved.allocatedTo)}
         </Shown>
       )}
       {!saveWith && open === "allocatedTo" && <Field label={`Allocated To${saving("allocatedTo")}`}>
         <Select
           autoFocus
-          value={saved.allocatedTo ?? ""}
-          disabled={off || !!saved.allocatedTo || busy === "allocatedTo"}
-          title={saved.allocatedTo ? "Assignment is permanent" : "Select an assignee"}
+          value={allocated ? saved.allocatedTo ?? "" : ""}
+          disabled={off || allocated || busy === "allocatedTo"}
+          title={allocated ? "Assignment is permanent" : "Select an assignee"}
           onBlur={() => setOpen(null)}
           onKeyDown={(e) => e.key === "Escape" && setOpen(null)}
           onChange={(e) => e.target.value && (setOpen(null), save("allocatedTo", e.target.value))}
@@ -156,6 +160,33 @@ export function EditableFields({ row, options, canEdit, save: saveWith }: { row:
         </p>
       )}
     </div>
+  );
+}
+
+/** An item line's part, cable or conductor (lib/tender/part.ts): read by the app, corrected here by a person. */
+export function PartPick({ id, part }: { id: string; part: string | null }) {
+  const [value, setValue] = useState(part ?? "");
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <span className="flex items-center gap-2 font-normal">
+      <Select
+        aria-label="Cable or conductor"
+        className="h-7 py-0 text-label"
+        value={value}
+        onChange={async (e) => {
+          const next = e.target.value;
+          setError(null);
+          const r = await setItemPart(id, next || null).catch(() => ({ success: false, error: "Could not save. Try again." }) as const);
+          if (r.success) setValue(next);
+          else setError(r.error ?? "Could not save the change.");
+        }}
+      >
+        <option value="">Not decided</option>
+        <option value="C">Cable (C)</option>
+        <option value="CO">Conductor (CO)</option>
+      </Select>
+      {error && <span role="alert" className="text-label text-critical">{error}</span>}
+    </span>
   );
 }
 

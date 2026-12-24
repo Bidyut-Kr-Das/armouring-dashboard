@@ -59,6 +59,18 @@ export function kindOf(name: string): Kind {
   return "other";
 }
 
+/**
+ * "INNER LEGGINGS 32X30 MM HARD", "INNER LEGGING 36' * 22 MM HARD", "OUTER LEGGING 42\" X 22 MM HARD(SP0500069)" → the
+ * legging: plank length (inches) × thickness (mm). The sheet writes ', " and nothing for the same inch, so the mark is ignored.
+ */
+export function parseLegging(name: string): { kind: "inner_batten" | "outer_batten"; len: number; thick: number } | null {
+  const s = name.toUpperCase().replace(/\(SP\d+\)/g, " ");
+  if (!/LEGG?INGS?|LAGGINGS?|LAGINGS?|BATTENS?/.test(s)) return null;
+  const n = (s.match(NUM) ?? []).map(Number);
+  if (n.length < 2) return null;
+  return { kind: /OUTER/.test(s) ? "outer_batten" : "inner_batten", len: n[0], thick: n[1] };
+}
+
 type Item = { code: string; dia: number | null; thick: number | null; c: number | null; seg: number };
 
 /** The flange item a parsed flange is: same diameter, thickness and segments, and the same C when C is given; null unless exactly one. */

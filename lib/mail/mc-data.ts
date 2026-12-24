@@ -52,10 +52,16 @@ export async function loadDiGap(db: PrismaClient) {
     db.mcMail.findMany({ where: { kind: { not: "other" }, topic: "di" }, orderBy: { receivedAt: "asc" } }),
     db.salesInspection.findMany({ where: { qtyDiPending: { gt: 0 } } }),
     db.salesMcLine.findMany({ select: { mcNo: true, contractNo: true } }),
-    db.salesContractLine.findMany({ select: { contractNo: true, qtyInspected: true, qtyDi: true } }),
+    db.salesContractLine.findMany({ select: { contractNo: true, qtyInspected: true, qtyDi: true, owner: true, enquiryNo: true, quotationNo: true } }),
   ]);
   const contractOfMc = new Map(mcs.filter((m) => m.contractNo).map((m) => [m.mcNo, m.contractNo!]));
-  const pending = inspections.map((i) => ({ inspectionNo: i.inspectionNo, offerNo: i.offerNo, mcNo: i.mcNo, contractNo: i.mcNo ? (contractOfMc.get(i.mcNo) ?? null) : null, itemCode: i.itemCode, qtyDiPending: i.qtyDiPending, inspectionDate: i.inspectionDate }));
+  // Account holder, enquiry and quotation are the contract's own (the same on each of its lines).
+  const contractOf = new Map(lines.map((l) => [l.contractNo, l]));
+  const pending = inspections.map((i) => {
+    const contractNo = i.mcNo ? (contractOfMc.get(i.mcNo) ?? null) : null;
+    const c = contractNo ? contractOf.get(contractNo) : undefined;
+    return { inspectionNo: i.inspectionNo, offerNo: i.offerNo, mcNo: i.mcNo, contractNo, itemCode: i.itemCode, qtyDiPending: i.qtyDiPending, inspectionDate: i.inspectionDate, accountHolder: c?.owner ?? null, enquiryNo: c?.enquiryNo ?? null, quotationNo: c?.quotationNo ?? null };
+  });
   const diPendingContracts = new Set(lines.filter((l) => l.qtyInspected > l.qtyDi + 1e-6).map((l) => l.contractNo));
   const requests = diRequests(mails.map((m) => ({ ...m, kind: m.kind as McKind })), new Set(pending.map((p) => p.inspectionNo)), diPendingContracts, today);
   return { requests, notRequested: notRequested(pending, requests), mailsRead: mails.length, lastMailAt: mails.at(-1)?.receivedAt ?? null };

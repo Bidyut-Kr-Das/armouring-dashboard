@@ -7,10 +7,10 @@ import { rolesWith } from "../access/roles.ts";
 /** Asset pages: the asset role and the roles that may view everything (laser-tender: its ASSET role and admins). */
 const ASSET = [...new Set([...rolesWith("view.asset"), ...rolesWith("view.all")])];
 
-/** Each stage is a route: /enquiry, /quotation, /contract, /logistics, /asset. */
-export type TenderStage = "enquiry" | "quotation" | "masters" | "contract" | "logistics" | "asset";
-export const TENDER_STAGES: readonly TenderStage[] = ["enquiry", "quotation", "masters", "contract", "logistics", "asset"];
-export type TenderPage = { slug: string; table: string; label: string; group: string; stage: TenderStage; icon: IconName; summary: string; /** Roles that may open it (lib/access/roles.ts); absent = any signed-in user. */ roles?: readonly string[] };
+/** Each stage is a route: /enquiry, /quotation, /contract, /logistics, /sales, /asset. */
+export type TenderStage = "enquiry" | "quotation" | "masters" | "contract" | "logistics" | "sales" | "asset";
+export const TENDER_STAGES: readonly TenderStage[] = ["enquiry", "quotation", "masters", "contract", "logistics", "sales", "asset"];
+export type TenderPage = { slug: string; table: string; label: string; group: string; stage: TenderStage; icon: IconName; summary: string; /** Roles that may open it (lib/access/roles.ts); absent = any signed-in user. */ roles?: readonly string[]; /** Listed under another stage (lib/nav.ts), not in its own desk's sidebar. */ elsewhere?: true };
 
 export const TENDER_PAGES: TenderPage[] = [
   { slug: "enquiries", table: "tq-enquiries", label: "Enquiries", group: "Enquiry", stage: "enquiry", icon: "home",
@@ -77,7 +77,8 @@ export const TENDER_PAGES: TenderPage[] = [
   { slug: "mail-documents", table: "tq-mail-documents", label: "Mail documents", group: "Attachments and Approvals", stage: "masters", icon: "mail",
     summary: "GTPs, QAPs, drawings and tender papers received by mail and saved on Drive, with the source mail." },
 
-  { slug: "supply-history", table: "tq-supply-history", label: "Supply history", group: "Supply and Performance", stage: "masters", icon: "inbox",
+  // 10 Sales (user, 23-Dec-26): moved here from Masters; /masters/supply-history redirects (next.config.ts)
+  { slug: "supply-history", table: "tq-supply-history", label: "Supply history", group: "Sales", stage: "sales", icon: "inbox",
     summary: "Past supplies by party and product (quantities and dates; never prices) for requirements that ask for supply records." },
   { slug: "performance", table: "tq-performance", label: "Performance history", group: "Supply and Performance", stage: "masters", icon: "trophy",
     summary: "Performance certificates on record, by party and utility, with the supplies they cover." },
@@ -85,9 +86,9 @@ export const TENDER_PAGES: TenderPage[] = [
     summary: "Every contract line from order to dispatch: its MCs, production, inspection offers, DI and invoice, and the step it is waiting at." },
   { slug: "contract-gtp", table: "tq-contract-gtp", label: "Contract GTP", group: "Contract Execution", stage: "contract", icon: "file-text",
     summary: "One row per contract: Generate makes its GTP by the enquiry GTP's rules, with the changes a clause lets us take for our benefit. Two links: the GTP, and the changes to accept or reject; the GTP follows the decisions and its PDF goes to the client." },
-  { slug: "mc", table: "tq-mc-report", label: "Manufacturing clearance", group: "Contract Execution", stage: "contract", icon: "file-text",
+  { slug: "mc", table: "tq-mc-report", label: "Manufacturing clearance", group: "Contract Execution", stage: "contract", elsewhere: true, icon: "file-text",
     summary: "Every MC of the open contracts with its production orders, offers and DIs, and what is still to produce, offer, inspect or dispatch." },
-  { slug: "inspection-offers", table: "tq-inspection-offers", label: "Inspection offers", group: "Contract Execution", stage: "contract", icon: "user-check",
+  { slug: "inspection-offers", table: "tq-inspection-offers", label: "Inspection offers", group: "Contract Execution", stage: "contract", elsewhere: true, icon: "user-check",
     summary: "Every inspection offer since April 2023: offered, cancelled, rejected and inspected quantity, with its DI and invoice." },
   { slug: "pv", table: "tq-pv", label: "PV", group: "Contract Execution", stage: "contract", icon: "trophy",
     summary: "Price variation for every docket with a PV clause: terms, base date, indices, calculated against the sheet." },
@@ -101,7 +102,7 @@ export const TENDER_PAGES: TenderPage[] = [
   { slug: "ready", table: "tq-log-ready", label: "Ready to ship", group: "Logistics", stage: "logistics", icon: "inbox",
     summary: "DIs made but not yet invoiced: who books the truck, the requisition and FO for each, and gaps where Laser must book but no requisition or FO exists." },
   { slug: "planning", table: "tq-log-planning", label: "Planning", group: "Logistics", stage: "logistics", icon: "calendar",
-    summary: "Truck requisitions to plan today: pending, no freight order yet, needed by tomorrow or earlier. From the truck requirement sheet." },
+    summary: "Truck requisitions to plan: pending, no freight order yet, any requirement date. From the truck requirement sheet." },
   { slug: "auction", table: "tq-log-auction", label: "Freight auction", group: "Logistics", stage: "logistics", icon: "timer",
     summary: "Truck loads auctioned to transporters: start the auction, see the bids live, allot, and keep the FO and truck numbers. Loads come from the truck requirement sheet (Laser manufacturing sale)." },
   { slug: "preplan", table: "tq-log-preplan", label: "Pre-planning", group: "Logistics", stage: "logistics", icon: "layers",
@@ -129,7 +130,7 @@ export const tenderPage = (stage: TenderStage, slug: string) => TENDER_PAGES.fin
 
 /** The sidebar of one stage's desk: its pages, grouped as in laser-tender. */
 export function tenderSide(stage: TenderStage, role?: string | null): SideItem[] {
-  const all = TENDER_PAGES.filter((p) => p.stage === stage && (role === undefined || !p.roles || (!!role && p.roles.includes(role))));
+  const all = TENDER_PAGES.filter((p) => p.stage === stage && !p.elsewhere && (role === undefined || !p.roles || (!!role && p.roles.includes(role))));
   // The enquiry desk is one page, Enquiries; a docket's items, documents, PV terms and mails are in its row's dropdown (user, 15-Dec-26).
   const pages = stage === "enquiry" ? all.slice(0, 1) : all;
   // Masters desk: the master data first (user, 15-Dec-26: the Quotation desk keeps only follow-up and price triggers).

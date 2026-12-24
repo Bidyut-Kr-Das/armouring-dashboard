@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 process.env.TZ = "UTC"; // PGlite reads TIMESTAMP back as local time; Prisma and Vercel read it as UTC
 import { PGlite } from "@electric-sql/pglite";
 import type { Db } from "../../lib/tender/sql";
-import { COULD_NOT_JUDGE, readReplies, rejudge, runFollowups, statusCallBacks } from "../../lib/tender/followup";
+import { COULD_NOT_JUDGE, readReplies, pickUpdates, rejudge, runFollowups, splitByDocket, statusCallBacks, writtenCallBack, callBackTime } from "../../lib/tender/followup";
 import type { MessagesClient } from "../../lib/tender/mail-extract";
 import { logSent } from "../../lib/tender/whatsapp-log";
 import { schemaSql } from "./_schema";
@@ -447,4 +447,118 @@ it("a call-back typed into Status is read once and asked at its hour; a changed 
   expect(await run("2026-12-22T06:00:00Z")).toEqual(["ENQ-2"]); // Purchase before the newer Tender ENQ-3
   await db.query(`UPDATE "SmartsheetTender" SET status = 'done' WHERE "docketNumber" = 'ENQ-2'`);
   expect(await run("2026-12-23T04:40:00Z")).toEqual(["ENQ-1"]); // the call-back's hour has come: before ENQ-3
+});
+
+it("a reply naming dockets saves each update to its own docket, only those allocated to the person (user, 23-Dec-26)", async () => {
+  expect(splitByDocket("no docket here")).toEqual({ rest: "no docket here", parts: new Map() });
+  expect(splitByDocket("quoted, waiting.\nENQ-2-25-26: order next week\nenq-3-25-26-A, ENQ-4-25-26 - lost")).toEqual({ rest: "quoted, waiting.", parts: new Map([["ENQ-4-25-26", "lost"], ["ENQ-3-25-26-A", "lost"], ["ENQ-2-25-26", "order next week"]]) });
+  // lines copied from our own list, remarks added (user, 23-Dec-26): only the remark is the update; a line with none is no update
+  expect(splitByDocket("1. ENQ-7-25-26, 14 Dec 2026, quotation LT26D-00067 ; REMARKS : TENDER DATE EXTENDED  29.01.2027  \n2. ENQ-6-25-26, 11 Dec 2026, quotation LQ26Y-01286\n3. ENQ-5-25-26, no date, not quoted yet - CALL BACK 24.12.2026 3PM \n10) ENQ-4-25-26, 05 Nov 2026, quotation LQ26Y-01107, LQ26Y-01108;REMARKS: CALL BACK LATER"))
+    .toEqual({ rest: "", parts: new Map([["ENQ-4-25-26", "CALL BACK LATER"], ["ENQ-5-25-26", "CALL BACK 24.12.2026 3PM"], ["ENQ-7-25-26", "TENDER DATE EXTENDED  29.01.2027"]]) });
+  expect(splitByDocket("ENQ-1 11 Dec 2026 delivery agreed\nENQ-2: 2 drums").parts).toEqual(new Map([["ENQ-2", "2 drums"], ["ENQ-1", "11 Dec 2026 delivery agreed"]])); // a date of their own stays
+
+  // the small model picks the updates; what is not in the reply (a docket, a reworded update) or no answer falls back to splitByDocket
+  const says = (parsed_output: unknown) => (() => ({ messages: { parse: async () => ({ stop_reason: "end_turn", parsed_output }) } })) as unknown as () => MessagesClient;
+  const pick = (out: unknown) => pickUpdates(says(out), "both of these extended:\nENQ-2, 11 Dec 2026\nenq-3", "ENQ-1");
+  expect(await pick({ asked: null, updates: [{ docket: "ENQ-2", update: "extended" }, { docket: "enq-3", update: "extended" }] })).toEqual({ rest: "", parts: new Map([["ENQ-2", "extended"], ["ENQ-3", "extended"]]) });
+  const split = splitByDocket("both of these extended:\nENQ-2, 11 Dec 2026\nenq-3");
+  expect(await pick({ asked: null, updates: [{ docket: "ENQ-9", update: "extended" }] })).toEqual(split);
+  expect(await pick({ asked: null, updates: [{ docket: "ENQ-2", update: "Tender date is extended" }] })).toEqual(split);
+  expect(await pick(null)).toEqual(split);
+
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at) VALUES ('a1', 'AKASH', '919830600932', 'ENQ-1', $1, $1)`, [new Date("2026-12-15T10:00:00Z")]);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo") VALUES ('1', now(), 'ENQ-1', 'AKASH'), ('2', now(), 'ENQ-2', 'Ritwick, Akash'), ('3', now(), 'ENQ-3', 'RITWICK')`);
+  const saved: string[] = [], told: string[] = [];
+  const client = (() => ({ messages: { parse: async (req: { messages: { content: string }[] }) => ({ stop_reason: "end_turn",
+    parsed_output: { verdict: "update", status: "s", reverseAuction: null, lostStillScope: /lost/.test(req.messages[0].content) ? "Lost" : null, noContact: false, callBackAt: null, note: "clear" } }) } })) as unknown as () => MessagesClient;
+  const d = { db, client, now: new Date("2026-12-15T10:20:00Z"),
+    save: async (a: string, docket: string, field: string, value: string) => (saved.push(`${a}: ${docket} ${field}=${value}`), { success: true }),
+    notify: async <T,>(fn: (p: (m: { text: string }) => Promise<boolean>) => Promise<T>) => fn(async (m) => (told.push(m.text.split("\n")[0]), true)) };
+  const at = (m: number) => `2026-12-15T10:${m}:00Z`;
+  const me = "919830600932@s.whatsapp.net";
+
+  // only other dockets: ENQ-2 (his too) is saved, ENQ-3 (not his) and ENQ-9 (unknown) are not; ENQ-1 is still asked
+  await readReplies(d as never, queue([rec("m1", me, "ENQ-2 lost to another party. ENQ-3 order expected, ENQ-9 hold", at(5))]));
+  expect(saved).toEqual(["AKASH (WhatsApp reply): ENQ-2 status=lost to another party.", "AKASH (WhatsApp reply): ENQ-2 lostStillScope=Lost"]);
+  expect(told).toEqual(["Not saved: ENQ-9, ENQ-3. A reply can update only the enquiries allocated to you; please check the docket number."]);
+  expect((await db.query(`SELECT state, reply_text FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "waiting", reply_text: null });
+
+  // the asked docket by its text before the first number, another docket after it
+  saved.length = 0;
+  await readReplies(d as never, queue([rec("m2", me, "quotation under review\nENQ-2: revised offer sent", at(10))]));
+  expect(saved).toEqual(["AKASH (WhatsApp reply): ENQ-2 status=revised offer sent", "AKASH (WhatsApp reply): ENQ-1 status=quotation under review"]);
+  expect((await db.query(`SELECT state, reply_text FROM enquiry_followup WHERE id = 'a1'`)).rows[0]).toEqual({ state: "answered", reply_text: "quotation under review" });
+  await pg.close();
+});
+
+it("the call-back day and time are read from the words when the judge cannot be reached (user, 23-Dec-26)", () => {
+  const now = new Date("2026-12-23T06:12:00Z");
+  for (const [text, want] of [
+    ["CALL BACK 23.12.2026 5 PM", "2026-12-23 17:00"], ["CALL BACK 24.12.2026 3PM FOR TARGET PRICE", "2026-12-24 15:00"], ["call back 24.12.26 4.30 pm", "2026-12-24 16:30"],
+    ["no response, call back 27/12   //", "2026-12-27 10:00"], ["not finalising yet, call back 3/01 // asked to call 17dec", "2027-01-03 10:00"], ["call 28th dec, client is taking time // call monday 14th dec", "2026-12-28 10:00"],
+    ["will give target rate today evening, call today at 6pm on 23/12. Wants to meet on 1st week of January", "2026-12-23 18:00"], ["call tomorrow 3 pm", "2026-12-24 15:00"],
+    ["TENDER DATE EXTENDED 29.01.2027", null], ["ORDER PLACED TO ANOTHER PARTY // CALL BACK 24.12.2026", null], ["CALL BACK LATER", null], ["call back 31.02.2027", null], ["call after 2 days", null],
+  ] as const) expect([text, writtenCallBack(text, now)]).toEqual([text, want]);
+  expect(writtenCallBack("call tomorrow 3 pm", now, false)).toBeNull(); // the day it was written is not known
+  expect(callBackTime("2026-12-24 16:30")).toEqual(new Date("2026-12-24T11:00:00Z"));
+});
+
+it("a call-back goes at its hour although another docket is unanswered; that one comes back after it (user, 23-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "quotationNumber", status) VALUES
+    ('t1', now(), 'ENQ-1', 'ASMITA', 'Q1', 'CALL BACK 23.12.2026 5 PM'), ('t2', now(), 'ENQ-2', 'ASMITA', 'Q2', NULL)`);
+  const client = (() => ({ messages: { parse: async () => { throw new Error("Your credit balance is too low"); } } })) as unknown as () => MessagesClient;
+  const run = async (at: string) => {
+    const sent: string[] = [];
+    await runFollowups({ db, now: new Date(at), save: async () => ({ success: true }), publish: async (m) => (m.recipient.to === "919830600932" && sent.push(m.text.match(/ENQ-\d/)![0]), true) });
+    return sent;
+  };
+  expect(await statusCallBacks({ db, client, now: new Date("2026-12-23T06:00:00Z") })).toEqual(["ENQ-1"]); // no credit: from the words
+  expect(await run("2026-12-23T11:00:00Z")).toEqual(["ENQ-2"]);
+  expect(await run("2026-12-23T11:20:00Z")).toEqual(["ENQ-2"]);
+  expect(await run("2026-12-23T11:40:00Z")).toEqual(["ENQ-1"]); // 5 pm India time = 11:30Z
+  await db.query(`UPDATE "SmartsheetTender" SET status = 'order placed' WHERE "docketNumber" = 'ENQ-1'`);
+  expect(await run("2026-12-23T12:00:00Z")).toEqual(["ENQ-2"]);
+});
+
+it("a call-back read just now goes in the same run; today's goes before an older one, which returns after it (user, 23-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO tender_assignee (name, phone) VALUES ('ASMITA', '919830600932')`);
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "quotationNumber", status) VALUES
+    ('t1', now(), 'ENQ-1', 'ASMITA', 'Q1', 'CALL BACK 19.12.2026'), ('t2', now(), 'ENQ-2', 'ASMITA', 'Q2', 'CALL BACK 23.12.2026 5 PM')`);
+  const client = (() => ({ messages: { parse: async () => { throw new Error("no credit"); } } })) as unknown as () => MessagesClient;
+  const run = async (at: string) => {
+    const sent: string[] = [];
+    await runFollowups({ db, now: new Date(at), save: async () => ({ success: true }), publish: async (m) => (m.recipient.to === "919830600932" && sent.push(m.text.match(/ENQ-\d/)![0]), true) });
+    return sent;
+  };
+  await statusCallBacks({ db, client, now: new Date("2026-12-23T11:20:00Z") });
+  expect(await run("2026-12-23T11:20:00Z")).toEqual(["ENQ-1"]); // same run, no 20 minutes' wait
+  expect(await run("2026-12-23T11:40:00Z")).toEqual(["ENQ-2"]); // 5 pm has come
+  expect(await run("2026-12-23T12:00:00Z")).toEqual(["ENQ-2"]); // the older one does not take it back
+  await db.query(`UPDATE "SmartsheetTender" SET status = 'order placed' WHERE "docketNumber" = 'ENQ-2'`);
+  expect(await run("2026-12-23T12:20:00Z")).toEqual(["ENQ-1"]);
+});
+
+it("an unread reply read later parks its call-back only while it is still the Status; 'call 21/02' in December is next year (user, 23-Dec-26)", async () => {
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db = pg as unknown as Db;
+  await db.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "allocatedTo", "quotationNumber", status) VALUES
+    ('t1', now(), 'ENQ-1', 'ASMITA', 'Q1', 'CALL BACK 24.12.2026 3PM'), ('t2', now(), 'ENQ-2', 'ASMITA', 'Q2', 'call 21/02'), ('t3', now(), 'ENQ-3', 'ASMITA', 'Q3', 'call 21.02.2026')`);
+  for (const [n, text] of [[1, "CALL BACK 19.12.26"], [2, "call 21/02"], [3, "call 21.02.2026"]] as const)
+    await db.query(`INSERT INTO enquiry_followup (id, person, phone, docket, first_sent_at, last_sent_at, state, reply_text, reply_at, verdict_note) VALUES ($1, 'ASMITA', '919830600932', $2, $3, $3, 'answered', $4, $3, $5)`,
+      [`a${n}`, `ENQ-${n}`, new Date("2026-12-21T05:00:00Z"), text, COULD_NOT_JUDGE]);
+  const client = (() => ({ messages: { parse: async (req: { messages: { content: string }[] }) => ({ stop_reason: "end_turn", parsed_output: { verdict: "update", status: "x", reverseAuction: null, lostStillScope: null, noContact: false,
+    callBackAt: /19\.12/.test(req.messages[0].content) ? "2026-12-19 10:00" : "2026-02-21 10:00", note: "n" } }) } })) as unknown as () => MessagesClient;
+  expect(await rejudge({ db, client })).toEqual(["ENQ-2", "ENQ-3"]);
+  expect((await db.query(`SELECT call_back_at c FROM enquiry_followup ORDER BY id`)).rows.map((r) => (r as { c: Date | null }).c)).toEqual([null, new Date("2027-02-21T04:30:00Z"), new Date("2026-02-21T04:30:00Z")]);
 });

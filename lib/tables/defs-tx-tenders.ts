@@ -15,7 +15,7 @@ const day = (c: string) => `to_char(${c} + ${IST}, 'YYYY-MM-DD')`;
 const stamp = (c: string) => `to_char(${c} + ${IST}, 'YYYY-MM-DD HH24:MI')`;
 /** Today's IST midnight as a stored instant (the source's todayStart). */
 const TODAY = `(date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') - ${IST})`;
-const docketKey = (a: string) => `coalesce(nullif(upper(btrim(${a}."docketNo")), ''), '__row_' || ${a}.id::text)`;
+export const docketKey = (a: string) => `coalesce(nullif(upper(btrim(${a}."docketNo")), ''), '__row_' || ${a}.id::text)`;
 
 export const DECISIONS = ["YES", "NO", "NOT_DECIDED"] as const;
 export const NEXT_ACTIONS = ["UPDATE_FROM_AB_LETTER", "BG_REFUND_LETTER_TO_BE_SENT", "FOLLOW_UP_FOR_FINANCIAL_STATUS", "REVERSE_AUCTION_PENDING", "COUNTER_OFFER_YES", "COUNTER_OFFER_NO", "BID_VALIDITY_NOT_ACCEPTED"] as const;
@@ -39,6 +39,12 @@ const ASSIGNED = `(SELECT string_agg(a.name, ', ' ORDER BY ta.id) FROM tender_as
 const ASSIGNED_DAY = `(SELECT ${day('min(ta."createdAt")')} FROM tender_associations ta WHERE ta."tenderMergedId" = r.id)`;
 const TYPE = `CASE WHEN r."tenderType" = 'GEM' THEN 'Gem' ELSE 'Non-Gem' END`;
 const costing = (expr: string) => `(SELECT string_agg(DISTINCT ${expr}, ' | ') FROM "CostingSheetDetails" csd WHERE csd."tenderMergedId" = ANY(r."docketIds") AND btrim(coalesce(${expr}, '')) <> '')`;
+/**
+ * CVA of a costing item, as the costing sheet heads it: MFG % @ INTT % @ INSP % (lib/tenderexec/services/smartsheetEnrichmentService.ts).
+ * Stored as "9.00@1.00@0.50", shown with its three names. A value that is not exactly three parts is shown as stored:
+ * which part is missing or extra is not known.
+ */
+export const CVA = `regexp_replace(btrim(csd.cva), '^([^@]+)@([^@]+)@([^@]+)$', 'MFG \\1% · INTT \\2% · INSP \\3%')`;
 const ERP_ITEMS = costing(`btrim(csd."proposedErpItemName") || coalesce(' (' || nullif(btrim(csd."proposedErpQuantity"), '') || ')', '')`);
 const TYPE_TESTS = `(SELECT string_agg(DISTINCT csd."itemCode" || ' - ' || tt."testCertificateNo", ' | ') FROM "CostingSheetDetails" csd JOIN type_tests tt ON upper(btrim(tt."itemCode")) = upper(btrim(csd."itemCode")) WHERE csd."tenderMergedId" = ANY(r."docketIds"))`;
 /**
@@ -79,12 +85,13 @@ const daysLeft = `(r.deadline + ${IST})::date - (now() AT TIME ZONE 'Asia/Kolkat
 const group = (name: string, cols: Col[]) => cols.map((c) => ({ ...c, group: name }));
 const FIND_COLS: Col[] = [
   ID,
-  col("referenceNo", "Reference", `r."referenceNo"`, { copy: true }),
+  // Tender no, type and deadline stay pinned on every tender desk table (user, 23-Dec-26).
+  col("referenceNo", "Reference", `r."referenceNo"`, { copy: true, frozen: true }),
   field("organization", "Organisation", { note: "departmentName" }),
   field("tenderBrief", "Item", { wrap: true }),
   col("totalQuantity", "Qty", `coalesce(nullif(r."totalQuantity", ''), r.quantity)`),
   field("value", "Value"),
-  dayCol("deadline", "Deadline", { note: "dueIn" }),
+  dayCol("deadline", "Deadline", { note: "dueIn", frozen: true }),
   col("dueIn", "Due", `CASE WHEN r.deadline IS NULL THEN NULL WHEN ${daysLeft} < 0 THEN 'Passed' WHEN ${daysLeft} = 0 THEN 'Today' WHEN ${daysLeft} = 1 THEN 'In 1 day' ELSE 'In ' || ${daysLeft} || ' days' END`, { hidden: true }),
   field("aiRelevanceReason", "AI relevance", { wrap: true }),
   col("assignedTo", "Assigned to", ASSIGNED), // edited through the page's EditSpec options (the people)
@@ -169,7 +176,7 @@ const FIND_KEYS = new Set(FIND_COLS.map((c) => c.key));
 const ALL_COLS: Col[] = [
   ...FIND_COLS.map(({ group: _group, ...c }) => c),
   col("stage", "Stage", STAGE, { tones: STAGE_TONES }),
-  col("type", "Type", TYPE, { tones: { Gem: "accent", "Non-Gem": "neutral" } }),
+  col("type", "Type", TYPE, { tones: { Gem: "accent", "Non-Gem": "neutral" }, width: 110, frozen: true }),
   col("reportings", "Reporting Officers", REPORTINGS, { wrap: true }),
   col("tenderFiles", "Files", FILES, { format: "files" }),
   ...TENDER_FIELDS.filter(([n]) => !FIND_KEYS.has(n) && n !== "id").map(([n, k]) =>
@@ -333,8 +340,9 @@ function stack(cols: Col[]): Col[] {
   const done = new Set<string>();
   for (const c of cols) {
     const s = STACKS.find((x) => x.members.includes(c.key));
-    const members = s ? s.members.flatMap((k) => cols.filter((m) => m.key === k)) : [];
-    if (!s || members.length < 2) out.push(c);
+    // A pinned column (tender no, deadline) stands alone; the stack is what is left of it.
+    const members = s ? s.members.flatMap((k) => cols.filter((m) => m.key === k && !m.frozen)) : [];
+    if (!s || c.frozen || members.length < 2) out.push(c);
     else if (!done.has(s.header)) {
       done.add(s.header);
       out.push(...members.map((m) => ({ ...m, group: s.header })));
@@ -349,18 +357,22 @@ function participationCols(scope: TxScope): Col[] {
     ${notParticipated ? `CASE WHEN r.deadline < ${TODAY} THEN 'Deadline over' END` : "NULL"})`;
   const cols: Col[] = [
     edit("docketNo", "Docket No", { copy: true }),
-    col("type", "Tender Type", TYPE, { tones: { Gem: "accent", "Non-Gem": "neutral" } }),
-    col("referenceNo", "Tender / NIT No", `r."referenceNo"`, { copy: true }),
+    col("type", "Tender Type", TYPE, { tones: { Gem: "accent", "Non-Gem": "neutral" }, width: 130, frozen: true }),
+    col("referenceNo", "Tender / NIT No", `r."referenceNo"`, { copy: true, frozen: true }),
     // Extended only on post participation (DEADLINE_FIELD).
-    dayCol("deadline", "Last Date of Submission", { note: "deadlineNote", ...(scope === "postParticipation" && { editText: true }) }),
+    dayCol("deadline", "Last Date of Submission", { note: "deadlineNote", frozen: true, ...(scope === "postParticipation" && { editText: true }) }),
     dayCol("publishedDate", "Published Date"),
     col("assignedDate", "Assigned Date", ASSIGNED_DAY, { kind: "day" }),
     field("organization", "Client Name"),
     field("tenderBrief", "Tender Brief", { wrap: true }),
+    // As in the source, only pre participation shows the answer; up front, before the items (user, 23-Dec-26).
+    ...(scope === "home" ? [bool("participated", "Participated?", { edit: BOOL })] : []),
     col("itemSchedules", "Item Schedule", costing(`btrim(csd."itemSchedule")`), { wrap: true }),
     col("proposedErpItemName", "Proposed ERP Items", ERP_ITEMS, { wrap: true }),
     col("typetest", "Type Test", TYPE_TESTS, { wrap: true }),
     col("costingFileUrl", "Costing File", tagged("costingAttachment", TF_LINE, true), { format: "files" }),
+    // Next to the costing file it is read from, not past Remarks as in the source (user, 23-Dec-26).
+    col("cva", "CVA", costing(CVA), { wrap: true }),
     col("tenderFiles", "Files", FILES, { format: "files" }),
     col("boqChart", "Comparative Chart", tagged("boqComparativeChart", TF_LINE), { format: "files" }),
     pick("price", "Price", ["FIRM", "VARIABLE"], { tones: { FIRM: "accent", VARIABLE: "warning" } }),
@@ -397,11 +409,8 @@ function participationCols(scope: TxScope): Col[] {
     col("tenderUpdateStatus", "Tender Update Status", `coalesce(nullif(btrim(r."tenderUpdateStatus"), ''), 'OPEN')`, { edit: ["OPEN", "CLOSED"] }),
     pick("nextAction", "Next Action", NEXT_ACTIONS),
     edit("remarks", "Remarks", { editText: "multiline", wrap: true }),
-    col("cva", "CVA", costing(`btrim(csd.cva)`), { wrap: true }),
     pick("catalogueDone", "Catalogue Done", DECISIONS, { tones: DECISION_TONES }),
     col("assignedTo", "Prep By", ASSIGNED),
-    // As in the source, only pre participation shows the answer.
-    ...(scope === "home" ? [bool("participated", "Participated?", { edit: BOOL })] : []),
     col("officeName", "Office Name @ Consignees Reporting Officer", `concat_ws(' @ ', nullif(r."officeName", ''), nullif(r."consigneesReportingOfficer", ''))`),
     pick("miiPurchasePreference", "MII Purchase Preference", YES_NO),
     col("reportings", "Reporting Officers", REPORTINGS, { wrap: true }),

@@ -579,6 +579,9 @@ export function chainNumbers(i: ChainItem): Set<string> {
   for (const d of i.otherEnquiries) [d, docketOf(d)].forEach(add);
   for (const q of i.quotationLines) [q.quotationNo, q.tenderVrno, q.enquiryNo].forEach(add);
   for (const c of i.contractLines) [c.contractNo, c.quotationNo, c.tenderVrno, c.partyOrderNo].forEach(add);
+  // The party's PO cell often carries more than the number ("4500117600 DT 12.11.26"): its number-like parts too, so a mail
+  // that names only the number still finds the order (Puja, 23-Dec-26).
+  for (const c of i.contractLines) for (const t of refs(c.partyOrderNo)) if (/\d{5,}/.test(t)) add(t);
   for (const m of i.mcs) add(m.mcNo);
   for (const p of i.prodOrders) add(p.prodOrder);
   return s;

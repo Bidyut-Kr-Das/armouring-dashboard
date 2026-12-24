@@ -33,7 +33,9 @@ async function freshSheet() {
  * Freight auction (user, 16-Dec-26; replaces SuperProcure): the pending requisitions, auctioned to transporters, then allotted,
  * given their FO and truck numbers. Everyone who opens the Logistics pages sees it; those who may change them run it.
  */
-export async function AuctionDesk({ tab, company }: { tab: unknown; company?: unknown }) {
+const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+
+export async function AuctionDesk({ tab, company, from, to }: { tab: unknown; company?: unknown; from?: unknown; to?: unknown }) {
   const at = TABS.find((t) => t.id === tab) ?? TABS[0];
   const user = (await auth())?.user;
   const mayEdit = canWrite(user, "/logistics");
@@ -47,11 +49,13 @@ export async function AuctionDesk({ tab, company }: { tab: unknown; company?: un
   // The company dropdown (user, 18-Dec-26): the companies that have a load, and the one chosen in ?company=.
   const companies = at.id === "loads" ? (await db.$queryRaw<{ name: string }[]>(Prisma.sql`SELECT DISTINCT ${COMPANY_SQL} AS name FROM fd_load l ORDER BY 1`)).map((c) => c.name) : [];
   const chosen = typeof company === "string" && companies.includes(company) ? company : "";
-  const props = await tableProps({ def: FREIGHT_TABLES[at.table], machineCode: "FLOW", plant: "kgp", ...(chosen && { initialFilters: { company: [chosen] } }), ...(at.id !== "history" && { rowEvent: `freight-${at.id}` }) });
+  const props = await tableProps({ def: FREIGHT_TABLES[at.table], machineCode: "FLOW", plant: "kgp", ...(chosen && { initialFilters: { company: [chosen] } }),
+    // the Requirement date From / To above the Loads table (user, 23-Dec-26): the column's own date filter, opened with it
+    ...(at.id === "loads" && (day(from) || day(to)) && { initialRange: { requiredDate: { ...(day(from) && { ge: day(from) }), ...(day(to) && { le: day(to) }) } } }), ...(at.id !== "history" && { rowEvent: `freight-${at.id}` }) });
   return (
     <>
       <InnerTabs label="Freight auction" tabs={[...TABS]} current={at.id} href={(t) => `?tab=${t.id}`} />
-      {at.id === "loads" ? <LoadsTable key={`${at.id}-${chosen}`} props={props} mayEdit={mayEdit} wa={wa} companies={companies} company={chosen} /> : at.id === "transporters" ? <TransportersTable key={at.id} props={props} mayEdit={mayEdit} /> : <HistoryTable key={at.id} props={props} />}
+      {at.id === "loads" ? <LoadsTable key={`${at.id}-${chosen}`} props={props} mayEdit={mayEdit} wa={wa} companies={companies} company={chosen} from={day(from)} to={day(to)} /> : at.id === "transporters" ? <TransportersTable key={at.id} props={props} mayEdit={mayEdit} /> : <HistoryTable key={at.id} props={props} />}
     </>
   );
 }

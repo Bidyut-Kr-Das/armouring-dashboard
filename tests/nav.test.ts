@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { pageKeyOf } from "../lib/access/pages";
 import { locate, pathOf, sideActive, sideFor, sideTabOf, stages } from "../lib/nav";
 
 describe("navigation", () => {
@@ -23,9 +24,22 @@ describe("navigation", () => {
     expect(sideFor("kgp", "/flow/profit")?.length).toBe(4);
     expect(sideFor("kgp", "/admin/users")?.map((i) => i.label)).toContain("Users");
     expect(sideFor("kgp", "/kgp/factory/orders")?.map((i) => i.label)).toContain("Orders");
+    expect(sideFor("kgp", "/masters/escalation")?.map((i) => i.label)).toContain("Escalation matrix"); // a root master (user, 23-Dec-26)
     // 0 Purchase > Packing material > Drum (user, 22-Dec-26).
     expect(locate("kgp", "/purchase/packing-material/drum").stage?.key).toBe("purchase");
-    expect(sideFor("kgp", "/purchase/packing-material/drum")?.map((i) => [i.label, i.children?.map((c) => c.label)])).toEqual([["Packing material", ["Drum"]]]);
+    // Orders to place, order tracker and receipts (guide of 23-Dec-26): one sub-page lit at a time.
+    expect(sideFor("kgp", "/purchase/packing-material/drum")?.map((i) => [i.label, i.children?.map((c) => c.label)])).toEqual([["Packing material", ["Drum orders to place", "Drum order tracker", "Drum receipts"]]]);
+    for (const p of ["/purchase/packing-material/drum/to-order", "/purchase/packing-material/drum/receipts"]) expect(locate("kgp", p).stage?.key).toBe("purchase");
+    // 10 Sales > Supply history, after 9 and no longer on Masters (user, 23-Dec-26).
+    expect(stages("kgp").at(-1)?.label).toBe("10 Sales");
+    expect(sideFor("kgp", "/sales/supply-history")?.map((i) => [i.label, i.children?.map((c) => c.label)])).toEqual([["Sales desk", ["Supply history"]]]);
+    expect(JSON.stringify(sideFor("kgp", "/masters/rates"))).not.toContain("supply-history");
+    // Manufacturing clearance is under 4 MC and Inspection offers under 6 Inspection call, not under 3 Contract; the Contract desk's access opens them (user, 23-Dec-26).
+    expect(sideFor("kgp", "/contract/mc")?.map((i) => i.label)).toEqual(["MC to production order", "Manufacturing clearance", "BOM checks"]);
+    expect(sideFor("kgp", "/contract/inspection-offers")?.map((i) => i.label)).toEqual(["Offers to raise", "Inspection offers"]);
+    expect(JSON.stringify(sideFor("kgp", "/contract/sales-contract"))).not.toMatch(/contract\/(mc|inspection-offers)/);
+    expect(sideFor("kgp", "/contract/mc", (k) => k === "/contract")?.map((i) => i.label)).toEqual(["Manufacturing clearance"]);
+    expect(pageKeyOf("/contract/mc")).toBe("/contract");
   });
 
   it("lists a page once: no sub-process repeats a label within its stage", () => {

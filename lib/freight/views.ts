@@ -1,7 +1,7 @@
 import { db } from "../db.ts";
 import { companyName, detailsOf, ranking, REJECTED } from "./rules.ts";
 import type { Tp } from "./transporters.ts";
-import { bidLink, TEST_TRANSPORTER, whatsapp } from "./whatsapp.ts";
+import { bidLink, transporterScope, whatsapp } from "./whatsapp.ts";
 
 /** One load with its latest auction, bids in rank order, allotments and trucks: the load's side window. */
 export async function loadView(id: number) {
@@ -36,10 +36,10 @@ export async function loadView(id: number) {
 
 /** What "Start auction" offers: the new loads and the transporters that can be invited. */
 export async function startView() {
-  const { mode } = await whatsapp();
+  const w = await whatsapp(), { mode } = w;
   const [loads, all] = await Promise.all([
     db.fdLoad.findMany({ where: { stage: "NEW", closedInSheet: false }, orderBy: { id: "asc" }, select: { id: true, reqNo: true, company: true, companyCode: true, loading: true, unloading: true, truckType: true, trucksNeeded: true, requiredDate: true } }),
-    db.fdTransporter.findMany({ where: { active: true, name: mode === "test" ? TEST_TRANSPORTER : { not: TEST_TRANSPORTER } }, orderBy: { name: "asc" }, select: { id: true, name: true, trusted: true, routes: true, contacts: { where: { active: true }, select: { id: true } } } }),
+    db.fdTransporter.findMany({ where: { active: true, ...transporterScope(w) }, orderBy: { name: "asc" }, select: { id: true, name: true, trusted: true, routes: true, contacts: { where: { active: true }, select: { id: true } } } }),
   ]);
   const ready = all.filter((t) => t.contacts.length > 0);
   return { whatsapp: mode, loads: loads.map(({ company, companyCode, ...l }) => ({ ...l, company: companyName(companyCode, company) })), transporters: ready.map((t) => ({ id: t.id, name: t.name, trusted: t.trusted, routes: t.routes })), withoutMobile: all.length - ready.length };

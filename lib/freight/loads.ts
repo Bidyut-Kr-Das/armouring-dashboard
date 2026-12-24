@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { db } from "../db.ts";
 import { planning, requisitions, type Requisition } from "../tender/logistics.ts";
 import { audit, inTx, lockLoad } from "./core.ts";
-import { todayIst } from "./rules.ts";
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 const codeOf = (reqNo: string) => reqNo.toUpperCase().split("-")[0];
@@ -20,10 +19,10 @@ export function toLoad(r: Requisition) {
 }
 export type SheetLoad = ReturnType<typeof toLoad>;
 
-/** Exactly the Planning page's requisitions (pending, no FO, needed by tomorrow), of them those needed after today (user, 17-Dec-26); each once. */
-export function openLoads(reqs: Requisition[], today = todayIst()): SheetLoad[] {
+/** Exactly the Planning page's requisitions (pending, no FO), each once. No date filter (user, 23-Dec-26). */
+export function openLoads(reqs: Requisition[]): SheetLoad[] {
   const out = new Map<string, SheetLoad>();
-  for (const r of planning(reqs, today)) if (r.reqDate > today && !out.has(r.reqNo.toUpperCase())) out.set(r.reqNo.toUpperCase(), toLoad(r));
+  for (const r of planning(reqs)) if (!out.has(r.reqNo.toUpperCase())) out.set(r.reqNo.toUpperCase(), toLoad(r));
   return [...out.values()];
 }
 

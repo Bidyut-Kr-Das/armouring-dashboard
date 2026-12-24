@@ -10,6 +10,7 @@ import { FLOW_TABLES } from "./defs-flow.ts";
 import { MISC_TABLES } from "./defs-misc.ts";
 import { HT_TABLES } from "./defs-ht.ts";
 import { DRUM_TABLES } from "./defs-drum.ts";
+import { ESCALATION_TABLES } from "./defs-escalation.ts";
 import { CARD_ACCESS_TABLES } from "./defs-card-access.ts";
 import { KHG_TABLES } from "./defs-khg.ts";
 import { KHG_LIVE_TABLES } from "./defs-khg-live.ts";
@@ -96,6 +97,8 @@ export type ColumnDef = {
   editText?: boolean | "multiline";
   /** With `editText`: the hidden column the pencil edits, when the cell shows more than what is typed; list the column in the EditSpec's `refresh`. */
   editKey?: string;
+  /** With `format: "phone"`: the hidden column holding the one line of the cell that is highlighted; the cell's other lines are plain, under "Alternative numbers". */
+  markKey?: string;
   /** The cell links to `/<plant>${href}/<value>` (href without the plant, e.g. "/factory/orders"); an href without the leading
    *  slash is from the site root, no plant (e.g. "quotation/costing" -> /quotation/costing/<value>). */
   href?: string;
@@ -119,6 +122,8 @@ export type ColumnDef = {
   ranges?: readonly { key: string; label: string }[];
   /** Neighbouring columns of one group show as a single column with this name; the dropdown in its header opens all of them (user, 16-Dec-26). */
   group?: string;
+  /** Pinned to the left edge beside the first column, standing alone: out of its group (user, 23-Dec-26: tender no, type, deadline). */
+  frozen?: boolean;
 };
 
 const YES_NO_EDIT = ["true", "false"] as const;
@@ -158,6 +163,7 @@ export type SqlTableDef = BaseDef & {
   tiebreak: Prisma.Sql;
   /** Figures over the rows that match (search and filters), shown as tiles above the table: an aggregate over `t`, constant SQL. */
   stats?: readonly { label: string; sql: Prisma.Sql; /** A line under the figure. */ note?: string;
+    /** What the figure counts, behind an i button on its tile. */ info?: string;
     /** A click on the figure filters the table: these values of this column (empty values = clear the columns of the other figures). */
     filter?: { key: string; values: readonly string[] } }[];
 };
@@ -348,6 +354,7 @@ export const TABLES = {
   ...TX_TABLES,
   ...HT_TABLES,
   ...DRUM_TABLES,
+  ...ESCALATION_TABLES,
   ...CARD_ACCESS_TABLES,
   ...KHG_TABLES,
   ...KHG_LIVE_TABLES,
@@ -367,6 +374,6 @@ export type TableName = keyof typeof TABLES;
 export const isTableName = (s: string): s is TableName => Object.hasOwn(TABLES, s);
 
 /** What the browser needs to draw the table. No SQL crosses to the client. */
-export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "copy" | "words" | "edit" | "editText" | "editKey" | "href" | "hrefKey" | "link" | "tones" | "hidden" | "note" | "wrap" | "width" | "rangeOf" | "ranges" | "group">;
+export type ClientColumn = Pick<ColumnDef, "key" | "label" | "kind" | "format" | "copy" | "words" | "edit" | "editText" | "editKey" | "markKey" | "href" | "hrefKey" | "link" | "tones" | "hidden" | "note" | "wrap" | "width" | "rangeOf" | "ranges" | "group" | "frozen">;
 export const clientColumns = (def: TableDef): ClientColumn[] =>
-  def.columns.map(({ key, label, kind, format, copy, words, edit, editText, editKey, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf, ranges, group }) => ({ key, label, kind, format, copy, words, edit, editText, editKey, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf, ranges, group }));
+  def.columns.map(({ key, label, kind, format, copy, words, edit, editText, editKey, markKey, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf, ranges, group, frozen }) => ({ key, label, kind, format, copy, words, edit, editText, editKey, markKey, href, hrefKey, link, tones, hidden, note, wrap, width, rangeOf, ranges, group, frozen }));

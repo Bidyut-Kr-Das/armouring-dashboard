@@ -53,7 +53,7 @@ const emd: SqlTableDef = {
     text("id", "id", { hidden: true }),
     text("emdType", "EMD type"),
     text("bgNo", "BG no", { editText: true, copy: true }),
-    text("tenderNo", "Tender no", { copy: true }),
+    text("tenderNo", "Tender no", { copy: true, frozen: true }),
     text("customerName", "Customer name", { wrap: true }),
     text("docketNo", "Docket no", { editText: true, copy: true }),
     text("tmNo", "TM no", { editText: true }),

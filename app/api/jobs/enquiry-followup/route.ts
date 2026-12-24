@@ -1,5 +1,6 @@
 import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
+import { remindBookings } from "@/lib/tender/booking";
 import { followupMessages, toWhatsAppNumber } from "@/lib/tender/allocation-reminder";
 import { updateField } from "@/lib/tender/enquiry-edit";
 import { escalateTo, followupClient, heldAsk, parseInbound, readReplies, rejudge, runFollowups, statusCallBacks } from "@/lib/tender/followup";
@@ -88,9 +89,14 @@ export async function POST(req: Request) {
       console.error("[TargetOffer]", e);
       return { error: e instanceof Error ? e.message : String(e) };
     });
+    // Orders that came to us with no contract booked, once a day to those who book (user, 23-Dec-26): on its own too.
+    const bookings = opt.only ? null : await withNotifier((publish) => remindBookings({ db: sql, publish })).catch((e) => {
+      console.error("[BookingReminder]", e);
+      return { error: e instanceof Error ? e.message : String(e) };
+    });
     console.log(`[EnquiryFollowup] Smartsheet ${JSON.stringify(enquiries)}; ${run.sent.length} sent, ${run.waiting.length} waiting, ${run.escalated.length} escalated, ${run.failed.length} failed, no phone: ${run.noPhone.join(", ") || "-"}`);
     // People without a phone are listed in noPhone; that alone does not fail the run (as laser-tender).
-    return Response.json({ ok: run.failed.length === 0, enquiries, replies, targets, ...run }, { status: run.failed.length ? 502 : 200 });
+    return Response.json({ ok: run.failed.length === 0, enquiries, replies, targets, bookings, ...run }, { status: run.failed.length ? 502 : 200 });
   } catch (e) {
     console.error("[EnquiryFollowup]", e);
     return failed(e);

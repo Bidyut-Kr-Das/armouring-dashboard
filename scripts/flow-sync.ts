@@ -115,17 +115,7 @@ const READERS: Record<StoreSource, () => Promise<{ rows: unknown[]; partial?: bo
 
   contractPlans: async () => {
     const c = await adapter<ContractCost>("contract-cost.ts");
-    const rows: ContractPlanRow[] = (await c.readContractCosts()).map((x) => ({
-      contractNo: x.contractNo,
-      itemCode: x.itemCode,
-      todayRateCost: x.todayRateCost,
-      workingRateCost: x.workingRateCost,
-      todayVaPct: pct(x.todayVaPct),
-      workingVaPct: pct(x.workingVaPct),
-      saleRateIncPv: x.saleRateIncPv,
-      pvRate: x.pvRate,
-      source: x.source,
-    }));
+    const rows: ContractPlanRow[] = await c.readContractPlans();
     return { rows };
   },
 

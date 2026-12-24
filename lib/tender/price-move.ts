@@ -6,7 +6,7 @@
 // Guardrail (Asmita, 10 Dec 2026): mails are drafts until an admin (Puja) approves them; auto-send is a setting, off by default.
 // While a quotation has a draft waiting, the run skips it. A rejected draft is not drafted again until the price moves the trigger from the rejected price.
 // A quotation stops once an ERP contract exists against its quotation number (CONT DUMP); a lost order is not tracked.
-// Mails go to the party with the account holder in CC, through the n8n workflow "Quotation price-move – send mail (laser-tender)".
+// Mails go to the party with the account holder in CC, through sendMail below (the general n8n mail workflow).
 // Rate change follows the costing logic (checked on IT1064 / BOM U1-C0003-3626, 7-Dec-2026):
 //   change in rate per unit = change in Al Rs/kg x Al kg per unit x (1 + extra + MFG + PROF) x (1 + Intt + Insp + TTR)
 // The new rate always starts from the last offer (quoted rate less any discount already offered).
@@ -137,11 +137,30 @@ export function mailsForItems(items: { q: Quote; d: Acting }[], today: string, c
   ];
 }
 
-/** POST one mail to the n8n workflow. Throws unless n8n says it was sent. laser lib/priceMove.ts:113 */
+/**
+ * The one mail route (user, 23-Dec-26: "mail will go through n8n"): the n8n workflow "Mail – send via Gmail (all mails)",
+ * a webhook checked by the header x-mail-key. Its address and key are settings, N8N_MAIL_URL and N8N_MAIL_KEY; null until both are set.
+ */
+export function n8nMail() {
+  const url = process.env.N8N_MAIL_URL?.trim(), key = process.env.N8N_MAIL_KEY?.trim();
+  return url && key ? { url, key, header: "x-mail-key" } : null;
+}
+
+/**
+ * Sends one mail through the general n8n mail workflow (n8nMail). Only while its settings are not there yet: over SMTP
+ * when SMTP_USER / SMTP_PASS are set (lib/mail/smtp.ts), else the quotation price-move webhook as before
+ * (laser lib/priceMove.ts:113). Throws unless it was sent.
+ */
 export async function sendMail(m: Mail): Promise<string> {
-  const url = process.env.N8N_QUOTE_MAIL_URL, key = process.env.N8N_QUOTE_MAIL_KEY;
-  if (!url || !key) throw new Error("N8N_QUOTE_MAIL_URL / N8N_QUOTE_MAIL_KEY are not set");
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-quote-key": key }, body: JSON.stringify(m) });
+  let to = n8nMail();
+  if (!to) {
+    const { smtpConfig, sendSmtp } = await import("../mail/smtp.ts");
+    if (smtpConfig().on) return sendSmtp(m);
+    const url = process.env.N8N_QUOTE_MAIL_URL, key = process.env.N8N_QUOTE_MAIL_KEY;
+    if (!url || !key) throw new Error("N8N_MAIL_URL / N8N_MAIL_KEY are not set");
+    to = { url, key, header: "x-quote-key" };
+  }
+  const res = await fetch(to.url, { method: "POST", headers: { "Content-Type": "application/json", [to.header]: to.key }, body: JSON.stringify(m) });
   const out = await res.json().catch(() => ({}));
   if (!res.ok || !out.ok) throw new Error(`n8n ${res.status}: ${JSON.stringify(out).slice(0, 200)}`);
   return String(out.messageId ?? "");

@@ -20,6 +20,12 @@ describe("system drum indents (never by hand)", () => {
     expect(p.update).toEqual([{ reqNo: 500, qty: 41, was: 30, remarks: "Needed by 2026-12-18; order by 2026-12-11 (first drum ready by 2026-12-20)" }]);
     expect(p.withdraw.map((w) => w.reqNo).sort()).toEqual([501, 503, 504]);
   });
+  it("a flange run leaves the indents of other materials alone", () => {
+    const pending = [{ reqNo: 500, itemCode: "A", qty: 10 }, { reqNo: 501, itemCode: "LEG", qty: 300 }, { reqNo: 502, itemCode: "Z", qty: 8 }];
+    const flange = (code: string) => code !== "LEG";
+    expect(autoPlan([row("A", 0)], pending, flange).withdraw.map((w) => w.reqNo).sort()).toEqual([500, 502]); // not 501: a legging indent
+    expect(autoPlan([row("A", 0)], pending).withdraw.map((w) => w.reqNo).sort()).toEqual([500, 501, 502]);
+  });
 });
 
 const check = (o: Partial<CheckRow>): CheckRow => ({ plant: "kgp", day: "2026-12-08", month: "2026-12", flange: "SP0700134", flangeName: "43×2.25 C13", drums: 0, drumCodes: "", flangesIssued: 0, perDrum: 2, byFlanges: 0, withoutEntry: 0, status: "Matched", ...o });

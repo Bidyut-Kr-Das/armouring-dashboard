@@ -1,5 +1,6 @@
 import { Prisma } from "../generated/prisma/client.ts";
 import type { ColumnDef, SqlTableDef, TableDef, TableScope } from "./defs.ts";
+import { CVA, docketKey } from "./defs-tx-tenders.ts";
 
 // Tender desk (lib/tender-desk/pages.ts): see lib/tables/defs-tx.ts. These are Find > AI analysis and Railways, Results, and the
 // Settings tabs, ported from the Tender Executive Dashboard's v2 / v3 views (components/v2/{ai-analysis,railways,items,sop,activity,
@@ -98,10 +99,10 @@ export const TX_MISC_TABLES = {
     columns: [
       text("financialYear", "Financial year"),
       text("railway", "Railway"),
-      text("tenderNo", "Tender no", { copy: true }),
+      text("tenderNo", "Tender no", { copy: true, frozen: true }),
       text("erpTenderNo", "ERP tender no"),
       text("qtnNo", "QTN no"),
-      dayCol("dueDate", "Due date"),
+      dayCol("dueDate", "Due date", { frozen: true }),
       text("erpItemSchedule", "ERP item schedule"),
       // The source's combobox of item codes (Settings > Master item list); the save checks the code is on that list.
       text("erpCode", "ERP code", { editText: true }),
@@ -139,20 +140,26 @@ export const TX_MISC_TABLES = {
       SELECT id::text AS id, "docketNo", "referenceNo", "tenderBrief", organization, ${ist(`deadline`, "YYYY-MM-DD")} AS deadline,
              "currentStatus", "statusCategory", "quotationNo", "contractNo", competitors, "ourRank", "ourValue",
              "nameOfRank1", "valueOfRank1", "differenceBetweenRank1", "nameOfRank2", "valueOfRank2", "differenceBetweenRank2",
-             "tenderUpdateStatus", "nextAction", remarks,
+             "tenderUpdateStatus", "nextAction", remarks, cv.cva AS cva,
              CASE WHEN upper(btrim(coalesce("ourRank", ''))) IN ('1', 'L1') THEN
                     CASE WHEN btrim(coalesce("contractNo", '')) <> '' THEN 'L1, contract received' ELSE 'L1, contract pending' END
                   WHEN upper(btrim(coalesce("currentStatus", ''))) NOT IN (${Prisma.join(OPENED)}) THEN 'Bid not opened'
                   WHEN btrim(coalesce("ourRank", '')) = '' THEN 'Result to enter'
                   ELSE 'Not L1' END AS result
-      FROM tender_merged WHERE apm = 'YES' AND participated IS TRUE AND "deleteRequestedAt" IS NULL) t`,
+      FROM tender_merged m
+      -- CVA of the docket's costing items, as Prepare shows it (user, 23-Dec-26): worked out once per docket, not per row.
+      LEFT JOIN (SELECT ${Prisma.raw(docketKey("d"))} AS k, string_agg(DISTINCT ${Prisma.raw(CVA)}, ' | ') AS cva
+                 FROM "CostingSheetDetails" csd JOIN tender_merged d ON d.id = csd."tenderMergedId"
+                 WHERE btrim(coalesce(csd.cva, '')) <> '' AND d."deleteRequestedAt" IS NULL GROUP BY 1) cv ON cv.k = ${Prisma.raw(docketKey("m"))}
+      WHERE apm = 'YES' AND participated IS TRUE AND "deleteRequestedAt" IS NULL) t`,
     columns: [
       text("docketNo", "Docket", { copy: true }),
-      text("referenceNo", "Reference no", { copy: true }),
+      text("referenceNo", "Reference no", { copy: true, frozen: true }),
       text("result", "Result", { tones: RESULT_TONES }),
       text("tenderBrief", "Brief", { wrap: true }),
       text("organization", "Organisation"),
-      dayCol("deadline", "Deadline"),
+      text("cva", "CVA", { wrap: true }),
+      dayCol("deadline", "Deadline", { frozen: true }),
       text("currentStatus", "Current status", { edit: CURRENT_STATUS_OPTIONS }),
       text("statusCategory", "Status category"),
       text("quotationNo", "Quotation no"),

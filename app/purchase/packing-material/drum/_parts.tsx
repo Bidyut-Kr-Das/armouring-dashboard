@@ -2,28 +2,28 @@
 
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/field";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import { Said } from "../../../[plant]/drum-purchase/_parts";
-import { confirmEscalation, markEscalated } from "./actions";
+import { confirmEscalation, markEscalated, saveRemark } from "./actions";
 
 /**
- * The PO lines with the reader's own step in the last column: the purchase person says he has escalated a late PO
- * (`raise`), the person it went to says it reached them (`mine`: the levels, from 1, whose sign-in the reader is).
+ * The PO lines. For a reader who can change the Purchase page: the row's next step in the last column ("Escalated to …",
+ * then "… confirmed"), and the Remark cell typed at any stage (its pencil).
  */
-export function EscalationTable({ table, raise, mine }: { table: ServerDataTableProps; raise: boolean; mine: number[] }) {
+export function EscalationTable({ table, mayChange }: { table: ServerDataTableProps; mayChange: boolean }) {
   return (
     <ServerDataTable
       {...table}
+      edit={mayChange ? { key: "id", save: saveRemark } : undefined}
       rowActions={
-        raise || mine.length
+        mayChange
           ? {
               header: "",
-              width: 280,
+              width: 220,
               cell: (r) => {
-                const level = Number(r.level);
-                if (r.status === "To escalate" && raise) return <Escalated poNo={String(r.poNo)} level={level} to={String(r.escalateTo)} />;
-                if (r.status === "Escalated, not confirmed" && mine.includes(level)) return <Received poNo={String(r.poNo)} level={level} />;
+                const step = { poNo: String(r.poNo), level: Number(r.level), to: String(r.escalateTo) };
+                if (r.status === "To escalate") return <Step {...step} label={`Escalated to ${step.to}`} title={`Marks every late line of PO ${step.poNo}`} act={markEscalated} />;
+                if (r.status === "Escalated, not confirmed") return <Step {...step} label={`${step.to} confirmed`} title={`Confirms every escalated line of PO ${step.poNo}`} act={confirmEscalation} />;
                 return null;
               },
             }
@@ -33,31 +33,14 @@ export function EscalationTable({ table, raise, mine }: { table: ServerDataTable
   );
 }
 
-function Escalated({ poNo, level, to }: { poNo: string; level: number; to: string }) {
+function Step({ poNo, level, label, title, act }: { poNo: string; level: number; label: string; title: string; act: (poNo: string, level: number) => Promise<string | null> }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, go] = useTransition();
   return (
     <span className="flex flex-col gap-1">
       <span>
-        <Button variant="primary" loading={pending} title={`Marks every late line of PO ${poNo}`} onClick={() => go(async () => setError(await markEscalated(poNo, level)))}>
-          {`Escalated to ${to}`}
-        </Button>
-      </span>
-      <Said error={error} />
-    </span>
-  );
-}
-
-function Received({ poNo, level }: { poNo: string; level: number }) {
-  const [remark, setRemark] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, go] = useTransition();
-  return (
-    <span className="flex flex-col gap-1">
-      <Input value={remark} onChange={(e) => setRemark(e.target.value)} placeholder="Remark (optional)" maxLength={300} aria-label={`Remark on the escalation of PO ${poNo}`} />
-      <span>
-        <Button variant="primary" loading={pending} title={`Confirms every escalated line of PO ${poNo}`} onClick={() => go(async () => setError(await confirmEscalation(poNo, level, remark)))}>
-          Escalation received
+        <Button variant="primary" loading={pending} title={title} onClick={() => go(async () => setError(await act(poNo, level)))}>
+          {label}
         </Button>
       </span>
       <Said error={error} />

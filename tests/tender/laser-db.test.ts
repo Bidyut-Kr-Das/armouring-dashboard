@@ -44,6 +44,13 @@ describe("laser-tender's database into ours (lib/tender/sync/laser-db.ts)", () =
     expect((await syncLaserDb(src as unknown as Db, db as unknown as Db)).counts).toMatchObject({ tenderRows: 0, assignees: 0, app_setting: 0, erpLog: 0 });
   });
 
+  it("never overwrites or empties a field edited here; the row's other fields still come (user, 23-Dec-26)", async () => {
+    await src.exec(tender("s4", "D4", "status=NULL") + `UPDATE "SmartsheetTender" SET "emailId" = 'new@x' WHERE "docketNumber" = 'D4';`);
+    await db.exec(tender("o4", "D4", "status='TENDER DATE EXTENDED'") + `INSERT INTO audit_log (actor, action, table_name, pk, changes) VALUES ('x', 'UPDATE', 'SmartsheetTender', 'D4', '{"status":{"old":null,"new":"TENDER DATE EXTENDED"}}');`);
+    expect((await syncLaserDb(src as unknown as Db, db as unknown as Db)).success).toBe(true);
+    expect(await one(db, `SELECT status, "emailId" e FROM "SmartsheetTender" WHERE "docketNumber" = 'D4'`)).toEqual({ status: "TENDER DATE EXTENDED", e: "new@x" });
+  });
+
   it("a dry run writes nothing, and the cut-over setting stops the step", async () => {
     expect(await syncLaserDb(src as unknown as Db, db as unknown as Db, { dryRun: true })).toMatchObject({ success: true, dryRun: true, counts: { tenderRows: 1 } });
     expect((await one(db, `SELECT status FROM "SmartsheetTender" WHERE "docketNumber" = 'D1'`)).status).toBe("OLD");

@@ -17,6 +17,8 @@ describe("page access", () => {
     expect(pageKeyOf("/kgp/factory/mails")).toBe("/factory/mails");
     expect(pageKeyOf("/admin/users")).toBe("/admin/users");
     expect(pageKeyOf("/purchase/packing-material/drum")).toBe("/purchase"); // opened by the Purchase grant
+    expect(pageKeyOf("/sales/supply-history")).toBe("/sales");
+    expect(pageKeyOf("/masters/escalation")).toBe("/masters"); // a root master: read with Masters, changed by the admin and the developers
     expect(pageKeyOf("/dev/access")).toBeNull();
     expect(pageKeyOf("/cards")).toBeNull(); // plant pages need a plant
   });
@@ -84,6 +86,8 @@ describe("tables and plant pages", () => {
     // The drum PO lines are on Purchase > Packing material > Drum; the other drum tables on Drum purchase.
     expect(canReadTable({ role: "viewer", pages: { "/purchase": "read" } }, "dp-po-lines")).toBe(true);
     expect(canReadTable({ role: "viewer", pages: { "/purchase": "read" } }, "dp-requisitions")).toBe(false);
+    expect(canReadTable({ role: "viewer", pages: { "/sales": "read" } }, "tq-supply-history")).toBe(true);
+    expect(canReadTable({ role: "viewer", pages: { "/sales": "read" } }, "tq-performance")).toBe(false);
     expect(canReadTable({ role: "developer", pages: {} }, "anything")).toBe(true);
   });
   it("checks a plant's extra pages as Club & Run", () => {
@@ -103,7 +107,7 @@ describe("role templates", () => {
     expect(rolePages("viewer")).not.toHaveProperty("/hr"); // candidates' personal data: not a work page
     expect(rolePages("developer")).toEqual({});
   });
-  it("gives Management to no role, and the Meeting Board only to the MD's own login", async () => {
+  it("gives Management to no role, and the Meeting Board only to the MD's own login and the developers", async () => {
     const { rolePages, pageKeyOf } = await import("../../lib/access/pages.ts");
     const { ROLE_KEYS } = await import("../../lib/access/roles.ts");
     const { mayOpenBoard } = await import("../../lib/meeting/board.ts");
@@ -113,6 +117,8 @@ describe("role templates", () => {
     expect(mayOpenBoard({ email: MD_EMAIL })).toBe(true);
     // an admin who is not the MD, even when given the page by name
     expect(mayOpenBoard({ email: "someone@example.com" })).toBe(false);
+    expect(mayOpenBoard({ email: "someone@example.com", role: "admin" })).toBe(false);
+    expect(mayOpenBoard({ email: "someone@example.com", role: "developer" })).toBe(true); // they built it and debug it (user, 23-Dec-26)
     expect(mayOpenBoard(null)).toBe(false);
   });
 });

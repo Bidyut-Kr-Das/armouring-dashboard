@@ -13,12 +13,13 @@ import { TenderAttachmentController } from "@/lib/tenderexec/controllers/tenderA
 import { syncContractQuotationNumbers } from "@/lib/tenderexec/services/contractQuotationSyncService";
 import { runIndexer } from "@/lib/tenderexec/services/supplyDocumentIndexer";
 
-// Masters > Supply history and Performance history: the tender executive dashboard's edits (its components/v2/supply-history
-// and performance-certificates), for whoever may change the tender desk or the Masters desk.
+// Sales > Supply history and Masters > Performance history: the tender executive dashboard's edits (its components/v2/supply-history
+// and performance-certificates), for whoever may change the tender desk or the page's own desk
+// (a certificate's own check: lib/tenderexec/actions/performanceCertificates.ts).
 
 const mayWrite = async () => {
   const user = (await auth())?.user;
-  return canWrite(user, TENDER_DESK) || canWrite(user, "/masters");
+  return canWrite(user, TENDER_DESK) || canWrite(user, "/sales");
 };
 const DENIED = "You can view this page, not change it.";
 const message = (e: unknown) => (e as Error)?.message || (e as { error?: string })?.error || "Something went wrong. Try again.";

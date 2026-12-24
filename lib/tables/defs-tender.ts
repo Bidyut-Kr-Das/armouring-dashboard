@@ -216,9 +216,17 @@ const PARTY_PHONES = `(WITH named AS (SELECT party_key, label || ': ' || string_
 /** The numbers typed on the enquiry, as a set of (x, d = last ten digits); "NA" and other text without a number are left out. */
 const OWN_PHONES = `(SELECT btrim(x) AS x, right(regexp_replace(x, '\\D', '', 'g'), 10) AS d FROM regexp_split_to_table(coalesce(nullif(btrim(t."contactNo"), ''), e.enquiry_contact_no), '${PHONE_SPLIT}') x
                WHERE length(regexp_replace(x, '\\D', '', 'g')) >= 6) o`;
-/** A docket's contact numbers: its own number first (with the name when it is a saved contact's), then the party's other contacts. */
-const CONTACT_LIST = `ARRAY(SELECT x FROM ${OWN_PHONES} WHERE position(d IN coalesce(pc.digits, '')) = 0)
-             || ARRAY(SELECT ph FROM unnest(pc.phones) WITH ORDINALITY u(ph, i) ORDER BY NOT EXISTS (SELECT 1 FROM ${OWN_PHONES} WHERE position(d IN regexp_replace(ph, '\\D', '', 'g')) > 0), i)`;
+/** The Sales Enquiry 3 number(s) of the docket: digits, and the line "Person: number, number"; the person is the sheet's contact person ("NA" or a number typed there is
+ *  no name), else the name saved for the number. (user, 23-Dec-26) */
+const SALES_PHONE = `(SELECT n.ds, coalesce(coalesce(CASE WHEN btrim(e.enquiry_contact_person) !~* '^(n\\.?/?a\\.?|-*)$|[0-9]{5}' THEN btrim(regexp_replace(e.enquiry_contact_person, '[:\\s]+', ' ', 'g'), ' ,') END,
+                      (SELECT split_part(ph, ':', 1) FROM unnest(pc.phones) ph WHERE ph LIKE '%:%' AND EXISTS (SELECT 1 FROM unnest(n.ds) d WHERE position(d IN regexp_replace(ph, '\\D', '', 'g')) > 0) LIMIT 1)) || ': ', '') || n.nums AS line
+               FROM (SELECT array_agg(right(regexp_replace(x, '\\D', '', 'g'), 10)) AS ds, string_agg(btrim(x), ', ') AS nums
+                       FROM regexp_split_to_table(t."salesContactNo", '${PHONE_SPLIT}') x WHERE length(regexp_replace(x, '\\D', '', 'g')) >= 6) n)`;
+/** A docket's contact numbers: the Sales Enquiry 3 line first, then the others: a number typed in the app, and the party's other contacts (one left out only when all its numbers are in the first line). */
+const CONTACT_LIST = `array_remove(ARRAY[sp.line], NULL) || ARRAY(SELECT x FROM ${OWN_PHONES} WHERE position(d IN coalesce(pc.digits, '')) = 0 AND d <> ALL(coalesce(sp.ds, '{}')))
+             || ARRAY(SELECT ph FROM unnest(pc.phones) WITH ORDINALITY u(ph, i)
+                       WHERE sp.ds IS NULL OR EXISTS (SELECT 1 FROM regexp_split_to_table(regexp_replace(ph, '^[^:]*:', ''), '${PHONE_SPLIT}') y WHERE right(regexp_replace(y, '\\D', '', 'g'), 10) <> ALL(sp.ds))
+                       ORDER BY NOT EXISTS (SELECT 1 FROM ${OWN_PHONES} WHERE position(d IN regexp_replace(ph, '\\D', '', 'g')) > 0), i)`;
 /** A docket's emails: its own first, then the party's other ones. */
 const OWN_MAILS = `(SELECT lower(btrim(m)) AS m, i FROM regexp_split_to_table(coalesce(nullif(btrim(t."emailId"), ''), e.enquiry_from_email), '[,;\\s]+') WITH ORDINALITY x(m, i) WHERE btrim(m) <> '') o`;
 const MAIL_LIST = `ARRAY(SELECT m FROM ${OWN_MAILS} ORDER BY i) || ARRAY(SELECT m FROM unnest(pc.mails) WITH ORDINALITY u(m, i) WHERE m NOT IN (SELECT m FROM ${OWN_MAILS}) ORDER BY i)`;
@@ -294,7 +302,7 @@ export const TENDER_TABLES = {
              t."allocatedTo" AS "allocatedTo", t.status AS "status",
              -- laser-tender app/page.tsx:37,775-781: Allocated To may hold several names ("A, B"); its filter offers and matches each name
              ARRAY(SELECT btrim(x) FROM unnest(string_to_array(coalesce(t."allocatedTo", ''), ',')) x WHERE btrim(x) <> '') AS "allocatedToArr", ${edited("emailId", "enquiry_from_email")} AS "emailIdOwn", nullif(array_to_string(ml.list, chr(10)), '') AS "emailId", ml.list AS "emailIdArr",
-             ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNoOwn",
+             ${edited("emailSubjectLine", "email_subject")} AS "emailSubjectLine", ${edited("contactNo", "enquiry_contact_no")} AS "contactNoOwn", sp.line AS "contactNoSheet",
              nullif(array_to_string(ct.list, chr(10)), '') AS "contactNo", ct.list AS "contactNoArr",
              t."reverseAuctionApplicable" AS "reverseAuction", t."cvaValue" AS "cvaValue", nullif(btrim(e.enquiry_category), '') AS "tenderPurchase",
              -- a type the app filled or a person picked here (lib/tender/enquiry-type.ts), not Smartsheet's: it can be changed on the list
@@ -329,7 +337,7 @@ export const TENDER_TABLES = {
              array_to_string(coalesce(il.dd_req, ARRAY[]::text[]), '; ') AS "lineDd", coalesce(il.dd_req, ARRAY[]::text[]) AS "lineDdArr",
              -- beside each AI document (user, 16-Dec-26): whether the docket has the real one, and the comparison
              ${Prisma.raw(realGtpWord("ig.docket_no IS NOT NULL"))} AS "realGtp", ig.need AS "gtpItems", ig.pre AS "gtpItemsPre", ig.ready AS "gtpItemsReady", ig.files AS "preGtpFiles", ${Prisma.raw(DOC_STATES.compareGtp)} AS "compareGtp",
-             CASE WHEN il.type_tested > 0 THEN 'Available' ELSE 'Not available' END AS "typeTest", il.type_tested AS "typeTestItems", il.std_csd AS "stdCsdItems", il.lines AS "lineCount",
+             CASE WHEN il.type_tested > 0 THEN 'Available' ELSE 'Not available' END AS "typeTest", il.type_tested AS "typeTestItems", il.std_csd AS "stdCsdItems", il.lines AS "lineCount", il.cable_lines AS "cableLines", il.conductor_lines AS "conductorLines",
              ${Prisma.raw(DOC_STATES.csdDims)} AS "csdDims", ${Prisma.raw(DOC_STATES.csdDims)} AS "csdPlain", ${Prisma.raw(DOC_STATES.realCsd)} AS "realCsd", ${Prisma.raw(DOC_STATES.compareCsd)} AS "compareCsd",
              ${Prisma.raw(DOC_STATES.realDd)} AS "realDd", ${Prisma.raw(DOC_STATES.compareDd)} AS "compareDd",
              coalesce(rg.files, rt.files) AS "realGtpFiles", rc.files AS "realCsdFiles", rd.files AS "realDdFiles", ra.files AS "attachmentFiles",
@@ -346,6 +354,7 @@ export const TENDER_TABLES = {
       LEFT JOIN ${Prisma.raw(PM_DAYS)} pm ON pm.day = e.quotation_date
       LEFT JOIN ${Prisma.raw(PM_QUOTES)} pq ON pq.docket_no = e.docket_no
       LEFT JOIN ${Prisma.raw(PARTY_PHONES)} pc ON pc.party_name = e.party_name
+      CROSS JOIN LATERAL ${Prisma.raw(SALES_PHONE)} sp
       CROSS JOIN LATERAL (SELECT ${Prisma.raw(CONTACT_LIST)} AS list) ct
       CROSS JOIN LATERAL (SELECT ${Prisma.raw(MAIL_LIST)} AS list) ml
       LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
@@ -379,6 +388,7 @@ export const TENDER_TABLES = {
                array_remove(array_agg(DISTINCT to_char(i.base_date, 'YYYY-MM-DD')), NULL) AS base_dates,
                array_remove(array_agg(DISTINCT i.pv_formula), NULL) AS pv_formulas,
                array_remove(array_agg(DISTINCT nullif(btrim(concat_ws(' / ', nullif(btrim(i.pv_terms), ''), nullif(btrim(i.pv_index_rule), ''))), '')), NULL) AS pv_terms,
+               (count(*) FILTER (WHERE i.part = 'C'))::int AS cable_lines, (count(*) FILTER (WHERE i.part = 'CO'))::int AS conductor_lines,
                count(*)::int AS lines, (count(*) FILTER (WHERE ${Prisma.raw(HAS_STANDARD_CSD)}))::int AS std_csd, (count(*) FILTER (WHERE ${Prisma.raw(hasTypeTest(istToday()))}))::int AS type_tested,
                array_remove(array_agg(DISTINCT CASE WHEN ${Prisma.raw(requiredSql("GTP"))} THEN 'Required' ELSE 'Not required' END), NULL) AS gtp_req,
                array_remove(array_agg(DISTINCT CASE WHEN ${Prisma.raw(requiredSql("CSD"))} THEN 'Required' ELSE 'Not required' END), NULL) AS csd_req,
@@ -392,8 +402,8 @@ export const TENDER_TABLES = {
       text("quotationNumber", "Quotation Number / Date", { copy: true, note: "quotationDateShort", rangeOf: "quotationDate" }),
       text("priceMove", "Aluminium since quotation", { note: "priceMoveNote", tones: { [PM_RISE]: "warning", [PM_FALL]: "good", [PM_WITHIN]: "neutral" } }), { key: "priceMoveNote", label: "Aluminium rate then and now", kind: "text", hidden: true },
       text("priceMoveStep", "Price-move action", { wrap: true, width: 210, tones: { [PM_STEPS.fall]: "warning", [PM_STEPS.rise]: "warning", [PM_STEPS.discounted]: "good", [PM_STEPS.requoted]: "good", [PM_STEPS.none]: "neutral", [PM_STEPS.over]: "neutral", [PM_STEPS.out]: "neutral" } }),
-      // the enquiry's own number, then the party's contacts saved in WhatsApp, one entry per person (user, 17-Dec-26); the pencil edits the enquiry's own number only
-      text("contactNo", "Contact numbers", { format: "phone", array: true, wrap: true, width: 300, editText: true, editKey: "contactNoOwn" }), { key: "contactNoOwn", label: "Contact No", kind: "text", hidden: true },
+      // the Sales Enquiry 3 number with its person, highlighted (user, 23-Dec-26), then the party's other contacts, one entry per person (user, 17-Dec-26); the pencil edits the enquiry's own number only
+      text("contactNo", "Contact numbers", { format: "phone", array: true, wrap: true, width: 300, editText: true, editKey: "contactNoOwn", markKey: "contactNoSheet" }), { key: "contactNoSheet", label: "Contact No in Sales Enquiry 3", kind: "text", hidden: true }, { key: "contactNoOwn", label: "Contact No", kind: "text", hidden: true },
       { key: "enquiryDate", label: "Enquiry Date", kind: "day", hidden: true }, { key: "enquiryDateShort", label: "Enquiry date", kind: "text", hidden: true }, { key: "quotationDateShort", label: "Quotation date", kind: "text", hidden: true },
       text("partyName", "Party Name", { copy: true }),
       text("stage", "Stage", { tones: { Quoted: "good", "Costed, not quoted": "accent", "Not costed": "warning" } }),
@@ -428,6 +438,8 @@ export const TENDER_TABLES = {
       text("lineGtp", "Auto GTP", { array: true, wrap: true, group: "GTP" }), text("realGtp", "Real GTP", { wrap: true, group: "GTP" }), text("compareGtp", "Compare GTP", { wrap: true, group: "GTP" }),
       // one valid type test per item, after the GTP (user, 17-Dec-26)
       text("typeTest", "Type test", { wrap: true, width: 240 }), { key: "typeTestItems", label: "Items with a valid type test", kind: "number", hidden: true }, { key: "stdCsdItems", label: "Items with a standard CSD", kind: "number", hidden: true }, { key: "lineCount", label: "Item lines", kind: "number", hidden: true },
+      // the docket's two parts (lib/tender/part.ts): shown as badges under the docket number
+      { key: "cableLines", label: "Cable lines", kind: "number", hidden: true }, { key: "conductorLines", label: "Conductor lines", kind: "number", hidden: true },
       text("lineCsd", "Auto CSD", { array: true, wrap: true, group: "CSD" }), text("csdDims", "CSD with dimensions", { wrap: true, group: "CSD" }), text("csdPlain", "CSD without dimensions", { wrap: true, group: "CSD" }), text("realCsd", "Real CSD", { wrap: true, group: "CSD" }), text("compareCsd", "Compare CSD", { wrap: true, group: "CSD" }),
       text("lineDd", "Auto drum drawing", { array: true, wrap: true, group: "Drum drawing" }), text("realDd", "Real drum drawing", { wrap: true, group: "Drum drawing" }), text("compareDd", "Compare drum drawing", { wrap: true, group: "Drum drawing" }),
       text("aiCosting", "Auto costing", { link: true, note: "aiCostingNote", group: "Costing" }),
@@ -571,6 +583,11 @@ export const TENDER_TABLES = {
       SELECT 'S' || a.id AS id, a.pk AS "docket", 'Status' AS "kind", a.changes->'status'->>'new' AS "text", NULL::text AS "why", a.actor AS "by",
              a.at AS "atTs", to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH24:MI') AS "at"
         FROM audit_log a WHERE a.table_name = 'SmartsheetTender' AND a.changes ? 'status'
+      UNION ALL
+      -- a part's own status on a docket of cables and conductors (lib/tender/part.ts)
+      SELECT 'P' || a.id, a.pk, 'Status (' || CASE a.changes->>'part' WHEN 'CO' THEN 'Conductor' ELSE 'Cable' END || ')', a.changes->'status'->>'new', NULL::text, a.actor,
+             a.at, to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH24:MI')
+        FROM audit_log a WHERE a.table_name = 'enquiry_part' AND a.changes ? 'status'
       UNION ALL
       SELECT 'G' || g.id, g.docket_no, 'Next step (AI)', g.suggestion, g.why, g.model, g.created_at, to_char(g.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH24:MI')
         FROM status_suggestion g) t`,
@@ -928,7 +945,7 @@ export const TENDER_TABLES = {
       text("party", "Party", { copy: true }), text("utility", "Utility"), text("docket", "Docket", { copy: true }), text("itemCode", "Item code"), text("itemSchedule", "Item schedule", { editText: true }),
       text("itemName", "Item name"), num("invoiceQty", "Invoice qty"), text("lrNo", "LR no."), text("truckNo", "Truck no."), text("partyRefNo", "Party ref no."),
       text("partyRefDate", "Party ref date"), text("contractNo", "Contract no."), text("quotationNo", "Quotation no.", { copy: true }),
-      // the tender executive dashboard's edits (Masters page, app/masters/_supply): recipients and the certificate of satisfactory performance
+      // the tender executive dashboard's edits (Sales page, app/masters/_supply): recipients and the certificate of satisfactory performance
       text("email", "Email", { editText: "multiline", wrap: true }), text("contactNo", "Contact no.", { editText: true, format: "phone" }),
       { key: "hasDocuments", label: "Documents", kind: "bool", words: ["Scanned", "None"] }, text("attachmentUrl", "attachmentUrl", { hidden: true }),
       text("certificateUrl", "certificateUrl", { hidden: true }), dayCol("certificateSentDate", "Certificate sent")],
@@ -1010,7 +1027,7 @@ export const TENDER_TABLES = {
     { key: "trucksDiff", label: "Trucks difference (booked - needed)", kind: "number", format: "int" },
     text("loadFlag", "Load flag", { tones: LOAD_TONES }), text("loadWorkings", "Load workings", { wrap: true }),
   ]),
-  "tq-log-planning": logistics("tq-log-planning", "Requisitions to plan: pending, no FO, needed by tomorrow", "planning", [
+  "tq-log-planning": logistics("tq-log-planning", "Requisitions to plan: pending, no FO (any date)", "planning", [
     text("company", "Company"), text("reqNo", "REQ NO"), text("reqDateText", "Requirement date"), text("urgency", "Urgency"),
     text("loading", "Loading"), text("loadingAddress", "Loading full address and contact", { wrap: true, copy: true }),
     text("unloading", "Unloading"), text("unloadingAddress", "Unloading full address and contact", { wrap: true, copy: true }),

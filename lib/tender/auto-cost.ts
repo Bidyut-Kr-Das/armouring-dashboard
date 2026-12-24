@@ -4,6 +4,7 @@
 // costing are made again. At most one batch every 10 minutes (a claim in sync_state), so many readers do not start many batches.
 import type { Db } from "./sql.ts";
 import { fillEnquiryTypes, type TypeResult } from "./enquiry-type.ts";
+import { fillItemParts } from "./part.ts";
 import { anthropicClient } from "./mail-extract.ts";
 import { processPending, SPEC_COSTING_FROM } from "./pending.ts";
 
@@ -20,6 +21,8 @@ export async function autoCostBatch(db: Db, today: string, budgetMs = 50_000): P
   // blank enquiry types first (Puja, 16-Dec-26): the costing below takes the dockets by type. At most a fifth of the batch.
   const types = await fillEnquiryTypes(db, { client: process.env.CLAUDE_API_KEY ? anthropicClient() : null, budgetMs: budgetMs / 5 })
     .catch((e) => { console.error("[EnquiryType]", e); return null; });
+  // each line's part, cable or conductor (user, 24-Dec-26): at most a tenth of the batch; a failure never stops the costing
+  await fillItemParts(db, { client: process.env.CLAUDE_API_KEY ? anthropicClient() : null, budgetMs: budgetMs / 10 }).catch((e) => console.error("[ItemPart]", e));
   // half the batch for pending dockets, the rest for quoted ones, so the quoted dockets do not wait for every pending one
   const p = await processPending(db, { today, budgetMs: Math.max(5_000, (budgetMs - (Date.now() - t0)) / 2), actor: "auto-cost", redoBefore: SPEC_COSTING_FROM });
   const q = await processPending(db, { today, budgetMs: Math.max(5_000, budgetMs - (Date.now() - t0)), actor: "auto-cost", quoted: true, redoBefore: SPEC_COSTING_FROM });

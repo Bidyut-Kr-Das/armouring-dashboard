@@ -155,19 +155,21 @@ export async function ensureTenderRows(db: Pick<PrismaClient, "$executeRaw">, ac
     ON CONFLICT ("docketNumber") DO NOTHING`;
 }
 
-const FILLED = (v: string) => `nullif(nullif(btrim(${v}), ''), '0')`;
+export const FILLED = (v: string) => `nullif(nullif(btrim(${v}), ''), '0')`;
+const DUMP = (tab: string) => `sheet_snapshot WHERE sheet_key = 'TENDER_DUMP' AND tab_name = '${tab}'`;
+/** SQL: every ERP quotation number (upper case, as q) that became a contract. */
+export const WON_SQL = `SELECT upper(btrim(data->>'QUOTATION_NO')) AS q FROM ${DUMP("CONT DUMP")} AND ${FILLED("data->>'QUOTATION_NO'")} IS NOT NULL
+                              UNION SELECT upper(btrim(data->>'QUOTATION_NO')) FROM ${DUMP("QTN DUMP")} AND ${FILLED("data->>'QUOTATION_NO'")} IS NOT NULL AND ${FILLED("data->>'CONTRACT_NO'")} IS NOT NULL`;
 /**
  * The parties whose order has come to us, by UTIL_KEY: the customers of ERP's sales contract report and its earlier copy, the client of every ERP
  * quotation that became a contract, and the party of every enquiry with a contract or such a quotation. Not our own company.
  */
 export async function readOrderParties(db: Db): Promise<Set<string>> {
-  const dump = (tab: string) => `sheet_snapshot WHERE sheet_key = 'TENDER_DUMP' AND tab_name = '${tab}'`;
   const { rows } = await db.query(`
-    WITH won AS MATERIALIZED (SELECT upper(btrim(data->>'QUOTATION_NO')) AS q FROM ${dump("CONT DUMP")} AND ${FILLED("data->>'QUOTATION_NO'")} IS NOT NULL
-                              UNION SELECT upper(btrim(data->>'QUOTATION_NO')) FROM ${dump("QTN DUMP")} AND ${FILLED("data->>'QUOTATION_NO'")} IS NOT NULL AND ${FILLED("data->>'CONTRACT_NO'")} IS NOT NULL),
+    WITH won AS MATERIALIZED (${WON_SQL}),
          n AS (SELECT data->>'Customer Name' AS name FROM sheet_snapshot WHERE sheet_key = 'SC_MC_IC' AND tab_name = 'SC REPORT'
                UNION SELECT "customerName" FROM "SalesContract"
-               UNION SELECT data->>'CLIENT' FROM ${dump("QTN DUMP")} AND upper(btrim(data->>'QUOTATION_NO')) IN (SELECT q FROM won)
+               UNION SELECT data->>'CLIENT' FROM ${DUMP("QTN DUMP")} AND upper(btrim(data->>'QUOTATION_NO')) IN (SELECT q FROM won)
                UNION SELECT e.party_name FROM enquiry e LEFT JOIN "SmartsheetTender" t ON t."docketNumber" = btrim(e.docket_no)
                 WHERE e.deleted_at IS NULL AND (${FILLED('t."contractNo"')} IS NOT NULL OR upper(btrim(e.quotation_no)) IN (SELECT q FROM won)))
     SELECT DISTINCT ${UTIL_KEY("name")} AS party FROM n WHERE ${UTIL_KEY("name")} !~ '^(laser power|0?$)'`);

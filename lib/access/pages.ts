@@ -4,7 +4,7 @@
 // Pure: used by proxy.ts, the nav, the table API and tests.
 import { SIDE_TABS, stages } from "../nav.ts";
 import { isPlant, type PlantId } from "../plants.ts";
-import { COLUMN_SETS } from "./columns.ts";
+import { COLUMN_SETS, PART_GRANTS } from "./columns.ts";
 
 export type Level = "read" | "write";
 /** One user's pages: page key -> level. A page not listed is closed. */
@@ -30,6 +30,8 @@ export const ACCESS_SECTIONS: AccessSection[] = [
   { key: "admin", label: "Admin", pages: ADMIN },
   // not pages: column sets of the Enquiry desk (lib/access/columns.ts), given here like a page; read and write are the same
   { key: "columns", label: "Enquiry desk columns", pages: COLUMN_SETS.map((s) => ({ key: s.key, label: s.label, abs: true })) },
+  // not pages either: the two parts of a docket, cable and conductor; one, both or neither per person (user, 24-Dec-26)
+  { key: "parts", label: "Enquiry desk: docket parts", pages: PART_GRANTS.map((g) => ({ key: g.key, label: g.label, abs: true })) },
 ];
 export const ACCESS_PAGES: AccessPage[] = ACCESS_SECTIONS.flatMap((s) => s.pages);
 export const isPageKey = (k: string) => ACCESS_PAGES.some((p) => p.key === k);
@@ -84,6 +86,7 @@ const TABLE_PAGES: [string, string[]][] = [
   ["connectors", ["/connectors"]],
   ["sync-jobs", ["/connectors"]],
   ["master-contacts", ["/contacts"]],
+  ["master-escalation", ["/masters"]], // Masters > Escalation matrix (user, 23-Dec-26)
   ["deliveries", ["/logistics"]],
   ["master-contacts", ["/contacts"]],
   ["offers-", ["/factory/offers"]],
@@ -95,6 +98,7 @@ const TABLE_PAGES: [string, string[]][] = [
   ["admin-whatsapp", ["/admin/whatsapp"]],
   ["tq-log-", ["/logistics"]],
   ["tq-car", ["/asset"]],
+  ["tq-supply-history", ["/sales", "/enquiry", "/quotation", "/contract", "/masters"]],
   ["standard-csd", ["/enquiry", "/masters"]],
   ["type-test-reports", ["/enquiry", "/masters"]],
   // The tender tables open on the desks and inside an enquiry's row; the desk pages say which one first.
@@ -150,7 +154,7 @@ export const apiPageOf = (pathname: string) => (JOB_APIS.some((j) => under(pathn
 const ADMIN_ONLY = ["/emails-review", "/hr"];
 /** Legal holds cases, notices and counsel's advice: only the admin and the Legal role start with it (developers have every page); anyone else is given it by name on /dev/access (MD, 21-Dec-26; user, 22-Dec-26). */
 const BY_NAME_ONLY = ["/legal"];
-/** Management holds the MD's Meeting Board (his calendar and mail extracts): no role starts with it, the admin neither; it is given to him by name on /dev/access (write: his taps are saved), and the page, its records and its calendar calls check his own login again, developers included (lib/meeting/board.ts; MD, 22-Dec-26). */
+/** Management holds the MD's Meeting Board (his calendar and mail extracts): no role starts with it, the admin neither; it is given to him by name on /dev/access (write: his taps are saved), and the page, its records and its calendar calls check his own login again; the developers open it too, to debug it (lib/meeting/board.ts; MD, 22-Dec-26; user, 23-Dec-26). */
 const MD_ONLY = ["/management"];
 const WORK = ACCESS_PAGES.filter((p) => p.key.startsWith("/") && !p.key.startsWith("/admin") && !ADMIN_ONLY.includes(p.key) && !BY_NAME_ONLY.includes(p.key) && !MD_ONLY.includes(p.key)).map((p) => p.key);
 const ADMIN_KEYS = [...ADMIN.map((p) => p.key), ...ADMIN_ONLY];

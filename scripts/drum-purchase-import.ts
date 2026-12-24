@@ -11,6 +11,7 @@ import { dbFor } from "../lib/db.ts";
 import { itemFields, syncDrumStock } from "../lib/drum-purchase/erp-stock.ts";
 import { matchItem } from "../lib/drum-purchase/data.ts";
 import { parseRequisitions } from "../lib/drum-purchase/import.ts";
+import { orderDrumsOf } from "../lib/drum-purchase/order-drums.ts";
 import { DEFAULT_SETTINGS, DP_SETTINGS } from "../lib/drum-purchase/settings.ts";
 import bom from "../prisma/data/dp_drum_bom_import.json" with { type: "json" };
 
@@ -69,18 +70,10 @@ if (reqRows) {
 const a = values(arg("samrat-a"));
 const b = values(arg("samrat-b"));
 if (a && b) {
-  const cell = (v: unknown) => String(v ?? "").trim() || null;
-  const rows = new Map<string, { key: string; packLength: number | null; drumType: string | null; drumCode: string | null; drumName: string | null; outerFlag: string | null }>();
-  for (let i = 2; i < a.length; i++) {
-    const key = cell(a[i]?.[0]);
-    if (!key) continue;
-    const r = b[i] ?? [];
-    const len = Number(cell(r[0])?.replace(/,/g, ""));
-    rows.set(key, { key, packLength: Number.isFinite(len) && len > 0 ? len : null, drumType: cell(r[2]), drumCode: cell(r[3]), drumName: cell(r[4]), outerFlag: cell(r[6]) }); // AO AP AQ AR AS AT AU
-  }
-  await db.$transaction([db.dpOrderDrum.deleteMany({}), db.dpOrderDrum.createMany({ data: [...rows.values()] })]);
-  const flags = Map.groupBy([...rows.values()], (r) => r.outerFlag ?? "(blank: not decided)");
-  out.orderDrums = { rows: rows.size, outerFlag: Object.fromEntries([...flags].map(([k, v]) => [k, v.length])) };
+  const rows = orderDrumsOf(a, b); // the same reading as the regular sync (lib/drum-purchase/order-drums.ts)
+  await db.$transaction([db.dpOrderDrum.deleteMany({}), db.dpOrderDrum.createMany({ data: rows })]);
+  const flags = Map.groupBy(rows, (r) => r.outerFlag ?? "(blank: not decided)");
+  out.orderDrums = { rows: rows.length, outerFlag: Object.fromEntries([...flags].map(([k, v]) => [k, v.length])) };
 }
 
 // 5. Settings with their defaults, once.

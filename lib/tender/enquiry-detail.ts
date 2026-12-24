@@ -42,7 +42,7 @@ export type TenderRow = {
 };
 
 export type LabelValue = { label: string; value: string };
-export type EnquiryDetail = { enquiry: LabelValue[]; items: LabelValue[][] };
+export type EnquiryDetail = { enquiry: LabelValue[]; items: LabelValue[][]; /** each item's id and part (C / CO / null), in the order of `items` (lib/tender/part.ts) */ lines?: { id: string; part: string | null }[] };
 
 /** One docket's row; null when the enquiry does not exist (or is deleted). */
 export async function readTenderRow(db: Db, docket: string): Promise<TenderRow | null> {
@@ -80,7 +80,7 @@ export async function readEnquiryDetail(db: Db, docketNumber: string): Promise<E
     db.$queryRaw<{ j: Record<string, unknown> }[]>`SELECT to_jsonb(e) AS j FROM enquiry e WHERE btrim(e.docket_no) = ${docket} AND e.deleted_at IS NULL`,
     db.$queryRaw<{ j: Record<string, unknown> }[]>`SELECT to_jsonb(i) AS j FROM enquiry_item i WHERE btrim(i.docket_no) = ${docket} AND i.deleted_at IS NULL ORDER BY i.id`,
   ]);
-  return { enquiry: e[0] ? labelled("sales_enquiry", e[0].j) : [], items: i.map((r) => labelled("item_list", r.j)) };
+  return { enquiry: e[0] ? labelled("sales_enquiry", e[0].j) : [], items: i.map((r) => labelled("item_list", r.j)), lines: i.map((r) => ({ id: String(r.j.id), part: (r.j.part as string | null) ?? null })) };
 }
 
 /** laser-tender actions/tenders.ts:58-62 getAssigneeNames: the Allocated To dropdown's choices (table tender_assignee). */

@@ -11,12 +11,13 @@ import type { TableParams } from "@/lib/tables/params";
 import { clampPage, createLatest, createSync, tableUrl, getJson } from "@/lib/tables/client";
 import { BLANK, FACET_PAGE, isWebLink, PAGE_SIZES, type FacetOption, type Row, type Tone } from "@/lib/tables/shared";
 import { int, km, shortDay, time } from "@/lib/format";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Stat } from "@/components/ui/panel";
 import { DataTable } from "./data-table";
 import { Button, cn, Dash, EditPencil, FIELD, IconButton, Spinner } from "./ui";
 import type { ColumnFilterType, DataTableColumn, FilterOptions, FilterState } from "./types";
 
-type Page = { rows: Row[]; total: number; stats?: { label: string; value: number; note?: string; filter?: { key: string; values: readonly string[] } }[] };
+type Page = { rows: Row[]; total: number; stats?: { label: string; value: number; note?: string; info?: string; filter?: { key: string; values: readonly string[] } }[] };
 type State = Omit<TableParams, "machine">;
 type Facet = { options: FacetOption[]; hasMore: boolean; loading: boolean; failed: boolean; oq: string };
 
@@ -99,7 +100,11 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
   // Phone numbers stand out as badges (user, 15-Dec-26); a tap dials. Several numbers in one cell: split on , ; / or a new line.
   // A line "Name: number, number" is one person: one badge, each number dials by itself (user, 17-Dec-26).
   if (column.format === "phone" && typeof value === "string") {
-    const badge = "rounded-md bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent-ink";
+    // With a markKey only that line is tinted, the others follow as alternative numbers (user, 23-Dec-26).
+    const marked = column.markKey ? row[column.markKey] : undefined;
+    const badge = (line: string) => cn("rounded-md px-1.5 py-0.5 text-xs", !column.markKey || line === marked ? "bg-accent-soft font-semibold text-accent-ink" : "bg-hover text-ink-2");
+    const lines = value.split("\n");
+    const firstOther = column.markKey ? lines.findIndex((l) => l !== marked) : -1;
     const numbers = (s: string) => s.split(/[,;/]+/).map((n) => n.trim()).filter(Boolean);
     const dial = (n: string, className?: string) => (
       <a key={n} href={`tel:${n.replace(/[^\d+]/g, "")}`} className={cn("whitespace-nowrap hover:underline", className)}>
@@ -108,11 +113,10 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
     );
     return (
       <span className="inline-flex flex-wrap gap-1">
-        {value.split("\n").map((line) => {
+        {lines.map((line, l) => {
           const at = line.indexOf(":");
-          if (at < 0) return numbers(line).map((n) => dial(n, badge));
-          return (
-            <span key={line} className={badge}>
+          const entry = at < 0 ? numbers(line).map((n) => dial(n, badge(line))) : (
+            <span className={badge(line)}>
               {line.slice(0, at)}:{" "}
               {numbers(line.slice(at + 1)).map((n, i) => (
                 <Fragment key={n}>
@@ -121,6 +125,12 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
                 </Fragment>
               ))}
             </span>
+          );
+          return (
+            <Fragment key={line}>
+              {l === firstOther && <span className="w-full text-xs text-ink-3">Alternative numbers</span>}
+              {entry}
+            </Fragment>
           );
         })}
       </span>
@@ -377,6 +387,7 @@ export function ServerDataTable({
   edit,
   cells,
   rowActions,
+  range: outsideRange,
   expand,
   belowStats,
 }: ServerDataTableProps & {
@@ -388,7 +399,11 @@ export function ServerDataTable({
   /** Column key -> its cell, replacing the default one. */
   cells?: Record<string, (row: Row) => ReactNode>;
   /** A last column with the row's buttons or forms. */
-  rowActions?: { header: string; width?: number; cell: (row: Row) => ReactNode };
+  /** `first`: the actions stand as the first column, pinned, so a tick box or button is seen without scrolling (user, 23-Dec-26). */
+  rowActions?: { header: string; width?: number; first?: boolean; cell: (row: Row) => ReactNode };
+  /** A page's own range filter outside the table (e.g. a date From / To above it): column key -> bounds; a change asks the
+   *  server for the rows only, not the whole page again (user, 23-Dec-26). */
+  range?: Record<string, { ge?: string; le?: string }>;
 }) {
   const router = useRouter();
   const fresh: State = { key: scopeKey, page: 1, size: defaultSize, sort: null, dir: "desc", filters: {}, text: {}, range: {}, ...start };
@@ -412,6 +427,19 @@ export function ServerDataTable({
       // The server just sent a fresh page 1 for the starting view: show it, no request needed.
       setShown({ key, data: initial, failed: false });
     }
+  }
+  // The page's own range filter changed: take it into the table's state (during render, like `seen` above).
+  const [seenRange, setSeenRange] = useState(JSON.stringify(outsideRange ?? null));
+  if (outsideRange && JSON.stringify(outsideRange) !== seenRange) {
+    setSeenRange(JSON.stringify(outsideRange));
+    setState((s) => {
+      const next = { ...s.range };
+      for (const [k, b] of Object.entries(outsideRange)) {
+        if (b.ge || b.le) next[k] = { ...(b.ge && { ge: b.ge }), ...(b.le && { le: b.le }) };
+        else delete next[k];
+      }
+      return { ...s, page: 1, range: next };
+    });
   }
   const loading = shown.key !== key;
 
@@ -450,17 +478,18 @@ export function ServerDataTable({
   const linkPlant = plant ?? machine.toLowerCase();
   const tableColumns = useMemo(
     (): DataTableColumn<Row>[] => [
+      ...(rowActions?.first ? [{ id: "__actions", header: rowActions.header, width: rowActions.width ?? 140, sortable: false, frozen: true, cell: rowActions.cell }] : []),
       ...columns.filter((c) => !c.hidden).map((c, i): DataTableColumn<Row> => ({
         id: c.key,
         header: c.label,
         // an editable date needs room for the date field and its calendar button
         width: c.width ?? (c.wrap ? 360 : Math.max(c.kind === "day" && c.editText && edit ? 180 : WIDTH[c.kind], Math.min(260, 24 + c.label.length * 8))),
         wrap: c.wrap,
-        group: c.group,
+        group: c.frozen ? undefined : c.group, // a pinned column stands alone: the rest of its group scrolls
         ranges: c.ranges,
         rangeOf: c.rangeOf ? { id: c.rangeOf, label: columns.find((x) => x.key === c.rangeOf)?.label ?? c.rangeOf } : undefined,
         align: c.kind === "number" ? "right" : undefined,
-        frozen: i === 0,
+        frozen: i === 0 || !!c.frozen,
         search: c.kind === "text",
         filter:
           c.kind === "text" ? { type: "select" } : c.kind === "bool" ? { type: "boolean", words: c.words } : c.kind === "day" ? { type: "dateRange" } : c.kind === "number" ? { type: "numberRange" } : undefined,
@@ -480,7 +509,7 @@ export function ServerDataTable({
             return <EditCell key={key} column={c} row={r} plant={linkPlant} options={options} save={save} />;
           })))),
       })),
-      ...(rowActions ? [{ id: "__actions", header: rowActions.header, width: rowActions.width ?? 140, sortable: false, cell: rowActions.cell }] : []),
+      ...(rowActions && !rowActions.first ? [{ id: "__actions", header: rowActions.header, width: rowActions.width ?? 140, sortable: false, cell: rowActions.cell }] : []),
     ],
     [columns, edit, cells, rowActions, linkPlant],
   );
@@ -524,9 +553,12 @@ export function ServerDataTable({
           {stats.map((s) => {
             // A figure with a filter is a button (Puja, 15-Dec-26): it filters the table, and the other figures follow (cascade).
             const f = s.filter;
+            // Beside the button, not in it: a button cannot hold another one.
+            const info = s.info && <span className="absolute right-1 top-1"><InfoTip label={s.label}>{s.info}</InfoTip></span>;
             if (!f) return (
-              <div key={s.label} className="rounded-md border border-line-2 bg-surface px-3 py-2">
+              <div key={s.label} className={cn("relative rounded-md border border-line-2 bg-surface px-3 py-2", info && "pr-8")}>
                 <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
+                {info}
               </div>
             );
             const keys = [...new Set(stats.flatMap((x) => (x.filter ? [x.filter.key] : [])))];
@@ -538,10 +570,13 @@ export function ServerDataTable({
               return { ...st, page: 1, filters };
             });
             return (
-              <button key={s.label} type="button" onClick={pick} aria-pressed={on}
-                className={cn("rounded-md border px-3 py-2 text-left hover:bg-hover", on ? "border-accent bg-accent-soft" : "border-line-2 bg-surface")}>
-                <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
-              </button>
+              <div key={s.label} className="relative">
+                <button type="button" onClick={pick} aria-pressed={on}
+                  className={cn("size-full rounded-md border px-3 py-2 text-left hover:bg-hover", info && "pr-8", on ? "border-accent bg-accent-soft" : "border-line-2 bg-surface")}>
+                  <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
+                </button>
+                {info}
+              </div>
             );
           })}
         </div>

@@ -6,7 +6,7 @@ import { tableProps } from "@/components/table/server-table";
 import { PageHeader } from "@/components/ui/page-header";
 import { ACCESS_PAGES, ACCESS_SECTIONS, isDeveloper } from "@/lib/access/pages";
 import { MISC_TABLES } from "@/lib/tables/defs-misc";
-import { AccessPanel } from "./_panel";
+import { AccessPanel, AddPersonButton } from "./_panel";
 
 export const metadata = { title: "Page access" };
 export const instant = false;
@@ -28,6 +28,7 @@ export default async function AccessPage() {
         <PageHeader
           title="Page access"
           subtitle={`Open a person to set their role and the ${ACCESS_PAGES.length} pages they can read or write. Pages they can't read are hidden from them.`}
+          actions={<AddPersonButton />}
         />
         <AccessPanel props={props} sections={ACCESS_SECTIONS} />
       </main>

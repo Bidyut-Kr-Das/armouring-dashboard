@@ -31,6 +31,8 @@ const nextConfig: NextConfig = {
       ...["club-run", "cards", "ppc", "connectors"].map((p) => ({ source: `/${p}/:path*`, destination: `/kgp/${p}/:path*`, permanent: false })),
       // GRN pending was a Drum purchase page for a few hours on 22-Dec-26; it is Purchase > Packing material > Drum.
       { source: "/:plant(kgp|dhulagori)/drum-purchase/grn", destination: "/purchase/packing-material/drum", permanent: false },
+      // Supply history moved from Masters to 10 Sales (user, 23-Dec-26).
+      { source: "/masters/supply-history", destination: "/sales/supply-history", permanent: false },
     ];
   },
   // Tender desk (user, 18-Dec-26): the workers (tender-agent, tender-automation) and the scheduler call the tender executive

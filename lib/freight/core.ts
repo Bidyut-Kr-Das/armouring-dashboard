@@ -8,6 +8,7 @@ export const inTx = <T>(fn: (tx: Tx) => Promise<T>) => db.$transaction(fn, { max
 export async function lockLoad(tx: Tx, id: number): Promise<Date> {
   await tx.$queryRaw`SELECT id FROM fd_load WHERE id = ${id} FOR UPDATE`;
   const [r] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`; // read after the lock: the wait counts
+  await tx.$executeRaw`SELECT pg_notify('freight_live', ${String(id)})`; // live pages read again when this commits (live.ts)
   return new Date(r.now);
 }
 

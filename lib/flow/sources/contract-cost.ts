@@ -52,6 +52,10 @@ export async function readContractCosts() {
   return contractCosts(home, tva);
 }
 
+const pct = (v: number | null) => (v === null ? null : Math.round(v * 10000) / 100);
+/** The rows of flow_contract_plans (VA in %): npm run flow:sync and the daily /api/jobs/sheets-sync. */
+export const readContractPlans = async () => (await readContractCosts()).map((x) => ({ ...x, todayVaPct: pct(x.todayVaPct), workingVaPct: pct(x.workingVaPct) }));
+
 export const CLAUDE_COSTINGS = { id: "108aUfQhqlXK1c7Lb9Gea7d4UqW2INuACfZv2186Onus", name: "CLAUDE COSTINGS", tab: "ITEM COSTING" } as const;
 
 type CostSide = { rmCostPerKm: number | null; rmKgPerKm: number | null; drumPerKm: number | null; mfgPct: number | null; profitPct: number | null; exWorksPerKm: number | null; freightPerKm: number | null; priceInclGstFreightPerKm: number | null; totalValue: number | null };

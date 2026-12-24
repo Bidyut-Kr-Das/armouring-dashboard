@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classifyEnquiryMail, subjectKey, type KnownEnquiries } from "../../lib/flow/sources/enquiry-mail.ts";
-import { orderKeysIn, parseMailMapping, parseSfgDocs } from "../../lib/flow/sources/mail-trail.ts";
+import { orderKeysIn, parseMailMapping, parseSfgDocs, parseThreadRefs, threadOf } from "../../lib/flow/sources/mail-trail.ts";
 
 const known: KnownEnquiries = { dockets: new Set(["ENQ-20799"]), subjects: new Set(["supply of 11 kv xlpe cable"]), tenderRefs: new Set(["GEM/2026/B/1111"]) };
 const mail = (o: { sender?: string; subject: string; text?: string; files?: string[] }) => ({
@@ -58,6 +58,21 @@ describe("mail trail", () => {
     expect(rows.map((r) => `${r.keyType}:${r.orderKey}`)).toEqual(["contract:S425Y-00361", "docket:ENQ-20418", "partyOrder:NSPL/2026-27/RDSS/008", "party:DPO01"]);
     expect(rows[0]).toMatchObject({ from: "external", mailDate: "2026-12-03", docType: "PO-LOA", link: "https://mail/x", source: "mail-mapping" });
     expect(JSON.stringify(rows)).not.toMatch(/example\.org/);
+  });
+  it("adds the PO and docket numbers read from the mail body (THREAD REFS) to a mapping row of that thread", () => {
+    const head = ["Logged on", "Mail date", "Company", "Document type", "Status", "File name", "Size KB", "Client / label", "From", "Mail subject", "Docket no. (Sales Enquiry 3)", "PO / LOA no.", "All mail labels", "App to configure in", "Drive link", "Duplicate check", "Mail link"];
+    const refs = parseThreadRefs([
+      ["Thread", "Order refs", "Dockets", "Scanned on"],
+      ["19b2f0a1c2d3e4f5", "4500117600, 4500117596", "ENQ-21909", ""],
+      ["19b2f0a1c2d3e4f6", "", "", ""],
+    ]);
+    expect(refs.size).toBe(1);
+    expect(threadOf("https://mail.google.com/mail/u/0/#all/19b2f0a1c2d3e4f5")).toBe("19b2f0a1c2d3e4f5");
+    const rows = parseMailMapping(
+      [head, [46360, 46359.5, "Laser", "DI-CIP-MDCC-Inspection", "Original", "di.pdf", 10, "x", "x <x@example.org>", "Dispatch clearance", "", "", "", "", "https://drive/z", "", "https://mail.google.com/mail/u/0/#all/19b2f0a1c2d3e4f5"]],
+      refs,
+    );
+    expect(rows.map((r) => `${r.keyType}:${r.orderKey}`)).toEqual(["partyOrder:4500117600", "partyOrder:4500117596", "docket:ENQ-21909"]);
   });
   it("reads SFG uploaded documents against contract lines and DIs", () => {
     const rows = parseSfgDocs(
