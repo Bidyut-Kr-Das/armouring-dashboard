@@ -5398,3 +5398,18 @@ model MeetingDoc {
   @@id([collection, docId])
   @@map("meeting_doc")
 }
+/// Automatic APP on the tender desk (user, 24-Dec-26; lib/tender-desk/auto-app.ts): what Claude read in one tender and
+/// what the rule made of it. One row per tender examined. `seen` is a hash of what was read: a tender is asked again
+/// only when its text changes.
+model TenderAutoApp {
+  tenderId Int      @id @map("tender_id") // tender_merged.id; no FK: the ported tender tables stay as they are
+  verdict  String // CHECK: YES | NO | LEAVE
+  note     String
+  facts    Json
+  seen     String
+  model    String
+  applied  Boolean  @default(false) // the verdict was written to APP: it was still not decided then
+  at       DateTime @default(now()) @db.Timestamptz
+
+  @@map("tender_auto_app")
+}

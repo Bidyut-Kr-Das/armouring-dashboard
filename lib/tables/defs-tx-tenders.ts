@@ -38,6 +38,11 @@ const bool = (key: string, label: string, o: Partial<ColumnDef> = {}) => col(key
 const ASSIGNED = `(SELECT string_agg(a.name, ', ' ORDER BY ta.id) FROM tender_associations ta JOIN associations a ON a.id = ta."associationId" WHERE ta."tenderMergedId" = r.id)`;
 const ASSIGNED_DAY = `(SELECT ${day('min(ta."createdAt")')} FROM tender_associations ta WHERE ta."tenderMergedId" = r.id)`;
 const TYPE = `CASE WHEN r."tenderType" = 'GEM' THEN 'Gem' ELSE 'Non-Gem' END`;
+/**
+ * What the automatic APP made of the tender and why (lib/tender-desk/auto-app.ts): "Yes: …", "No: …" or "Left to a person: …";
+ * blank when it has not read the tender. An automatic APP a person changed afterwards says so.
+ */
+const AUTO_APP = `(SELECT CASE WHEN a.applied AND a.verdict <> r.app THEN a.note || ' (changed by a person since)' ELSE a.note END FROM tender_auto_app a WHERE a.tender_id = r.id)`;
 const costing = (expr: string) => `(SELECT string_agg(DISTINCT ${expr}, ' | ') FROM "CostingSheetDetails" csd WHERE csd."tenderMergedId" = ANY(r."docketIds") AND btrim(coalesce(${expr}, '')) <> '')`;
 /**
  * CVA of a costing item, as the costing sheet heads it: MFG % @ INTT % @ INSP % (lib/tenderexec/services/smartsheetEnrichmentService.ts).
@@ -142,6 +147,7 @@ const FIND_COLS: Col[] = [
   ]),
   ...group("Decision", [
     pick("app", "APP", DECISIONS, { tones: DECISION_TONES, width: 100 }),
+    col("autoApp", "Auto APP", AUTO_APP, { wrap: true, width: 300 }),
     pick("aps", "APS", DECISIONS, { tones: DECISION_TONES, width: 100 }),
     pick("apm", "APM", DECISIONS, { tones: DECISION_TONES, width: 100 }),
     bool("participated", "Participated", { edit: BOOL }),
@@ -265,7 +271,7 @@ const fullTable = (name: string, title: string, where: string, pinned: readonly 
 });
 
 // Find: every tender, with its stage and who it is allocated to; the APM decision is Decide's, participation Prepare's.
-const tenders = fullTable("tx-tenders", "Tenders", "true", ["stage", "assignedTo"], [...DECISION_KEYS, "participated"], [
+const tenders = fullTable("tx-tenders", "Tenders", "true", ["stage", "assignedTo"], [...DECISION_KEYS, "autoApp", "participated"], [
     { label: "Tenders", sql: Prisma.sql`count(*)` },
     { label: "Relevant, not assigned", sql: Prisma.sql`count(*) FILTER (WHERE "aiRelevant" AND "assignedTo" IS NULL)`, note: "AI says relevant, nobody assigned" },
     { label: "Relevant, assigned", sql: Prisma.sql`count(*) FILTER (WHERE "aiRelevant" AND "assignedTo" IS NOT NULL)` },
@@ -273,9 +279,10 @@ const tenders = fullTable("tx-tenders", "Tenders", "true", ["stage", "assignedTo
 ]);
 
 // Decide: tenders whose APM is not given yet. APM YES moves a tender to Prepare (participation); APM NO leaves it here no more.
-const approval = fullTable("tx-approval", "Waiting for APP / APS / APM", `m.apm = 'NOT_DECIDED'`, [...DECISION_KEYS, "assignedTo"], ["participated", "stage"], [
+const approval = fullTable("tx-approval", "Waiting for APP / APS / APM", `m.apm = 'NOT_DECIDED'`, ["app", "autoApp", "aps", "apm", "assignedTo"], ["participated", "stage"], [
   { label: "Waiting", sql: Prisma.sql`count(*)` },
   { label: "APP given", sql: Prisma.sql`count(*) FILTER (WHERE app <> 'NOT_DECIDED')` },
+  { label: "APP by the rule", sql: Prisma.sql`count(*) FILTER (WHERE "autoApp" LIKE 'Yes:%' OR "autoApp" LIKE 'No:%')` }, // the automatic APP (lib/tender-desk/auto-app.ts)
   { label: "APS given", sql: Prisma.sql`count(*) FILTER (WHERE aps <> 'NOT_DECIDED')` },
   { label: "AI relevant", sql: Prisma.sql`count(*) FILTER (WHERE "aiRelevant")` },
 ]);

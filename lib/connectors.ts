@@ -34,6 +34,7 @@ export const CONNECTORS = [
   { key: "maker-supplies", label: "Makers' supplies", path: "/api/jobs/maker-supplies", what: "Other makers' public websites read for whom they supplied" },
   { key: "market-awards", label: "Market awards", path: "/api/jobs/market-awards", what: "Daily search for new awards" },
   { key: "tender-winners", label: "Tender winners", path: "/api/jobs/tender-winners", what: "Who won the tenders we quoted for" },
+  { key: "tender-auto-app", label: "Automatic APP (tender desk)", path: "/api/jobs/tender-auto-app", what: "APP set to Yes or No on tenders the AI marked relevant: our product and 10 km or more is Yes; the unclear ones are left to a person" },
 ] as const;
 
 export type ConnectorKey = (typeof CONNECTORS)[number]["key"];
