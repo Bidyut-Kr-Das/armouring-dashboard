@@ -134,3 +134,22 @@ it("a docket's parts are given per person: one, both or neither; the admin and a
   // a person kept to his own dockets keeps the part he was given
   expect(ownPages({ "part:CO": "read" })["part:CO"]).toBe("read");
 });
+
+it("a person given one part only does not see the other part's dockets and lines; a docket of both kinds, or with no lines, stays", async () => {
+  const { mayOpenDocket } = await import("../../lib/tender/own.ts");
+  await pg.query(`INSERT INTO enquiry (docket_no, party_name, enquiry_date) VALUES ('P-CABLE', 'P', '2026-12-02'), ('P-COND', 'P', '2026-12-02'), ('P-BOTH', 'P', '2026-12-02'), ('P-NONE', 'P', '2026-12-02')`);
+  await pg.query(`INSERT INTO enquiry_item (docket_no, party_item_name, part) VALUES ('P-CABLE', 'a', 'C'), ('P-COND', 'b', 'CO'), ('P-BOTH', 'c', 'C'), ('P-BOTH', 'd', 'CO'), ('P-BOTH', 'e', NULL)`);
+  const CO = { role: "user", pages: { "/enquiry": "write", "part:CO": "read" } }, C = { role: "user", pages: { "/enquiry": "write", "part:C": "read" } };
+  const BOTH = { role: "user", pages: { "/enquiry": "write", "part:C": "read", "part:CO": "read" } };
+  const read = async (name: keyof typeof TABLES, user: unknown) => { const def = tableFor(TABLES[name], user as never)!; return ((await fetchRows(def, defaultParams(def, "FLOW", ""), env())) as { rows: Record<string, unknown>[] }).rows; };
+  const dockets = async (user: object) => (await read("tq-enquiries", user)).map((r) => String(r.docketNumber)).filter((d) => d.startsWith("P-")).sort();
+  expect(await dockets(CO)).toEqual(["P-BOTH", "P-COND", "P-NONE"]);
+  expect(await dockets(C)).toEqual(["P-BOTH", "P-CABLE", "P-NONE"]);
+  for (const u of [BOTH, NONE, DEV]) expect(await dockets(u)).toEqual(["P-BOTH", "P-CABLE", "P-COND", "P-NONE"]);
+  const lines = async (user: object) => (await read("tq-item-compare", user)).map((r) => String(r.partyItemName)).sort();
+  expect(await lines(CO)).toEqual(["b", "d", "e"]);
+  expect(await lines(C)).toEqual(["a", "c", "e"]);
+  expect(await Promise.all(["P-CABLE", "P-COND", "P-BOTH", "P-NONE"].map((d) => mayOpenDocket(db, CO, d)))).toEqual([false, true, true, true]);
+  expect(await Promise.all(["P-CABLE", "P-COND", "P-BOTH", "P-NONE"].map((d) => mayOpenDocket(db, C, d)))).toEqual([true, false, true, true]);
+  expect(await mayOpenDocket(db, NONE, "P-CABLE")).toBe(true);
+});

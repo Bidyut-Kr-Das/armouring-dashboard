@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { deskLinks } from "@/lib/flow/types";
 import { mayOpenDocket } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
-import { hasColumns, partsOf } from "@/lib/access/columns";
+import { hasColumns, onlyPart, partsOf } from "@/lib/access/columns";
 import { ownNameOf } from "@/lib/access/own-dockets";
 import { allocatedToOptions, readEnquiryDetail, readTenderRow } from "@/lib/tender/enquiry-detail";
 import { editHref } from "../_access";
@@ -25,7 +25,9 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
   if (!t) return null;
   const given = partsOf(user);
   const parts = given.length ? await readParts(prismaDb(db), docket) : null;
-  const p: Part | null = parts?.split && isPart(part) && given.includes(part) ? part : null;
+  // a person given one part only reads a docket of both kinds as that part, never whole (user, 24-Dec-26)
+  const only = onlyPart(user);
+  const p: Part | null = !parts?.split ? null : only ?? (isPart(part) && given.includes(part) ? part : null);
   const mine = p ? parts![p] : null;
   // a part's own value, else the docket's
   const status = mine?.status ?? t.status, allocatedTo = mine?.allocatedTo ?? t.allocatedTo;
@@ -104,5 +106,5 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
       </Panel>
     </>
   );
-  return { docketNumber: t.docketNumber, title: t.partyName || "Tender Details", badges, body, parts: parts?.split ? { C: given.includes("C") ? parts.C.lines : null, CO: given.includes("CO") ? parts.CO.lines : null, current: p } : null };
+  return { docketNumber: t.docketNumber, title: t.partyName || "Tender Details", badges, body, parts: parts?.split ? { C: given.includes("C") ? parts.C.lines : null, CO: given.includes("CO") ? parts.CO.lines : null, current: p, whole: !only } : null };
 }

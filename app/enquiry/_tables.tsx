@@ -910,7 +910,7 @@ function DocketWindow({ children }: { children: ReactNode }) {
         header={<div className="grid gap-1.5"><h2 className="text-lg font-semibold">{now?.data?.title ?? `Docket ${docket}`}</h2>{now?.data?.badges}
           {parts && (
             <div role="group" aria-label="Part" className="flex flex-wrap items-center gap-1.5">
-              {([["", "Whole docket", null], ["C", `${docket}C Cable`, parts.C], ["CO", `${docket}CO Conductor`, parts.CO]] as const).filter(([p]) => !p || parts[p] !== null).map(([p, label, n]) => (
+              {([["", "Whole docket", null], ["C", `${docket}C Cable`, parts.C], ["CO", `${docket}CO Conductor`, parts.CO]] as const).filter(([p]) => (p ? parts[p] !== null : parts.whole)).map(([p, label, n]) => (
                 <button key={p} type="button" aria-pressed={part === p} onClick={() => show(docket, p)} className={partChip(part === p)}>{label}{n !== null && <span className="num font-semibold">{n}</span>}</button>
               ))}
             </div>

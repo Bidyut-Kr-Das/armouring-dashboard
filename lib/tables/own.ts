@@ -1,7 +1,7 @@
 // A table as its reader may see it: a person kept to the dockets allocated to him (lib/access/own-dockets.ts) reads his rows, without the
 // costing columns; everyone reads it without the column sets he has not been given (lib/access/columns.ts).
 import { Prisma } from "../generated/prisma/client.ts";
-import { closedFiles, closedSets, COLUMN_TABLES, type ColumnSet } from "../access/columns.ts";
+import { closedFiles, closedSets, COLUMN_TABLES, onlyPart, type ColumnSet } from "../access/columns.ts";
 import { BY_RECORD, COSTING_COLUMNS, COSTING_FILE, OWN_TABLES } from "../access/own-dockets.ts";
 import { isRowsDef, type SqlTableDef, type TableDef } from "./defs.ts";
 
@@ -57,9 +57,20 @@ export function columnTable(def: TableDef, closed: ColumnSet[]): TableDef | null
   return strip(def, (k) => narrowed && (closed.some((s) => s.column.test(k)) || (costing && COSTING_COLUMNS.has(k))), closedFiles(closed), Prisma.sql`true`);
 }
 
+/** For a person given one part only, cable or conductor (lib/access/columns.ts onlyPart): the docket list drops the dockets that hold only the other part, the line tables the other part's lines. */
+const PART_LINES: Record<string, string> = { "tq-item-compare": "id", "tq-items": "id", "tq-item-docs": "id", "tq-pv-terms": "id" };
+export function partTable(def: TableDef, part: "C" | "CO" | null): TableDef {
+  if (!part || isRowsDef(def)) return def;
+  const [mine, other] = part === "C" ? ['"cableLines"', '"conductorLines"'] : ['"conductorLines"', '"cableLines"'];
+  if (def.name === "tq-enquiries") return strip(def, () => false, "", Prisma.sql`NOT (own.${Prisma.raw(other)} > 0 AND own.${Prisma.raw(mine)} = 0)`);
+  const id = PART_LINES[def.name];
+  return id ? strip(def, () => false, "", Prisma.sql`own.${Prisma.raw(`"${id}"`)}::text NOT IN (SELECT pl.id::text FROM enquiry_item pl WHERE pl.part = ${part === "C" ? "CO" : "C"})`) : def;
+}
+
 type Reader = { role?: string | null; pages?: Record<string, unknown> | null; own?: string | null } | null | undefined;
 /** The table as this reader may see it; null: not his to read. */
 export function tableFor(def: TableDef, user: Reader): TableDef | null {
   const mine = user?.own ? ownTable(def, user.own) : def;
-  return mine && columnTable(mine, closedSets(user));
+  const open = mine && columnTable(mine, closedSets(user));
+  return open && partTable(open, onlyPart(user));
 }

@@ -43,7 +43,7 @@ export default async function EnquiryDocketPage({ params, searchParams }: { para
             label="Part"
             current={d.parts.current ?? ""}
             options={[
-              { value: "", label: "Whole docket", href },
+              ...(d.parts.whole ? [{ value: "", label: "Whole docket", href }] : []),
               ...(d.parts.C !== null ? [{ value: "C", label: `${d.docketNumber}C Cable`, href: `${href}?part=C`, count: d.parts.C }] : []),
               ...(d.parts.CO !== null ? [{ value: "CO", label: `${d.docketNumber}CO Conductor`, href: `${href}?part=CO`, count: d.parts.CO }] : []),
             ]}

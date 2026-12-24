@@ -28,7 +28,7 @@ import { TENDER_PAGES, tenderPage, type TenderStage } from "@/lib/tender/pages";
 import { requireFlowUser } from "../flow/_auth";
 import { FlowFrame } from "../flow/_frame";
 import { can } from "@/lib/access/roles";
-import { partsOf } from "@/lib/access/columns";
+import { onlyPart, partsOf } from "@/lib/access/columns";
 
 import { JobButton, RefreshButton } from "./docket/_edit";
 import { compareCostingsAction, costPendingAction } from "./docket/actions";
@@ -93,7 +93,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   // Those who may edit edit in the rows, as in laser-tender's list; everyone else reads the same table.
   // "Generate" in the Auto costing column needs the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts): the admin, who may also edit.
   const mayWrite = enquiries && mayWriteEnquiry(user);
-  const below = enquiries ? <QuickFilters path={`/${stage}/${slug}`} sp={sp} picks={quick} own={user.own} open={open} /> : null;
+  const below = enquiries ? <QuickFilters path={`/${stage}/${slug}`} sp={sp} picks={quick} own={user.own} open={open} part={onlyPart(user)} /> : null;
   // The Compare window of a line's GTP cell (./_gtp-compare.tsx)
   const diff = GTP_TABLES["gtp-compare-rows"];
   const draft = GTP_TABLES["gtp-auto-values"];
@@ -157,9 +157,9 @@ const quickPicks = (sp: Record<string, string | string[] | undefined>) =>
 const quickFilters = (picks: Record<QuickKey, string | null>) =>
   Object.fromEntries(QUICK.filter((q) => picks[q.key] != null).map((q) => [q.column, [picks[q.key]!]]));
 
-async function QuickFilters({ path, sp, picks, own, open }: { own: string | null; /** the columns this reader has */ open: Set<string>; path: string; sp: Record<string, string | string[] | undefined>; picks: Record<QuickKey, string | null> }) {
+async function QuickFilters({ path, sp, picks, own, open, part }: { own: string | null; /** the one part of a person given only one: his dockets are those with lines of it */ part: "C" | "CO" | null; /** the columns this reader has */ open: Set<string>; path: string; sp: Record<string, string | string[] | undefined>; picks: Record<QuickKey, string | null> }) {
   // counts over every live docket (the table's own filters show counts under the filters in use); over his own for a person kept to them
-  const mine = own ? ` AND btrim(e.docket_no) IN ${ownDocketsText("$1")}` : "";
+  const mine = (own ? ` AND btrim(e.docket_no) IN ${ownDocketsText("$1")}` : "") + (part ? ` AND NOT (EXISTS (SELECT 1 FROM enquiry_item pl WHERE pl.docket_no = e.docket_no AND pl.deleted_at IS NULL AND pl.part = '${part === "C" ? "CO" : "C"}') AND NOT EXISTS (SELECT 1 FROM enquiry_item pl WHERE pl.docket_no = e.docket_no AND pl.deleted_at IS NULL AND pl.part = '${part === "C" ? "C" : "CO"}'))` : "");
   const { rows } = await prismaDb(db).query(`
     WITH d AS (
       SELECT e.docket_no,
