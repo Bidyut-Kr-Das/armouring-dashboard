@@ -184,18 +184,26 @@ describe.skipIf(!local)("journey", async () => {
     expect(await all()).toEqual([false, false]);
     await expect(W.sendTest("t")).rejects.toThrow("is off");
     const a = await tp("ALPHA", "9000000001");
-    await expect(W.saveWhatsapp({ mode: "test", test: "" }, "t")).rejects.toThrow("test number");
-    await expect(W.saveWhatsapp({ mode: "test", test: "9000000001" }, "t")).rejects.toThrow("belongs to ALPHA");
-    await W.saveWhatsapp({ mode: "test", test: "91238 35780" }, "t");
+    await expect(W.saveWhatsapp({ mode: "test", list: [] }, "t")).rejects.toThrow("test number");
+    await expect(W.saveWhatsapp({ mode: "test", list: [{ mobile: "9123835780", name: "", on: true }, { mobile: "12345", name: "", on: true }] }, "t")).rejects.toThrow("10 digits: 12345");
+    await W.saveWhatsapp({ mode: "test", list: [{ mobile: "91238 35780", name: "", on: true }] }, "t");
     expect(await all()).toEqual([true, false]);
     expect((await V.startView()).transporters.map((t) => t.name)).toEqual([W.TEST_TRANSPORTER]);
+    // several test numbers: one of our own people added as a transporter (OURS) is a test transporter, not in a real auction
+    const ours = await tp("OURS", "9000000009");
+    await W.saveWhatsapp({ mode: "test", list: [{ mobile: "9123835780", name: "", on: true }, { mobile: "9000000009", name: "", on: true }, { mobile: "9000000008", name: "", on: false }] }, "t");
+    expect(W.allowed(await W.whatsapp(), "9000000008")).toBe(false); // off: gets nothing
+    await W.saveWhatsapp({ mode: "test", list: [{ mobile: "9123835780", name: "", on: true }, { mobile: "9000000009", name: "", on: true }] }, "t");
+    expect([(await W.whatsapp()).tests, W.allowed(await W.whatsapp(), "9000000009")]).toEqual([["9123835780", "9000000009"], true]);
+    expect((await V.startView()).transporters.map((t) => t.name).sort()).toEqual(["OURS", W.TEST_TRANSPORTER]);
+    expect((await db.fdContact.findUniqueOrThrow({ where: { mobile: "9000000009" } })).transporterId).toBe(ours.transporterId);
     await applyLoads(openLoads([req()]));
     const l = await db.fdLoad.findFirstOrThrow();
     await expect(A.startAuctions({ loadIds: [l.id], transporterIds: [a.transporterId] }, "t")).rejects.toThrow("at least one transporter");
     await expect(W.sendTest("t")).rejects.toThrow("Nothing went out");
-    await W.saveWhatsapp({ mode: "on", test: "9123835780" }, "t");
+    await W.saveWhatsapp({ mode: "on", list: [{ mobile: "9123835780", name: "", on: true }, { mobile: "9000000009", name: "", on: true }] }, "t");
     expect(await all()).toEqual([true, true]);
-    expect((await V.startView()).transporters.map((t) => t.name)).toEqual(["ALPHA"]);
+    expect((await V.startView()).transporters.map((t) => t.name)).toEqual(["ALPHA"]); // OURS has a test number: never in a real auction
     await db.appSetting.deleteMany({ where: { key: "freight_whatsapp" } });
   });
 

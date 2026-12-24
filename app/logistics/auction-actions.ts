@@ -107,7 +107,7 @@ export async function saveTransporterAction(raw: unknown) {
 }
 /** The WhatsApp switch: the admin and the developers only. */
 export async function saveWhatsappAction(raw: unknown) {
-  return act(z.object({ mode: z.enum(MODES), test: z.string().max(20) }), raw, async (b, actor) => { await saveWhatsapp(b, actor); return null; }, true);
+  return act(z.object({ mode: z.enum(MODES), list: z.array(z.object({ mobile: z.string().max(20), name: z.string().max(60), on: z.boolean() })).max(20) }), raw, async (b, actor) => { await saveWhatsapp(b, actor); return null; }, true);
 }
 export async function sendTestAction() {
   return act(z.null(), null, (_, actor) => sendTest(actor), true);

@@ -11,7 +11,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { AUCTION } from "@/lib/freight/rules";
 import { parseDmy } from "@/lib/tender/logistics";
 import type { StartView, TransporterDetail } from "@/lib/freight/views";
-import type { WhatsApp } from "@/lib/freight/whatsapp";
+import type { TestNo, WhatsApp } from "@/lib/freight/whatsapp";
 import type { Row } from "@/lib/tables/shared";
 import { issueLoginCode, saveTransporterAction, saveWhatsappAction, sendTestAction, sendTestEmailAction, startAuction, type Result } from "./auction-actions";
 import { LoadWindow } from "./_auction-load";
@@ -179,16 +179,17 @@ export function LoadsTable({ props, mayEdit, wa, companies, company, from: from0
 
 const WA: Record<WhatsApp["mode"], { label: string; hint: string }> = {
   off: { label: "Off", hint: "No WhatsApp message is sent. Staff send the link and read out the login code themselves." },
-  test: { label: "Test number only", hint: "Only the test number gets messages, and only it can be invited to an auction. No real transporter is told anything." },
+  test: { label: "Test numbers only", hint: "Only the test numbers that are on get messages, and only they can be invited to an auction. No real transporter is told anything." },
   on: { label: "On", hint: "Every invited transporter gets the invitation, its login code and the result on WhatsApp." },
 };
 
 function WhatsAppForm({ wa }: { wa: WhatsApp }) {
-  const [mode, setMode] = useState(wa.mode), [test, setTest] = useState(wa.test), [said, setSaid] = useState("");
+  const [mode, setMode] = useState(wa.mode), [list, setList] = useState<TestNo[]>(wa.list), [said, setSaid] = useState("");
   const { busy, error, run } = useAct();
-  const changed = mode !== wa.mode || test !== wa.test;
+  const changed = mode !== wa.mode || JSON.stringify(list) !== JSON.stringify(wa.list);
+  const edit = (i: number, part: Partial<TestNo>) => setList((x) => x.map((t, j) => (j === i ? { ...t, ...part } : t)));
   return (
-    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setSaid(""); void run(() => saveWhatsappAction({ mode, test }), () => setSaid("Saved.")); }}>
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setSaid(""); void run(() => saveWhatsappAction({ mode, list }), () => setSaid("Saved.")); }}>
       <div role="radiogroup" aria-label="WhatsApp messages" className="flex flex-wrap gap-1.5">
         {(Object.keys(WA) as WhatsApp["mode"][]).map((m) => (
           <button key={m} type="button" role="radio" aria-checked={m === mode} onClick={() => setMode(m)}
@@ -196,12 +197,24 @@ function WhatsAppForm({ wa }: { wa: WhatsApp }) {
         ))}
       </div>
       <p className="text-md text-ink-2">{WA[mode].hint}</p>
-      <Field label="Test number"><Input type="tel" inputMode="numeric" placeholder="10-digit mobile" value={test} onChange={(e) => setTest(e.target.value)} required={mode === "test"} /></Field>
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-label font-semibold text-ink">Test numbers</legend>
+        {list.length === 0 && <p className="text-md text-ink-3">No test number yet.</p>}
+        {list.map((t, i) => (
+          <div key={i} className="flex flex-wrap items-center gap-2">
+            <Input type="tel" inputMode="numeric" placeholder="10-digit mobile" aria-label={`Test number ${i + 1}`} className="w-36" value={t.mobile} onChange={(e) => edit(i, { mobile: e.target.value })} />
+            <Input placeholder="Name" aria-label={`Name of test number ${i + 1}`} className="w-36" value={t.name} onChange={(e) => edit(i, { name: e.target.value })} />
+            <Checkbox label={t.on ? "On" : "Off"} checked={t.on} onChange={(e) => edit(i, { on: e.target.checked })} />
+            <Button type="button" onClick={() => setList((x) => x.filter((_, j) => j !== i))}>Remove</Button>
+          </div>
+        ))}
+        <Button type="button" onClick={() => setList((x) => [...x, { mobile: "", name: "", on: true }])}><Plus className="size-4" aria-hidden /> Add test number</Button>
+      </fieldset>
       <Alert>{error}</Alert>
       {said && <p role="status" className="rounded-sm bg-good-soft px-3 py-2 text-md text-good">{said}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" disabled={busy || !changed}>Save</Button>
-        <Button disabled={busy || changed || wa.mode === "off" || !wa.test} onClick={() => { setSaid(""); void run(() => sendTestAction(), (n) => setSaid(`Test message given to WhatsApp for ${n}.`)); }}>Send test message</Button>
+        <Button type="button" disabled={busy || changed || wa.mode === "off" || !wa.tests.length} onClick={() => { setSaid(""); void run(() => sendTestAction(), (n) => setSaid(`Test message given to WhatsApp for ${n}.`)); }}>Send test message</Button>
       </div>
     </form>
   );

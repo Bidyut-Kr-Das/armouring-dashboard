@@ -10,42 +10,73 @@ import { cleanMobile, FreightError } from "./rules.ts";
 /** `mail`: the same news by email too, to the email saved on the contact with this mobile (user, 23-Dec-26). */
 export interface Message { mobile: string; text: string; mail?: { subject: string; body: string } }
 export const MODES = ["off", "test", "on"] as const;
-export interface WhatsApp { mode: (typeof MODES)[number]; test: string }
+/** One test number, with a name and an on/off of its own (user, 24-Dec-26): off = it gets nothing and is not in test auctions. */
+export interface TestNo { mobile: string; name: string; on: boolean }
+/** `list`: every test number as saved; `tests`: the mobiles of the ones that are on. */
+export interface WhatsApp { mode: (typeof MODES)[number]; list: TestNo[]; tests: string[] }
 
 const KEY = "freight_whatsapp";
 export const TEST_TRANSPORTER = "TEST TRANSPORTER";
 export const bidLink = () => `${(process.env.FREIGHT_APP_URL || "https://armouring-dashboard-v1.vercel.app").replace(/\/$/, "")}/transporter`;
 
-/** The switch as saved; never saved or unreadable = off. */
+/** The switch as saved; never saved or unreadable = off. A switch saved before the list (one `test` number) reads as a list of one. */
 export async function whatsapp(): Promise<WhatsApp> {
   try {
-    const v = JSON.parse((await db.appSetting.findUnique({ where: { key: KEY } }))?.value ?? "{}") as Partial<WhatsApp>;
-    return { mode: MODES.find((m) => m === v.mode) ?? "off", test: cleanMobile(v.test ?? "") ?? "" };
+    const v = JSON.parse((await db.appSetting.findUnique({ where: { key: KEY } }))?.value ?? "{}") as { mode?: string; test?: string; list?: Partial<TestNo>[] };
+    const raw: Partial<TestNo>[] = Array.isArray(v.list) ? v.list : v.test ? [{ mobile: v.test, name: "Test", on: true }] : [];
+    const list: TestNo[] = [];
+    for (const t of raw) {
+      const mobile = cleanMobile(String(t.mobile ?? ""));
+      if (mobile && !list.some((x) => x.mobile === mobile)) list.push({ mobile, name: String(t.name ?? "").trim(), on: t.on !== false });
+    }
+    return { mode: MODES.find((m) => m === v.mode) ?? "off", list, tests: list.filter((t) => t.on).map((t) => t.mobile) };
   } catch (e) {
     console.error("[freight whatsapp]", e);
-    return { mode: "off", test: "" };
+    return { mode: "off", list: [], tests: [] };
   }
 }
-export const allowed = (w: WhatsApp, mobile: string) => w.mode === "on" || (w.mode === "test" && w.test !== "" && w.test === mobile);
+export const allowed = (w: WhatsApp, mobile: string) => w.mode === "on" || (w.mode === "test" && w.tests.includes(mobile));
 
-/** Saves the switch. The test number gets a transporter of its own, so it can sign in on /transporter and give rates. */
-export async function saveWhatsapp(input: { mode: WhatsApp["mode"]; test: string }, actor: string) {
-  const test = cleanMobile(input.test) ?? "";
-  if (input.test.trim() && !test) throw new FreightError(400, "Write the test number in 10 digits.");
-  if (input.mode === "test" && !test) throw new FreightError(400, "Write the test number first.");
+/**
+ * Which transporters take part. Test mode: TEST TRANSPORTER and every transporter with a test number (our own people added as
+ * transporters, user 24-Dec-26). Otherwise: never those, so a real auction does not invite our own numbers.
+ */
+export function transporterScope(w: WhatsApp) {
+  const ours = { contacts: { some: { active: true, mobile: { in: w.tests } } } };
+  return w.mode === "test" ? { OR: [{ name: TEST_TRANSPORTER }, ours] } : { name: { not: TEST_TRANSPORTER }, NOT: ours };
+}
+
+/**
+ * Saves the switch and its test numbers. A test number that is already a transporter's (our own people added as transporters)
+ * stays with it, and that transporter becomes a test one; any other test number that is on gets TEST TRANSPORTER, so it can sign
+ * in on /transporter and give rates.
+ */
+export async function saveWhatsapp(input: { mode: WhatsApp["mode"]; list: TestNo[] }, actor: string) {
+  const list: TestNo[] = [];
+  for (const t of input.list) {
+    if (!t.mobile.trim()) continue;
+    const mobile = cleanMobile(t.mobile);
+    if (!mobile) throw new FreightError(400, `Write the test number in 10 digits: ${t.mobile}`);
+    if (list.some((x) => x.mobile === mobile)) throw new FreightError(400, `${mobile} is in the list twice.`);
+    list.push({ mobile, name: t.name.trim(), on: t.on });
+  }
+  const tests = list.filter((t) => t.on).map((t) => t.mobile);
+  if (input.mode === "test" && !tests.length) throw new FreightError(400, "Add a test number and keep it on first.");
   await db.$transaction(async (tx) => {
-    if (test) {
-      const owner = await tx.fdContact.findUnique({ where: { mobile: test }, include: { transporter: true } });
-      if (owner?.active && owner.transporter.name !== TEST_TRANSPORTER) throw new FreightError(409, `${test} belongs to ${owner.transporter.name}. Use a number that is not a transporter's.`);
-      const t = await tx.fdTransporter.upsert({ where: { name: TEST_TRANSPORTER }, create: { name: TEST_TRANSPORTER, remarks: "Our own number, for testing" }, update: { active: true } });
-      const old = { transporterId: t.id, mobile: { not: test } };
-      await tx.fdSession.deleteMany({ where: { contact: old } });
-      await tx.fdContact.updateMany({ where: old, data: { active: false } });
-      await tx.fdContact.upsert({ where: { mobile: test }, create: { mobile: test, name: "Test", transporterId: t.id }, update: { active: true, transporterId: t.id } });
+    const owners = await tx.fdContact.findMany({ where: { mobile: { in: tests }, active: true }, include: { transporter: true } });
+    const own = new Set(owners.filter((o) => o.transporter.name !== TEST_TRANSPORTER).map((o) => o.mobile));
+    const loose = tests.filter((m) => !own.has(m));
+    const t = await tx.fdTransporter.upsert({ where: { name: TEST_TRANSPORTER }, create: { name: TEST_TRANSPORTER, remarks: "Our own number, for testing" }, update: { active: true } });
+    const old = { transporterId: t.id, mobile: { notIn: loose } };
+    await tx.fdSession.deleteMany({ where: { contact: old } });
+    await tx.fdContact.updateMany({ where: old, data: { active: false } });
+    for (const m of loose) {
+      const name = list.find((x) => x.mobile === m)?.name || "Test";
+      await tx.fdContact.upsert({ where: { mobile: m }, create: { mobile: m, name, transporterId: t.id }, update: { active: true, transporterId: t.id } });
     }
-    const value = JSON.stringify({ mode: input.mode, test });
+    const value = JSON.stringify({ mode: input.mode, test: tests[0] ?? "", list }); // `test`: the first number that is on, for an older reader
     await tx.appSetting.upsert({ where: { key: KEY }, create: { key: KEY, value }, update: { value } });
-    await audit(tx, actor, "WHATSAPP_SWITCH", "", `${input.mode}${test ? `, test number ${test}` : ""}`);
+    await audit(tx, actor, "WHATSAPP_SWITCH", "", `${input.mode}${list.length ? `, test numbers ${list.map((x) => `${x.mobile}${x.name ? ` (${x.name})` : ""}${x.on ? "" : " off"}`).join(", ")}` : ""}`);
   });
 }
 
@@ -112,15 +143,16 @@ async function sendMails(list: Message[]): Promise<number> {
 /** WhatsApp text as a plain email body: no *bold* marks. */
 export const plain = (text: string) => text.replace(/\*/g, "");
 
-/** One message to the test number, as an invitation looks. */
+/** One message to each test number, as an invitation looks. */
 export async function sendTest(actor: string) {
   const w = await whatsapp();
   if (w.mode === "off") throw new FreightError(409, "WhatsApp is off. Choose Test number only or On, and save.");
-  if (!w.test) throw new FreightError(400, "Write the test number first.");
-  const { sent, error } = await sendMessages([{ mobile: w.test, text: `*Laser Group Freight Auction*\nThis is a test message. Transporters give their rate here: ${bidLink()}` }]);
+  if (!w.tests.length) throw new FreightError(400, "Add a test number and keep it on first.");
+  const text = `*Laser Group Freight Auction*\nThis is a test message. Transporters give their rate here: ${bidLink()}`;
+  const { sent, error } = await sendMessages(w.tests.map((mobile) => ({ mobile, text })));
   if (!sent) throw new FreightError(502, `${error || "The message was not sent"}. Nothing went out.`);
-  await audit(db, actor, "WHATSAPP_TEST", "", w.test);
-  return w.test;
+  await audit(db, actor, "WHATSAPP_TEST", "", w.tests.join(", "));
+  return w.tests.join(", ");
 }
 
 /** One test email to any address, through the same mail route as the transporters' emails. Not behind the switch. */
