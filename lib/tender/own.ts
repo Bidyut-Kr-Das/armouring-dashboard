@@ -6,9 +6,9 @@ import type { Db } from "./sql.ts";
 type User = { email?: string | null; role?: string | null; pages?: Record<string, unknown> | null } | null | undefined;
 /** True for everyone who is not kept to his own dockets; for one who is, only when the docket is allocated to him. */
 export async function mayOpenDocket(db: Db, user: User, docket: unknown): Promise<boolean> {
-  // a person given one part only, cable or conductor: not the dockets that hold only the other part (lib/access/columns.ts onlyPart)
+  // a person given one part only, cable or conductor: only the dockets with lines of that part (lib/access/columns.ts onlyPart)
   const part = onlyPart(user);
-  if (part && (await db.query(`SELECT (count(*) FILTER (WHERE part <> $2) > 0 AND count(*) FILTER (WHERE part = $2) = 0) AS closed FROM enquiry_item WHERE btrim(docket_no) = btrim($1) AND deleted_at IS NULL`, [String(docket ?? ""), part])).rows[0].closed === true) return false;
+  if (part && (await db.query(`SELECT EXISTS (SELECT 1 FROM enquiry_item WHERE btrim(docket_no) = btrim($1) AND deleted_at IS NULL AND part = $2) AS ok`, [String(docket ?? ""), part])).rows[0].ok !== true) return false;
   const name = ownNameOf(user?.email);
   if (!name) return true;
   return (await db.query(`SELECT EXISTS (SELECT 1 FROM "SmartsheetTender" s, unnest(string_to_array(coalesce(s."allocatedTo", ''), ',')) a WHERE btrim(s."docketNumber") = btrim($1) AND upper(btrim(a)) = $2) AS ok`, [String(docket ?? ""), name])).rows[0].ok === true;

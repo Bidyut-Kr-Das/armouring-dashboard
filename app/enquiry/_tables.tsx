@@ -921,19 +921,17 @@ function DocketWindow({ children }: { children: ReactNode }) {
   );
 }
 
-/** Under the docket number: its parts. A docket of cables and conductors has two, each opening its own window; a docket of one kind only says which. */
+/** Under the docket number: its parts, each a button that opens it (user, 24-Dec-26): a docket of cables and conductors has two, each with its own window; a docket of one kind opens whole. */
 function PartBadges({ r }: { r: Row }) {
   const open = useContext(OpenDocketContext);
   const given = useContext(GtpCompareContext)?.parts ?? [];
   // only the parts given to the reader: the other kind's lines are not counted here
   const docket = str(r.docketNumber), c = given.includes("C") ? Number(r.cableLines) || 0 : 0, co = given.includes("CO") ? Number(r.conductorLines) || 0 : 0;
-  const split = Number(r.cableLines) > 0 && Number(r.conductorLines) > 0;
   if (!given.length) return null;
   // never blank (user, 24-Dec-26): a docket with no item lines says so, and lines whose part is not read yet are counted
   const lines = Number(r.lineCount) || 0, left = lines - (Number(r.cableLines) || 0) - (Number(r.conductorLines) || 0);
   if (!lines) return <span><ToneBadge tone="neutral">No items yet</ToneBadge></span>;
   const undecided = left > 0 && <ToneBadge tone="warning">{`Not decided ${left}`}</ToneBadge>;
-  if (!split) return <span className="flex flex-wrap gap-1">{(c || co) > 0 && <ToneBadge tone="neutral">{c ? `C ${c}` : `CO ${co}`}</ToneBadge>}{undecided}</span>;
   return (
     <span className="flex flex-wrap gap-1">
       {([["C", c, "cable"], ["CO", co, "conductor"]] as const).filter(([, n]) => n > 0).map(([p, n, word]) => (

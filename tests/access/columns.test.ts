@@ -135,7 +135,7 @@ it("a docket's parts are given per person: one, both or neither; the admin and a
   expect(ownPages({ "part:CO": "read" })["part:CO"]).toBe("read");
 });
 
-it("a person given one part only does not see the other part's dockets and lines; a docket of both kinds, or with no lines, stays", async () => {
+it("a person given one part only sees only the dockets with lines of that part, and only those lines", async () => {
   const { mayOpenDocket } = await import("../../lib/tender/own.ts");
   await pg.query(`INSERT INTO enquiry (docket_no, party_name, enquiry_date) VALUES ('P-CABLE', 'P', '2026-12-02'), ('P-COND', 'P', '2026-12-02'), ('P-BOTH', 'P', '2026-12-02'), ('P-NONE', 'P', '2026-12-02')`);
   await pg.query(`INSERT INTO enquiry_item (docket_no, party_item_name, part) VALUES ('P-CABLE', 'a', 'C'), ('P-COND', 'b', 'CO'), ('P-BOTH', 'c', 'C'), ('P-BOTH', 'd', 'CO'), ('P-BOTH', 'e', NULL)`);
@@ -143,18 +143,18 @@ it("a person given one part only does not see the other part's dockets and lines
   const BOTH = { role: "user", pages: { "/enquiry": "write", "part:C": "read", "part:CO": "read" } };
   const read = async (name: keyof typeof TABLES, user: unknown) => { const def = tableFor(TABLES[name], user as never)!; return ((await fetchRows(def, defaultParams(def, "FLOW", ""), env())) as { rows: Record<string, unknown>[] }).rows; };
   const dockets = async (user: object) => (await read("tq-enquiries", user)).map((r) => String(r.docketNumber)).filter((d) => d.startsWith("P-")).sort();
-  expect(await dockets(CO)).toEqual(["P-BOTH", "P-COND", "P-NONE"]);
-  expect(await dockets(C)).toEqual(["P-BOTH", "P-CABLE", "P-NONE"]);
+  expect(await dockets(CO)).toEqual(["P-BOTH", "P-COND"]);
+  expect(await dockets(C)).toEqual(["P-BOTH", "P-CABLE"]);
   for (const u of [BOTH, NONE, DEV]) expect(await dockets(u)).toEqual(["P-BOTH", "P-CABLE", "P-COND", "P-NONE"]);
-  // the row of a docket of both kinds: his part's lines only (the undecided line stays), and no count of the other part
+  // the row of a docket of both kinds: his part's lines only, and no count of the other part
   const both = async (user: object) => { const r = (await read("tq-enquiries", user)).find((x) => x.docketNumber === "P-BOTH")!; return [r.itemName, r.linePartyItem, r.lineCount, r.cableLines, r.conductorLines]; };
-  expect(await both(CO)).toEqual(["d; e", "d; e", 2, 0, 1]);
-  expect(await both(C)).toEqual(["c; e", "c; e", 2, 1, 0]);
+  expect(await both(CO)).toEqual(["d", "d", 1, 0, 1]);
+  expect(await both(C)).toEqual(["c", "c", 1, 1, 0]);
   expect(await both(BOTH)).toEqual(["c; d; e", "c; d; e", 3, 1, 1]);
   const lines = async (user: object) => (await read("tq-item-compare", user)).map((r) => String(r.partyItemName)).sort();
-  expect(await lines(CO)).toEqual(["b", "d", "e"]);
-  expect(await lines(C)).toEqual(["a", "c", "e"]);
-  expect(await Promise.all(["P-CABLE", "P-COND", "P-BOTH", "P-NONE"].map((d) => mayOpenDocket(db, CO, d)))).toEqual([false, true, true, true]);
-  expect(await Promise.all(["P-CABLE", "P-COND", "P-BOTH", "P-NONE"].map((d) => mayOpenDocket(db, C, d)))).toEqual([true, false, true, true]);
+  expect(await lines(CO)).toEqual(["b", "d"]);
+  expect(await lines(C)).toEqual(["a", "c"]);
+  expect(await Promise.all(["P-CABLE", "P-COND", "P-BOTH", "P-NONE"].map((d) => mayOpenDocket(db, CO, d)))).toEqual([false, true, true, false]);
+  expect(await Promise.all(["P-CABLE", "P-COND", "P-BOTH", "P-NONE"].map((d) => mayOpenDocket(db, C, d)))).toEqual([true, false, true, false]);
   expect(await mayOpenDocket(db, NONE, "P-CABLE")).toBe(true);
 });

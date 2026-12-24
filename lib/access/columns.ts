@@ -33,7 +33,7 @@ type Reader = { role?: string | null; pages?: Record<string, unknown> | null } |
 /** A docket's two parts, cable (C) and conductor (CO) (lib/tender/part.ts): each given per person on /dev/access like a column set (user, 24-Dec-26);
  *  one, both or neither. Nobody has one until a developer gives it; the admin and a developer have both. */
 export const PART_GRANTS = [{ key: "part:C", part: "C", label: "Cable sub-docket (C): its badge, window, Status and Allocated To" }, { key: "part:CO", part: "CO", label: "Conductor sub-docket (CO): its badge, window, Status and Allocated To" }] as const;
-/** The one part of a person given only one (user, 24-Dec-26: with only CO given, the cable dockets and cable lines are not his to see; a docket of both kinds is read as its conductor part, and a docket with no lines yet stays);
+/** The one part of a person given only one (user, 24-Dec-26: with only C given, only the dockets with cable lines and only their cable lines are his to see: no conductor docket, no docket without items, no undecided line; a docket of both kinds is read as its cable part);
  *  null for a person given both or neither, who reads every docket whole. */
 export const onlyPart = (user: Reader): "C" | "CO" | null => { const given = partsOf(user); return given.length === 1 ? given[0] : null; };
 export function partsOf(user: Reader): ("C" | "CO")[] { return PART_GRANTS.filter((g) => fullAccess(user?.role) || !!user?.pages?.[g.key]).map((g) => g.part); }

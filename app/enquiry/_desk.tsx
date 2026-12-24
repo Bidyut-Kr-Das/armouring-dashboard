@@ -159,7 +159,7 @@ const quickFilters = (picks: Record<QuickKey, string | null>) =>
 
 async function QuickFilters({ path, sp, picks, own, open, part }: { own: string | null; /** the one part of a person given only one: his dockets are those with lines of it */ part: "C" | "CO" | null; /** the columns this reader has */ open: Set<string>; path: string; sp: Record<string, string | string[] | undefined>; picks: Record<QuickKey, string | null> }) {
   // counts over every live docket (the table's own filters show counts under the filters in use); over his own for a person kept to them
-  const mine = (own ? ` AND btrim(e.docket_no) IN ${ownDocketsText("$1")}` : "") + (part ? ` AND NOT (EXISTS (SELECT 1 FROM enquiry_item pl WHERE pl.docket_no = e.docket_no AND pl.deleted_at IS NULL AND pl.part = '${part === "C" ? "CO" : "C"}') AND NOT EXISTS (SELECT 1 FROM enquiry_item pl WHERE pl.docket_no = e.docket_no AND pl.deleted_at IS NULL AND pl.part = '${part === "C" ? "C" : "CO"}'))` : "");
+  const mine = (own ? ` AND btrim(e.docket_no) IN ${ownDocketsText("$1")}` : "") + (part ? ` AND EXISTS (SELECT 1 FROM enquiry_item pl WHERE pl.docket_no = e.docket_no AND pl.deleted_at IS NULL AND pl.part = '${part === "C" ? "C" : "CO"}')` : "");
   const { rows } = await prismaDb(db).query(`
     WITH d AS (
       SELECT e.docket_no,
