@@ -119,3 +119,18 @@ describe("column access", () => {
     expect([kindSet("GTP"), kindSet("CSD"), kindSet("DD"), kindSet("x")]).toEqual(["col:gtp", "col:csd", "col:dd", null]);
   });
 });
+
+it("a docket's parts are given per person: one, both or neither; the admin and a developer have both; the access screen lists them", async () => {
+  const { partsOf } = await import("../../lib/access/columns.ts");
+  const { isPageKey } = await import("../../lib/access/pages.ts");
+  const { ownPages } = await import("../../lib/access/own-dockets.ts");
+  expect(partsOf({ role: "user", pages: {} })).toEqual([]);
+  expect(partsOf({ role: "user", pages: { "part:C": "read" } })).toEqual(["C"]);
+  expect(partsOf({ role: "user", pages: { "part:CO": "read" } })).toEqual(["CO"]);
+  expect(partsOf({ role: "user", pages: { "part:C": "read", "part:CO": "write" } })).toEqual(["C", "CO"]);
+  expect(partsOf({ role: "developer", pages: {} })).toEqual(["C", "CO"]);
+  expect(partsOf(null)).toEqual([]);
+  expect(isPageKey("part:C") && isPageKey("part:CO")).toBe(true);
+  // a person kept to his own dockets keeps the part he was given
+  expect(ownPages({ "part:CO": "read" })["part:CO"]).toBe("read");
+});

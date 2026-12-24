@@ -15,7 +15,7 @@ export const ownNameOf = (email: string | null | undefined): string | null => OW
 /** With the document column sets (lib/access/columns.ts): GTP, CSD and drum drawing always (Puja, 18-Dec-26), never costing, whatever is saved on /dev/access. */
 export const OWN_SETS = { "col:gtp": "read", "col:csd": "read", "col:dd": "read" } as const;
 export const ownPages = (saved: Record<string, "read" | "write">): Record<string, "read" | "write"> =>
-  ({ ...Object.fromEntries(Object.entries(saved).filter(([k]) => k.startsWith("col:") && k !== "col:costing")), ...OWN_SETS, ...OWN_PAGES });
+  ({ ...Object.fromEntries(Object.entries(saved).filter(([k]) => (k.startsWith("col:") && k !== "col:costing") || k.startsWith("part:"))), ...OWN_SETS, ...OWN_PAGES });
 export const OWN_PAGES = { "/enquiry": "write" } as const;
 const PATHS = [/^\/enquiry$/, /^\/enquiry\/enquiries$/, /^\/enquiry\/docket\/[^/]+$/, /^\/enquiry\/(standard-csd|type-test-reports)$/,
   /^\/api\/enquiry\/(attachment|csd|standard-csd|item-doc|gtp-view|gtp-mail)$/, /^\/api\/gtp\/(auto|real|preview|compare)(\/|$)/];

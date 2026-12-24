@@ -5,6 +5,7 @@ import { after } from "next/server";
 import { auth } from "@/auth";
 import { changed, changedOutside } from "@/lib/cached";
 import { can, fullAccess } from "@/lib/access/roles";
+import { partsOf } from "@/lib/access/columns";
 import { isPart, isPartField, savePartField, setLinePart } from "@/lib/tender/part";
 import { db } from "@/lib/db";
 import { batchUpdateAllocatedTo, isEditField, updateAllocatedTo, updateField, type EditResult } from "@/lib/tender/enquiry-edit";
@@ -36,9 +37,9 @@ export async function editEnquiry(docketNumber: string, field: string, value: st
   const actor = await rowEditor();
   if (!actor) return DENIED;
   if (!(await mayOpenDocket(prismaDb(db), (await auth())?.user, docketNumber))) return { success: false, error: NOT_YOURS };
-  // a part's own Status or Allocated To on a docket of cables and conductors (lib/tender/part.ts): the admin and the developers only, for now (user, 24-Dec-26)
+  // a part's own Status or Allocated To on a docket of cables and conductors (lib/tender/part.ts): only a part given to the person on /dev/access (user, 24-Dec-26)
   if (part != null) {
-    if (typeof docketNumber !== "string" || !isPart(part) || !isPartField(field) || !fullAccess((await auth())?.user?.role)) return { success: false, error: "Invalid request" };
+    if (typeof docketNumber !== "string" || !isPart(part) || !isPartField(field) || !partsOf((await auth())?.user).includes(part)) return { success: false, error: "Invalid request" };
     try {
       const r = await savePartField(prismaDb(db), actor, docketNumber, part, field, value);
       if (r.success) changed();

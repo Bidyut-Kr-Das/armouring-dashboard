@@ -23,7 +23,7 @@ import type { openDocket } from "./docket/open";
 import { runDraftCosting } from "../quotation/costing/[docket]/actions";
 
 /** What the windows of the list need from the server: the docket's details, the Preview and Compare tables of a GTP cell, and whether the reader may run a comparison. */
-type GtpCompareProps = { openDocket: typeof openDocket; /** the docket's cable and conductor parts are shown (lib/tender/part.ts): the admin and the developers, for now */ parts?: boolean; auto: AutoTable; table: AutoTable; mayWrite: boolean; /** The same for a docket's costing. */ costing: { table: AutoTable; mayRun: boolean } };
+type GtpCompareProps = { openDocket: typeof openDocket; /** the docket parts given to the reader, C and / or CO (lib/access/columns.ts partsOf); none: no part is shown */ parts?: string[]; auto: AutoTable; table: AutoTable; mayWrite: boolean; /** The same for a docket's costing. */ costing: { table: AutoTable; mayRun: boolean } };
 const GtpCompareContext = createContext<GtpCompareProps | null>(null);
 
 const link = "font-medium text-accent-ink hover:underline";
@@ -910,7 +910,7 @@ function DocketWindow({ children }: { children: ReactNode }) {
         header={<div className="grid gap-1.5"><h2 className="text-lg font-semibold">{now?.data?.title ?? `Docket ${docket}`}</h2>{now?.data?.badges}
           {parts && (
             <div role="group" aria-label="Part" className="flex flex-wrap items-center gap-1.5">
-              {([["", "Whole docket", null], ["C", `${docket}C Cable`, parts.C], ["CO", `${docket}CO Conductor`, parts.CO]] as const).map(([p, label, n]) => (
+              {([["", "Whole docket", null], ["C", `${docket}C Cable`, parts.C], ["CO", `${docket}CO Conductor`, parts.CO]] as const).filter(([p]) => !p || parts[p] !== null).map(([p, label, n]) => (
                 <button key={p} type="button" aria-pressed={part === p} onClick={() => show(docket, p)} className={partChip(part === p)}>{label}{n !== null && <span className="num font-semibold">{n}</span>}</button>
               ))}
             </div>
@@ -924,17 +924,19 @@ function DocketWindow({ children }: { children: ReactNode }) {
 /** Under the docket number: its parts. A docket of cables and conductors has two, each opening its own window; a docket of one kind only says which. */
 function PartBadges({ r }: { r: Row }) {
   const open = useContext(OpenDocketContext);
-  const on = useContext(GtpCompareContext)?.parts;
-  const docket = str(r.docketNumber), c = Number(r.cableLines) || 0, co = Number(r.conductorLines) || 0;
-  if (!on) return null;
+  const given = useContext(GtpCompareContext)?.parts ?? [];
+  // only the parts given to the reader: the other kind's lines are not counted here
+  const docket = str(r.docketNumber), c = given.includes("C") ? Number(r.cableLines) || 0 : 0, co = given.includes("CO") ? Number(r.conductorLines) || 0 : 0;
+  const split = Number(r.cableLines) > 0 && Number(r.conductorLines) > 0;
+  if (!given.length) return null;
   // never blank (user, 24-Dec-26): a docket with no item lines says so, and lines whose part is not read yet are counted
-  const lines = Number(r.lineCount) || 0, left = lines - c - co;
+  const lines = Number(r.lineCount) || 0, left = lines - (Number(r.cableLines) || 0) - (Number(r.conductorLines) || 0);
   if (!lines) return <span><ToneBadge tone="neutral">No items yet</ToneBadge></span>;
   const undecided = left > 0 && <ToneBadge tone="warning">{`Not decided ${left}`}</ToneBadge>;
-  if (!c || !co) return <span className="flex flex-wrap gap-1">{(c || co) > 0 && <ToneBadge tone="neutral">{c ? `C ${c}` : `CO ${co}`}</ToneBadge>}{undecided}</span>;
+  if (!split) return <span className="flex flex-wrap gap-1">{(c || co) > 0 && <ToneBadge tone="neutral">{c ? `C ${c}` : `CO ${co}`}</ToneBadge>}{undecided}</span>;
   return (
     <span className="flex flex-wrap gap-1">
-      {([["C", c, "cable"], ["CO", co, "conductor"]] as const).map(([p, n, word]) => (
+      {([["C", c, "cable"], ["CO", co, "conductor"]] as const).filter(([, n]) => n > 0).map(([p, n, word]) => (
         <button key={p} type="button" aria-haspopup="dialog" aria-label={`${docket}${p}: ${n} ${word} ${n === 1 ? "line" : "lines"}`} onClick={() => open(docket, p)} className={partChip(false)}>{p}<span className="num font-semibold">{n}</span></button>
       ))}
       {undecided}

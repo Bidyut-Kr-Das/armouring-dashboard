@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { deskLinks } from "@/lib/flow/types";
 import { mayOpenDocket } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
-import { hasColumns } from "@/lib/access/columns";
+import { hasColumns, partsOf } from "@/lib/access/columns";
 import { ownNameOf } from "@/lib/access/own-dockets";
 import { allocatedToOptions, readEnquiryDetail, readTenderRow } from "@/lib/tender/enquiry-detail";
 import { editHref } from "../_access";
@@ -17,14 +17,15 @@ import { EditableFields, PartPick } from "./_edit";
 
 /** One docket's title, badges and panels: on its own page and in the enquiry list's side window (user, 16-Dec-26). Null: no such docket. */
 /** `part`: only the docket's cable (C) or conductor (CO) part, on a docket that holds both (lib/tender/part.ts): its own lines, Status, Allocated To and
- *  quotation number; the rest is the docket's, shared by both parts. The admin and the developers only, for now (user, 24-Dec-26). */
+ *  quotation number; the rest is the docket's, shared by both parts. Only the parts given to the reader on /dev/access (user, 24-Dec-26). */
 export async function readDocket(docket: string, user: Parameters<typeof can>[0] & { email?: string | null; pages?: Record<string, unknown> | null }, part?: string | null) {
   if (!(await mayOpenDocket(prismaDb(db), user, docket))) return null;
   const own = !!ownNameOf(user?.email); // his own dockets, without costing (user, 17-Dec-26)
   const [t, detail, options] = await Promise.all([readTenderRow(db, docket), readEnquiryDetail(db, docket), allocatedToOptions(db)]);
   if (!t) return null;
-  const parts = fullAccess(user?.role) ? await readParts(prismaDb(db), docket) : null;
-  const p: Part | null = parts?.split && isPart(part) ? part : null;
+  const given = partsOf(user);
+  const parts = given.length ? await readParts(prismaDb(db), docket) : null;
+  const p: Part | null = parts?.split && isPart(part) && given.includes(part) ? part : null;
   const mine = p ? parts![p] : null;
   // a part's own value, else the docket's
   const status = mine?.status ?? t.status, allocatedTo = mine?.allocatedTo ?? t.allocatedTo;
@@ -50,7 +51,7 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
         {parts?.split && !p && (
           <p className="mb-4 text-label text-ink-2">
             This docket holds cables and conductors. What is set here is for the whole docket, until a part has its own:{" "}
-            {PARTS.map((x) => `${t.docketNumber}${x} (${PART_LABEL[x]}): ${parts[x].status ?? t.status ?? "no status"}, ${parts[x].allocatedTo ?? t.allocatedTo ?? "not allocated"}`).join("; ")}.
+            {PARTS.filter((x) => given.includes(x)).map((x) => `${t.docketNumber}${x} (${PART_LABEL[x]}): ${parts[x].status ?? t.status ?? "no status"}, ${parts[x].allocatedTo ?? t.allocatedTo ?? "not allocated"}`).join("; ")}.
           </p>
         )}
         <EditableFields
@@ -76,7 +77,7 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
       <EnquiryDetails
         t={shownT}
         detail={shownDetail}
-        linePart={parts ? (i) => <PartPick id={shownDetail.lines![i].id} part={shownDetail.lines![i].part} /> : undefined}
+        linePart={parts && fullAccess(user?.role) ? (i) => <PartPick id={shownDetail.lines![i].id} part={shownDetail.lines![i].part} /> : undefined}
         costing={!own && hasColumns(user, "col:costing")}
         costingFile={!own && hasColumns(user, "col:costing")}
         actions={
@@ -103,5 +104,5 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
       </Panel>
     </>
   );
-  return { docketNumber: t.docketNumber, title: t.partyName || "Tender Details", badges, body, parts: parts?.split ? { C: parts.C.lines, CO: parts.CO.lines, current: p } : null };
+  return { docketNumber: t.docketNumber, title: t.partyName || "Tender Details", badges, body, parts: parts?.split ? { C: given.includes("C") ? parts.C.lines : null, CO: given.includes("CO") ? parts.CO.lines : null, current: p } : null };
 }

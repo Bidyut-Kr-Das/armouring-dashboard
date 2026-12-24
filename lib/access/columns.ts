@@ -30,6 +30,10 @@ export const COLUMN_SETS: ColumnSet[] = [
 export const COLUMN_TABLES = ["tq-enquiries", "tq-items", "tq-item-docs", "tq-sales-contract"];
 
 type Reader = { role?: string | null; pages?: Record<string, unknown> | null } | null | undefined;
+/** A docket's two parts, cable (C) and conductor (CO) (lib/tender/part.ts): each given per person on /dev/access like a column set (user, 24-Dec-26);
+ *  one, both or neither. Nobody has one until a developer gives it; the admin and a developer have both. */
+export const PART_GRANTS = [{ key: "part:C", part: "C", label: "Cable sub-docket (C): its badge, window, Status and Allocated To" }, { key: "part:CO", part: "CO", label: "Conductor sub-docket (CO): its badge, window, Status and Allocated To" }] as const;
+export const partsOf = (user: Reader): ("C" | "CO")[] => PART_GRANTS.filter((g) => fullAccess(user?.role) || !!user?.pages?.[g.key]).map((g) => g.part);
 /** The sets this reader has not been given. */
 export const closedSets = (user: Reader): ColumnSet[] => (fullAccess(user?.role) ? [] : COLUMN_SETS.filter((s) => !user?.pages?.[s.key]));
 export const hasColumns = (user: Reader, key: string) => !closedSets(user).some((s) => s.key === key);

@@ -4,7 +4,7 @@
 // Pure: used by proxy.ts, the nav, the table API and tests.
 import { SIDE_TABS, stages } from "../nav.ts";
 import { isPlant, type PlantId } from "../plants.ts";
-import { COLUMN_SETS } from "./columns.ts";
+import { COLUMN_SETS, PART_GRANTS } from "./columns.ts";
 
 export type Level = "read" | "write";
 /** One user's pages: page key -> level. A page not listed is closed. */
@@ -30,6 +30,8 @@ export const ACCESS_SECTIONS: AccessSection[] = [
   { key: "admin", label: "Admin", pages: ADMIN },
   // not pages: column sets of the Enquiry desk (lib/access/columns.ts), given here like a page; read and write are the same
   { key: "columns", label: "Enquiry desk columns", pages: COLUMN_SETS.map((s) => ({ key: s.key, label: s.label, abs: true })) },
+  // not pages either: the two parts of a docket, cable and conductor; one, both or neither per person (user, 24-Dec-26)
+  { key: "parts", label: "Enquiry desk: docket parts", pages: PART_GRANTS.map((g) => ({ key: g.key, label: g.label, abs: true })) },
 ];
 export const ACCESS_PAGES: AccessPage[] = ACCESS_SECTIONS.flatMap((s) => s.pages);
 export const isPageKey = (k: string) => ACCESS_PAGES.some((p) => p.key === k);
