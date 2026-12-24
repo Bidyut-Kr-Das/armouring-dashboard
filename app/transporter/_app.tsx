@@ -7,6 +7,7 @@ import { Field } from "@/components/ui/field";
 import { DETAILS, rupees, type LoadDetails } from "@/lib/freight/rules";
 import type { TransporterView } from "@/lib/freight/views";
 import { Countdown } from "../logistics/_auction-load";
+import { useLive } from "../logistics/_live";
 
 class CallError extends Error { readonly status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 async function call<T>(action: string, body?: unknown): Promise<T> {
@@ -33,11 +34,12 @@ export function TransporterApp() {
       if (e instanceof CallError && e.status === 401) { setView(null); setState("out"); } else setError(why(e));
     }
   }, []);
+  const live = useLive(load, state === "in"); // a new rate shows at once (user, 24-Dec-26); polling is the backup
   useEffect(() => {
     const first = setTimeout(load, 0);
-    const t = setInterval(() => document.visibilityState === "visible" && state === "in" && void load(), 4000);
+    const t = setInterval(() => document.visibilityState === "visible" && state === "in" && void load(), live ? 15_000 : 4000);
     return () => { clearTimeout(first); clearInterval(t); };
-  }, [load, state]);
+  }, [load, state, live]);
   const leave = async () => { await call("logout", {}).catch(() => {}); await load(); };
   return (
     <div className="min-h-dvh flex-1 bg-canvas text-ink">

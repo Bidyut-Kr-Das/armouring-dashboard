@@ -15,9 +15,13 @@ import type { TestNo, WhatsApp } from "@/lib/freight/whatsapp";
 import type { Row } from "@/lib/tables/shared";
 import { issueLoginCode, saveTransporterAction, saveWhatsappAction, sendTestAction, sendTestEmailAction, startAuction, type Result } from "./auction-actions";
 import { LoadWindow } from "./_auction-load";
+import { useLive } from "./_live";
 
-/** Reads one window's data and, with `every`, reads it again while the window is open. */
-export function useView<T>(path: string | null, every = 0) {
+/**
+ * Reads one window's data and, with `every`, reads it again while the window is open. `live`: also at once on every change
+ * (_live.ts); while that channel is open, polling slows to every 15 s, as a backup.
+ */
+export function useView<T>(path: string | null, every = 0, live = false) {
   const [got, setGot] = useState<{ path: string; data: T | null; error: string } | null>(null);
   const load = useCallback(async () => {
     if (!path) return;
@@ -30,11 +34,13 @@ export function useView<T>(path: string | null, every = 0) {
       setGot((g) => ({ path, data: g?.path === path ? g.data : null, error: e instanceof Error && e.message ? e.message : "Could not load." }));
     }
   }, [path]);
+  const connected = useLive(load, live && !!path);
+  const gap = every && connected ? Math.max(every, 15_000) : every;
   useEffect(() => {
     const first = setTimeout(load, 0);
-    const t = every ? setInterval(() => document.visibilityState === "visible" && void load(), every) : undefined;
+    const t = gap ? setInterval(() => document.visibilityState === "visible" && void load(), gap) : undefined;
     return () => { clearTimeout(first); clearInterval(t); };
-  }, [load, every]);
+  }, [load, gap]);
   const mine = got?.path === path ? got : null;
   return { data: mine?.data ?? null, error: mine?.error ?? "", reload: load };
 }

@@ -48,7 +48,7 @@ function Ask({ label, minutes, danger, run }: { label: string; minutes?: boolean
 }
 
 export function LoadWindow({ id, mayEdit, onStart }: { id: string; mayEdit: boolean; onStart: (id: number) => void }) {
-  const { data: l, error, reload } = useView<LoadView>(`load?id=${id}`, 5000);
+  const { data: l, error, reload } = useView<LoadView>(`load?id=${id}`, 5000, true);
   const { busy, error: refused, run } = useAct(reload);
   const [other, setOther] = useState(false), [edit, setEdit] = useState(false);
   if (!l) return error ? <ErrorNote message={error} onRetry={reload} /> : <Skeleton rows={6} />;
