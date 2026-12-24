@@ -72,7 +72,8 @@ export async function fillItemParts(db: Db, opts: { client?: MessagesClient | nu
     else if (r.part_source === seenOf(r)) res.unsure++;
     else ask.set(r.docket_no, [...(ask.get(r.docket_no) ?? []), r]);
   }
-  if (set.length) await db.query(`UPDATE enquiry_item i SET part = x.part, part_source = 'words' FROM jsonb_to_recordset($1::jsonb) AS x(id text, part text) WHERE i.id::text = x.id`, [JSON.stringify(set)]);
+  if (set.length) await db.query(`UPDATE enquiry_item i SET part = x.part, part_source = 'words' FROM jsonb_to_recordset($1::jsonb) AS x(id text, part text)
+     WHERE i.id::text = x.id AND (i.part_source IS NULL OR i.part_source IN ('words', 'ai') OR i.part_source LIKE 'ai-unsure:%')`, [JSON.stringify(set)]); // not a line a person set meanwhile
   res.byWords = set.length;
 
   let client = opts.client ?? null, asked = 0;

@@ -670,12 +670,12 @@ function StatusHistory({ entries }: { entries: StatusEntry[] }) {
   return (
     <div className="grid gap-0.5">
       <span className="text-ink-2">Status history:</span>
-      {entries.slice(0, 12).map((h) => (
-        <span key={h.id} className={h.kind === "Status" ? "" : "text-accent-ink"}>
-          <span className="text-ink-2">{h.at}{h.by && h.kind === "Status" ? `, ${h.by}` : ""}: </span>
-          {h.kind === "Status" ? (h.text ?? "(cleared)") : <>Next step (AI): {h.text}{h.why && <span className="text-ink-2"> ({h.why})</span>}</>}
+      {entries.slice(0, 12).map((h) => { const status = h.kind.startsWith("Status"), part = h.kind.slice(8, -1); /* "Status (Cable)": a part's own status (lib/tender/part.ts) */ return (
+        <span key={h.id} className={status ? "" : "text-accent-ink"}>
+          <span className="text-ink-2">{h.at}{h.by && status ? `, ${h.by}` : ""}{part && `, ${part} part`}: </span>
+          {status ? (h.text ?? "(cleared)") : <>Next step (AI): {h.text}{h.why && <span className="text-ink-2"> ({h.why})</span>}</>}
         </span>
-      ))}
+      ); })}
     </div>
   );
 }
