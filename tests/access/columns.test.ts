@@ -146,6 +146,11 @@ it("a person given one part only does not see the other part's dockets and lines
   expect(await dockets(CO)).toEqual(["P-BOTH", "P-COND", "P-NONE"]);
   expect(await dockets(C)).toEqual(["P-BOTH", "P-CABLE", "P-NONE"]);
   for (const u of [BOTH, NONE, DEV]) expect(await dockets(u)).toEqual(["P-BOTH", "P-CABLE", "P-COND", "P-NONE"]);
+  // the row of a docket of both kinds: his part's lines only (the undecided line stays), and no count of the other part
+  const both = async (user: object) => { const r = (await read("tq-enquiries", user)).find((x) => x.docketNumber === "P-BOTH")!; return [r.itemName, r.linePartyItem, r.lineCount, r.cableLines, r.conductorLines]; };
+  expect(await both(CO)).toEqual(["d; e", "d; e", 2, 0, 1]);
+  expect(await both(C)).toEqual(["c; e", "c; e", 2, 1, 0]);
+  expect(await both(BOTH)).toEqual(["c; d; e", "c; d; e", 3, 1, 1]);
   const lines = async (user: object) => (await read("tq-item-compare", user)).map((r) => String(r.partyItemName)).sort();
   expect(await lines(CO)).toEqual(["b", "d", "e"]);
   expect(await lines(C)).toEqual(["a", "c", "e"]);

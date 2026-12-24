@@ -19,17 +19,19 @@ const openColumns = (def: SqlTableDef, closed: (key: string) => boolean) => def.
   .map((c) => ({ ...c, ...(c.ranges && { ranges: c.ranges.filter((r) => !closed(r.key)) }), ...(c.note && closed(c.note) && { note: undefined }) }));
 
 /** The table without the `closed` columns and the `files` (a name regex) among a docket's files, its rows kept to `where`. */
-function strip(def: SqlTableDef, closed: (key: string) => boolean, files: string, where: Prisma.Sql): SqlTableDef {
+/** `over`: a column's value from another expression (key -> SQL, also "<key>Arr"), with the `join` those expressions read. */
+function strip(def: SqlTableDef, closed: (key: string) => boolean, files: string, where: Prisma.Sql, over: Record<string, string> = {}, join = ""): SqlTableDef {
   const columns = openColumns(def, closed);
   // Only the columns left are taken from the table, so a closed column cannot be reached by a filter or a sort either.
   const cols = columns.flatMap((c) => {
+    const col = (k: string) => Prisma.raw(over[k] ? `${over[k]} AS "${k}"` : `own."${k}"`);
     const own = Prisma.raw(`own."${c.key}"`);
-    return [c.key === "attachmentFiles" && files ? Prisma.sql`${withoutFiles(own, files)} AS ${Prisma.raw(`"${c.key}"`)}` : own, ...(c.array ? [Prisma.raw(`own."${c.key}Arr"`)] : [])];
+    return [c.key === "attachmentFiles" && files ? Prisma.sql`${withoutFiles(own, files)} AS ${Prisma.raw(`"${c.key}"`)}` : col(c.key), ...(c.array ? [col(`${c.key}Arr`)] : [])];
   });
   const file = files && def.name === "tq-docket-attachments" ? Prisma.sql`AND coalesce(own."file", '') !~* ${files}` : Prisma.empty;
   return {
     ...def, columns, stats: def.stats?.filter((s) => !s.filter || !closed(s.filter.key)),
-    source: (scope) => Prisma.sql`(SELECT ${Prisma.join(cols)} FROM (SELECT * FROM ${def.source(scope)}) own WHERE ${where} ${file}) t`,
+    source: (scope) => Prisma.sql`(SELECT ${Prisma.join(cols)} FROM (SELECT * FROM ${def.source(scope)}) own ${Prisma.raw(join)} WHERE ${where} ${file}) t`,
   };
 }
 
@@ -62,7 +64,24 @@ const PART_LINES: Record<string, string> = { "tq-item-compare": "id", "tq-items"
 export function partTable(def: TableDef, part: "C" | "CO" | null): TableDef {
   if (!part || isRowsDef(def)) return def;
   const [mine, other] = part === "C" ? ['"cableLines"', '"conductorLines"'] : ['"conductorLines"', '"cableLines"'];
-  if (def.name === "tq-enquiries") return strip(def, () => false, "", Prisma.sql`NOT (own.${Prisma.raw(other)} > 0 AND own.${Prisma.raw(mine)} = 0)`);
+  if (def.name === "tq-enquiries") {
+    // a docket of both kinds: the row's own line columns from his part's lines only, and no count of the other part (user, 24-Dec-26)
+    const not = part === "C" ? "CO" : "C", mixed = `own.${other} > 0`;
+    const join = `LEFT JOIN LATERAL (
+      SELECT string_agg(coalesce(nullif(btrim(i.propose_erp_item), ''), nullif(btrim(i.party_item_name), ''), '-'), '; ' ORDER BY i.id) AS items,
+             string_agg(coalesce(trim(to_char(i.qty, 'FM999999990.###')) || coalesce(' ' || nullif(btrim(i.unit), ''), ''), '-'), '; ' ORDER BY i.id) AS qtys,
+             string_agg(coalesce(nullif(btrim(i.std_length::text), ''), '-'), '; ' ORDER BY i.id) AS std_lengths,
+             string_agg(coalesce(trim(to_char(p.price_ex_gst, 'FM99999999990.00')), '-'), '; ' ORDER BY i.id) AS prices,
+             coalesce(array_remove(array_agg(DISTINCT nullif(btrim(i.party_item_name), '')), NULL), ARRAY[]::text[]) AS party_items,
+             coalesce(array_remove(array_agg(DISTINCT nullif(btrim(i.propose_erp_item), '')), NULL), ARRAY[]::text[]) AS erp_items, count(*)::int AS lines
+        FROM enquiry_item i LEFT JOIN LATERAL (SELECT c.price_ex_gst FROM item_costing c JOIN costing_run r ON r.id = c.run_id WHERE c.item_id = i.id ORDER BY r.revision DESC, c.id DESC LIMIT 1) p ON true
+       WHERE ${mixed} AND i.docket_no = own."docketNumber" AND i.deleted_at IS NULL AND i.part IS DISTINCT FROM '${not}') pl ON true`;
+    const pick = (k: string, expr: string) => [k, `CASE WHEN ${mixed} THEN ${expr} ELSE own."${k}" END`];
+    const over = Object.fromEntries([pick("itemName", "pl.items"), pick("tenderQty", "pl.qtys"), pick("lineQty", "pl.qtys"), pick("lineStdLength", "pl.std_lengths"), pick("linePrice", "pl.prices"),
+      pick("linePartyItem", "array_to_string(pl.party_items, '; ')"), pick("linePartyItemArr", "pl.party_items"), pick("lineErpItem", "array_to_string(pl.erp_items, '; ')"), pick("lineErpItemArr", "pl.erp_items"),
+      pick("lineCount", "pl.lines"), [other.slice(1, -1), "0"]]);
+    return strip(def, () => false, "", Prisma.sql`NOT (own.${Prisma.raw(other)} > 0 AND own.${Prisma.raw(mine)} = 0)`, over, join);
+  }
   const id = PART_LINES[def.name];
   return id ? strip(def, () => false, "", Prisma.sql`own.${Prisma.raw(`"${id}"`)}::text NOT IN (SELECT pl.id::text FROM enquiry_item pl WHERE pl.part = ${part === "C" ? "CO" : "C"})`) : def;
 }
