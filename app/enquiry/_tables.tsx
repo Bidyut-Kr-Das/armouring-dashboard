@@ -926,13 +926,18 @@ function PartBadges({ r }: { r: Row }) {
   const open = useContext(OpenDocketContext);
   const on = useContext(GtpCompareContext)?.parts;
   const docket = str(r.docketNumber), c = Number(r.cableLines) || 0, co = Number(r.conductorLines) || 0;
-  if (!on || (!c && !co)) return null;
-  if (!c || !co) return <span><ToneBadge tone="neutral">{c ? "C" : "CO"}</ToneBadge></span>;
+  if (!on) return null;
+  // never blank (user, 24-Dec-26): a docket with no item lines says so, and lines whose part is not read yet are counted
+  const lines = Number(r.lineCount) || 0, left = lines - c - co;
+  if (!lines) return <span><ToneBadge tone="neutral">No items yet</ToneBadge></span>;
+  const undecided = left > 0 && <ToneBadge tone="warning">{`Not decided ${left}`}</ToneBadge>;
+  if (!c || !co) return <span className="flex flex-wrap gap-1">{(c || co) > 0 && <ToneBadge tone="neutral">{c ? `C ${c}` : `CO ${co}`}</ToneBadge>}{undecided}</span>;
   return (
     <span className="flex flex-wrap gap-1">
       {([["C", c, "cable"], ["CO", co, "conductor"]] as const).map(([p, n, word]) => (
         <button key={p} type="button" aria-haspopup="dialog" aria-label={`${docket}${p}: ${n} ${word} ${n === 1 ? "line" : "lines"}`} onClick={() => open(docket, p)} className={partChip(false)}>{p}<span className="num font-semibold">{n}</span></button>
       ))}
+      {undecided}
     </span>
   );
 }

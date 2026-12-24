@@ -70,7 +70,12 @@ export async function fillItemParts(db: Db, opts: { client?: MessagesClient | nu
     if (w) { if (w !== r.part || r.part_source !== "words") set.push({ id: r.id, part: w }); }
     else if (r.part) continue; // the AI placed it
     else if (r.part_source === seenOf(r)) res.unsure++;
-    else ask.set(r.docket_no, [...(ask.get(r.docket_no) ?? []), r]);
+    else {
+      // at most 40 lines a question: a longer answer was cut off and could not be read (ENQ-18813-25-26, 24-Dec-26)
+      let n = 0;
+      while ((ask.get(`${r.docket_no}#${n}`)?.length ?? 0) >= 40) n++;
+      ask.set(`${r.docket_no}#${n}`, [...(ask.get(`${r.docket_no}#${n}`) ?? []), r]);
+    }
   }
   if (set.length) await db.query(`UPDATE enquiry_item i SET part = x.part, part_source = 'words' FROM jsonb_to_recordset($1::jsonb) AS x(id text, part text)
      WHERE i.id::text = x.id AND (i.part_source IS NULL OR i.part_source IN ('words', 'ai') OR i.part_source LIKE 'ai-unsure:%')`, [JSON.stringify(set)]); // not a line a person set meanwhile
@@ -82,7 +87,7 @@ export async function fillItemParts(db: Db, opts: { client?: MessagesClient | nu
     try {
       asked++;
       const out = await client.messages.parse({
-        model: TYPE_MODEL, max_tokens: 1500, system: SYSTEM,
+        model: TYPE_MODEL, max_tokens: 3000, system: SYSTEM,
         messages: [{ role: "user", content: lines.map((l) => `${l.id}: ${textOf(l).slice(0, 400)}`).join("\n") }],
         ...(TYPE_MODEL.startsWith("claude-haiku") ? { thinking: { type: "disabled" as const } } : {}),
         output_config: { format: zodOutputFormat(Answer) },
