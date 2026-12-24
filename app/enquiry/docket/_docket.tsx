@@ -12,7 +12,7 @@ import { ownNameOf } from "@/lib/access/own-dockets";
 import { allocatedToOptions, readEnquiryDetail, readTenderRow } from "@/lib/tender/enquiry-detail";
 import { editHref } from "../_access";
 import { DocketHistory } from "../_tables";
-import { EnquiryDetails, formatDate } from "./_details";
+import { EnquiryDetails, formatDate, ItemsPanel } from "./_details";
 import { EditableFields, PartPick } from "./_edit";
 
 /** One docket's title, badges and panels: on its own page and in the enquiry list's side window (user, 16-Dec-26). Null: no such docket. */
@@ -27,7 +27,9 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
   const parts = given.length ? await readParts(prismaDb(db), docket) : null;
   // a person given one part only reads a docket of both kinds as that part, never whole (user, 24-Dec-26)
   const only = onlyPart(user);
-  const p: Part | null = !parts?.split ? null : only ?? (isPart(part) && given.includes(part) ? part : null);
+  // a part's badge opens that part's details, its items first, also on a docket of one kind (user, 24-Dec-26)
+  const p: Part | null = !parts ? null : only && parts.split ? only : isPart(part) && given.includes(part) && parts[part].lines > 0 ? part : null;
+  const ownPart = !!p && parts!.split; // only a docket of both kinds gives a part its own Status and Allocated To
   const mine = p ? parts![p] : null;
   // a part's own value, else the docket's
   const status = mine?.status ?? t.status, allocatedTo = mine?.allocatedTo ?? t.allocatedTo;
@@ -47,9 +49,12 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
       {t.quotationNumber && <Badge tone="neutral">{t.quotationNumber}</Badge>}
     </span>
   );
+  const linePart = parts && fullAccess(user?.role) ? (i: number) => <PartPick id={shownDetail.lines![i].id} part={shownDetail.lines![i].part} /> : undefined;
   const body = (
     <>
-      <Panel id="edit" title="Editable fields" subtitle={`Saved when you leave a field or press Enter; Escape puts the stored value back. Allocated To cannot be changed once set.${p ? ` Status and Allocated To are the ${PART_LABEL[p].toLowerCase()} part's own; the other fields are shared by both parts.` : ""}`}>
+      {/* opened on a part: that part's items first (user, 24-Dec-26: the badge opens the details of the cables) */}
+      {p && <ItemsPanel detail={shownDetail} costing={!own && hasColumns(user, "col:costing")} linePart={linePart} title={`${PART_LABEL[p]} items`} />}
+      <Panel id="edit" title="Editable fields" subtitle={`Saved when you leave a field or press Enter; Escape puts the stored value back. Allocated To cannot be changed once set.${ownPart ? ` Status and Allocated To are the ${PART_LABEL[p].toLowerCase()} part's own; the other fields are shared by both parts.` : ""}`}>
         {parts?.split && !p && (
           <p className="mb-4 text-label text-ink-2">
             This docket holds cables and conductors. What is set here is for the whole docket, until a part has its own:{" "}
@@ -58,7 +63,7 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
         )}
         <EditableFields
           key={p ?? "all"}
-          part={p}
+          part={ownPart ? p : null}
           partAllocated={!!mine?.allocatedTo}
           row={{
             docketNumber: t.docketNumber,
@@ -79,7 +84,8 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
       <EnquiryDetails
         t={shownT}
         detail={shownDetail}
-        linePart={parts && fullAccess(user?.role) ? (i) => <PartPick id={shownDetail.lines![i].id} part={shownDetail.lines![i].part} /> : undefined}
+        items={!p}
+        linePart={linePart}
         costing={!own && hasColumns(user, "col:costing")}
         costingFile={!own && hasColumns(user, "col:costing")}
         actions={
