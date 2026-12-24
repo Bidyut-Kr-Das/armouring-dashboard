@@ -363,26 +363,28 @@ export async function runMailboxIngest(client: PrismaClient, put: import('./mail
   const cfg = mailboxConfig();
   if (!cfg.mailboxes.length) return null;
   const db = prismaDb(client, 280_000);
-  const today = istToday();
+  const today = istToday(), started = Date.now();
   const res = await ingestMail(db, { feed: mailboxFeed(db, put, cfg), today, job: 'mail:mailboxes', firstRunDays: cfg.firstDays });
   await annexMailFiles(db);
   const read = await aiReader(db, today);
-  const filled = read ? await fillEmptyDockets(db, read, today) : [];
+  const filled = read ? await fillEmptyDockets(db, read, today, started + 240_000) : [];
   return { ...res, dockets: [...res.dockets, ...filled] };
 }
 
 /**
  * A docket that got its mail but has no item lines (made on the form, say): the mail is read once and its lines put on, then the
- * same chain as a mail-made docket: PV terms, base date, ERP items, draft costing (Puja, 24-Dec-26). At most `max` a run; a mail
- * already read is not read again. Returns the dockets that got lines.
+ * same chain as a mail-made docket: PV terms, base date, ERP items, draft costing (Puja, 24-Dec-26). No limit on how many (Puja,
+ * 24-Dec-26): every such docket, as long as the run has time (the rest go in the next run, 15 minutes later); a mail already read is
+ * not read again. Returns the dockets that got lines.
  */
-export async function fillEmptyDockets(db: Db, read: (t: FeedThread) => Promise<ReadResult>, today: string, max = 5): Promise<string[]> {
+export async function fillEmptyDockets(db: Db, read: (t: FeedThread) => Promise<ReadResult>, today: string, untilMs = Date.now() + 200_000): Promise<string[]> {
   const rows = (await db.query(`SELECT ${mailSelect('m.')}, m.docket_no FROM enquiry_mail m
      WHERE m.status = 'linked' AND m.docket_no IS NOT NULL AND m.extracted IS NULL
        AND NOT EXISTS (SELECT 1 FROM enquiry_item i WHERE i.docket_no = m.docket_no AND i.deleted_at IS NULL)
-     ORDER BY m.mail_date DESC NULLS LAST LIMIT $1`, [max])).rows;
+     ORDER BY m.mail_date DESC NULLS LAST`)).rows;
   const done: string[] = [];
   for (const row of rows) {
+    if (Date.now() > untilMs) break; // out of time: the next run goes on from here
     const t = rowToThread(row);
     const r = await read(t);
     await saveReading(db, t.thread_id, r);
