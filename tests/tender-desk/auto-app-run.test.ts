@@ -142,3 +142,92 @@ describe.skipIf(!local)("automatic APP: read, decide, record", { timeout: 120_00
     ]);
   });
 });
+
+// The list of tenders waiting for APS, sent when a run has set a Yes (lib/tender-desk/aps-list.ts). Drive and the message
+// queue are stand-ins here; the people and their numbers are invented.
+describe.skipIf(!local)("the list of tenders waiting for APS", { timeout: 120_000 }, async () => {
+  if (!local) return;
+  const { db } = await import("../../lib/db.ts");
+  const { APS_LIST_SETTING, sendApsList } = await import("../../lib/tender-desk/aps-list.ts");
+  type Msg = import("../../lib/tender/allocation-reminder.ts").WhatsAppNotification;
+
+  const now = new Date();
+  const day = (n: number) => new Date(now.getTime() + n * 86_400_000);
+  const put: { name: string; csv: string }[] = [];
+  const sent: Msg[] = [];
+  const deps = (o: { refuse?: string; driveDown?: boolean } = {}) => ({
+    put: async (name: string, csv: Buffer) => {
+      if (o.driveDown) throw new Error("Drive is down");
+      put.push({ name, csv: csv.toString("utf8") });
+      return "https://files.example.test/list.csv";
+    },
+    send: async (ms: Msg[]) => ms.map((m) => (sent.push(m), m.recipient.to !== o.refuse)),
+    site: () => "https://app.example.test",
+  });
+  const choose = (ids: string[]) => db.setting.upsert({ where: { key: APS_LIST_SETTING }, create: { key: APS_LIST_SETTING, value: ids }, update: { value: ids } });
+  const tender = (id: number, o: Record<string, unknown> = {}) => ({ id, referenceNo: `T/${id}`, tenderType: "GEM", fileId: 1, tenderBrief: `cable ${id}`, organization: `Buyer ${id}`, quantity: "100", app: "YES", deadline: day(5), ...o });
+  let withNumber = "", second = "", noNumber = "";
+
+  test("set up: two tenders wait for APS; the others have APS or APM given, no APP yes, or a passed deadline", async () => {
+    await db.$executeRawUnsafe(`TRUNCATE tender_auto_app, activity_logs, tender_merged, files RESTART IDENTITY CASCADE`);
+    await db.setting.deleteMany({ where: { key: APS_LIST_SETTING } });
+    await db.user.deleteMany({ where: { email: { endsWith: "@aps-list.test" } } });
+    await db.file.create({ data: { id: 1, fileName: "test" } });
+    await db.tenderMerged.createMany({
+      data: [
+        tender(1, { totalQuantity: "39875" }),
+        tender(2, { deadline: day(1) }), // nearest deadline: first on the list
+        tender(3, { aps: "YES" }),
+        tender(4, { aps: "NO" }),
+        tender(5, { apm: "NO" }),
+        tender(6, { app: "NOT_DECIDED" }),
+        tender(7, { app: "NO" }),
+        tender(8, { deadline: day(-1) }),
+        tender(9, { deleteRequestedAt: now }),
+      ],
+    });
+    const user = async (name: string, mobile: string | null) => (await db.user.create({ data: { email: `${name}@aps-list.test`, name, mobile } })).id;
+    [withNumber, second, noNumber] = [await user("first", "9000000001"), await user("second", "9000000002"), await user("third", null)];
+  });
+
+  test("nobody chosen: nothing is put in Drive and nothing is sent", async () => {
+    expect(await sendApsList(db, { now, deps: deps() })).toEqual({ tenders: 0, people: 0, sent: 0, said: "Not sent: nobody is chosen on Tender desk > Settings > APS list" });
+    await choose([noNumber]);
+    expect((await sendApsList(db, { now, deps: deps() })).said).toBe("Not sent: none of the chosen people has a WhatsApp number");
+    expect([put.length, sent.length]).toEqual([0, 0]);
+  });
+
+  test("the chosen people with a number each get the file: only tenders with APP yes that wait for APS, nearest deadline first", async () => {
+    await choose([withNumber, noNumber]);
+    const r = await sendApsList(db, { now, added: 1, deps: deps() });
+    expect(r).toEqual({ tenders: 2, people: 1, sent: 1, said: "Sent to 1 person" });
+    expect(put).toHaveLength(1);
+    expect(put[0].name).toMatch(/^Tenders waiting for APS \d\d-[A-Z][a-z]{2}-\d\d \d{4}\.csv$/);
+    const lines = put[0].csv.replace(/^\uFEFF/, "").trimEnd().split("\r\n");
+    expect(lines[0]).toBe('"Tender ID","Organisation","Deadline","Item","Quantity"');
+    expect(lines.slice(1).map((l) => l.split(",").filter((_, i) => i !== 2))).toEqual([['"T/2"', '"Buyer 2"', '"cable 2"', '"100"'], ['"T/1"', '"Buyer 1"', '"cable 1"', '"39875"']]);
+    // The message is what the notification service takes for a document.
+    expect(sent).toHaveLength(1);
+    const { id, text, ...rest } = sent[0];
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(rest).toEqual({ version: 1, notification_platform: "whatsapp", type: "whatsapp_document", sender: "reminder_engine", recipient: { to: "919000000001" }, file_url: "https://files.example.test/list.csv", file_name: put[0].name });
+    expect(text).toBe("*Tenders waiting for APS*\n\n2 tenders have APP yes and wait for APS; 1 set by the automatic APP just now. The list is attached.\n\nDecide: https://app.example.test/tender-desk/decide");
+  });
+
+  test("a message the queue does not take is said; a Drive failure sends nothing", async () => {
+    await choose([withNumber, second]);
+    sent.length = 0;
+    expect((await sendApsList(db, { now, deps: deps({ refuse: "919000000002" }) })).said).toBe("Sent to 1 of 2: the message queue did not take the rest");
+    expect(sent.map((m) => m.recipient.to)).toEqual(["919000000001", "919000000002"]);
+    sent.length = 0;
+    expect(await sendApsList(db, { now, deps: deps({ driveDown: true }) })).toEqual({ tenders: 2, people: 2, sent: 0, said: "Not sent: the list could not be put in Google Drive" });
+    expect(sent).toHaveLength(0);
+  });
+
+  test("when no tender waits for APS nothing is sent", async () => {
+    await db.tenderMerged.updateMany({ data: { aps: "YES" } });
+    put.length = 0;
+    expect(await sendApsList(db, { now, deps: deps() })).toEqual({ tenders: 0, people: 2, sent: 0, said: "Not sent: no tender waits for APS" });
+    expect(put).toHaveLength(0);
+  });
+});

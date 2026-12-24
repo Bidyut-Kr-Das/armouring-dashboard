@@ -23,11 +23,11 @@ export const TENDER_DESK_STAGES: TenderDeskStage[] = [
     tabs: [{ id: "results", label: "Results" }] },
   { slug: "master-data", label: "Master data", icon: "book", summary: "The masters the tenders draw on: BOMs, type tests and the costing items.",
     tabs: [{ id: "overview", label: "Overview" }, { id: "bom", label: "BOM" }, { id: "type-tests", label: "Type tests" }] },
-  { slug: "settings", label: "Settings", icon: "user-cog", summary: "The item list, SOP, activity, column set-up and delete requests.",
+  { slug: "settings", label: "Settings", icon: "user-cog", summary: "The item list, SOP, activity, column set-up, delete requests and who gets the APS list.",
     tabs: [
       { id: "items", label: "Master item list" }, { id: "sop", label: "SOP" }, { id: "activity", label: "Activity" },
       { id: "mappings", label: "Column mappings" }, { id: "indices", label: "Column order" }, { id: "groups", label: "Merged columns" },
-      { id: "delete-requests", label: "Delete requests" },
+      { id: "delete-requests", label: "Delete requests" }, { id: "aps-list", label: "APS list" },
     ] },
 ];
 

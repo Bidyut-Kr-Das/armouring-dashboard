@@ -4,14 +4,17 @@ import { Checkbox, Field, Input, Select } from "@/components/ui/field";
 import { db } from "@/lib/db";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { istDayOf, SOP_SOURCES } from "@/lib/tables/defs-tx-misc";
+import { APS_LIST_SETTING, apsListTo } from "@/lib/tender-desk/aps-list";
 import { MERGED_FIELDS } from "@/lib/tenderexec/tender-columns";
 import type { StageTabs } from "./index";
-import { addGroupAction, addIndexAction, addMappingAction, addSopAction, saveGroup, saveIndex, saveMapping, saveSop } from "../_misc/actions";
+import { Notice } from "../../marketing/_parts";
+import { addGroupAction, addIndexAction, addMappingAction, addSopAction, saveApsListAction, saveGroup, saveIndex, saveMapping, saveSop } from "../_misc/actions";
 import { deskRights, MiscTab } from "../_misc/tab";
 
 // Settings (Tender Executive Dashboard components/v2/{items,sop,activity,admin/*}). Who changes what is as in the source:
 // the SOP daily tick by whoever may change the tender desk; SOP responsibilities and the column set-up (mappings, order,
 // merged columns) by admins and developers; delete requests by developers only. An add form sits above its table.
+// APS list (user, 24-Dec-26): who gets the list of tenders waiting for APS on WhatsApp; chosen by admins and developers.
 
 /** A one-line add form above a table. */
 const AddForm = ({ action, children, submit }: { action: (f: FormData) => Promise<void>; children: ReactNode; submit: string }) => (
@@ -133,5 +136,38 @@ export const SETTINGS_TABS: StageTabs = {
     const { developer } = await deskRights();
     if (!developer) return <p className="text-label text-ink-2">Delete requests are confirmed or rejected by developers.</p>;
     return <MiscTab name="tx-delete-requests" sp={sp} actions="delete-requests" />;
+  },
+
+  "aps-list": async (sp) => {
+    const { admin } = await deskRights();
+    // Only a user with a mobile number can get a WhatsApp message, so only they are offered.
+    const [users, saved] = await Promise.all([
+      db.user.findMany({ where: { mobile: { not: null } }, select: { id: true, name: true, email: true }, orderBy: [{ name: "asc" }, { email: "asc" }] }),
+      db.setting.findUnique({ where: { key: APS_LIST_SETTING } }),
+    ]);
+    const chosen = new Set(apsListTo(saved?.value));
+    return (
+      <>
+        <Notice error={sp.error} ok={sp.ok} />
+        <p className="text-label text-ink-2">
+          When the automatic APP sets a tender to Yes, each person ticked here gets one WhatsApp message with the list of every tender whose APP is yes and whose APS is not given yet: tender ID,
+          organisation, deadline, item and quantity, as a CSV file kept in Google Drive.
+        </p>
+        {users.length ? (
+          <form action={saveApsListAction} className="space-y-4">
+            <fieldset disabled={!admin} className="grid gap-x-6 gap-y-1 md:grid-cols-2 2xl:grid-cols-3">
+              <legend className="mb-2 text-label font-medium text-ink">The list goes to</legend>
+              {users.map((u) => (
+                <Checkbox key={u.id} name="to" value={u.id} defaultChecked={chosen.has(u.id)} label={u.name ? `${u.name} (${u.email})` : u.email} />
+              ))}
+            </fieldset>
+            {admin ? <button type="submit" className={buttonClass("primary")}>Save</button> : <p className="text-caption text-ink-2">Only admins and developers can change this.</p>}
+          </form>
+        ) : (
+          <p className="text-label text-ink">No user has a WhatsApp number yet. Save the number on the user first (Page access), then choose them here.</p>
+        )}
+        <p className="text-caption text-ink-2">Only users with a WhatsApp number are listed; the number is kept on the user (Page access).</p>
+      </>
+    );
   },
 };
