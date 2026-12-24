@@ -3,7 +3,7 @@
 import { Plus } from "lucide-react";
 import { useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select } from "@/components/ui/field";
+import { Checkbox, Field, Input, Select } from "@/components/ui/field";
 import { Sheet } from "@/components/ui/sheet";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
 import type { RaiseItem } from "@/lib/drum-purchase/data";
@@ -426,6 +426,20 @@ export function SettingsEditor({ start }: { start: SettingsForm }) {
       <Field label="Approvers (emails)">
         <Input value={x.f.approvers} onChange={(e) => x.set({ approvers: e.target.value })} placeholder="sanjay@…, sambhu@laserpowerinfra.com" />
       </Field>
+      {num("cftTol", "Closing tolerance of CFT items: CFT")}
+      {num("cftTolPct", "… or % of the quantity (the larger counts)")}
+      <Field label="Daily list goes to (sign-in emails)">
+        <Input value={x.f.dailyListTo} onChange={(e) => x.set({ dailyListTo: e.target.value })} placeholder="the purchase person's sign-in email" />
+      </Field>
+      <fieldset className="sm:col-span-2 lg:col-span-4">
+        <legend className="text-label font-medium text-ink">The system raises indents for</legend>
+        <div className="mt-1 flex flex-wrap gap-x-6 gap-y-1">
+          <Checkbox label="Flanges" checked={!!x.f.indentFlange} onChange={(e) => x.set({ indentFlange: e.target.checked ? "1" : "" })} />
+          <Checkbox label="Inner leggings" checked={!!x.f.indentInner} onChange={(e) => x.set({ indentInner: e.target.checked ? "1" : "" })} />
+          <Checkbox label="Tie rods and plates" checked={!!x.f.indentRods} onChange={(e) => x.set({ indentRods: e.target.checked ? "1" : "" })} />
+        </div>
+        <p className="mt-1 text-caption text-ink-2">Leggings, tie rods and plates only after the drum BOM is confirmed: until then a requisition is raised by hand.</p>
+      </fieldset>
     </Form>
   );
 }

@@ -17,6 +17,7 @@
     "import:polypark-sheet": "node scripts/polypark-sheet-import.ts",
     "cards:polypark": "node scripts/polypark-cards.ts",
     "import:drum-purchase": "node scripts/drum-purchase-import.ts",
+    "cutover:drum-purchase": "node scripts/drum-purchase-cutover.ts",
     "import:dist": "node scripts/dist-import.ts",
     "read:type-tests": "node scripts/type-test-read.ts",
     "import:contacts": "node scripts/master-contact-import.ts",

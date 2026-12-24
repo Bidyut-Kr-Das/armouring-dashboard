@@ -6,7 +6,7 @@ import { dbFor } from "../db.ts";
 import { boardRow, loadBoards, nextReqNo } from "./data.ts";
 import { orderNo, planOrder, poRequest, tolOf, vendorMessage, type OrderReq } from "./orders.ts";
 import { autoMatch, loadOrderState } from "./receipts.ts";
-import { DP_SETTINGS, withDefaults, type DpPlant } from "./settings.ts";
+import { DP_SETTINGS, TO_FILL, withDefaults, type DpPlant } from "./settings.ts";
 
 const db = () => dbFor("kgp");
 const date = (d: string) => new Date(`${d}T00:00:00Z`);
@@ -106,6 +106,18 @@ export async function setPoNo(by: string, orderId: number, poNo: string): Promis
   await log(by, "order", o.id, "PO no.", o.poNo, no);
   const other = others.find((x) => x.vendor !== o.vendor);
   return { warning: other ? `PO ${no} is also on order ${orderNo(other.id)} of ${other.vendor}: check the number.` : null };
+}
+
+/** The vendor of an opening order that came in as "To fill" (the sheet does not say who an order was placed with). */
+export async function setOrderVendor(by: string, orderId: number, vendor: string): Promise<string | null> {
+  const o = await openOrder(orderId);
+  if (typeof o === "string") return o;
+  if (o.vendor !== TO_FILL) return `Order ${orderNo(o.id)} is with ${o.vendor}: to change the vendor, cancel it and place it again.`;
+  const v = await db().dpVendor.findUnique({ where: { name: text(vendor, 120) } });
+  if (!v || !v.active || v.name === TO_FILL) return "Pick a vendor from the master.";
+  await db().dpOrder.update({ where: { id: o.id }, data: { vendor: v.name } });
+  await log(by, "order", o.id, "vendor", o.vendor, v.name);
+  return null;
 }
 
 /** A new promised date; the old one stays in the change log. An empty day takes the date away. */

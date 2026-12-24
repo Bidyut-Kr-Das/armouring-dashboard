@@ -130,3 +130,126 @@ describe.skipIf(!local)("drum purchase journey: need, order, PO, receipt, closed
     expect([(await stage(494)).stage, await toOrder(494)]).toEqual(["Closed", undefined]);
   });
 });
+
+describe.skipIf(!local)("moving from the sheet to the app (guide section 8), on the database", async () => {
+  if (!local) return;
+  const { db } = await import("../../lib/db.ts");
+  const C = await import("../../lib/drum-purchase/cutover-run.ts");
+  const W = await import("../../lib/drum-purchase/orders-write.ts");
+  const L = await import("../../lib/drum-purchase/orders-load.ts");
+  const { parseRows } = await import("../../lib/drum-purchase/import.ts");
+  const { requisitionRows } = await import("../../lib/drum-purchase/data.ts");
+  const { loadDaily } = await import("../../lib/drum-purchase/daily-list.ts");
+  const { loadOuter } = await import("../../lib/drum-purchase/outer.ts");
+  const { plantToday } = await import("../../lib/club/load.ts");
+  const { addDays } = await import("../../lib/cards/calendar.ts");
+
+  const today = plantToday();
+  const date = (d: string) => new Date(`${d}T00:00:00Z`);
+  const F = "SP0700999";
+  const O = "SP0500053";
+  const head = ["For lock", "Date", "Req. No"];
+  const row = (no: number, item: string, qty: number, del: number | "", status: string, plant = "KHARAGPUR") => ["D", "18.12.2026", String(no), "A REQUESTER", "", item, String(qty), "", plant, "", "", del, "", "", status, "", "APPROVED"];
+  // The sheet on the cutover evening: 473 ordered and part delivered, its own 477 (closed), 492 not ordered, and 477 used a second time.
+  const rows = parseRows([head, row(473, "WOODEN FLANGE 48*2.25*C18", 150, 110, "PENDING"), row(477, "WOODEN FLANGE 48*2.25*C18", 100, 100, "CLOSED"), row(492, "WOODEN FLANGE 48*2.25*C18", 500, "", ""), row(477, 'OUTER LEGGING 33" X 22 MM HARD', 1000, "", "", "POLYPARK")]);
+  const counts = async () => [await db.dpRequisition.count(), await db.dpOrder.count()];
+
+  test("set up: the app holds 473 from the first import, and 477 is a system indent", async () => {
+    await db.$executeRawUnsafe(`TRUNCATE dp_receipts, dp_order_reqs, dp_order_lines, dp_orders, dp_vendor_rates, dp_vendor_rules, dp_vendors, dp_requisitions, dp_grn_lines, dp_po_lines, dp_stock, dp_drum_bom, dp_order_drums, dp_changes, dp_items, sales_contract_lines RESTART IDENTITY CASCADE`);
+    await db.dpItem.createMany({ data: [{ code: F, name: "WOODEN FLANGE-48 X 2.25 X C18", kind: "flange", unit: "NO", dia: 48, thick: 2.25, c: 18 }, { code: O, name: 'OUTER LEGGING 33" X 22 MM HARD', kind: "outer_batten", unit: "CFT" }] });
+    await db.dpVendor.create({ data: { name: "Vendor A" } });
+    await db.dpRequisition.createMany({
+      data: [
+        { reqNo: 473, date: date("2026-12-12"), requester: "A REQUESTER", plant: "kgp", itemText: "WOODEN FLANGE 48*2.25*C18", itemCode: F, qty: 150, approval: "APPROVED", source: "sheet" },
+        { reqNo: 477, requester: "System (drum plan)", plant: "kgp", itemText: "WOODEN FLANGE-48 X 2.25 X C18", itemCode: F, qty: 163, source: "auto" },
+      ],
+    });
+  });
+
+  test("the dry run lists what would happen and writes nothing", async () => {
+    const before = await counts();
+    const { plan, migrated } = await C.cutoverDryRun(db, rows);
+    expect(migrated).toBe(true);
+    expect(plan.create.map((c) => [c.reqNo, c.sheetRef, c.itemCode])).toEqual([[493, "477 (row 3)", F], [492, null, F], [494, "477 (row 5)", O]]);
+    expect(plan.update).toEqual([{ reqNo: 473, row: 2, set: { delivered: 110, status: "PENDING" }, was: { delivered: 0, status: null } }]);
+    expect(plan.opening).toEqual([{ reqNo: 473, plant: "kgp", itemCode: F, qty: 40 }]);
+    expect(await counts()).toEqual(before);
+  });
+
+  test("the cutover writes it: new requisitions with their sheet numbers kept, and an opening order for what was ordered already", async () => {
+    await C.applyCutover(db, rows, { day: today, by: "cutover" });
+    expect(await counts()).toEqual([5, 1]);
+    const reqs = await requisitionRows("kgp");
+    const at = (no: number) => reqs.find((r) => r.reqNo === no)!;
+    expect([at(473).stage, at(473).received, at(473).ordered, at(473).balance]).toEqual(["Part received", 110, 40, 40]);
+    expect([at(493).sheetNo, at(493).stage, at(492).stage, at(477).source]).toEqual(["477 (row 3)", "Closed", "To order", "auto"]);
+    expect((await requisitionRows("dhulagori")).map((r) => [r.reqNo, r.sheetNo, r.itemCode])).toEqual([[494, "477 (row 5)", O]]);
+    const o = (await db.dpOrder.findFirstOrThrow({ include: { lines: { include: { reqs: true } } } }))!;
+    expect([o.vendor, o.source, o.poNo, o.receiptsAfter?.toISOString().slice(0, 10), o.lines[0].qty, o.lines[0].reqs[0].reqNo]).toEqual(["To fill", "opening", null, today, 40, 473]);
+    // What is still to order: 492 only; 473 is on its opening order.
+    expect((await L.loadToOrder()).rows.filter((r) => r.plant === "kgp").map((r) => [r.reqNo, r.toOrder])).toEqual([[492, 500]]);
+  });
+
+  test("run again, the cutover makes nothing twice", async () => {
+    const again = await C.applyCutover(db, rows, { day: today, by: "cutover" });
+    expect([again.create.length, again.update.length, again.orders]).toEqual([0, 0, 0]);
+    expect(await counts()).toEqual([5, 1]);
+  });
+
+  test("the opening order's vendor is filled in on the order tracker, once; no new order can be placed with 'To fill'", async () => {
+    const o = (await db.dpOrder.findFirstOrThrow())!;
+    expect(await W.setOrderVendor("purchase@test", o.id, "Nobody")).toBe("Pick a vendor from the master.");
+    expect(await W.setOrderVendor("purchase@test", o.id, "Vendor A")).toBeNull();
+    expect(await W.setOrderVendor("purchase@test", o.id, "Vendor A")).toMatch(/is with Vendor A/);
+    expect(await W.placeOrder("purchase@test", { plant: "kgp", vendor: "To fill", promisedOn: "", remark: "", reqs: [{ reqNo: 492, seen: 500 }], items: [{ itemCode: F, qty: 500, rate: null }] })).toEqual({ error: "Pick a vendor from the master." });
+  });
+
+  test("a GRN up to the cutover day is already in the sheet's delivered figure; a later one counts", async () => {
+    const o = (await db.dpOrder.findFirstOrThrow())!;
+    await W.setPoNo("po@test", o.id, "PF26Y-900");
+    await db.dpGrnLine.createMany({ data: [{ vrNo: "G1", slNo: "1", day: date(today), itemCode: F, qty: 110, poNo: "PF26Y-900" }, { vrNo: "G2", slNo: "1", day: date(addDays(today, 1)), itemCode: F, qty: 40, poNo: "PF26Y-900" }] });
+    const r = (await requisitionRows("kgp")).find((x) => x.reqNo === 473)!;
+    expect([r.received, r.stage]).toEqual([150, "Closed"]);
+  });
+
+  test("the daily list has what waits: 492 not ordered, the system indent not approved", async () => {
+    const d = await loadDaily(today);
+    expect(d.notOrdered.map((r) => r.reqNo)).toContain(492);
+    expect(d.notApproved.map((r) => r.reqNo)).toEqual([477]);
+    expect(d.poAwaited).toEqual([]); // the opening order has its PO number now
+  });
+
+  test("the vendor details go in once; a look-alike of a vendor the app holds is left for a person", async () => {
+    const tab = [["VENDORS", "Supplier code", "MAIL", "Number"], ["VENDOR A TIMBER", "PVA01", "", "9000000001"], ["PINE TIMBER AND WORKS", "PPI25", "pine@example.com", "9000000002"]];
+    const p = await C.applyVendors(db, tab, "cutover");
+    expect([p.add.map((v) => v.name), p.alike.map((a) => a.sheet.name)]).toEqual([["PINE TIMBER AND WORKS"], ["VENDOR A TIMBER"]]);
+    expect(await db.dpVendor.findUnique({ where: { name: "PINE TIMBER AND WORKS" } })).toMatchObject({ supplierCode: "PPI25", phone: "9000000002", email: "pine@example.com", active: true });
+    expect((await C.applyVendors(db, tab, "cutover")).add).toEqual([]);
+  });
+
+  test("outer leggings: an open contract item whose flag asks for them, provisional while no DI date is recorded; the CFT comes with the drum BOM", async () => {
+    await db.salesContractLine.createMany({
+      data: [
+        { contractNo: "TC00Y-00003", slno: 1, itemCode: "FA9900001", itemName: "3C X 300 SQMM", party: "A CLIENT", um: "KM", qtyOrdered: 21, qtyOffered: 5, qtyInspected: 5, qtyDi: 5, qtyBilled: 1, pulledAt: new Date() },
+        { contractNo: "TC00Y-00004", slno: 1, itemCode: "FA9900001", um: "KM", qtyOrdered: 10, qtyOffered: 0, qtyInspected: 0, qtyDi: 0, qtyBilled: 0, pulledAt: new Date() }, // not required: left out
+        { contractNo: "TC00Y-00005", slno: 1, itemCode: "FA9900001", um: "KM", qtyOrdered: 4, qtyOffered: 4, qtyInspected: 4, qtyDi: 4, qtyBilled: 4, pulledAt: new Date() }, // all billed: left out
+        { contractNo: "TC00Y-00006", slno: 2, itemCode: "FA9900001", um: "KM", qtyOrdered: 3, qtyOffered: 0, qtyInspected: 0, qtyDi: 0, qtyBilled: 0, pulledAt: new Date() }, // flag blank
+      ],
+    });
+    await db.dpOrderDrum.createMany({
+      data: [
+        { key: "TC00Y-00003FA9900001", packLength: 500, drumCode: "MD9900068", drumName: "DRUM - 54 X 20 X 36 X 2.5", outerFlag: "HARD WOOD OL" },
+        { key: "TC00Y-00004FA9900001", packLength: 500, drumCode: "MD9900068", outerFlag: "NOT REQUIRED" },
+        { key: "TC00Y-00005FA9900001", packLength: 500, drumCode: "MD9900068", outerFlag: "HARD WOOD OL" },
+        { key: "TC00Y-00006FA9900001", packLength: 1000, drumCode: "MD9900015", outerFlag: null },
+      ],
+    });
+    const first = await loadOuter();
+    expect(first.map((r) => [r.key, r.status, r.toDispatch, r.diInHand, r.drums, r.cft])).toEqual([
+      ["TC00Y-00003FA9900001", "Provisional (no DI)", 20, 4, 40, null],
+      ["TC00Y-00006FA9900001", "Not decided", 3, 0, 3, null],
+    ]);
+    await db.dpDrumBom.create({ data: { drumCode: "MD9900068", drumName: "DRUM - 54 X 20 X 36 X 2.5", itemCode: O, qtyPerDrum: 80, source: "test" } });
+    expect((await loadOuter())[0].cft).toBe(3200);
+  });
+});

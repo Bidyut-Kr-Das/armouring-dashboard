@@ -112,6 +112,7 @@ const act = async (f: (me: string) => Promise<string | null>): Promise<string | 
 
 export const setPromised = async (orderId: number, day: string) => act((me) => W.setPromised(me, orderId, day));
 export const cancelOrder = async (orderId: number, reason: string) => act((me) => W.cancelOrder(me, orderId, reason));
+export const setOrderVendor = async (orderId: number, vendor: string) => act((me) => W.setOrderVendor(me, orderId, vendor));
 export const cancelReceipt = async (id: number) => act((me) => W.cancelReceipt(me, id));
 export const matchGrn = async (receiptId: number, vrNo: string, slNo: string) => act((me) => W.matchGrn(me, receiptId, vrNo, slNo));
 export const linkGrn = async (lineId: number, vrNo: string, slNo: string) => act((me) => W.linkGrn(me, lineId, vrNo, slNo));
@@ -126,8 +127,8 @@ export async function saveOrderRemark(id: string, column: string, value: string)
   return act((me) => W.saveOrderRemark(me, line.orderId, value));
 }
 
-/** Material arrived. `photoPath`: the invoice photo already put in the store through /api/purchase/drum/invoice. */
+/** Material arrived. `photoPath`: the Drive link of the invoice photo already put in Google Drive through /api/purchase/drum/invoice. */
 export async function addReceipt(f: W.ReceiptForm): Promise<string | null> {
-  if (f.photoPath && !(await invoicePhotoOk(f.photoPath))) return "The invoice photo could not be read from the store. Add it again.";
+  if (f.photoPath && !(await invoicePhotoOk(f.photoPath))) return "The invoice photo could not be found in Google Drive. Add it again.";
   return act((me) => W.addReceipt(me, f));
 }

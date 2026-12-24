@@ -3,6 +3,7 @@ import { InnerTabs } from "@/components/flow/page";
 import { Panel } from "@/components/ui/panel";
 import { ServerTable } from "@/components/table/server-table";
 import { BOARD_KINDS, loadBoards } from "@/lib/drum-purchase/data";
+import { loadOuter } from "@/lib/drum-purchase/outer";
 import { PLANT_NAME, type DpPlant } from "@/lib/drum-purchase/settings";
 import { plantOf } from "@/lib/plant-request";
 import { DrumShell } from "./_shell";
@@ -23,7 +24,7 @@ export default async function DrumRequirementPage({ params, searchParams }: { pa
   const awaiting = board.rows.reduce((a, r) => a + r.awaitingNos.length, 0);
   const s = board.settings;
   // One table per tab: two tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
-  const tabs = [{ id: "board", label: "Flanges" }, { id: "inner", label: "Inner leggings" }, { id: "rods", label: "Tie rods and plates" }, ...(board.missing.length ? [{ id: "wrong-bom", label: "Wrong BOM" }] : [])];
+  const tabs = [{ id: "board", label: "Flanges" }, { id: "inner", label: "Inner leggings" }, { id: "outer", label: "Outer leggings" }, { id: "rods", label: "Tie rods and plates" }, ...(board.missing.length ? [{ id: "wrong-bom", label: "Wrong BOM" }] : [])];
   const asked = (await searchParams).tab;
   const tab = tabs.find((t) => t.id === asked)?.id ?? "board";
   // A material's system indents are raised only once it is switched on in the settings (leggings: after the drum BOM is confirmed).
@@ -51,6 +52,8 @@ export default async function DrumRequirementPage({ params, searchParams }: { pa
         <Panel id="inner" title="Inner legging requirement" subtitle={other(inner, "inner legging CFT", BOARD_KINDS.inner)}>
           <ServerTable name="dp-inner" machineCode={dp.toUpperCase()} />
         </Panel>
+      ) : tab === "outer" ? (
+        <OuterPanel fitting={s.battenCftPerDay} code={dp.toUpperCase()} />
       ) : tab === "rods" ? (
         <Panel id="rods" title="Tie rod and plate requirement" subtitle={other(rods, "tie rods and plates", BOARD_KINDS.rods)}>
           <ServerTable name="dp-rods" machineCode={dp.toUpperCase()} />
@@ -61,5 +64,20 @@ export default async function DrumRequirementPage({ params, searchParams }: { pa
         </Panel>
       )}
     </DrumShell>
+  );
+}
+
+/** Outer leggings: per open contract item whose flag asks for them or is not decided. Both plants. */
+async function OuterPanel({ fitting, code }: { fitting: number; code: string }) {
+  const rows = await loadOuter();
+  const n = (st: string) => rows.filter((r) => r.status === st).length;
+  return (
+    <Panel
+      id="outer"
+      title="Outer legging requirement"
+      subtitle={`${rows.length} open contract items, both plants · ${n("Not decided")} not decided (blank in the sheet is never "not required") · ${rows.filter((r) => r.diInHand > 0).length} with a DI in hand · ${rows.filter((r) => r.cft === null).length} without CFT: the drum BOM has no outer legging line for their drum yet · no expected DI date is recorded anywhere yet, so a line that asks for outer leggings stays provisional and nothing is raised from it · needed by = DI date − fitting (1 day per ${fitting} CFT), never before the inspection`}
+    >
+      <ServerTable name="dp-outer" machineCode={code} />
+    </Panel>
   );
 }

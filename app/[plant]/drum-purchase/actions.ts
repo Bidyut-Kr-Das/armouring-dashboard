@@ -9,7 +9,7 @@ import { auth } from "@/auth";
 import { can, viewOnly } from "@/lib/access/roles";
 import { changed } from "@/lib/cached";
 import { dbFor } from "@/lib/db";
-import { backedOver, dpSettings, loadBoards } from "@/lib/drum-purchase/data";
+import { backedOver, BOARD_KINDS, dpSettings, loadBoards } from "@/lib/drum-purchase/data";
 import { AUTO_SOURCE } from "@/lib/drum-purchase/auto";
 import { DP_SETTINGS, withDefaults, type DpPlant } from "@/lib/drum-purchase/settings";
 import { canWrite } from "@/lib/access/pages";
@@ -140,14 +140,24 @@ export async function saveVendorRule(f: RuleForm): Promise<string | null> {
   return null;
 }
 
-export type SettingsForm = { readyByCableDays: string; readyByRaccoonDays: string; battenCftPerDay: string; assemblyKgp: string; assemblyPp: string; receiveDays: string; flangeDays: string; flangePerQty: string; graceDays: string; approvers: string };
+/** `indentFlange`, `indentInner`, `indentRods`: "1" when the system raises indents for that material. */
+export type SettingsForm = {
+  readyByCableDays: string; readyByRaccoonDays: string; battenCftPerDay: string; assemblyKgp: string; assemblyPp: string; receiveDays: string; flangeDays: string; flangePerQty: string; graceDays: string; approvers: string;
+  cftTol: string; cftTolPct: string; indentFlange: string; indentInner: string; indentRods: string; dailyListTo: string;
+};
 
-/** The drum purchase settings (ready-by days, batten fitting, assembly days, default delivery time, grace, approvers). */
+const emails = (v: string) => [...new Set(String(v ?? "").split(/[,;\s]+/).map((a) => a.trim().toLowerCase()).filter((a) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a)))];
+
+/**
+ * The drum purchase settings (ready-by days, batten fitting, assembly days, default delivery time, grace, approvers, the
+ * closing tolerance of CFT items, the materials the system raises indents for, who gets the daily list).
+ */
 export async function saveSettings(f: SettingsForm): Promise<string | null> {
   const me = await who();
   if (!me || !can(me.user, "edit.settings")) return "Only settings editors can change these.";
   const n = (v: string) => Number(v);
-  const vals = [f.readyByCableDays, f.readyByRaccoonDays, f.battenCftPerDay, f.assemblyKgp, f.assemblyPp, f.receiveDays, f.flangeDays, f.graceDays].map(n);
+  const vals = [f.readyByCableDays, f.readyByRaccoonDays, f.battenCftPerDay, f.assemblyKgp, f.assemblyPp, f.receiveDays, f.flangeDays, f.graceDays, f.cftTol, f.cftTolPct].map(n);
+  if (n(f.cftTolPct) > 100) return "The closing tolerance cannot be more than 100 %.";
   if (vals.some((x) => !(Number.isFinite(x) && x >= 0)) || n(f.battenCftPerDay) <= 0) return "Every value must be a number of 0 or more (CFT per day above 0).";
   const old = await dpSettings();
   const next = withDefaults({
@@ -155,6 +165,9 @@ export async function saveSettings(f: SettingsForm): Promise<string | null> {
     assemblyDays: { kgp: n(f.assemblyKgp), dhulagori: n(f.assemblyPp) },
     defaultLead: { ...old.defaultLead, flange: { days: n(f.flangeDays), perQty: String(f.flangePerQty ?? "").trim() ? n(f.flangePerQty) : null } },
     approvers: String(f.approvers ?? "").split(/[,\s]+/).map((a) => a.trim()).filter((a) => a.includes("@")),
+    cftTol: n(f.cftTol), cftTolPct: n(f.cftTolPct), dailyListTo: emails(f.dailyListTo),
+    // The board's kinds, so a board is on or off as a whole (lib/drum-purchase/auto.ts raises a board only when all its kinds are on).
+    autoIndentKinds: [...(f.indentFlange ? BOARD_KINDS.flange : []), ...(f.indentInner ? BOARD_KINDS.inner : []), ...(f.indentRods ? BOARD_KINDS.rods : [])],
   });
   await db().setting.upsert({ where: { key: DP_SETTINGS }, create: { key: DP_SETTINGS, value: next, updatedBy: me.email }, update: { value: next, updatedBy: me.email } });
   await log(me.email, "settings", DP_SETTINGS, "changed", JSON.stringify(old), JSON.stringify(next));

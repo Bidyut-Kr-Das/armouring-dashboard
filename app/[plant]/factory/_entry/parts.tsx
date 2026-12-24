@@ -8,26 +8,10 @@ import { Field, Input, Select } from "@/components/ui/field";
 import type { Item } from "@/lib/factory/items";
 import type { CoilDraft } from "@/lib/factory/ocr";
 import type { Point } from "@/lib/factory/points";
+import { shrinkPhoto } from "@/lib/photo-shrink";
 import { addPhotos, discardPhoto, linkLineItem, readEntry, recheckBobbins, removeEntry, saveCoil, saveReceipt, searchItems } from "./actions";
 
 type Photo = { id: number; name: string };
-const MAX_SIDE = 2000;
-
-/** The phone's photo made smaller (and JPEG) before upload: quicker on a weak signal and well within the reader's limit. */
-async function shrink(file: File): Promise<Blob> {
-  try {
-    const bmp = await createImageBitmap(file);
-    const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bmp.width * k);
-    canvas.height = Math.round(bmp.height * k);
-    canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    return await new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error("no image"))), "image/jpeg", 0.85));
-  } catch {
-    if (["image/jpeg", "image/png", "image/webp"].includes(file.type)) return file;
-    throw new Error(`${file.name} is not a photo this phone can open.`);
-  }
-}
 
 /** Take or pick photos, see them, drop one. Uploads go straight to the store; the server then records them. */
 function PhotoStrip({ plant, point, photos, setPhotos }: { plant: string; point: Point; photos: Photo[]; setPhotos: (f: (p: Photo[]) => Photo[]) => void }) {
@@ -41,7 +25,7 @@ function PhotoStrip({ plant, point, photos, setPhotos }: { plant: string; point:
     try {
       const stored = [];
       for (const f of [...files].slice(0, 8 - photos.length)) {
-        const blob = await shrink(f);
+        const blob = await shrinkPhoto(f);
         const name = f.name.replace(/\.[^.]+$/, "") || "photo";
         const r = await upload(`factory/${plant}/${point}/${name.replace(/[^\w-]+/g, "_").slice(0, 60)}.jpg`, blob, { access: "private", handleUploadUrl: "/api/factory/photo-upload", contentType: blob.type || "image/jpeg" });
         stored.push({ pathname: r.pathname, name: f.name });

@@ -3,7 +3,6 @@
 // Purchase > Packing material > Drum (guide of 23-Dec-26): the tables of Orders to place, Order tracker and Receipts with
 // their row buttons, and the side sheets a button opens (the page keeps its one table). Everything is checked again on
 // the server (lib/drum-purchase/orders-write.ts); what is worked out here only helps the person filling the form.
-import { upload } from "@vercel/blob/client";
 import { Check, Copy, Image as ImageIcon, Plus, TriangleAlert } from "lucide-react";
 import { useState, useTransition, type ReactNode } from "react";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
@@ -13,9 +12,11 @@ import { Checkbox, Field, Input, Select } from "@/components/ui/field";
 import { Sheet } from "@/components/ui/sheet";
 import type { RateRow, ToOrderRow, VendorInfo } from "@/lib/drum-purchase/orders-load";
 import type { VendorRule } from "@/lib/drum-purchase/orders";
+import { TO_FILL } from "@/lib/drum-purchase/settings";
+import { shrinkPhoto } from "@/lib/photo-shrink";
 import type { Row } from "@/lib/tables/shared";
 import { Said } from "../../../[plant]/drum-purchase/_parts";
-import { acceptExcess, addReceipt, cancelOrder, cancelReceipt, linkGrn, matchGrn, placeOrder, saveOrderRemark, setPoNo, setPromised, shortClose } from "./actions";
+import { acceptExcess, addReceipt, cancelOrder, cancelReceipt, linkGrn, matchGrn, placeOrder, saveOrderRemark, setOrderVendor, setPoNo, setPromised, shortClose } from "./actions";
 
 export type OrderDesk = { rows: ToOrderRow[]; vendors: VendorInfo[]; rates: RateRow[] };
 /** An open order line, for the forms that pick one. */
@@ -291,8 +292,8 @@ function PlaceOrder({ row, desk, onClose }: { row: ToOrderRow; desk: OrderDesk; 
 
 type OrderRow = { orderId: number; orderNo: string; vendor: string; poNo: string; promised: string };
 
-/** The order lines of one tab. `closed`: the Completed tab, nothing to change. */
-export function OrderTable({ table, mayChange, closed }: { table: ServerDataTableProps; mayChange: boolean; closed?: boolean }) {
+/** The order lines of one tab. `closed`: the Completed tab, nothing to change. `vendors`: the master's vendors, for an opening order whose vendor is still to fill. */
+export function OrderTable({ table, mayChange, closed, vendors = [] }: { table: ServerDataTableProps; mayChange: boolean; closed?: boolean; vendors?: string[] }) {
   const [order, setOrder] = useState<OrderRow | null>(null);
   const [open, setOpen] = useState(false);
   const can = mayChange && !closed;
@@ -320,13 +321,16 @@ export function OrderTable({ table, mayChange, closed }: { table: ServerDataTabl
         }
       />
       <Sheet open={open} onClose={() => setOpen(false)} title={order ? `Order ${order.orderNo} · ${order.vendor}` : "Order"} width="32rem">
-        {order && <OrderForm key={order.orderId} order={order} onClose={() => setOpen(false)} />}
+        {order && <OrderForm key={order.orderId} order={order} vendors={vendors} onClose={() => setOpen(false)} />}
       </Sheet>
     </>
   );
 }
 
-function OrderForm({ order, onClose }: { order: OrderRow; onClose: () => void }) {
+function OrderForm({ order, vendors, onClose }: { order: OrderRow; vendors: string[]; onClose: () => void }) {
+  const toFill = order.vendor === TO_FILL;
+  const [vendor, setVendor] = useState("");
+  const who = useAct(onClose);
   const [poNo, setPo] = useState(order.poNo);
   const [promised, setDay] = useState(order.promised);
   const [reason, setReason] = useState("");
@@ -336,8 +340,35 @@ function OrderForm({ order, onClose }: { order: OrderRow; onClose: () => void })
   const cancel = useAct(onClose);
   return (
     <>
+      {toFill && (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            who.run(() => setOrderVendor(order.orderId, vendor));
+          }}
+        >
+          <Field label="Vendor this order was placed with">
+            <Select value={vendor} onChange={(e) => (setVendor(e.target.value), who.setError(null))} className="w-full" required>
+              <option value="">Pick the vendor</option>
+              {vendors.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <p className="text-caption text-ink-2">This order was placed before the move to the app; the sheet does not say with whom.</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" variant="primary" loading={who.pending}>
+              Save vendor
+            </Button>
+            <Said error={who.error} />
+          </div>
+        </form>
+      )}
       <form
-        className="space-y-3"
+        className={toFill ? "space-y-3 border-t border-line-2 pt-5" : "space-y-3"}
         onSubmit={(e) => {
           e.preventDefault();
           po.run(async () => {
@@ -467,9 +498,15 @@ function ArrivedForm({ lines, today, onClose }: { lines: LineChoice[]; today: st
     x.run(async () => {
       let photoPath: string | null = null;
       if (photo) {
+        // The photo is made smaller here, then put in Google Drive by the app (a server route takes 4.5 MB at most).
         try {
-          // shortcut: the photo goes up as taken (8 MB at most); shrink it first, as the factory photos are, if phones send larger ones.
-          photoPath = (await upload(`purchase/drum-invoice/${lineId}-${Date.now()}.${photo.type === "image/png" ? "png" : photo.type === "image/webp" ? "webp" : "jpg"}`, photo, { access: "private", handleUploadUrl: "/api/purchase/drum/invoice", contentType: photo.type })).pathname;
+          const body = new FormData();
+          body.set("photo", await shrinkPhoto(photo), "invoice");
+          body.set("ref", lines.find((l) => String(l.lineId) === lineId)?.label ?? "");
+          const res = await fetch("/api/purchase/drum/invoice", { method: "POST", body });
+          const r = (await res.json().catch(() => null)) as { photo?: string; error?: string } | null;
+          if (!res.ok || !r?.photo) return r?.error ?? "The photo could not be uploaded.";
+          photoPath = r.photo;
         } catch (e) {
           return (e as Error).message || "The photo could not be uploaded.";
         }
@@ -509,7 +546,7 @@ function ArrivedForm({ lines, today, onClose }: { lines: LineChoice[]; today: st
       <Field label="Invoice no.">
         <Input value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} maxLength={60} />
       </Field>
-      <Field label="Invoice photo (JPEG, PNG or WebP, 8 MB at most)">
+      <Field label="Invoice photo (JPEG, PNG or WebP; kept in Google Drive)">
         <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} className="text-label text-ink file:mr-3 file:h-9 file:rounded-control file:border file:border-line file:bg-surface file:px-3.5 file:text-label file:font-medium file:text-ink" />
       </Field>
       <Field label="Note">

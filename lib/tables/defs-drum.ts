@@ -124,6 +124,32 @@ export const DRUM_TABLES = {
   ),
   "dp-inner": boardTable("dp-inner", "Inner legging requirement", "inner"),
   "dp-rods": boardTable("dp-rods", "Tie rod and plate requirement", "rods"),
+  // Outer leggings follow the dispatch side of an order, not drum assembly (lib/drum-purchase/outer.ts). Both plants: a contract line carries no plant.
+  "dp-outer": def(
+    "dp-outer",
+    "Outer legging requirement",
+    [
+      { key: "status", label: "Status", kind: "text", tones: { "To arrange": "critical", Covered: "good", "On hold – client": "neutral", "Provisional (no DI)": "warning", "Not decided": "neutral" } },
+      { key: "key", label: "Contract + item", kind: "text" },
+      { key: "party", label: "Party", kind: "text" },
+      { key: "item", label: "Item", kind: "text" },
+      { key: "drum", label: "Drum", kind: "text" },
+      { key: "flag", label: "Outer legging", kind: "text", tones: { "Not decided": "warning" } }, // blank in the sheet = not decided, never "not required"
+      { key: "toDispatch", label: "Still to dispatch", kind: "number", format: "plain" },
+      { key: "diInHand", label: "DI in hand, not billed", kind: "number", format: "plain" },
+      { key: "unit", label: "Unit", kind: "text" },
+      { key: "drums", label: "Drums", kind: "number", format: "int" },
+      { key: "cftPerDrum", label: "CFT per drum", kind: "number", format: "plain" },
+      { key: "cft", label: "CFT needed", kind: "number", format: "plain" },
+      { key: "inspection", label: "Inspection proposed", kind: "day" },
+      { key: "diDate", label: "DI date", kind: "day" },
+      { key: "needBy", label: "Needed by", kind: "day" },
+      { key: "drumCode", label: "Drum code", kind: "text" },
+    ],
+    null, // DI in hand first, then by inspection date
+    async () => (await (await import("../drum-purchase/outer.ts")).loadOuter()).map((r) => ({ ...r, diInHand: r.diInHand || null })),
+    50,
+  ),
   "dp-missing": def(
     "dp-missing",
     "Wrong BOM",

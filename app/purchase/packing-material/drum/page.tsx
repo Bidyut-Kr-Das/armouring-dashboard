@@ -5,6 +5,7 @@ import { tableProps } from "@/components/table/server-table";
 import { Panel } from "@/components/ui/panel";
 import { canWrite } from "@/lib/access/pages";
 import { viewOnly } from "@/lib/access/roles";
+import { dbFor } from "@/lib/db";
 import { loadOrderLines } from "@/lib/drum-purchase/orders-load";
 import { loadPoStates } from "@/lib/drum-purchase/po";
 import { loadNotify } from "@/lib/escalation/send";
@@ -38,6 +39,8 @@ export default async function PurchaseDrumPage({ searchParams }: { searchParams:
   const tab = TABS.find((t) => t.id === asked.tab)?.id ?? (n("PO awaited") ? "awaited" : "open");
   const tabs = TABS.map((t) => (t.id === "awaited" ? { ...t, label: `PO awaited (${n("PO awaited")})` } : t.id === "open" ? { ...t, label: `Open orders (${n("Open")})` } : t));
   const all = { machineCode: "ALL", plant: "kgp" } as const; // both plants, one list
+  // An order from before the move to the app has no vendor yet ("To fill"): its form lists the master's vendors.
+  const vendors = mayChange && tab !== "late" && tab !== "done" ? (await dbFor("kgp").dpVendor.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { name: true } })).map((v) => v.name) : [];
   return (
     <FlowFrame>
       <FlowPage
@@ -50,11 +53,11 @@ export default async function PurchaseDrumPage({ searchParams }: { searchParams:
           <LateLines mayChange={mayChange} />
         ) : tab === "awaited" ? (
           <Panel id="awaited" title="PO awaited" subtitle={`${n("PO awaited")} order lines with no PO number: send the PO request, then enter the number`}>
-            <OrderTable table={await tableProps({ name: "dp-po-awaited", ...all })} mayChange={mayChange} />
+            <OrderTable table={await tableProps({ name: "dp-po-awaited", ...all })} mayChange={mayChange} vendors={vendors} />
           </Panel>
         ) : tab === "open" ? (
           <Panel id="open" title="Open orders" subtitle={`${n("Open")} order lines with material still to come · ${orders.filter((l) => l.status === "Open" && l.daysLate).length} past the promised date`}>
-            <OrderTable table={await tableProps({ name: "dp-po-open", ...all })} mayChange={mayChange} />
+            <OrderTable table={await tableProps({ name: "dp-po-open", ...all })} mayChange={mayChange} vendors={vendors} />
           </Panel>
         ) : (
           <Panel id="done" title="Completed" subtitle={`${n("Received")} received in full · ${n("Cancelled")} cancelled`}>

@@ -7,7 +7,7 @@ import { ServerTable, tableProps } from "@/components/table/server-table";
 import { canWrite } from "@/lib/access/pages";
 import { viewOnly } from "@/lib/access/roles";
 import { dbFor } from "@/lib/db";
-import { dpSettings } from "@/lib/drum-purchase/data";
+import { BOARD_KINDS, dpSettings } from "@/lib/drum-purchase/data";
 import { plantOf } from "@/lib/plant-request";
 import { DrumShell } from "../_shell";
 import { AddRate, RatesTable, SettingsEditor, VendorDetails, VendorRuleForm } from "../_parts";
@@ -26,6 +26,7 @@ export default async function DrumMastersPage({ params, searchParams }: { params
   // The purchase team keeps the vendors and their rates (guide of 23-Dec-26), besides the approvers and settings editors.
   const editMaster = !!user && !viewOnly(user) && (editSettings || canWrite(user, "/purchase") || can(user, "approve") || s.approvers.map((a) => a.toLowerCase()).includes((user.email ?? "").toLowerCase()));
   const code = plant.toUpperCase();
+  const on = (kinds: readonly string[]) => (kinds.every((k) => s.autoIndentKinds.includes(k)) ? "1" : "");
   // One table per tab: stacked tables each sized to the window pushed each other and the page jumped (user, 17-Dec-26).
   const tabs = [{ id: "vendors", label: "Vendors and delivery times" }, { id: "rates", label: "Vendor rates" }, { id: "bom", label: "Drum BOM" }, { id: "items", label: "Items and ERP stock" }, { id: "order-drums", label: "Drum per contract + item" }, { id: "settings", label: "Settings" }];
   const asked = (await searchParams).tab;
@@ -53,11 +54,12 @@ export default async function DrumMastersPage({ params, searchParams }: { params
             start={{
               readyByCableDays: String(s.readyByCableDays), readyByRaccoonDays: String(s.readyByRaccoonDays), battenCftPerDay: String(s.battenCftPerDay), receiveDays: String(s.receiveDays),
               assemblyKgp: String(s.assemblyDays.kgp), assemblyPp: String(s.assemblyDays.dhulagori), flangeDays: String(s.defaultLead.flange?.days ?? 5), flangePerQty: String(s.defaultLead.flange?.perQty ?? ""),
-              graceDays: String(s.graceDays), approvers: s.approvers.join(", "),
+              graceDays: String(s.graceDays), approvers: s.approvers.join(", "), cftTol: String(s.cftTol), cftTolPct: String(s.cftTolPct), dailyListTo: s.dailyListTo.join(", "),
+              indentFlange: on(BOARD_KINDS.flange), indentInner: on(BOARD_KINDS.inner), indentRods: on(BOARD_KINDS.rods),
             }}
           />
         ) : (
-          <p className="text-label text-ink-2">{`Drum ready ${s.readyByCableDays} days before outer sheath (ACSR Raccoon ${s.readyByRaccoonDays}) · outer batten fitting 1 day per ${s.battenCftPerDay} CFT · assembly ${s.assemblyDays.kgp} day(s) Kharagpur, ${s.assemblyDays.dhulagori} Poly Park · flange delivery ${s.defaultLead.flange?.days} days per ${s.defaultLead.flange?.perQty ?? "order"} + ${s.graceDays} days grace`}</p>
+          <p className="text-label text-ink-2">{`Drum ready ${s.readyByCableDays} days before outer sheath (ACSR Raccoon ${s.readyByRaccoonDays}) · outer batten fitting 1 day per ${s.battenCftPerDay} CFT · assembly ${s.assemblyDays.kgp} day(s) Kharagpur, ${s.assemblyDays.dhulagori} Poly Park · flange delivery ${s.defaultLead.flange?.days} days per ${s.defaultLead.flange?.perQty ?? "order"} + ${s.graceDays} days grace · a CFT item closes within ${s.cftTol} CFT or ${s.cftTolPct} % · system indents for ${s.autoIndentKinds.join(", ") || "nothing"} · daily list to ${s.dailyListTo.join(", ") || "nobody yet"}`}</p>
         )}
       </Panel>
       )}
@@ -72,7 +74,7 @@ export default async function DrumMastersPage({ params, searchParams }: { params
       </Panel>
       )}
       {tab === "order-drums" && (
-      <Panel id="order-drums" title="Drum per contract + item" subtitle="Samrat–Vinay–Dhiraj sheet: pack length AO, drum code AR, drum AS, outer batten AU (blank = not decided). FINANCIAL CLEARANCE is not read">
+      <Panel id="order-drums" title="Drum per contract + item" subtitle="Samrat–Vinay–Dhiraj sheet, read on every drum purchase sync: pack length AO, drum code AR, drum AS, outer batten AU (blank = not decided). FINANCIAL CLEARANCE is not read">
         <ServerTable name="dp-order-drums" machineCode={code} />
       </Panel>
       )}

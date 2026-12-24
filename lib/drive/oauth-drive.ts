@@ -30,3 +30,36 @@ export async function putInFolder(folderId: string, name: string, bytes: Buffer,
   if (!res.data.id) throw new Error("Drive returned no file id");
   return `https://drive.google.com/open?id=${res.data.id}`;
 }
+
+const FOLDER = "application/vnd.google-apps.folder";
+
+/**
+ * The folder of that name made by this login; made the first time (the scope drive.file lists only what this login made).
+ * shortcut: two first uploads at the same moment can each make one; the older is used from then on. Set the folder's id in env if that ever shows.
+ */
+export async function folderNamed(name: string): Promise<string> {
+  const d = client();
+  const found = await d.files.list({ q: `name = '${name.replace(/['\\]/g, "\\$&")}' and mimeType = '${FOLDER}' and trashed = false`, orderBy: "createdTime", pageSize: 1, fields: "files(id)" });
+  const id = found.data.files?.[0]?.id ?? (await d.files.create({ requestBody: { name, mimeType: FOLDER }, fields: "id" })).data.id;
+  if (!id) throw new Error("Drive returned no folder id");
+  return id;
+}
+
+/** A file this login can see: the folders it is in, its type and size; null when it is not there (or in the bin). */
+export async function fileInfo(id: string): Promise<{ parents: string[]; mimeType: string; size: number } | null> {
+  try {
+    const { data } = await client().files.get({ fileId: id, supportsAllDrives: true, fields: "mimeType,size,parents,trashed" });
+    return data.trashed ? null : { parents: data.parents ?? [], mimeType: data.mimeType ?? "", size: Number(data.size ?? 0) };
+  } catch {
+    return null;
+  }
+}
+
+/** The file's bytes and type, for a route that serves it after its own access check. */
+export async function fileStream(id: string): Promise<{ stream: ReadableStream<Uint8Array>; type: string }> {
+  const res = await client().files.get({ fileId: id, alt: "media", supportsAllDrives: true }, { responseType: "stream" });
+  // The headers are a Headers object (not always the global class) or a plain one, by the client's version.
+  const h = res.headers as unknown as { get?: (k: string) => string | null } & Record<string, unknown>;
+  const type = typeof h?.get === "function" ? h.get("content-type") : h?.["content-type"];
+  return { stream: Readable.toWeb(res.data as Readable) as ReadableStream<Uint8Array>, type: String(type ?? "").split(";")[0].trim() };
+}

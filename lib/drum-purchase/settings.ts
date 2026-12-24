@@ -5,6 +5,11 @@ export const DP_SETTINGS = "dp_settings";
 export type DpPlant = Extract<PlantId, "kgp" | "dhulagori">;
 export const DP_PLANTS: readonly DpPlant[] = ["kgp", "dhulagori"];
 export const PLANT_NAME: Record<DpPlant, string> = { kgp: "Kharagpur", dhulagori: "Poly Park" };
+/**
+ * The vendor of an opening order whose vendor the sheet did not say (cutover, guide of 23-Dec-26, section 8): filled in
+ * on the order tracker. Here, not in orders.ts: the page's client part reads it, and this file imports nothing of the server.
+ */
+export const TO_FILL = "To fill";
 
 export type DpSettings = {
   /** Drum ready-by: days before the outer sheath date (cable) and before the run date (ACSR Raccoon). */
@@ -34,6 +39,11 @@ export type DpSettings = {
   cftTolPct: number;
   /** The kinds of material the system raises indents for; leggings come on after the drum BOM is confirmed. */
   autoIndentKinds: string[];
+  /**
+   * Who gets the purchase person's list once a day (not approved, not ordered, PO awaited, late): the sign-in emails of
+   * app users; the mail and the WhatsApp go to that user's address and mobile (lib/drum-purchase/daily-list.ts).
+   */
+  dailyListTo: string[];
 };
 
 export const DEFAULT_SETTINGS: DpSettings = {
@@ -50,6 +60,7 @@ export const DEFAULT_SETTINGS: DpSettings = {
   cftTol: 1,
   cftTolPct: 1,
   autoIndentKinds: ["flange"],
+  dailyListTo: [],
 };
 
 export const withDefaults = (v: unknown): DpSettings => {
@@ -68,4 +79,4 @@ export function leadDays(qty: number, rule: LeadRule, group: string, s: DpSettin
 }
 
 /** Outer batten fitting days: 1 day per `battenCftPerDay` CFT, rounded up. */
-export const fittingDays = (cft: number, s: DpSettings) => (cft > 0 ? Math.ceil(cft / s.battenCftPerDay) : 0);
+export const fittingDays = (cft: number, s: Pick<DpSettings, "battenCftPerDay">) => (cft > 0 ? Math.ceil(cft / s.battenCftPerDay) : 0);
