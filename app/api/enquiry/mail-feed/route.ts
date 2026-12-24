@@ -38,7 +38,9 @@ async function fromApp(req: Request) {
     });
   } catch (err) {
     console.error("[MailFeed] Error:", err);
-    return Response.json({ success: false, error: "The mail could not be stored. Send it again." }, { status: 500 });
+    // the caller holds the API key: the reason goes back, so the mail app's log shows why (Puja, 24-Dec-26), without a stack
+    const why = err instanceof Error ? err.message.replace(/\s+/g, " ").slice(0, 300) : "unknown";
+    return Response.json({ success: false, error: `The mail could not be stored (${why}). Send it again.` }, { status: 500 });
   }
 }
 
