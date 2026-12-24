@@ -4,7 +4,8 @@
 import { after } from "next/server";
 import { auth } from "@/auth";
 import { changed, changedOutside } from "@/lib/cached";
-import { can } from "@/lib/access/roles";
+import { can, fullAccess } from "@/lib/access/roles";
+import { isPart, isPartField, savePartField, setLinePart } from "@/lib/tender/part";
 import { db } from "@/lib/db";
 import { batchUpdateAllocatedTo, isEditField, updateAllocatedTo, updateField, type EditResult } from "@/lib/tender/enquiry-edit";
 import { mayOpenDocket, NOT_YOURS } from "@/lib/tender/own";
@@ -31,10 +32,21 @@ const fail = (err: unknown): EditResult => ({ success: false, error: err instanc
  * One inline edit of a docket. Allocated To: permanent once set, then every other unallocated docket of the same party
  * goes to the same person (laser-tender app/page.tsx:334-358 calls batchUpdateAllocatedTo right after).
  */
-export async function editEnquiry(docketNumber: string, field: string, value: string | null): Promise<EditResult> {
+export async function editEnquiry(docketNumber: string, field: string, value: string | null, part?: string | null): Promise<EditResult> {
   const actor = await rowEditor();
   if (!actor) return DENIED;
   if (!(await mayOpenDocket(prismaDb(db), (await auth())?.user, docketNumber))) return { success: false, error: NOT_YOURS };
+  // a part's own Status or Allocated To on a docket of cables and conductors (lib/tender/part.ts): the admin and the developers only, for now (user, 24-Dec-26)
+  if (part != null) {
+    if (typeof docketNumber !== "string" || !isPart(part) || !isPartField(field) || !fullAccess((await auth())?.user?.role)) return { success: false, error: "Invalid request" };
+    try {
+      const r = await savePartField(prismaDb(db), actor, docketNumber, part, field, value);
+      if (r.success) changed();
+      return r;
+    } catch (err) {
+      return fail(err);
+    }
+  }
   if (field === "tenderPurchase") return editEnquiryType(actor, docketNumber, value);
   if (typeof docketNumber !== "string" || !docketNumber.trim() || !isEditField(field)) return { success: false, error: "Invalid request" };
   try {
@@ -51,6 +63,20 @@ export async function editEnquiry(docketNumber: string, field: string, value: st
     // a number or an email typed here is the party's: on all its enquiries at once
     // after the response: the refresh takes about 3 s, the save must not wait for it
     if (r.success && (field === "contactNo" || field === "emailId")) after(() => refreshPartyContacts(prismaDb(db)).then(changedOutside, (e) => console.error("[PartyContacts]", e)));
+    if (r.success) changed();
+    return r;
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** A person puts an item line under Cable or Conductor (or back to "not decided"); the job that reads the lines leaves it alone after that. */
+export async function setItemPart(itemId: string, part: string | null): Promise<EditResult> {
+  const user = (await auth())?.user;
+  if (!user || !fullAccess(user.role)) return DENIED;
+  if (typeof itemId !== "string" || !(part === null || isPart(part))) return { success: false, error: "Invalid request" };
+  try {
+    const r = await setLinePart(prismaDb(db), user.email ?? user.id, itemId, part);
     if (r.success) changed();
     return r;
   } catch (err) {

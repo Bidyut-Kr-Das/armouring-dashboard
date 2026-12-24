@@ -2342,11 +2342,29 @@ model EnquiryItem {
   attachments                          Attachment[]
   costing_input                        CostingItemInput?
 
+  /// C (cable) / CO (conductor): CHECK in the migration; null = not decided yet (lib/tender/part.ts)
+  part                                 String?
+  part_source                          String?
   @@index([docket_no], map: "enquiry_item_docket_idx")
   @@index([propose_erp_item], map: "enquiry_item_erp_idx")
   @@index([utility], map: "enquiry_item_utility_idx")
   @@index([updated_at], map: "enquiry_item_updated_idx")
   @@map("enquiry_item")
+}
+
+/// A part's own values on a docket holding cables and conductors; null = the docket's value holds (lib/tender/part.ts)
+model EnquiryPart {
+  docket_no      String
+  part           String
+  status         String?
+  allocated_to   String?
+  quotation_no   String?
+  quotation_date DateTime? @db.Date
+  updated_at     DateTime  @default(now()) @db.Timestamptz(6)
+  updated_by     String?
+
+  @@id([docket_no, part])
+  @@map("enquiry_part")
 }
 
 model RefParty {

@@ -27,7 +27,7 @@ import type { TableName } from "@/lib/tables/defs";
 import { TENDER_PAGES, tenderPage, type TenderStage } from "@/lib/tender/pages";
 import { requireFlowUser } from "../flow/_auth";
 import { FlowFrame } from "../flow/_frame";
-import { can } from "@/lib/access/roles";
+import { can, fullAccess } from "@/lib/access/roles";
 
 import { JobButton, RefreshButton } from "./docket/_edit";
 import { compareCostingsAction, costPendingAction } from "./docket/actions";
@@ -97,7 +97,7 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   const diff = GTP_TABLES["gtp-compare-rows"];
   const draft = GTP_TABLES["gtp-auto-values"];
   const costDiff = TENDER_TABLES["tq-costing-diff"];
-  const compare = { openDocket, costing: { mayRun: mayEdit, table: { table: costDiff.name, machine: "FLOW", title: costDiff.title, columns: clientColumns(costDiff), defaultSort: costDiff.defaultSort, defaultSize: costDiff.defaultSize } }, auto: { table: draft.name, machine: "FLOW", title: draft.title, columns: clientColumns(draft), defaultSort: draft.defaultSort, defaultSize: draft.defaultSize }, mayWrite: mayWriteGtp(user), table: { table: diff.name, machine: "FLOW", title: diff.title, columns: clientColumns(diff), defaultSort: diff.defaultSort, defaultSize: diff.defaultSize } };
+  const compare = { openDocket, parts: fullAccess(user.role), costing: { mayRun: mayEdit, table: { table: costDiff.name, machine: "FLOW", title: costDiff.title, columns: clientColumns(costDiff), defaultSort: costDiff.defaultSort, defaultSize: costDiff.defaultSize } }, auto: { table: draft.name, machine: "FLOW", title: draft.title, columns: clientColumns(draft), defaultSort: draft.defaultSort, defaultSize: draft.defaultSize }, mayWrite: mayWriteGtp(user), table: { table: diff.name, machine: "FLOW", title: diff.title, columns: clientColumns(diff), defaultSort: diff.defaultSort, defaultSize: diff.defaultSize } };
   const table = page.table === "tq-supply-history" || page.table === "tq-performance" ? <SupplyDeskTable table={page.table} options={options} user={user} /> : page.table === "tq-contract-gtp" ?<ContractGtpTable props={await tableProps(options)} mayWrite={mayWriteGtp(user)} /> : page.table === "tq-log-auction" ? <Suspense fallback={<Skeleton rows={8} />}><AuctionDesk tab={sp.tab} company={sp.company} from={sp.from} to={sp.to} /></Suspense> : mayEditRows ? <EnquiriesTable compare={compare} props={await tableProps(options)} assignees={await allocatedToOptions(db)} clear={CLEAR_EDIT} mayCost={can(user, "edit.settings")} belowStats={below} /> : enquiries ? <EnquiriesReadTable compare={compare} props={await tableProps(options)} belowStats={below} /> : <ServerTable {...options} />;
   return (
     <FlowFrame>

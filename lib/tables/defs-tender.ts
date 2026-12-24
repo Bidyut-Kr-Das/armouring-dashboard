@@ -337,7 +337,7 @@ export const TENDER_TABLES = {
              array_to_string(coalesce(il.dd_req, ARRAY[]::text[]), '; ') AS "lineDd", coalesce(il.dd_req, ARRAY[]::text[]) AS "lineDdArr",
              -- beside each AI document (user, 16-Dec-26): whether the docket has the real one, and the comparison
              ${Prisma.raw(realGtpWord("ig.docket_no IS NOT NULL"))} AS "realGtp", ig.need AS "gtpItems", ig.pre AS "gtpItemsPre", ig.ready AS "gtpItemsReady", ig.files AS "preGtpFiles", ${Prisma.raw(DOC_STATES.compareGtp)} AS "compareGtp",
-             CASE WHEN il.type_tested > 0 THEN 'Available' ELSE 'Not available' END AS "typeTest", il.type_tested AS "typeTestItems", il.std_csd AS "stdCsdItems", il.lines AS "lineCount",
+             CASE WHEN il.type_tested > 0 THEN 'Available' ELSE 'Not available' END AS "typeTest", il.type_tested AS "typeTestItems", il.std_csd AS "stdCsdItems", il.lines AS "lineCount", il.cable_lines AS "cableLines", il.conductor_lines AS "conductorLines",
              ${Prisma.raw(DOC_STATES.csdDims)} AS "csdDims", ${Prisma.raw(DOC_STATES.csdDims)} AS "csdPlain", ${Prisma.raw(DOC_STATES.realCsd)} AS "realCsd", ${Prisma.raw(DOC_STATES.compareCsd)} AS "compareCsd",
              ${Prisma.raw(DOC_STATES.realDd)} AS "realDd", ${Prisma.raw(DOC_STATES.compareDd)} AS "compareDd",
              coalesce(rg.files, rt.files) AS "realGtpFiles", rc.files AS "realCsdFiles", rd.files AS "realDdFiles", ra.files AS "attachmentFiles",
@@ -388,6 +388,7 @@ export const TENDER_TABLES = {
                array_remove(array_agg(DISTINCT to_char(i.base_date, 'YYYY-MM-DD')), NULL) AS base_dates,
                array_remove(array_agg(DISTINCT i.pv_formula), NULL) AS pv_formulas,
                array_remove(array_agg(DISTINCT nullif(btrim(concat_ws(' / ', nullif(btrim(i.pv_terms), ''), nullif(btrim(i.pv_index_rule), ''))), '')), NULL) AS pv_terms,
+               (count(*) FILTER (WHERE i.part = 'C'))::int AS cable_lines, (count(*) FILTER (WHERE i.part = 'CO'))::int AS conductor_lines,
                count(*)::int AS lines, (count(*) FILTER (WHERE ${Prisma.raw(HAS_STANDARD_CSD)}))::int AS std_csd, (count(*) FILTER (WHERE ${Prisma.raw(hasTypeTest(istToday()))}))::int AS type_tested,
                array_remove(array_agg(DISTINCT CASE WHEN ${Prisma.raw(requiredSql("GTP"))} THEN 'Required' ELSE 'Not required' END), NULL) AS gtp_req,
                array_remove(array_agg(DISTINCT CASE WHEN ${Prisma.raw(requiredSql("CSD"))} THEN 'Required' ELSE 'Not required' END), NULL) AS csd_req,
@@ -437,6 +438,8 @@ export const TENDER_TABLES = {
       text("lineGtp", "Auto GTP", { array: true, wrap: true, group: "GTP" }), text("realGtp", "Real GTP", { wrap: true, group: "GTP" }), text("compareGtp", "Compare GTP", { wrap: true, group: "GTP" }),
       // one valid type test per item, after the GTP (user, 17-Dec-26)
       text("typeTest", "Type test", { wrap: true, width: 240 }), { key: "typeTestItems", label: "Items with a valid type test", kind: "number", hidden: true }, { key: "stdCsdItems", label: "Items with a standard CSD", kind: "number", hidden: true }, { key: "lineCount", label: "Item lines", kind: "number", hidden: true },
+      // the docket's two parts (lib/tender/part.ts): shown as badges under the docket number
+      { key: "cableLines", label: "Cable lines", kind: "number", hidden: true }, { key: "conductorLines", label: "Conductor lines", kind: "number", hidden: true },
       text("lineCsd", "Auto CSD", { array: true, wrap: true, group: "CSD" }), text("csdDims", "CSD with dimensions", { wrap: true, group: "CSD" }), text("csdPlain", "CSD without dimensions", { wrap: true, group: "CSD" }), text("realCsd", "Real CSD", { wrap: true, group: "CSD" }), text("compareCsd", "Compare CSD", { wrap: true, group: "CSD" }),
       text("lineDd", "Auto drum drawing", { array: true, wrap: true, group: "Drum drawing" }), text("realDd", "Real drum drawing", { wrap: true, group: "Drum drawing" }), text("compareDd", "Compare drum drawing", { wrap: true, group: "Drum drawing" }),
       text("aiCosting", "Auto costing", { link: true, note: "aiCostingNote", group: "Costing" }),
@@ -580,6 +583,11 @@ export const TENDER_TABLES = {
       SELECT 'S' || a.id AS id, a.pk AS "docket", 'Status' AS "kind", a.changes->'status'->>'new' AS "text", NULL::text AS "why", a.actor AS "by",
              a.at AS "atTs", to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH24:MI') AS "at"
         FROM audit_log a WHERE a.table_name = 'SmartsheetTender' AND a.changes ? 'status'
+      UNION ALL
+      -- a part's own status on a docket of cables and conductors (lib/tender/part.ts)
+      SELECT 'P' || a.id, a.pk, 'Status (' || CASE a.changes->>'part' WHEN 'CO' THEN 'Conductor' ELSE 'Cable' END || ')', a.changes->'status'->>'new', NULL::text, a.actor,
+             a.at, to_char(a.at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH24:MI')
+        FROM audit_log a WHERE a.table_name = 'enquiry_part' AND a.changes ? 'status'
       UNION ALL
       SELECT 'G' || g.id, g.docket_no, 'Next step (AI)', g.suggestion, g.why, g.model, g.created_at, to_char(g.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY, HH24:MI')
         FROM status_suggestion g) t`,

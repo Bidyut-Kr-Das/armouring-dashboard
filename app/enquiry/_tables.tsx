@@ -23,7 +23,7 @@ import type { openDocket } from "./docket/open";
 import { runDraftCosting } from "../quotation/costing/[docket]/actions";
 
 /** What the windows of the list need from the server: the docket's details, the Preview and Compare tables of a GTP cell, and whether the reader may run a comparison. */
-type GtpCompareProps = { openDocket: typeof openDocket; auto: AutoTable; table: AutoTable; mayWrite: boolean; /** The same for a docket's costing. */ costing: { table: AutoTable; mayRun: boolean } };
+type GtpCompareProps = { openDocket: typeof openDocket; /** the docket's cable and conductor parts are shown (lib/tender/part.ts): the admin and the developers, for now */ parts?: boolean; auto: AutoTable; table: AutoTable; mayWrite: boolean; /** The same for a docket's costing. */ costing: { table: AutoTable; mayRun: boolean } };
 const GtpCompareContext = createContext<GtpCompareProps | null>(null);
 
 const link = "font-medium text-accent-ink hover:underline";
@@ -882,29 +882,58 @@ function attachedFiles(r: Row): AttachedFile[] {
 }
 
 /** Docket number and its attachments, with its parallel docket under it, in one column (Puja, 15-Dec-26). */
-const OpenDocketContext = createContext<(docket: string) => void>(() => {});
+const OpenDocketContext = createContext<(docket: string, part?: string) => void>(() => {});
+const partChip = (on: boolean) => cn("press inline-flex h-6 items-center gap-1 rounded-full border px-2 text-label", on ? "border-accent bg-accent-soft font-semibold text-accent-ink" : "border-line bg-surface text-ink-2 hover:border-accent hover:text-accent-ink");
 
 /** A docket's details in a window that slides in from the side; only the docket number opens it, not the row (user, 16-Dec-26). */
 function DocketWindow({ children }: { children: ReactNode }) {
   const load = useContext(GtpCompareContext)?.openDocket;
   const [docket, setDocket] = useState("");
+  const [part, setPart] = useState("");
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<{ docket: string; data: Awaited<ReturnType<typeof openDocket>>; error?: string } | null>(null);
-  const show = useCallback((d: string) => {
+  // `p`: the docket's cable (C) or conductor (CO) part only
+  const show = useCallback((d: string, p = "") => {
     setDocket(d);
+    setPart(p);
     setOpen(true);
     setShown(null); // read again on every opening: the fields may have been edited
-    load?.(d).then((data) => setShown({ docket: d, data, error: data ? undefined : "This docket was not found." }), () => setShown({ docket: d, data: null, error: "The details could not be read. Close the window and try again." }));
+    const key = d + "|" + p;
+    load?.(d, p || null).then((data) => setShown({ docket: key, data, error: data ? undefined : "This docket was not found." }), () => setShown({ docket: key, data: null, error: "The details could not be read. Close the window and try again." }));
   }, [load]);
-  const now = shown?.docket === docket ? shown : null;
+  const now = shown?.docket === docket + "|" + part ? shown : null;
+  const parts = now?.data?.parts;
   return (
     <OpenDocketContext value={show}>
       {children}
       <Sheet open={open} onClose={() => setOpen(false)} title={`Docket ${docket}`} width="56rem"
-        header={<div className="grid gap-1.5"><h2 className="text-lg font-semibold">{now?.data?.title ?? `Docket ${docket}`}</h2>{now?.data?.badges}</div>}>
+        header={<div className="grid gap-1.5"><h2 className="text-lg font-semibold">{now?.data?.title ?? `Docket ${docket}`}</h2>{now?.data?.badges}
+          {parts && (
+            <div role="group" aria-label="Part" className="flex flex-wrap items-center gap-1.5">
+              {([["", "Whole docket", null], ["C", `${docket}C Cable`, parts.C], ["CO", `${docket}CO Conductor`, parts.CO]] as const).map(([p, label, n]) => (
+                <button key={p} type="button" aria-pressed={part === p} onClick={() => show(docket, p)} className={partChip(part === p)}>{label}{n !== null && <span className="num font-semibold">{n}</span>}</button>
+              ))}
+            </div>
+          )}</div>}>
         {now?.data?.body ?? <p role={now ? "alert" : "status"} className={muted}>{now?.error ?? "Reading the details..."}</p>}
       </Sheet>
     </OpenDocketContext>
+  );
+}
+
+/** Under the docket number: its parts. A docket of cables and conductors has two, each opening its own window; a docket of one kind only says which. */
+function PartBadges({ r }: { r: Row }) {
+  const open = useContext(OpenDocketContext);
+  const on = useContext(GtpCompareContext)?.parts;
+  const docket = str(r.docketNumber), c = Number(r.cableLines) || 0, co = Number(r.conductorLines) || 0;
+  if (!on || (!c && !co)) return null;
+  if (!c || !co) return <span><ToneBadge tone="neutral">{c ? "C" : "CO"}</ToneBadge></span>;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {([["C", c, "cable"], ["CO", co, "conductor"]] as const).map(([p, n, word]) => (
+        <button key={p} type="button" aria-haspopup="dialog" aria-label={`${docket}${p}: ${n} ${word} ${n === 1 ? "line" : "lines"}`} onClick={() => open(docket, p)} className={partChip(false)}>{p}<span className="num font-semibold">{n}</span></button>
+      ))}
+    </span>
   );
 }
 
@@ -917,6 +946,7 @@ const DOCKET_CELL = {
   docketNumber: (r: Row) => r.__child ? null : (
     <div className="grid gap-0.5">
       <span className="flex flex-wrap items-center gap-x-1.5"><DocketButton docket={str(r.docketNumber)} /><Attachments docket={str(r.docketNumber)} files={attachedFiles(r)} /></span>
+      <PartBadges r={r} />
       {str(r.parallelDocket) && <span className="text-label text-ink-2">{r.createdIn === "App" ? "Smartsheet" : "App"}: {str(r.parallelDocket)}</span>}
     </div>
   ),

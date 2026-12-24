@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { FlowPage } from "@/components/flow/page";
+import { FlowPage, LinkSwitch } from "@/components/flow/page";
 import { requireFlowUser } from "../../../flow/_auth";
 import { FlowFrame } from "../../../flow/_frame";
 import { readDocket } from "../_docket";
@@ -20,11 +20,13 @@ const decode = (s: string) => {
  * fields, the details with raw-material rates, every Smartsheet column of the enquiry, and its items. Opened from Business
  * Flow › Enquiries; the enquiry list shows the same in a side window (../open.tsx).
  */
-export default async function EnquiryDocketPage({ params }: { params: Promise<{ docket: string }> }) {
+export default async function EnquiryDocketPage({ params, searchParams }: { params: Promise<{ docket: string }>; searchParams: Promise<{ part?: string | string[] }> }) {
   await connection();
   const docket = decode((await params).docket);
   const user = await requireFlowUser(`/enquiry/docket/${encodeURIComponent(docket)}`);
-  const d = await readDocket(docket, user);
+  const part = (await searchParams).part;
+  const d = await readDocket(docket, user, typeof part === "string" ? part : null);
+  const href = `/enquiry/docket/${encodeURIComponent(docket)}`;
   if (!d) notFound();
 
   return (
@@ -35,6 +37,18 @@ export default async function EnquiryDocketPage({ params }: { params: Promise<{ 
         back={{ href: "/enquiry/enquiries", label: "Enquiries" }}
         actions={d.badges}
       >
+        {/* a docket of cables and conductors: its two parts (lib/tender/part.ts) */}
+        {d.parts && (
+          <LinkSwitch
+            label="Part"
+            current={d.parts.current ?? ""}
+            options={[
+              { value: "", label: "Whole docket", href },
+              { value: "C", label: `${d.docketNumber}C Cable`, href: `${href}?part=C`, count: d.parts.C },
+              { value: "CO", label: `${d.docketNumber}CO Conductor`, href: `${href}?part=CO`, count: d.parts.CO },
+            ]}
+          />
+        )}
         {d.body}
       </FlowPage>
     </FlowFrame>

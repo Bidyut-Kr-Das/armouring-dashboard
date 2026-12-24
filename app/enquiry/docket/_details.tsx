@@ -33,7 +33,7 @@ const pairs = (fields: LabelValue[]): [string, ReactNode][] => fields.map((f) =>
  * `costing` false: without raw-material rates, CVA, the stored costing sheet and every cost or rate field of the sheets (user, 17-Dec-26: the people
  * enquiries are allocated to see their data without costing). `actions`: buttons under the details (the docket page's links), none on the follow-up form.
  */
-export function EnquiryDetails({ t, detail, actions, costing = true, costingFile = costing }: { t: TenderRow; detail: EnquiryDetail; actions?: ReactNode; costing?: boolean; /** the stored costing sheet: its own column set (lib/access/columns.ts) */ costingFile?: boolean }) {
+export function EnquiryDetails({ t, detail, actions, costing = true, costingFile = costing, linePart }: { t: TenderRow; detail: EnquiryDetail; actions?: ReactNode; /** beside an item's heading: its part, cable or conductor (lib/tender/part.ts) */ linePart?: (i: number) => ReactNode; costing?: boolean; /** the stored costing sheet: its own column set (lib/access/columns.ts) */ costingFile?: boolean }) {
   const rates = costing ? activeRates(t) : [];
   const attachment = shownAttachment(t.attachmentUrl);
   const shown = (fields: LabelValue[]) => pairs(costing ? fields : fields.filter((f) => !isCostingField(f.label)));
@@ -99,7 +99,7 @@ export function EnquiryDetails({ t, detail, actions, costing = true, costingFile
           <div className="space-y-5">
             {detail.items.map((item, i) => (
               <section key={i}>
-                <h3 className="mb-2 text-label font-medium">Item {i + 1}</h3>
+                <h3 className="mb-2 flex flex-wrap items-center gap-2 text-label font-medium">Item {i + 1}{linePart?.(i)}</h3>
                 <Facts items={shown(item)} />
               </section>
             ))}

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { buttonClass } from "@/components/ui/button";
 import { Badge, Panel } from "@/components/ui/panel";
-import { can } from "@/lib/access/roles";
+import { can, fullAccess } from "@/lib/access/roles";
+import { isPart, PART_LABEL, PARTS, readParts, type Part } from "@/lib/tender/part";
 import { db } from "@/lib/db";
 import { deskLinks } from "@/lib/flow/types";
 import { mayOpenDocket } from "@/lib/tender/own";
@@ -12,21 +13,32 @@ import { allocatedToOptions, readEnquiryDetail, readTenderRow } from "@/lib/tend
 import { editHref } from "../_access";
 import { DocketHistory } from "../_tables";
 import { EnquiryDetails, formatDate } from "./_details";
-import { EditableFields } from "./_edit";
+import { EditableFields, PartPick } from "./_edit";
 
 /** One docket's title, badges and panels: on its own page and in the enquiry list's side window (user, 16-Dec-26). Null: no such docket. */
-export async function readDocket(docket: string, user: Parameters<typeof can>[0] & { email?: string | null; pages?: Record<string, unknown> | null }) {
+/** `part`: only the docket's cable (C) or conductor (CO) part, on a docket that holds both (lib/tender/part.ts): its own lines, Status, Allocated To and
+ *  quotation number; the rest is the docket's, shared by both parts. The admin and the developers only, for now (user, 24-Dec-26). */
+export async function readDocket(docket: string, user: Parameters<typeof can>[0] & { email?: string | null; pages?: Record<string, unknown> | null }, part?: string | null) {
   if (!(await mayOpenDocket(prismaDb(db), user, docket))) return null;
   const own = !!ownNameOf(user?.email); // his own dockets, without costing (user, 17-Dec-26)
   const [t, detail, options] = await Promise.all([readTenderRow(db, docket), readEnquiryDetail(db, docket), allocatedToOptions(db)]);
   if (!t) return null;
+  const parts = fullAccess(user?.role) ? await readParts(prismaDb(db), docket) : null;
+  const p: Part | null = parts?.split && isPart(part) ? part : null;
+  const mine = p ? parts![p] : null;
+  // a part's own value, else the docket's
+  const status = mine?.status ?? t.status, allocatedTo = mine?.allocatedTo ?? t.allocatedTo;
+  const lines = detail.lines ?? [];
+  const shownDetail = p ? { ...detail, items: detail.items.filter((_, i) => lines[i]?.part === p), lines: lines.filter((l) => l.part === p) } : detail;
+  const shownT = p ? { ...t, docketNumber: t.docketNumber + p, status, allocatedTo, quotationNumber: mine!.quotationNo ?? t.quotationNumber, quotationDate: mine!.quotationDate ?? t.quotationDate, proposedErpItemName: mine!.items, proposedQty: mine!.qtys } : t;
   const canEdit = can(user, "edit.enquiry") || can(user, "edit.tender");
   // laser-tender app/page.tsx:2034-2046 "Draft costing" (admin only): the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts)
   const mayCost = can(user, "edit.settings");
   // TenderDetailSheet.tsx:146-150
   const badges = (
     <span className="flex flex-wrap items-center gap-1.5">
-      <Badge tone="neutral">{t.docketNumber}</Badge>
+      <Badge tone="neutral">{t.docketNumber}{p}</Badge>
+      {p && <Badge tone="good">{PART_LABEL[p]}</Badge>}
       {t.enquiryDate && <Badge tone="neutral">{formatDate(t.enquiryDate)}</Badge>}
       {t.tenderPurchase && <Badge tone="neutral">{t.tenderPurchase}</Badge>}
       {t.quotationNumber && <Badge tone="neutral">{t.quotationNumber}</Badge>}
@@ -34,12 +46,21 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
   );
   const body = (
     <>
-      <Panel id="edit" title="Editable fields" subtitle="Saved when you leave a field or press Enter; Escape puts the stored value back. Allocated To cannot be changed once set.">
+      <Panel id="edit" title="Editable fields" subtitle={`Saved when you leave a field or press Enter; Escape puts the stored value back. Allocated To cannot be changed once set.${p ? ` Status and Allocated To are the ${PART_LABEL[p].toLowerCase()} part's own; the other fields are shared by both parts.` : ""}`}>
+        {parts?.split && !p && (
+          <p className="mb-4 text-label text-ink-2">
+            This docket holds cables and conductors. What is set here is for the whole docket, until a part has its own:{" "}
+            {PARTS.map((x) => `${t.docketNumber}${x} (${PART_LABEL[x]}): ${parts[x].status ?? t.status ?? "no status"}, ${parts[x].allocatedTo ?? t.allocatedTo ?? "not allocated"}`).join("; ")}.
+          </p>
+        )}
         <EditableFields
+          key={p ?? "all"}
+          part={p}
+          partAllocated={!!mine?.allocatedTo}
           row={{
             docketNumber: t.docketNumber,
-            allocatedTo: t.allocatedTo,
-            status: t.status,
+            allocatedTo,
+            status,
             contactNo: t.contactNo,
             emailId: t.emailId,
             emailSubjectLine: t.emailSubjectLine,
@@ -53,8 +74,9 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
       </Panel>
 
       <EnquiryDetails
-        t={t}
-        detail={detail}
+        t={shownT}
+        detail={shownDetail}
+        linePart={parts ? (i) => <PartPick id={shownDetail.lines![i].id} part={shownDetail.lines![i].part} /> : undefined}
         costing={!own && hasColumns(user, "col:costing")}
         costingFile={!own && hasColumns(user, "col:costing")}
         actions={
@@ -81,5 +103,5 @@ export async function readDocket(docket: string, user: Parameters<typeof can>[0]
       </Panel>
     </>
   );
-  return { docketNumber: t.docketNumber, title: t.partyName || "Tender Details", badges, body };
+  return { docketNumber: t.docketNumber, title: t.partyName || "Tender Details", badges, body, parts: parts?.split ? { C: parts.C.lines, CO: parts.CO.lines, current: p } : null };
 }
