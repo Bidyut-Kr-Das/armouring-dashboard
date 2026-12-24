@@ -37,19 +37,26 @@ export async function whatsapp(): Promise<WhatsApp> {
 }
 export const allowed = (w: WhatsApp, mobile: string) => w.mode === "on" || (w.mode === "test" && w.tests.includes(mobile));
 
+/** Marks a transporter the app made for a test number, so it is never in a real auction even when its number is off. */
+export const TEST_REMARK = "Our own number, for testing";
+
 /**
- * Which transporters take part. Test mode: TEST TRANSPORTER and every transporter with a test number (our own people added as
- * transporters, user 24-Dec-26). Otherwise: never those, so a real auction does not invite our own numbers.
+ * Which transporters take part. Test mode: TEST TRANSPORTER and every transporter with a test number that is on (our own people,
+ * user 24-Dec-26). Otherwise: never those, nor one made for a test number, so a real auction does not invite our own numbers.
  */
 export function transporterScope(w: WhatsApp) {
-  const ours = { contacts: { some: { active: true, mobile: { in: w.tests } } } };
-  return w.mode === "test" ? { OR: [{ name: TEST_TRANSPORTER }, ours] } : { name: { not: TEST_TRANSPORTER }, NOT: ours };
+  const on = { contacts: { some: { active: true, mobile: { in: w.tests } } } };
+  const all = { contacts: { some: { mobile: { in: w.list.map((t) => t.mobile) } } } };
+  return w.mode === "test"
+    ? { OR: [{ name: TEST_TRANSPORTER }, on] }
+    : { name: { not: TEST_TRANSPORTER }, NOT: { OR: [all, { remarks: TEST_REMARK }] } };
 }
 
 /**
- * Saves the switch and its test numbers. A test number that is already a transporter's (our own people added as transporters)
- * stays with it, and that transporter becomes a test one; any other test number that is on gets TEST TRANSPORTER, so it can sign
- * in on /transporter and give rates.
+ * Saves the switch and its test numbers. Each test number shows under its own name (user, 24-Dec-26): a number that is already a
+ * transporter's (TAB, Asmita, UTSAB) keeps that transporter, which takes the name written here; any other number gets a test
+ * transporter of that name (TEST TRANSPORTER when no name is written), so it signs in on /transporter as itself. A number that is
+ * off cannot sign in, unless it is a real transporter's.
  */
 export async function saveWhatsapp(input: { mode: WhatsApp["mode"]; list: TestNo[] }, actor: string) {
   const list: TestNo[] = [];
@@ -58,22 +65,48 @@ export async function saveWhatsapp(input: { mode: WhatsApp["mode"]; list: TestNo
     const mobile = cleanMobile(t.mobile);
     if (!mobile) throw new FreightError(400, `Write the test number in 10 digits: ${t.mobile}`);
     if (list.some((x) => x.mobile === mobile)) throw new FreightError(400, `${mobile} is in the list twice.`);
-    list.push({ mobile, name: t.name.trim(), on: t.on });
+    list.push({ mobile, name: t.name.trim().replace(/\s+/g, " ").slice(0, 60), on: t.on });
   }
   const tests = list.filter((t) => t.on).map((t) => t.mobile);
   if (input.mode === "test" && !tests.length) throw new FreightError(400, "Add a test number and keep it on first.");
+  const names = list.filter((t) => t.name).map((t) => t.name.toUpperCase());
+  const twice = names.find((n, i) => names.indexOf(n) !== i);
+  if (twice) throw new FreightError(400, `Two test numbers have the name ${twice}. Give each its own name.`);
   await db.$transaction(async (tx) => {
-    const owners = await tx.fdContact.findMany({ where: { mobile: { in: tests }, active: true }, include: { transporter: true } });
-    const own = new Set(owners.filter((o) => o.transporter.name !== TEST_TRANSPORTER).map((o) => o.mobile));
-    const loose = tests.filter((m) => !own.has(m));
-    const t = await tx.fdTransporter.upsert({ where: { name: TEST_TRANSPORTER }, create: { name: TEST_TRANSPORTER, remarks: "Our own number, for testing" }, update: { active: true } });
-    const old = { transporterId: t.id, mobile: { notIn: loose } };
-    await tx.fdSession.deleteMany({ where: { contact: old } });
-    await tx.fdContact.updateMany({ where: old, data: { active: false } });
-    for (const m of loose) {
-      const name = list.find((x) => x.mobile === m)?.name || "Test";
-      await tx.fdContact.upsert({ where: { mobile: m }, create: { mobile: m, name, transporterId: t.id }, update: { active: true, transporterId: t.id } });
+    const test = await tx.fdTransporter.upsert({ where: { name: TEST_TRANSPORTER }, create: { name: TEST_TRANSPORTER, remarks: TEST_REMARK }, update: { active: true } });
+    const contacts = await tx.fdContact.findMany({ where: { mobile: { in: list.map((t) => t.mobile) } }, include: { transporter: true } });
+    const isTest = (tr: { name: string; remarks: string }) => tr.name === TEST_TRANSPORTER || tr.remarks === TEST_REMARK;
+    for (const t of list) {
+      const c = contacts.find((x) => x.mobile === t.mobile);
+      const real = c && !isTest(c.transporter) ? c.transporter : null;
+      if (real) { // a real transporter's number: it keeps its transporter, which takes the name written here
+        if (t.name && t.name !== real.name) {
+          const other = await tx.fdTransporter.findUnique({ where: { name: t.name } });
+          if (other && other.id !== real.id) throw new FreightError(409, `${t.name} is already another transporter's name. Write another name for ${t.mobile}.`);
+          await tx.fdTransporter.update({ where: { id: real.id }, data: { name: t.name } });
+        }
+        if (t.name) await tx.fdContact.update({ where: { id: c!.id }, data: { name: t.name } });
+        continue;
+      }
+      let to = test;
+      if (t.name && t.name.toUpperCase() !== TEST_TRANSPORTER) {
+        const same = await tx.fdTransporter.findUnique({ where: { name: t.name } });
+        if (same && !isTest(same)) throw new FreightError(409, `${t.name} is already a real transporter's name. Write another name for ${t.mobile}.`);
+        to = same
+          ? await tx.fdTransporter.update({ where: { id: same.id }, data: { active: true } })
+          : await tx.fdTransporter.create({ data: { name: t.name, trusted: true, remarks: TEST_REMARK } });
+      }
+      const data = { active: t.on, transporterId: to.id, name: t.name || "Test" };
+      if (!t.on && c) await tx.fdSession.deleteMany({ where: { contactId: c.id } });
+      if (c) await tx.fdContact.update({ where: { id: c.id }, data });
+      else await tx.fdContact.create({ data: { mobile: t.mobile, ...data } });
     }
+    // a number taken out of the list can no longer sign in as a test transporter
+    const gone = { mobile: { notIn: list.map((t) => t.mobile) }, transporter: { OR: [{ name: TEST_TRANSPORTER }, { remarks: TEST_REMARK }] } };
+    await tx.fdSession.deleteMany({ where: { contact: gone } });
+    await tx.fdContact.updateMany({ where: gone, data: { active: false } });
+    // a test transporter whose numbers are all gone or off is put away (TEST TRANSPORTER stays)
+    await tx.fdTransporter.updateMany({ where: { remarks: TEST_REMARK, name: { not: TEST_TRANSPORTER }, contacts: { none: { active: true } } }, data: { active: false } });
     const value = JSON.stringify({ mode: input.mode, test: tests[0] ?? "", list }); // `test`: the first number that is on, for an older reader
     await tx.appSetting.upsert({ where: { key: KEY }, create: { key: KEY, value }, update: { value } });
     await audit(tx, actor, "WHATSAPP_SWITCH", "", `${input.mode}${list.length ? `, test numbers ${list.map((x) => `${x.mobile}${x.name ? ` (${x.name})` : ""}${x.on ? "" : " off"}`).join(", ")}` : ""}`);
