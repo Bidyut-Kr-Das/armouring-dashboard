@@ -54,3 +54,19 @@ test("links the RFQ thread to its docket with its file; an unknown thread only w
   await ingestMail(db, { feed, today: "2026-12-18", job: "mail:mailboxes" });
   expect(stored).toHaveLength(1);
 });
+
+test("a linked docket with no item lines gets them from its mail, once", async () => {
+  const { fillEmptyDockets } = await import("../../lib/tender/mail-ingest.ts");
+  const pg = new PGlite();
+  await pg.exec(schemaSql());
+  const db: Db = { query: (text, params) => pg.query(text, params) as never };
+  await pg.query(`INSERT INTO enquiry (docket_no, party_name, email_subject, enquiry_date) VALUES ('ENQ-22610-25-26', 'Siemens Energy India Limited', 'RFQ | STATCOM', '2026-12-24')`);
+  await pg.query(`INSERT INTO enquiry_mail (thread_id, status, docket_no, subject, mail_date) VALUES ('gmail:t9', 'linked', 'ENQ-22610-25-26', 'RFQ | STATCOM', '2026-12-24 10:00')`);
+  let reads = 0;
+  const read = async () => { reads++; return { reading: { items: [{ name: "1.1kV 3.5C x 300 AL XLPE ARM", qty: 2, unit: "KM", quote: "3.5C x 300" }, { name: "Control cable 12C x 2.5", qty: 5, unit: "KM", quote: "12C" }] }, utility: null, dropped: [], truncated: false, model: "fake", escalated: false, input_tokens: 0, output_tokens: 0, cost_usd: 0 } as never; };
+  expect(await fillEmptyDockets(db, read, "2026-12-24")).toEqual(["ENQ-22610-25-26"]);
+  expect((await pg.query(`SELECT party_item_name, qty::float8 AS qty FROM enquiry_item WHERE docket_no = 'ENQ-22610-25-26' ORDER BY party_item_name`)).rows)
+    .toEqual([{ party_item_name: "1.1kV 3.5C x 300 AL XLPE ARM", qty: 2 }, { party_item_name: "Control cable 12C x 2.5", qty: 5 }]);
+  expect(await fillEmptyDockets(db, read, "2026-12-24")).toEqual([]);
+  expect(reads).toBe(1);
+});

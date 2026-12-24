@@ -24,7 +24,7 @@ export async function GET() {
     const res = await runMailboxIngest(db, (path, bytes, contentType) => put(path, bytes, { access: "private", contentType, addRandomSuffix: false, allowOverwrite: true }));
     if (!res) return Response.json({ ran: false, why: "no mailbox set (ENQUIRY_MAILBOXES)" });
     if (res.linked) changedOutside();
-    return Response.json({ ran: true, scanned: res.scanned, stored: res.stored, linked: res.linked, review: res.review, waiting: res.waiting, errors: res.errors.length });
+    return Response.json({ ran: true, scanned: res.scanned, stored: res.stored, linked: res.linked, review: res.review, waiting: res.waiting, itemsFrom: res.dockets.length, errors: res.errors.length });
   } catch (err) {
     console.error("[EnquiryMailbox] job:", err);
     return Response.json({ ran: false, error: err instanceof Error ? err.message.slice(0, 300) : "failed" }, { status: 500 });
