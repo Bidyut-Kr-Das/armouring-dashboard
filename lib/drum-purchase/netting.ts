@@ -8,7 +8,8 @@ import { leadDays, type DpPlant, type DpSettings, type LeadRule } from "./settin
 
 /** Drums still to make that need a flange; `window`: "card" = the issued card, "plan" = a known later line. */
 export type NeedLine = { plant: DpPlant; flange: string; drums: number; perDrum: number; readyBy: string | null; window: "card" | "plan"; ref: string };
-export type FlangeIn = { code: string; name: string; stock: Record<DpPlant, number | null> };
+/** An item the board nets (a flange, or since 23-Dec-26 any drum material); `kind`: its item group, for the default delivery time. */
+export type FlangeIn = { code: string; name: string; kind?: string; stock: Record<DpPlant, number | null> };
 export type OpenReq = { reqNo: number; plant: DpPlant; flange: string; balance: number };
 
 export type BoardRow = {
@@ -43,7 +44,7 @@ export function netFlanges(plant: DpPlant, flanges: FlangeIn[], lines: NeedLine[
     const spare = Math.max(0, (stock ?? 0) + transferIn + openQty - need);
     const readyBy = mine.map((n) => n.readyBy).filter((d): d is string => !!d).sort()[0] ?? null;
     const needBy = readyBy ? addDays(readyBy, -(o.settings.assemblyDays[plant] + o.settings.receiveDays)) : null;
-    const lead = purchase > 0 ? leadDays(purchase, o.rule?.(f.code) ?? null, "flange", o.settings) : null;
+    const lead = purchase > 0 ? leadDays(purchase, o.rule?.(f.code) ?? null, f.kind ?? "flange", o.settings) : null;
     const orderBy = needBy && lead !== null ? addDays(needBy, -lead) : null;
     const status: BoardRow["status"] =
       !need ? (openQty ? "Above plan" : "Covered")

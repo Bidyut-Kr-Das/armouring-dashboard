@@ -8,6 +8,8 @@ import type { DpPlant } from "./settings.ts";
 
 export const AUTO_SOURCE = "auto";
 export const AUTO_BY = "System (drum plan)";
+/** In the text raiseAllAutoIndents returns for a plant that failed: the job fails its step on it. */
+export const NOT_RAISED = "drum indents not raised";
 
 type Pending = { reqNo: number; itemCode: string | null; qty: number };
 export type AutoPlan = {
@@ -18,11 +20,15 @@ export type AutoPlan = {
 
 const remarksOf = (r: BoardRow) => (r.needBy ? `Needed by ${r.needBy}; order by ${r.orderBy ?? "–"} (first drum ready by ${r.readyBy ?? "–"})` : null);
 
-/** What to do with the indents awaiting approval, given the board (which leaves those indents out of supply). Pure. */
-export function autoPlan(rows: BoardRow[], pending: Pending[]): AutoPlan {
+/**
+ * What to do with the indents awaiting approval, given the board (which leaves those indents out of supply). Pure.
+ * `mine`: the items this board is about. An indent of another material is left alone: a flange run would otherwise
+ * withdraw every legging indent, as none of them is on the flange board.
+ */
+export function autoPlan(rows: BoardRow[], pending: Pending[], mine: (itemCode: string) => boolean = () => true): AutoPlan {
   const plan: AutoPlan = { create: [], update: [], withdraw: [] };
   const left = new Map<string, Pending[]>();
-  for (const p of pending) left.set(p.itemCode ?? "", [...(left.get(p.itemCode ?? "") ?? []), p]);
+  for (const p of pending) if (!p.itemCode || mine(p.itemCode)) left.set(p.itemCode ?? "", [...(left.get(p.itemCode ?? "") ?? []), p]);
   for (const r of rows) {
     const qty = Math.ceil(r.purchase - 1e-9);
     const mine = left.get(r.code) ?? [];
@@ -42,16 +48,32 @@ export function autoPlan(rows: BoardRow[], pending: Pending[]): AutoPlan {
 /** Raises, updates and withdraws the system indents of one plant. */
 export async function raiseAutoIndents(plant: DpPlant, now = new Date()) {
   const { dbFor } = await import("../db.ts");
-  const { loadBoard } = await import("./data.ts");
+  const { BOARD_KINDS, loadBoards, nextReqNo } = await import("./data.ts");
   const db = dbFor("kgp");
-  const board = await loadBoard(plant);
-  const pending = await db.dpRequisition.findMany({ where: { plant, source: AUTO_SOURCE, approval: null }, select: { reqNo: true, itemCode: true, qty: true } });
-  const plan = autoPlan(board.rows, pending);
+  const [boards, pending, items] = await Promise.all([
+    loadBoards(plant),
+    db.dpRequisition.findMany({ where: { plant, source: AUTO_SOURCE, approval: null }, select: { reqNo: true, itemCode: true, qty: true } }),
+    db.dpItem.findMany({ select: { code: true, kind: true } }),
+  ]);
+  const kind = new Map(items.map((i) => [i.code, i.kind]));
+  // Only the materials switched on in the settings (autoIndentKinds: flanges; leggings once the drum BOM is confirmed).
+  const plan: AutoPlan = { create: [], update: [], withdraw: [] };
+  for (const board of boards) {
+    const kinds: readonly string[] = BOARD_KINDS[board.kind];
+    if (!kinds.every((k) => board.settings.autoIndentKinds.includes(k))) continue;
+    const part = autoPlan(board.rows, pending, (code) => kinds.includes(kind.get(code) ?? ""));
+    plan.create.push(...part.create);
+    plan.update.push(...part.update);
+    plan.withdraw.push(...part.withdraw);
+  }
   const log = (key: number, field: string, oldValue: string | null, newValue: string | null) => db.dpChange.create({ data: { by: AUTO_BY, tbl: "requisition", key: String(key), field, oldValue, newValue } });
-  let next = ((await db.dpRequisition.aggregate({ _max: { reqNo: true } }))._max.reqNo ?? 0) + 1;
   for (const c of plan.create) {
-    const reqNo = next++;
-    await db.dpRequisition.create({ data: { reqNo, date: now, requester: AUTO_BY, plant, itemText: c.name, itemCode: c.itemCode, qty: c.qty, planBacked: true, remarks: c.remarks, source: AUTO_SOURCE, createdBy: AUTO_BY } });
+    // Numbered under the requisition numbering's lock: a person may be raising one at the same moment.
+    const reqNo = await db.$transaction(async (tx) => {
+      const no = await nextReqNo(tx);
+      await tx.dpRequisition.create({ data: { reqNo: no, date: now, requester: AUTO_BY, plant, itemText: c.name, itemCode: c.itemCode, qty: c.qty, planBacked: true, remarks: c.remarks, source: AUTO_SOURCE, createdBy: AUTO_BY } });
+      return no;
+    });
     await log(reqNo, "raised for approval", null, `${c.qty} × ${c.name}`);
   }
   for (const u of plan.update) {
@@ -73,7 +95,7 @@ export async function raiseAllAutoIndents() {
       const r = await raiseAutoIndents(p);
       out.push(`${p}: ${r.raised} raised, ${r.updated} updated, ${r.withdrawn} withdrawn`);
     } catch (e) {
-      out.push(`${p}: drum indents not raised – ${(e as Error).message}`);
+      out.push(`${p}: ${NOT_RAISED} – ${(e as Error).message}`);
     }
   }
   return out.join("; ");

@@ -21,7 +21,7 @@ describe("escalation messages", () => {
     expect(n.subject).toBe("Escalation: drum material PO PF26Y-00776 not delivered, 8 days past its due date");
     expect(n.body).toContain("Dear Sanjay,\n\nAbhirup has escalated this purchase order to you: the material has not come.");
     expect(n.body).toContain("- WOODEN FLANGE-74: 50 of 150 not received, due 15-Dec-26 (8 days overdue)\n- INNER LEGGING 28: 150 of 150 not received, due 15-Dec-26 (3 days overdue)");
-    expect(n.body).toContain(`on the dashboard (${SITE}/purchase/packing-material/drum), or by telling Abhirup.`);
+    expect(n.body).toContain(`on the dashboard (${SITE}/purchase/packing-material/drum?tab=late), or by telling Abhirup.`);
     expect(n.text.split("\n")[0]).toBe("*Escalation to you: drum material PO PF26Y-00776 is not delivered*");
     expect(n.text).toContain("Escalated by Abhirup.");
   });

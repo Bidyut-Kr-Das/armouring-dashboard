@@ -12,6 +12,8 @@ import { dbFor } from "@/lib/db";
 import { loadPoStates, remarkKey } from "@/lib/drum-purchase/po";
 import { escalationNotice } from "@/lib/drum-purchase/po-notify";
 import { notifyPerson, siteUrl } from "@/lib/escalation/send";
+import * as W from "@/lib/drum-purchase/orders-write";
+import { invoicePhotoOk } from "@/lib/drum-purchase/invoice-photo";
 
 const PAGE = "/purchase";
 const REFUSED = "Only people who can change the Purchase page can do this.";
@@ -76,4 +78,57 @@ export async function saveRemark(id: string, column: string, value: string): Pro
   await log(me, remarkKey(line), "remark", line.remark, text || null);
   changed();
   return null;
+}
+
+// Orders, PO numbers and receipts (guide of 23-Dec-26). Whoever can change the Purchase page places orders, enters the PO
+// number raised in ERP, types arrivals and settles what Receipts > To check lists. The checks and the change log are in
+// lib/drum-purchase/orders-write.ts; here: who is signed in, and the page is read again after a change.
+const done = <T>(r: T): T => {
+  changed();
+  return r;
+};
+
+export async function placeOrder(f: W.OrderForm): Promise<W.Placed> {
+  const me = await who();
+  if (!me) return { error: REFUSED };
+  const r = await W.placeOrder(me, f);
+  return "error" in r ? r : done(r);
+}
+
+export async function setPoNo(orderId: number, poNo: string): Promise<{ error: string } | { warning: string | null }> {
+  const me = await who();
+  if (!me) return { error: REFUSED };
+  const r = await W.setPoNo(me, orderId, poNo);
+  return "error" in r ? r : done(r);
+}
+
+/** A write that answers null or the reason it was refused. */
+const act = async (f: (me: string) => Promise<string | null>): Promise<string | null> => {
+  const me = await who();
+  if (!me) return REFUSED;
+  const why = await f(me);
+  return why ?? done(null);
+};
+
+export const setPromised = async (orderId: number, day: string) => act((me) => W.setPromised(me, orderId, day));
+export const cancelOrder = async (orderId: number, reason: string) => act((me) => W.cancelOrder(me, orderId, reason));
+export const setOrderVendor = async (orderId: number, vendor: string) => act((me) => W.setOrderVendor(me, orderId, vendor));
+export const cancelReceipt = async (id: number) => act((me) => W.cancelReceipt(me, id));
+export const matchGrn = async (receiptId: number, vrNo: string, slNo: string) => act((me) => W.matchGrn(me, receiptId, vrNo, slNo));
+export const linkGrn = async (lineId: number, vrNo: string, slNo: string) => act((me) => W.linkGrn(me, lineId, vrNo, slNo));
+export const acceptExcess = async (lineId: number, reason: string) => act((me) => W.acceptExcess(me, lineId, reason));
+export const shortClose = async (reqNo: number, reason: string) => act((me) => W.shortClose(me, reqNo, reason));
+
+/** The Remark cell of the order tables (the table's EditSpec): `id` is the row's order line. */
+export async function saveOrderRemark(id: string, column: string, value: string): Promise<string | null> {
+  if (column !== "remark") return "This column cannot be changed.";
+  const line = await db().dpOrderLine.findUnique({ where: { id: Number(id) }, select: { orderId: true } });
+  if (!line) return "This order is no longer in the list. Reload the page.";
+  return act((me) => W.saveOrderRemark(me, line.orderId, value));
+}
+
+/** Material arrived. `photoPath`: the Drive link of the invoice photo already put in Google Drive through /api/purchase/drum/invoice. */
+export async function addReceipt(f: W.ReceiptForm): Promise<string | null> {
+  if (f.photoPath && !(await invoicePhotoOk(f.photoPath))) return "The invoice photo could not be found in Google Drive. Add it again.";
+  return act((me) => W.addReceipt(me, f));
 }
