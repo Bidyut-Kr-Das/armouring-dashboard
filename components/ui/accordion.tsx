@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
  */
 export function Accordion({ id, icon, title, hint, badge, open, children }: { id?: string; icon?: ReactNode; title: string; hint?: ReactNode; badge?: ReactNode; open?: boolean; children: ReactNode }) {
   return (
-    <details id={id} open={open} className="group/acc scroll-mt-28 rounded-panel border border-line-2 bg-surface print:hidden">
+    <details id={id} open={open} className="fold group/acc scroll-mt-28 rounded-panel border border-line-2 bg-surface print:hidden">
       <summary className="flex min-h-9 items-center gap-2 px-3 py-1.5 text-md hover:bg-hover">
         <span className="shrink-0 text-accent-ink">{icon ?? <Plus className="size-4" aria-hidden />}</span>
         <span className="shrink-0 font-medium max-sm:shrink">{title}</span>

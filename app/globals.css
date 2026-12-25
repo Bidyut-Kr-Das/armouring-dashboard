@@ -135,12 +135,12 @@ body {
   margin-left: calc(-1 * var(--side-pad, 0px));
   width: calc(100% + var(--side-pad, 0px));
 }
-/* Collapse and expand settle like a critically damped spring (ease-out, no overshoot); reduced motion snaps. */
+/* Collapse and expand settle on the app's spring (--ease-out, app/v3.css); reduced motion snaps. */
 body,
 .topbar,
 #side-nav {
   transition-property: padding-left, margin-left, width;
-  transition-duration: 280ms;
+  transition-duration: var(--dur-move);
   transition-timing-function: var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -168,12 +168,12 @@ body,
   pointer-events: none;
 }
 ::view-transition-group(*) {
-  animation-duration: 260ms;
+  animation-duration: var(--dur-dialog);
   animation-timing-function: var(--ease-out);
 }
 ::view-transition-old(*),
 ::view-transition-new(*) {
-  animation-duration: 200ms;
+  animation-duration: var(--dur-pop);
 }
 ::view-transition-group(.page) {
   animation: none;
@@ -234,7 +234,7 @@ details[open] > summary .chev {
 
 @media (prefers-reduced-motion: no-preference) {
   .chev {
-    transition: transform 150ms ease;
+    transition: transform var(--dur-move) var(--ease-out);
   }
 }
 

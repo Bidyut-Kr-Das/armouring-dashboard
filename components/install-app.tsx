@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { Download } from "lucide-react";
+import { useId, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { Popover } from "@/components/ui/popover";
 
 // "Install app" (user, 25-Dec-26): the site as an app of its own (public/brand/app.webmanifest). Chrome and Edge hand over their install
 // window once per page load, often before React runs, so the root layout's script keeps it in window.installPrompt.
@@ -27,27 +29,28 @@ export function installSteps(ua: string, touchPoints = 0) {
   return "Press the install icon at the right end of the address bar. No icon there: the app is already installed, open it from your apps.";
 }
 
-/** Opens the browser's install window, or says where it is. Not shown inside the installed app. */
-export function InstallApp({ className }: { className: string }) {
+/** Opens the browser's install window, or says under the button where it is. Not shown inside the installed app. */
+export function InstallApp({ className, short = false }: { className: string; /** Phones show the icon alone. */ short?: boolean }) {
   const installed = useSyncExternalStore(subscribe, () => matchMedia(APP).matches, () => false);
   const [steps, setSteps] = useState("");
+  const id = useId();
   if (installed) return null;
-  const install = () => {
+  const install = (e: MouseEvent) => {
     const ready = window.installPrompt;
     window.installPrompt = undefined; // it opens only once
-    if (ready) void ready.prompt();
-    else setSteps(installSteps(navigator.userAgent, navigator.maxTouchPoints));
+    if (!ready) return setSteps(installSteps(navigator.userAgent, navigator.maxTouchPoints));
+    e.preventDefault(); // no steps: the browser's own window opens
+    void ready.prompt();
   };
   return (
     <>
-      <button type="button" onClick={install} className={className}>
-        Install app
+      <button type="button" popoverTarget={id} onClick={install} aria-label="Install app" title="Install app" className={className}>
+        <Download className="size-4 shrink-0" aria-hidden />
+        <span className={short ? "max-md:hidden" : undefined}>Install app</span>
       </button>
-      {steps && (
-        <p role="status" className="px-2 py-1 text-caption text-ink-2">
-          {steps}
-        </p>
-      )}
+      <Popover id={id}>
+        <p role="status" className="p-1.5 text-label text-ink">{steps}</p>
+      </Popover>
     </>
   );
 }

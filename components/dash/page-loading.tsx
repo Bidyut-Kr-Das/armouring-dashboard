@@ -18,7 +18,7 @@ export function PageLoading({ title = true, actions = 0, back = false, style, ch
     <>
       <header className="sticky top-(--bar,0px) z-20 print:hidden">
         <div className="topbar [view-transition-name:topbar]">
-          <StageTabs plant={plant} account={<span className="size-9 animate-pulse rounded-control bg-white/20 motion-reduce:animate-none" />} />
+          <StageTabs plant={plant} />
           <Suspense fallback={null}>
             <Sidebar plant={plant} />
           </Suspense>

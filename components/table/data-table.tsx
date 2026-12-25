@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Columns3, ListFilter, SearchX, X } from "lucide-react";
 import { ColumnFilterPanel, summarizeFilter } from "./column-filter";
@@ -595,8 +595,9 @@ export function DataTable<Row>({
 
   // The rows scroll inside the table and the page itself does not (user, 14-Dec-26): the table fills the rest of the page, down to
   // where the window ends less what the page shows below it, short lists included; never under MIN_HEIGHT (user, 15-Dec-26).
+  // Measured before the first paint, so the table is not first seen short and then jumping to its size.
   const [fitHeight, setFitHeight] = useState<number | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     // In a side window (components/ui/sheet.tsx) the room is the window's own body, not the page behind it; beside another block (data-fit-pane), its own column.
@@ -728,7 +729,7 @@ export function DataTable<Row>({
             const next = e.currentTarget.scrollLeft > 0;
             if (next !== scrolledX) setScrolledX(next);
           }}
-          style={{ height: fitHeight ?? MIN_HEIGHT }}
+          style={{ height: fitHeight ?? `max(${MIN_HEIGHT}px, 100dvh - 18rem)` /* the server cannot measure: close to the usual page */ }}
           className="group/dt overflow-auto overscroll-contain print:h-auto! print:overflow-visible"
         >
           {phone ? (

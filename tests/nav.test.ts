@@ -1,10 +1,20 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { pageKeyOf, rolePages } from "../lib/access/pages";
 import { ROLE_KEYS } from "../lib/access/roles";
 import { locate, pathOf, SIDE_TABS, sideActive, sideFor, sideTabOf, stages, visibleStages } from "../lib/nav";
+import { KHG_SECTIONS } from "../lib/khg-unit/sections";
+import { TENDER_PAGES } from "../lib/tender/pages";
+import nextConfig from "../next.config";
 
 describe("navigation", () => {
+  it("a department's own address leads to its first page before anything is drawn, never by a page that redirects (black screen, 25-Dec-26)", async () => {
+    const to = new Map((await nextConfig.redirects!()).map((r) => [r.source, r.destination]));
+    for (const s of ["contract", "logistics", "sales", "asset"]) expect(to.get(`/${s}`)).toBe(`/${s}/${TENDER_PAGES.find((p) => p.stage === s)!.slug}`);
+    expect(to.get("/:plant(kgp|dhulagori)/khg-unit")).toBe(`/:plant/khg-unit/${KHG_SECTIONS[0].slug}`);
+    for (const s of stages("kgp")) if (to.has(s.subs[0].path)) expect(existsSync(`app${s.subs[0].path}/page.tsx`), s.key).toBe(false);
+  });
+
   it("finds stage and sub-tab for plant pages and company-wide (/flow) pages", () => {
     expect(locate("kgp", "/kgp/club-run/inbox").sub?.label).toBe("Club & Run");
     expect(locate("kgp", "/kgp/factory").sub?.label).toBe("Factory home");

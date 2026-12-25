@@ -1,9 +1,9 @@
-import { ToggleBadge } from "@/components/ui/badge";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
 import { googleEnabled, signIn } from "@/auth";
 import { AuthShell, FormError } from "@/components/auth-shell";
+import { InnerTabs } from "@/components/flow/page";
 import { InstallApp } from "@/components/install-app";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
@@ -29,19 +29,18 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const mobile = by === "mobile";
 
   return (
-    <AuthShell title="Sign in" subtitle="Businessflow Dashboard">
+    <AuthShell title="Welcome back" subtitle="Sign in to Businessflow">
       <div className="flex flex-col gap-4">
-        <nav aria-label="Sign in with" className="flex flex-wrap gap-1.5">
-          {[{ v: "", label: "Email" }, { v: "mobile", label: "Mobile number" }].map((o) => {
-            const on = (by ?? "") === o.v || (o.v === "mobile" && mobile);
-            return (
-              <ToggleBadge key={o.label} on={on} href={loginHref(callbackUrl, o.v ? { by: o.v } : {})}>{o.label}</ToggleBadge>
-            );
-          })}
-        </nav>
+        <InnerTabs
+          label="Sign in with"
+          tabs={[{ id: "email", label: "Email" }, { id: "mobile", label: "Mobile number" }]}
+          current={mobile ? "mobile" : "email"}
+          href={(t) => loginHref(callbackUrl, t.id === "mobile" ? { by: t.id } : {})}
+        />
         {error && <FormError>{ERRORS[error] ?? note ?? "Sign-in failed. Try again."}</FormError>}
+        {/* One box for both forms: it stays when they are switched, so the opening motion (auth-shell.css) does not play again. */}
+        <div>
         {mobile ? <MobileForms step={step} m={m} note={error ? undefined : note} callbackUrl={callbackUrl} /> : (
-        <>
         <form
           className="flex flex-col gap-4"
           action={async (formData) => {
@@ -60,7 +59,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           }}
         >
           <Field label="Email">
-            <Input name="email" type="email" required autoComplete="email" />
+            <Input name="email" type="email" required autoComplete="email" placeholder="you@company.com" />
           </Field>
           <Field label="Password">
             <Input name="password" type="password" required autoComplete="current-password" />
@@ -69,7 +68,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             Sign in
           </Button>
         </form>
-        {googleEnabled && (
+        )}
+        </div>
+        {googleEnabled && !step && (
           <>
             <div className="flex items-center gap-3 text-label text-ink-2" aria-hidden>
               <span className="h-px flex-1 bg-line" />
@@ -97,15 +98,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </form>
           </>
         )}
-        </>
-        )}
+        <InstallApp className={buttonClass("secondary", "w-full")} />
         <p className="text-center text-label text-ink-2">
           New here?{" "}
           <Link href="/signup" className="font-medium text-primary">
             Create an account
           </Link>
         </p>
-        <InstallApp className={buttonClass("quiet")} />
       </div>
     </AuthShell>
   );
@@ -145,9 +144,12 @@ function MobileForms({ step, m, note, callbackUrl }: { step?: string; m?: string
     <form className="flex flex-col gap-4" action={mobileSignIn}>
       {keep}
       <Field label="Mobile number"><Input name="mobile" type="tel" inputMode="numeric" required autoComplete="tel" defaultValue={number} placeholder="10-digit mobile" /></Field>
-      <Field label="Password"><Input name="password" type="password" required autoComplete="current-password" /></Field>
+      {/* The link is on the label's row: this form is then as tall as the email one, and nothing moves between the two. */}
+      <div className="relative">
+        <Field label="Password"><Input name="password" type="password" required autoComplete="current-password" /></Field>
+        <Link href={back({ step: "code", m: number })} className="absolute top-0 right-0 text-label font-medium text-primary">First time, or forgot it?</Link>
+      </div>
       <Button type="submit" variant="primary" className="h-10 w-full">Sign in</Button>
-      <Link href={back({ step: "code", m: number })} className="text-center text-label font-medium text-primary">First time, or forgot your password?</Link>
     </form>
   );
 }

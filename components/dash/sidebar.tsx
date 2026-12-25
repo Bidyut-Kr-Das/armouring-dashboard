@@ -1,5 +1,7 @@
 "use client";
 
+import { LinkPending } from "@/components/ui/link-pending";
+import { TabRow } from "@/components/ui/tab-row";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -126,26 +128,15 @@ export function PageTabs({ plant, query = "", extra = {}, items: own, pages }: {
   if (!rows.length) return null;
   return (
     <div className="border-b border-line-2 bg-surface px-4 sm:px-6 print:hidden">
-      {rows.map((row, n) => (
-        <nav key={n} aria-label={n ? "Sections" : "Pages"} className={cn("flex items-center gap-1 overflow-x-auto py-1.5", n > 0 && "border-t border-line-2")}>
-          {row.map((i) => {
-            const active = holds(on, i);
-            return (
-              <Link
-                key={i.href ?? `${i.path}${i.label}`}
-                href={href(i)}
-                transitionTypes={NAV}
-                aria-current={on(i) ? "page" : undefined}
-                className={cn("press ease-move inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2.5 text-md", active ? "bg-accent-soft font-medium text-accent-ink" : "text-ink-2 hover:bg-hover")}
-              >
-                {i.label}
-                {!!i.badge && <span className="num inline-flex min-w-5 items-center justify-center rounded-full bg-bad px-1.5 text-3xs font-semibold text-white">{i.badge}</span>}
-                {i.count !== undefined && !i.badge && <span className="num text-sm text-ink-3">{i.count.toLocaleString("en-IN")}</span>}
-              </Link>
-            );
-          })}
-        </nav>
-      ))}
+      {rows.map((row, n) => {
+        const id = (i: SideItem) => i.href ?? `${i.path}${i.label}`;
+        const here = row.find((i) => holds(on, i));
+        return (
+          <div key={n} className={cn("py-1.5", n > 0 && "border-t border-line-2")}>
+            <TabRow label={n ? "Sections" : "Pages"} current={here ? id(here) : ""} tabs={row.map((i) => ({ id: id(i), label: i.label, href: href(i), count: i.count, badge: i.badge }))} />
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -167,7 +158,7 @@ function Entry({ item, href, on, collapsed, depth = 0, flat }: { item: SideItem;
           title={item.label}
           aria-label={item.badge ? `${item.label}, ${item.badge} waiting` : item.label}
           className={cn(
-            "press flex h-8 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-md",
+            "press ease-move relative flex h-8 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-md",
             depth > 0 && "h-7 text-sm in-data-[sidebar=collapsed]:hidden max-md:hidden",
             depth === 1 && "pl-9",
             depth > 1 && "pl-12",
@@ -182,6 +173,7 @@ function Entry({ item, href, on, collapsed, depth = 0, flat }: { item: SideItem;
               {item.badge}
             </span>
           )}
+          <LinkPending />
         </Link>
         {kids && (
           <button
