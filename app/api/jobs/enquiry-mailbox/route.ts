@@ -1,3 +1,4 @@
+import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { put } from "@vercel/blob";
 import { connection } from "next/server";
 import { changedOutside } from "@/lib/cached";
@@ -12,7 +13,8 @@ import { prismaDb } from "@/lib/tender/sql";
 export const maxDuration = 300;
 const LOCK = "mail:mailboxes-run";
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (!jobAuthorized(req)) return unauthorized();
   await connection();
   const off = await switchedOff("enquiry-mailbox");
   if (off) return off;

@@ -86,7 +86,7 @@ Also LAN-only: the indexers and document routes (network shares) and S3/MinIO at
 - `/api/tender-desk/health` (GET / HEAD, no key: it only runs `SELECT 1`)
 
 These paths are in `JOB_APIS` (`lib/access/pages.ts`). Every other `/api/tender-desk/*` route needs a session: GET a
-read grant on `/tender-desk`, other methods its write grant. `/api/tender-desk/sync` and `/refresh-all` also need the
+read grant on `/tender-desk`, other methods its write grant (`upload` and `upload-result` check it again themselves: the gate does not know the old address `/api/upload-result`). `/api/tender-desk/sync` and `/refresh-all` also need the
 admin or developer role; writes to `column-*` and `sop-responsibilities` need the developer role, as in the old app.
 
 ## Env keys
