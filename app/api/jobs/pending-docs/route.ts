@@ -5,8 +5,8 @@ import { switchedOff } from "@/lib/connectors";
 import { chainNext } from "@/lib/tender/job-chain";
 
 // GET /api/jobs/pending-docs: one batch of the pending dockets' documents (Puja, 25-Dec-26): CSD, drum drawing and the AI costing sheet
-// of every line, and the AI GTP of a few dockets, each in a call of its own. Called by Vercel Cron (vercel.json) three times an hour; a batch that leaves work starts the next one itself.
-// It takes no input and returns only counts; at most one batch runs per 8 minutes, so an extra call does nothing.
+// of every line, and the AI GTP of a few dockets, each in a call of its own. Called by Vercel Cron (vercel.json) every 5 minutes; a batch that leaves work starts the next one itself.
+// It takes no input and returns only counts; at most one batch runs per 4.5 minutes, so an extra call does nothing.
 export const maxDuration = 300;
 const SITE = (process.env.FREIGHT_APP_URL || "https://armouring-dashboard-v1.vercel.app").replace(/\/$/, "");
 
@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   if (off) return off;
   const t0 = Date.now();
   try {
-    const r = await pendingDocsBatch(prismaDb(db, 290_000), { budgetMs: 220_000, gtpPerBatch: 4 });
+    const r = await pendingDocsBatch(prismaDb(db, 290_000), { budgetMs: 200_000, gtpPerBatch: 4 });
     // each GTP in its own function call (its own 300 s); the call only has to reach the server, its answer is not awaited
     for (const docket of r.gtpDockets ?? [])
       await Promise.race([

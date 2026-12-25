@@ -5,7 +5,7 @@
 //   3. the AI GTP of every line, a few dockets per batch (it reads the tender files with Claude, so it costs and takes minutes).
 // Dockets are taken in the costing priority (Laser Tender, Purchase, Tender, Budgetary; newest first) and a docket whose documents are
 // all current is passed over, so batch after batch walks the whole pending list and then only picks up new or changed dockets.
-// At most one batch runs at a time (an 8-minute claim in sync_state).
+// At most one batch runs at a time (a 4.5-minute claim in sync_state).
 import type { Db } from "./sql.ts";
 import type { GtpUser } from "../gtp/desk.ts";
 import { PENDING_WHERE } from "./pending.ts";
@@ -31,7 +31,7 @@ export interface DocsResult { ran: boolean; drawn?: number; sheets?: number; gtp
 export async function pendingDocsBatch(db: Db, opts: { budgetMs?: number; gtpPerBatch?: number } = {}): Promise<DocsResult> {
   const claimed = (await db.query(
     `INSERT INTO sync_state (job, last_success_at, detail) VALUES ($1, now(), '{}'::jsonb)
-     ON CONFLICT (job) DO UPDATE SET last_success_at = now() WHERE sync_state.last_success_at IS NULL OR sync_state.last_success_at < now() - interval '8 minutes'
+     ON CONFLICT (job) DO UPDATE SET last_success_at = now() WHERE sync_state.last_success_at IS NULL OR sync_state.last_success_at < now() - interval '4 minutes 30 seconds'
      RETURNING job`, [JOB])).rows.length > 0;
   if (!claimed) return { ran: false };
   const t0 = Date.now(), budget = opts.budgetMs ?? 200_000, gtpMax = opts.gtpPerBatch ?? 2;

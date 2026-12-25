@@ -7,7 +7,7 @@
 //   - standard GTP: an AUTO GTP of the item with no tender (record "STD-<code>"): IS tables, Laser practice and the ERP / BOM only, so no
 //     tender file is read and no AI is paid for.
 // The drum drawing master: the GA drawing of every drum size in the drum cost master (STD DRUM COST), wooden and steel, made once.
-// One batch at a time (an 8-minute claim); an item whose documents are all made is passed over.
+// One batch at a time (a 4.5-minute claim); an item whose documents are all made is passed over.
 import type { Db } from "./sql.ts";
 import type { AutoJob } from "../gtp/desk.ts";
 import { startAutoRun } from "../gtp/desk.ts";
@@ -46,7 +46,7 @@ export async function fillDrumGaMaster(db: Db): Promise<number> {
 export async function itemMastersBatch(db: Db, opts: { budgetMs?: number; gtpPerBatch?: number } = {}): Promise<MastersResult> {
   const claimed = (await db.query(
     `INSERT INTO sync_state (job, last_success_at, detail) VALUES ($1, now(), '{}'::jsonb)
-     ON CONFLICT (job) DO UPDATE SET last_success_at = now() WHERE sync_state.last_success_at IS NULL OR sync_state.last_success_at < now() - interval '8 minutes'
+     ON CONFLICT (job) DO UPDATE SET last_success_at = now() WHERE sync_state.last_success_at IS NULL OR sync_state.last_success_at < now() - interval '4 minutes 30 seconds'
      RETURNING job`, [JOB])).rows.length > 0;
   if (!claimed) return { ran: false };
   const t0 = Date.now(), budget = opts.budgetMs ?? 200_000, gtpMax = opts.gtpPerBatch ?? 6;

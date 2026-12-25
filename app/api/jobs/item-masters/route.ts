@@ -7,7 +7,7 @@ import { chainNext } from "@/lib/tender/job-chain";
 
 // GET /api/jobs/item-masters: one batch of the item documents master and the drum drawing master (Puja, 25-Dec-26): every active ERP
 // cable / conductor gets its standard CSD, drum drawing and GTP (no tender: IS, Laser practice, ERP; no AI is paid for). Called by
-// Vercel Cron (vercel.json) twice an hour; a batch that makes something starts the next one itself. Takes no input, returns only counts.
+// Vercel Cron (vercel.json) every 5 minutes; a batch that makes something starts the next one itself. Takes no input, returns only counts.
 export const maxDuration = 300;
 
 export async function GET() {
@@ -15,7 +15,7 @@ export async function GET() {
   if (off) return off;
   try {
     const t0 = Date.now();
-    const r = await itemMastersBatch(prismaDb(db, 290_000), { budgetMs: 120_000, gtpPerBatch: 8 });
+    const r = await itemMastersBatch(prismaDb(db, 290_000), { budgetMs: 120_000, gtpPerBatch: 40 });
     const jobs = r.gtpJobs ?? [];
     // the standard GTPs read no tender file, so they are quick: run here, one after another, while time is left (a run not reached is
     // picked up again after 30 minutes); then the next batch while this one made something. All before the answer: a call started
