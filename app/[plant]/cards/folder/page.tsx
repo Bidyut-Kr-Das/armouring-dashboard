@@ -1,10 +1,11 @@
+import { Accordion } from "@/components/ui/accordion";
 import { forPlant } from "@/lib/plants";
 import Link from "next/link";
 import { connection } from "next/server";
 import { auth } from "@/auth";
 import { MainNav } from "@/components/dash/main-nav";
 import { InnerTabs } from "@/components/flow/page";
-import { PageHeader } from "@/components/ui/page-header";
+import { pageClass, PageHeader } from "@/components/ui/page-header";
 import { Panel } from "@/components/ui/panel";
 import { DownloadButton } from "@/components/ui/download";
 import { ServerTable } from "@/components/table/server-table";
@@ -42,7 +43,7 @@ export default async function ProductionCardsFolder({ params, searchParams }: { 
       <header className="sticky top-(--bar,0px) z-20 border-b border-line-2 bg-surface print:static">
         <MainNav plant={plant} />
       </header>
-      <main className="w-full flex-1 space-y-6 px-4 pb-16 pt-6 sm:px-6">
+      <main className={pageClass}>
         <PageHeader title="Production Cards" subtitle={subtitle} />
         {body}
       </main>
@@ -185,8 +186,10 @@ export default async function ProductionCardsFolder({ params, searchParams }: { 
       )}
       {tab === "access" && (
           <Panel id="access" title="Who sees which parts" subtitle="Each person signs in with the email ID below and sees only these parts. A person not in the list sees nothing; the admin and directors see all.">
+            <div className="mb-3">
+              <Accordion title="Give or change a person\'s access"><AccessForm parts={PARTS.map((p) => ({ key: p.key, name: p.no === 3 ? `Part 3 – ${forPlant(plant, p.name)}` : p.name }))} /></Accordion>
+            </div>
             <ServerTable name="card-access" machineCode="ALL" />
-            <AccessForm parts={PARTS.map((p) => ({ key: p.key, name: p.no === 3 ? `Part 3 – ${forPlant(plant, p.name)}` : p.name }))} />
           </Panel>
       )}
       {tab === "access-log" && (

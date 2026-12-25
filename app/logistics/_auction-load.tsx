@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import { ArrowRight, Check, Copy } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, FIELD, Input } from "@/components/table/ui";
@@ -85,7 +86,7 @@ export function LoadWindow({ id, mayEdit, onStart }: { id: string; mayEdit: bool
               {a.bids.map((b, i) => (
                 <li key={b.transporterId} className={`flex flex-wrap items-center gap-x-3 gap-y-2 py-2 text-md ${i ? "text-ink-2" : "font-semibold text-ink"}`}>
                   <span className="num w-8">L{i + 1}</span>
-                  <span className="min-w-0 flex-1"><span>{b.name}</span>{b.trusted && <span className="ml-2 rounded-full bg-good-soft px-2 py-0.5 text-xs font-medium text-good">Trusted</span>}
+                  <span className="min-w-0 flex-1"><span>{b.name}</span>{b.trusted && <> <Badge tone="good">Trusted</Badge></>}
                     <span className="block text-xs font-normal text-ink-2">{[...b.earlier, { id: 0, rate: b.rate, at: b.at, enteredBy: b.enteredBy }].map((x) => `${rupees(x.rate)} at ${clock(x.at)}${x.enteredBy && ` by ${x.enteredBy}`}`).join(", ")}</span>
                     {b.remark && <span className="block text-xs font-normal text-ink [overflow-wrap:anywhere]">Remark: {b.remark}</span>}
                   </span>

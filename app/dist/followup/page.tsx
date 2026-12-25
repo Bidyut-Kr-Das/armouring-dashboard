@@ -1,7 +1,10 @@
+import { Accordion } from "@/components/ui/accordion";
 import { connection } from "next/server";
 import { InnerTabs } from "@/components/flow/page";
 import { ServerTable } from "@/components/table/server-table";
-import { Badge, Panel, Stat } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { can, rolesWith } from "@/lib/access/roles";
 import { plantToday } from "@/lib/club/load";
 import { db } from "@/lib/db";
@@ -11,7 +14,7 @@ import { distPage } from "@/lib/dist/pages";
 import { dueBills, reminderOn, reminders, REMINDER_SETTING } from "@/lib/dist/reminder";
 import { int } from "@/lib/format";
 import { AssignProject, HodEntry, ReminderSwitch } from "../_forms";
-import { DistFrame, distFresh, DistNotConnected, Gaps, money, requireDistUser } from "../_shell";
+import { DistFrame, distFresh, DistNotConnected, money, requireDistUser } from "../_shell";
 
 export const metadata = { title: "Bill follow-up – Distribution projects" };
 export const instant = false;
@@ -53,6 +56,7 @@ export default async function DistFollowupPage({ searchParams }: PageProps<"/dis
   const tab = tabs.find((t) => t.id === sp.tab)?.id ?? tabs[0].id;
   return (
     <DistFrame
+      gaps={["Kanban cards by stage: the stage strip above and the table's Follow-up stage filter stand in for them."]}
       title={page.label}
       subtitle={
         <>
@@ -62,35 +66,35 @@ export default async function DistFollowupPage({ searchParams }: PageProps<"/dis
       }
       updated={fresh.updated}
     >
-      <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-3 lg:grid-cols-5">
+      <Stats>
         {STAGES.map((s) => {
           const c = stages.find((x) => x.stage === s);
           return <Stat key={s} label={s} value={int(c?.bills ?? 0)} note={c ? money(c.os) : undefined} tone={s === STAGES[0] && c ? "critical" : undefined} />;
         })}
-      </div>
+      </Stats>
       <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}`} />
       {tab === "mine" && (
         <Panel id="mine" title="Your bills" subtitle="Open bills you are the follow-up owner of">
           <ServerTable name="dist-bills" machineCode="DIST" plant="kgp" scopeKey={user.id} />
         </Panel>
       )}
-      {tab === "bills" && (
-        <Panel id="bills" title="Open bills" subtitle="Every bill with a balance, oldest first. Open a bill to log a contact and move its stage">
-          <ServerTable name="dist-bills" machineCode="DIST" plant="kgp" />
-        </Panel>
-      )}
       {tab === "bills" && assign && (
-        <Panel id="assign" title="Assign owners" subtitle="Gives every open bill of the project that has no owner to one owner. Owners are users with the Projects role (Admin → Users). One bill at a time: on the bill's page">
+        <Accordion id="assign" title="Assign owners" hint="Gives every open bill of the project that has no owner to one owner. Owners are users with the Projects role (Admin → Users). One bill at a time: on the bill's page" badge={unowned.length ? <Badge tone="critical">{unowned.length} projects with no owner</Badge> : undefined}>
           {unowned.length ? (
             <AssignProject projects={unowned.map((p) => ({ id: p.id, label: p.name }))} owners={owners.map((o) => ({ id: o.id, label: o.name ?? o.email }))} />
           ) : (
             <p className="text-label text-ink-2">Every open bill has an owner.</p>
           )}
-        </Panel>
+        </Accordion>
       )}
       {tab === "bills" && assign && (
-        <Panel id="hod" title="Project HOD" subtitle="The HOD of a project may follow up all its bills and gets its flags. HODs are users with the Projects role (Admin → Users). Every change is logged">
+        <Accordion id="hod" title="Project HOD" hint="The HOD of a project may follow up all its bills and gets its flags. HODs are users with the Projects role (Admin → Users). Every change is logged">
           <HodEntry projects={projects.map((x) => ({ id: x.id, label: x.name, hodUserId: x.hodUserId }))} owners={owners.map((o) => ({ id: o.id, label: o.name ?? o.email }))} />
+        </Accordion>
+      )}
+      {tab === "bills" && (
+        <Panel id="bills" title="Open bills" subtitle="Every bill with a balance, oldest first. Open a bill to log a contact and move its stage">
+          <ServerTable name="dist-bills" machineCode="DIST" plant="kgp" />
         </Panel>
       )}
       {tab === "reminder" && (
@@ -109,7 +113,6 @@ export default async function DistFollowupPage({ searchParams }: PageProps<"/dis
           </div>
         </Panel>
       )}
-      <Gaps items={["Kanban cards by stage: the stage strip above and the table's Follow-up stage filter stand in for them."]} />
     </DistFrame>
   );
 }

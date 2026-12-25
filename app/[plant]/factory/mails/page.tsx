@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
 import { Empty } from "@/components/ui/feedback";
-import { Stat } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { dbFor } from "@/lib/db";
 import { factoryMe } from "@/lib/factory/me";
 import { NO_RIGHT } from "@/lib/factory/rights";
@@ -37,12 +37,12 @@ export default async function FactoryMailsPage({ params, searchParams }: PagePro
 
   return (
     <FactoryShell plant={plant} page="/mails" title="Order mails" subtitle={mailbox ? `Order copies read from ${mailbox}, read-only, each traced back to its production orders: on contract or PO no. first, on party + cable size only when there is none (marked weaker). New mails are read on the order-mail job's schedule.` : "No order mailbox is set up yet (ORDER_MAILBOX)."} actions={mayEdit && mailbox ? <ReadNow /> : undefined}>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4">
+      <Stats>
         <Stat label="Order copies read" value={int(orderCopies.length)} />
         <Stat label="Matched to orders" value={int(orderCopies.length - unmatched.length)} />
         <Stat label="Weaker matches (party + size)" value={int(weak.length)} tone={weak.length ? "warning" : undefined} />
         <Stat label="Unmatched" value={int(unmatched.length)} tone={unmatched.length ? "warning" : undefined} />
-      </div>
+      </Stats>
       {me && !mayEdit && <p className="text-label text-ink-2">{NO_RIGHT("mails")}</p>}
       <MailList key={JSON.stringify(initialFilters)} table={await tableProps({ name: "factory-mails", machineCode: plant.toUpperCase(), initialFilters })} plant={plant} mayEdit={mayEdit} />
     </FactoryShell>

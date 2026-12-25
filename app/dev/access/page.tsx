@@ -24,7 +24,7 @@ export default async function AccessPage() {
       <header className="sticky top-0 z-20 border-b border-line-2 bg-surface">
         <MainNav plant="kgp" />
       </header>
-      <main className="flex w-full flex-1 flex-col gap-4 px-4 py-6 sm:px-6">
+      <main className="flex w-full flex-1 flex-col gap-3 px-4 py-3 sm:px-6">
         <PageHeader
           title="Page access"
           subtitle={`Open a person to set their role and the ${ACCESS_PAGES.length} pages they can read or write. Pages they can't read are hidden from them.`}

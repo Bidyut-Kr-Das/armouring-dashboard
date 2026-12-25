@@ -8,9 +8,10 @@ import { failed, isStock, newLotDate, SMALL_KM, suggestLots, trafficJam } from "
 import { ClubRunHeader } from "../_header";
 import { ActionButton, CustomerDate, ReadAloudButton, StockPicker } from "../_controls";
 import { addToLot, holdOrder, newLotFor, removeOrder } from "../actions";
-import { Panel, Badge } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
 import { Empty } from "@/components/ui/feedback";
-import { PageHeader } from "@/components/ui/page-header";
+import { pageClass, PageHeader } from "@/components/ui/page-header";
 import type { SideItem } from "@/lib/nav";
 import { plantOf } from "@/lib/plant-request";
 import { ServerTable, tableProps } from "@/components/table/server-table";
@@ -76,7 +77,7 @@ export default async function ClubRunInboxPage({ params, searchParams }: { param
   return (
     <>
       <ClubRunHeader plant={plant} active="/inbox" views={sideViews} />
-      <main className="w-full flex-1 space-y-6 px-4 pb-16 pt-6 sm:px-6">
+      <main className={pageClass}>
         <PageHeader title="New orders" subtitle="Every Kharagpur order without a decision, with stock, lot proposals and their checks. Only the MD decides." />
 
         {view === "waiting" && (

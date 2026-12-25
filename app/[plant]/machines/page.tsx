@@ -7,7 +7,7 @@ import { plantWithTab } from "@/lib/plant-request";
 import { Button } from "@/components/ui/button";
 import { syncNow } from "../_dhulagori-actions";
 import { Shell } from "@/components/dhulagori/shell";
-import { Panel } from "@/components/dhulagori/ui";
+import { Panel } from "@/components/ui/panel";
 import type { SideItem } from "@/lib/nav";
 import { ConductorRules } from "./_conductor";
 import { fullAccess } from "@/lib/access/roles";

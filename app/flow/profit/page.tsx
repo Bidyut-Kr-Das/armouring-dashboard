@@ -5,7 +5,9 @@ import { FlowPage, LinkSwitch } from "@/components/flow/page";
 import { one } from "@/components/flow/period";
 import { syncHeader } from "@/components/flow/sync-strip";
 import { PROFIT_ORDER } from "@/components/flow/words";
-import { Badge, Panel, Stat } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { flowProfit } from "@/lib/flow/data";
 import { int } from "@/lib/format";
 import { rupees } from "@/lib/sales/offer-plan";
@@ -67,14 +69,14 @@ export default async function FlowProfitPage({ searchParams }: { searchParams: P
           </>
         }
       >
-        <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-3 lg:grid-cols-6">
+        <Stats>
           <Stat label="Revenue" value={rupees(data.rows.reduce((a, r) => a + r.revenue, 0))} />
           <Stat label="Gross margin (cost complete)" value={rupees(judgedMargin)} note={judgedRevenue ? `${(Math.round((judgedMargin / judgedRevenue) * 1000) / 10).toLocaleString("en-IN")}% of their revenue` : "No order with complete cost yet"} />
           <Stat label="Enough profit" value={int(count("Enough profit"))} />
           <Stat label="Below threshold" value={int(count("Below threshold"))} tone={count("Below threshold") ? "warning" : undefined} />
           <Stat label="Loss" value={int(count("Loss"))} tone={count("Loss") ? "critical" : undefined} />
           <Stat label="Cost incomplete" value={int(count("Cost incomplete"))} note="Not judged: too little cost known" />
-        </div>
+        </Stats>
         <Panel
           id="profit"
           title={`By ${byLabel.toLowerCase()}, FY ${fy}`}

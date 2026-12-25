@@ -1,3 +1,4 @@
+import { Accordion } from "@/components/ui/accordion";
 import { connection } from "next/server";
 import { auth } from "@/auth";
 import { can } from "@/lib/access/roles";
@@ -36,10 +37,10 @@ export default async function DrumMastersPage({ params, searchParams }: { params
       <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}`} />
       {tab === "vendors" && (
       <Panel id="vendors" title="Vendors and delivery times" aside={editMaster ? <VendorDetails vendors={await vendors()} /> : undefined}>
-        {user ? <VendorRuleForm /> : <p className="text-label text-ink-2">Sign in to add or change a vendor row.</p>}
-        <div className="mt-6">
-          <ServerTable name="dp-vendor-rules" machineCode={code} />
+        <div className="mb-3">
+          <Accordion title="Add or change a vendor row">{user ? <VendorRuleForm /> : <p className="text-label text-ink-2">Sign in to add or change a vendor row.</p>}</Accordion>
         </div>
+        <ServerTable name="dp-vendor-rules" machineCode={code} />
       </Panel>
       )}
       {tab === "rates" && (

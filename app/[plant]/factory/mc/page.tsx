@@ -1,7 +1,8 @@
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
 import { InnerTabs } from "@/components/flow/page";
-import { Panel, Stat } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { ServerTable } from "@/components/table/server-table";
 import { dbFor } from "@/lib/db";
 import { dateTime, int } from "@/lib/format";
@@ -24,12 +25,12 @@ export default async function McPage({ params, searchParams }: PageProps<"/[plan
   const tab = sp.tab === "no-prod-order" ? "no-prod-order" : "requests";
   return (
     <FactoryShell plant={plant} page="/mc" title="MC to production order" updated={lastMailAt ? dateTime(lastMailAt) : "–"} subtitle={`MC requests read from the order mailbox (${int(mailsRead)} MC mails; the time above is the newest), followed through the ERP to the production order.`}>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4">
+      <Stats>
         <Stat label="Waiting for approval" value={int(open.filter((r) => r.status === "Requested").length)} tone={open.some((r) => r.status === "Requested") ? "critical" : undefined} />
         <Stat label="Approved, no MC yet" value={int(open.filter((r) => r.status === "Approved").length)} tone={open.some((r) => r.status === "Approved") ? "warning" : undefined} />
         <Stat label="MC issued, no production order (mails)" value={int(open.filter((r) => r.status === "MC issued").length)} tone={open.some((r) => r.status === "MC issued") ? "warning" : undefined} />
         <Stat label="ERP MCs with no production order" value={int(noProdOrder.length)} tone={noProdOrder.length ? "warning" : undefined} />
-      </div>
+      </Stats>
       <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}`} />
       {tab === "requests" ? (
         <Panel id="requests" title="MC requests" subtitle="One row per mail thread that names a contract: Requested, Approved, MC issued, Production order raised. The mail's kind is read from its words; check it in the mailbox.">

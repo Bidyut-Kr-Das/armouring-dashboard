@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
-import { Badge, Panel } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
 import { dbFor } from "@/lib/db";
 import { SOURCE_LABEL, type Source } from "@/lib/factory/entry";
 import { loadReceipt } from "@/lib/factory/entry-data";
@@ -25,7 +26,7 @@ export default async function ReceiptPage({ params }: PageProps<"/[plant]/factor
   const back = `/${plant}/factory/material${inhouse ? "?view=inhouse" : ""}`;
   return (
     <FactoryShell plant={plant} page="/material" title={`Receipt ${r.id}: ${r.docNo}`} back={{ href: back, label: "Material in" }}>
-      <p className="-mt-4 text-md text-ink-2">{`${SOURCE_LABEL[r.source as Source] ?? r.source} · ${r.party}${r.docDate ? ` · ${r.docDate.toISOString().slice(0, 10)}` : ""} · saved by ${r.savedBy}`}</p>
+      <p className="text-md text-ink-2">{`${SOURCE_LABEL[r.source as Source] ?? r.source} · ${r.party}${r.docDate ? ` · ${r.docDate.toISOString().slice(0, 10)}` : ""} · saved by ${r.savedBy}`}</p>
       <Panel id="photos" title="Photos" subtitle={me?.admin && r.costUsd ? `Reading cost: $${r.costUsd.toFixed(3)}` : undefined}>
         {r.photos.length ? (
           <div className="flex flex-wrap gap-3">

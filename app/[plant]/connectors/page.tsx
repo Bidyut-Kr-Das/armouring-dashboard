@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { MainNav } from "@/components/dash/main-nav";
-import { PageHeader } from "@/components/ui/page-header";
+import { pageClass, PageHeader } from "@/components/ui/page-header";
 import { dbFor } from "@/lib/db";
 import { LAST_SYNC_MS } from "@/lib/cards/load";
 import { auth } from "@/auth";
@@ -39,7 +39,7 @@ export default async function ConnectorsPage({ params, searchParams }: PageProps
       <header className="sticky top-(--bar,0px) z-20 border-b border-line-2 bg-surface">
         <MainNav plant={plant} active="/connectors" />
       </header>
-      <main className="w-full flex-1 space-y-6 px-4 pb-16 pt-6 sm:px-6">
+      <main className={pageClass}>
         <PageHeader
           title="Connected sheets"
           subtitle={

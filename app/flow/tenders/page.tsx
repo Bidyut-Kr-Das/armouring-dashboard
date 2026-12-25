@@ -4,7 +4,8 @@ import { LanLink, OfficeLink } from "@/components/flow/lan-link";
 import { FlowPage, LinkSwitch } from "@/components/flow/page";
 import { one, periodOf, periodOptions, periodStart } from "@/components/flow/period";
 import { SyncStrip } from "@/components/flow/sync-strip";
-import { Panel, Stat } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { flowEnquiries, flowTenders } from "@/lib/flow/data";
 import type { EnquiryRow, TenderRow } from "@/lib/flow/types";
 import { int } from "@/lib/format";
@@ -65,14 +66,14 @@ export default async function FlowTendersPage({ searchParams }: { searchParams: 
             <LanLink app="tenders" />
           </span>
         </div>
-        <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-3 lg:grid-cols-6">
+        <Stats>
           <Stat label="AI relevance yes" value={int(ai.length)} />
           <Stat label="AI relevance yes, unallocated" value={int(ai.filter((t) => !t.assignedTo).length)} tone={ai.some((t) => !t.assignedTo) ? "warning" : undefined} />
           <Stat label="APM yes, allocated" value={int(apm.filter((t) => t.assignedTo).length)} />
           <Stat label="APM yes, unallocated" value={int(apm.filter((t) => !t.assignedTo).length)} tone={apm.some((t) => !t.assignedTo) ? "warning" : undefined} />
           <Stat label="Quotation pending" value={int(tenders.filter(quotationPending).length)} />
           <Stat label="Not connected to tender dashboard" value={int(notConnected)} tone={notConnected ? "warning" : undefined} />
-        </div>
+        </Stats>
         <div className="flex flex-wrap items-center gap-4">
           <LinkSwitch label="Show" current={tab} options={TABS.map((t) => ({ value: t.value, label: `${t.label} (${int(tenders.filter(inTab[t.value]).length)})`, href: link({ tab: t.value }) }))} />
           <LinkSwitch

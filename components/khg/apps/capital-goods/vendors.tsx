@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { GMAIL, RFQ, ST, cls, filterVendors, isThread, lakh, pline, qst, toIso, type Vendor } from "@/lib/khg/apps/capital-goods";
 import { offTitle, useKhgPerms } from "../perms";
 import { saveVendor } from "./actions-vendor";
-import { RegionBadge, Rep } from "./parts";
+import { RegionBadge, Rep, StatusBadge } from "./parts";
 
 export type VendorFilter = { q: string; fr: string; fs: string };
 
@@ -58,8 +58,8 @@ export function Vendors({ vendors, f, setF, onOpen }: { vendors: Vendor[]; f: Ve
                   )}
                   <span className="row" style={{ gap: 6 }}>
                     {v.z && <RegionBadge z={v.z} />}
-                    <span className={`chip ${cls(v.st)}`}>{v.st}</span>
-                    <span className={`chip ${qc}`}>{ql}</span>
+                    <StatusBadge c={cls(v.st)}>{v.st}</StatusBadge>
+                    <StatusBadge c={qc}>{ql}</StatusBadge>
                   </span>
                   <span className="m">
                     {v.remind ? "Last reminder: " + v.remind : "No reminder sent yet"}

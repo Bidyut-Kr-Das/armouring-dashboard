@@ -1,3 +1,5 @@
+import { Badge } from "@/components/ui/badge";
+import { Accordion } from "@/components/ui/accordion";
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
 import { Panel } from "@/components/ui/panel";
@@ -24,9 +26,9 @@ export default async function SteelPage({ params, searchParams }: PageProps<"/[p
   const initialFilters = typeof sp.lot === "string" ? { lot: [sp.lot] } : undefined;
   return (
     <FactoryShell plant={plant} page="/steel" title="Steel coil to bobbin" subtitle="Photos of the coil tag and the bobbins; each bobbin finds its lot in the Bobbin Log.">
-      <Panel id="entry" title="New coil">
+      <Accordion id="entry" title="New coil" badge={pending.length > 0 ? <Badge tone="warning">{pending.length} waiting</Badge> : undefined}>
         {!me ? <p className="text-label text-ink-2">Sign in to enter a coil.</p> : canEnter ? <CoilEntry plant={plant} pending={pending} /> : <p className="text-label text-ink-2">{NO_RIGHT("steel")}</p>}
-      </Panel>
+      </Accordion>
       <Panel id="coils" title="Coils and bobbins" subtitle="One row per bobbin. Not linked = the bobbin is not in the Bobbin Log yet." aside={canEnter ? <RecheckBobbins /> : undefined}>
         <ServerTable name="factory-steel-coils" machineCode={plant.toUpperCase()} initialFilters={initialFilters} />
       </Panel>

@@ -7,7 +7,9 @@ import { FactoryShell } from "@/components/factory/shell";
 import { InnerTabs } from "@/components/flow/page";
 import { curingForOrders } from "@/lib/curing/source";
 import { Empty } from "@/components/ui/feedback";
-import { Badge, Panel, Stat } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { ServerTable, tableProps } from "@/components/table/server-table";
 import { LinkTable } from "@/components/factory/link-table";
 import { dbFor } from "@/lib/db";
@@ -85,15 +87,15 @@ export default async function FactoryOrderPage({ params, searchParams }: PagePro
       updated={pulledAt ? dateTime(pulledAt) : "–"}
       back={{ href: `/${plant}/factory/orders`, label: "All orders" }}
     >
-      {(order.party || order.cable) && <p className="-mt-4 text-md text-ink-2">{[order.party, order.cable].filter(Boolean).join(" · ")}</p>}
-      <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4 lg:grid-cols-6">
+      {(order.party || order.cable) && <p className="text-md text-ink-2">{[order.party, order.cable].filter(Boolean).join(" · ")}</p>}
+      <Stats>
         <Stat label="Current stage" value={current} />
         <Stat label="km left" value={km(data.kmLeft, 2)} unit="km" />
         <Stat label="Size" value={order.sizeSqmm == null ? "–" : String(order.sizeSqmm)} unit="sq mm" />
         <Stat label="Cores" value={order.cores == null ? "–" : String(order.cores)} />
         <Stat label="Insulation" value={order.insulation ?? "–"} />
         <Stat label="Lot" value={order.lotNo ?? "–"} />
-      </div>
+      </Stats>
 
       <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?stage=${encodeURIComponent(open)}&tab=${t.id}`} />
 

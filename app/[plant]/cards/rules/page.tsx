@@ -1,3 +1,5 @@
+import { Accordion } from "@/components/ui/accordion";
+import { FileText } from "lucide-react";
 import Link from "next/link";
 import { connection } from "next/server";
 import { auth } from "@/auth";
@@ -37,16 +39,17 @@ export default async function Card1RulesPage({ params, searchParams }: PageProps
     </form>
   );
   return (
-    <main className="flex w-full flex-col gap-4 p-4 sm:p-6">
+    <main className="flex w-full flex-col gap-3 px-4 py-3 sm:px-6">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-title font-semibold">Card 1 rules</h1>
+        <h1 className="text-title">Card 1 rules</h1>
         <span className="text-label text-ink-2">Version {cur.version} · {cur.by} · {cur.at.toISOString().slice(0, 16).replace("T", " ")} UTC · {cur.why}</span>
         <Link href={`/${plant}/cards/production`} className={buttonClass("secondary", "ml-auto")}>Back to the production card</Link>
       </div>
       {typeof sp.ok === "string" && <p role="status" className="text-label text-ink">Saved as version {sp.ok}. It takes effect on the next card made (Regenerate).</p>}
       {typeof sp.err === "string" && <p role="alert" className="text-label text-critical">{sp.err}</p>}
+      <Accordion title="Change a rule" hint="Every change is a new version, with who, when and why">
       {isMd ? (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-2">
           {form("value", "Change a value (rate, limit, text)", <>
             <Field label="Path, e.g. acsr.2.rate or limits.horizonDays"><Input name="path" required /></Field>
             <Field label="New value (number, true / false, text, or a JSON list)"><Input name="value" required /></Field>
@@ -68,10 +71,12 @@ export default async function Card1RulesPage({ params, searchParams }: PageProps
       ) : (
         <p className="text-label text-ink-2">Only the MD can change these rules.</p>
       )}
-      <h2 className="text-body font-semibold">Changes</h2>
+      </Accordion>
+      <Accordion icon={<FileText className="size-4" aria-hidden />} title={`Rules in force (version ${cur.version})`}>
+        <pre className="overflow-x-auto rounded-control border border-line bg-surface p-3 text-caption">{JSON.stringify(cur.rules, null, 1)}</pre>
+      </Accordion>
+      <h2 className="text-md font-semibold">Changes</h2>
       <ServerTable name="cards-rules" machineCode={plant.toUpperCase()} />
-      <h2 className="text-body font-semibold">Rules in force (version {cur.version})</h2>
-      <pre className="overflow-x-auto rounded-control border border-line bg-surface p-3 text-caption">{JSON.stringify(cur.rules, null, 1)}</pre>
     </main>
   );
 }

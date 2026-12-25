@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 import { FactoryShell } from "@/components/factory/shell";
 import { InnerTabs } from "@/components/flow/page";
 import { Empty } from "@/components/ui/feedback";
-import { Panel, Stat } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { ServerTable, tableProps } from "@/components/table/server-table";
 import { LinkTable } from "@/components/factory/link-table";
 import { dbFor } from "@/lib/db";
@@ -67,15 +68,15 @@ export default async function FactoryItemPage({ params, searchParams }: PageProp
 
   return (
     <FactoryShell plant={plant} page="/items" title={`${line.contractNo} / ${line.slno}`} back={{ href: `/${plant}/factory/items`, label: "All ordered items" }}>
-      <p className="-mt-4 text-md text-ink-2">{[line.party, line.itemName].filter(Boolean).join(" · ")}</p>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-3 lg:grid-cols-6">
+      <p className="text-md text-ink-2">{[line.party, line.itemName].filter(Boolean).join(" · ")}</p>
+      <Stats>
         <Stat label="Status" value={view.status} />
         <Stat label="Inspection call" value={view.nextCall ?? "–"} note={view.callFrom ?? undefined} />
         <Stat label="Ready by call?" value={view.ready} note={view.readyNote} tone={READY_TONE[view.ready] === "critical" ? "critical" : READY_TONE[view.ready] === "warning" ? "warning" : undefined} />
         <Stat label="Ordered" value={q(line.qtyOrdered)} unit={unit} />
         <Stat label="Left to bill" value={q(view.toSupply)} unit={unit} />
         <Stat label="PV" value={view.pv} tone={view.pvCheck ? "warning" : undefined} />
-      </div>
+      </Stats>
 
       <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}`} />
 

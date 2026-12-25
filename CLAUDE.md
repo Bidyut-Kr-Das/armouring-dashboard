@@ -16,14 +16,22 @@
 - Only exceptions: printed production-card documents (`app/[plant]/cards/*` card layouts that print as the issued card) and charts.
 - Design follows the tender executive dashboard v3 design system (`app/v3.css`).
 
+# Page layout (hard rule, user 25-Dec-26)
+
+- The whole rule is in `AGENTS.md`, "Page layout", and holds for every page and every team. In short: one-line `PageHeader`,
+  one row of `Stat` cards in `Stats`, forms and decisions in a closed `Accordion`, `InnerTabs`, then the shared table down to
+  the window's bottom. Every status, count or tag is `Badge`.
+- Never make a page's own card, badge, accordion, header or page frame. Something missing is added to the shared part
+  (`components/ui/`). Examples: `/design-system/layouts`. Guard: `tests/ui/page-layout.test.ts`.
+
 # Number cards and filter badges (hard rule, user 15-Dec-26)
 
-- Number cards at the top of a page are small: `Stat` (components/ui/panel.tsx) is title size, and the table's own figures
-  (`stats`) are a tight strip. Never page-filling display figures.
+- Number cards at the top of a page are small: `Stat` in `Stats` (components/ui/stat.tsx), the table's own figures (`stats`)
+  included. Never page-filling display figures.
 - A row of filter choices (person, period, grouping) is badges, not tabs: `LinkSwitch` (components/flow/page.tsx); the
   chosen one is tinted blue with a blue border and blue text, a count is its own chip.
-- Badges are `rounded-full` or `rounded-sm`, and coloured with a soft tint (`bg-*-soft` + matching text), never a solid
-  colour background.
+- Badges are the one `Badge` (components/ui/badge.tsx): `rounded-full`, a soft tint (`bg-*-soft` + matching text), never a
+  solid colour background.
 
 # No emoji (hard rule, user 15-Dec-26)
 

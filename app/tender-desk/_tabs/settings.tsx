@@ -1,3 +1,4 @@
+import { Accordion } from "@/components/ui/accordion";
 import type { ReactNode } from "react";
 import { buttonClass } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select } from "@/components/ui/field";
@@ -13,12 +14,14 @@ import { deskRights, MiscTab } from "../_misc/tab";
 // the SOP daily tick by whoever may change the tender desk; SOP responsibilities and the column set-up (mappings, order,
 // merged columns) by admins and developers; delete requests by developers only. An add form sits above its table.
 
-/** A one-line add form above a table. */
+/** An add form above a table, closed until it is needed. */
 const AddForm = ({ action, children, submit }: { action: (f: FormData) => Promise<void>; children: ReactNode; submit: string }) => (
-  <form action={action} className="flex flex-wrap items-end gap-3">
-    {children}
-    <button type="submit" className={buttonClass("primary")}>{submit}</button>
-  </form>
+  <Accordion title={submit}>
+    <form action={action} className="flex flex-wrap items-end gap-3">
+      {children}
+      <button type="submit" className={buttonClass("primary")}>{submit}</button>
+    </form>
+  </Accordion>
 );
 
 const SKIP_COLS = new Set(["id", "fileId", "createdAt", "updatedAt", "tenderStatusId", "utilityMappingId"]);

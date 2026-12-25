@@ -129,20 +129,20 @@ components:
     backgroundColor: "{colors.critical-bg}"
     textColor: "{colors.critical}"
     typography: "{typography.caption}"
-    rounded: "{rounded.sm}"
-    padding: "2px 6px"
+    rounded: "9999px"
+    padding: "2px 8px"
   badge-warning:
     backgroundColor: "{colors.warning-bg}"
     textColor: "{colors.warning}"
     typography: "{typography.caption}"
-    rounded: "{rounded.sm}"
-    padding: "2px 6px"
+    rounded: "9999px"
+    padding: "2px 8px"
   badge-good:
     backgroundColor: "{colors.good-bg}"
     textColor: "{colors.good}"
     typography: "{typography.caption}"
-    rounded: "{rounded.sm}"
-    padding: "2px 6px"
+    rounded: "9999px"
+    padding: "2px 8px"
   table-head:
     backgroundColor: "{colors.sunken}"
     textColor: "{colors.ink-2}"
@@ -169,14 +169,14 @@ The app follows one order from enquiry to dispatch. A bar across the top holds t
 
 The look is the tender executive dashboard's v3 design system (`app/v3.css`), copied as given and mapped onto this app's own token names in `app/globals.css`. It is light, flat and square: a cool grey ground, white tables with hairlines, near-black ink, and one deep navy for the bar, action and selection. Corners are never rounder than 4px. Motion is Apple-style: critically damped springs that start from where the element is, and a fade when the reader asks for reduced motion.
 
-Decisions the user made, recorded here as fixed (10-Dec-26): v3 design from the tender dashboard; one blue top bar with the stage tabs and their sub-tabs, logo only, no app name; the sidebar holds every third-level choice (views, sections, filters by kind) with icons, labels, counts, sub-items, and can be collapsed; no tabs, segmented controls or nav rows inside a page; explanations behind an (i) icon; setup forms behind one Settings button that opens a sheet; no card inside a card; no maximum page width; every data table is the one shared table.
+Decisions the user made, recorded here as fixed (10-Dec-26): v3 design from the tender dashboard; one blue top bar with the stage tabs and their sub-tabs, logo only, no app name; the sidebar holds every third-level choice (views, sections, filters by kind) with icons, labels, counts, sub-items, and can be collapsed; no segmented controls inside a page, and inner tabs only to keep one table per tab (15-Dec-26); explanations behind an (i) icon; setup forms behind one Settings button that opens a sheet; no card inside a card; no maximum page width; every data table is the one shared table.
 
 **Key Characteristics:**
 - Top bar in the department's colour, then a sidebar only on pages that have sub-pages or views; the page moves right by the sidebar's width.
-- Page = title with (i), "Updated …", actions at the right, figures, then the table. No boxes around sections.
+- Page = one line with title, (i), "Updated …" and actions; one row of small number cards; closed accordions for forms; tabs; then the table down to the window's bottom (user, 25-Dec-26). The rule is in `AGENTS.md`, the examples at `/design-system/layouts`. No boxes around sections.
 - Flat white surfaces with 1px hairlines; one floating shadow for popovers and sheets.
 - Noto Sans for text, Manrope for figures, Geist Mono only for identifiers.
-- 4px corners at most; circles stay circles (avatars, count badges, spinners).
+- 4px corners at most; circles stay circles (avatars, count badges, spinners) and badges are pills.
 - Springs with no bounce for anything that moves; press scales to 96% and springs back.
 
 ## Colors
@@ -254,7 +254,7 @@ The page is full width: no centred maximum-width column anywhere.
 
 - **Top bar** (48px; 88px in two rows below 768px; full width, sticky): the logo, the department switcher, the pages of the department shown, the plant picker (Production only), the theme button, then the account. The switcher's panel holds every department and, under a line, the Flow overview. Settings (masters, escalation matrix, connectors, admin pages) is shown to the admin and the developers only (user, 24-Dec-26). A page that belongs to a department is a page of that department, never a tab of its own. Departments are never numbered (user, 24-Dec-26).
 - **Sidebar** (232px; 56px rail when collapsed or below 768px): fixed under the top bar, only on pages that have sub-pages or views. Items have an icon, a label, an optional muted count or red badge, and nested sub-items behind a chevron. Ctrl+B or the Collapse button at its foot toggles it; the choice is kept per browser. The page and the bar's left edge slide with it (280ms ease-out; none with reduced motion).
-- **Page:** 24px gutter (16px on phones). Order: back link if any, page header, figures row, then sections. A section is a title and its content, separated by space, never by a box.
+- **Page:** 24px gutter (16px on phones), 12px between blocks. Order: header line, number cards, accordions, tabs, table. A section is a title and its content, separated by space, never by a box.
 - **Phones:** the sidebar stays an icon rail so the page keeps its width; the department's pages are the bar's second row and scroll sideways; tables scroll sideways with the first column pinned.
 
 **The No Third Bar Rule.** One row of pages in the top bar, then the sidebar. A third row of tabs, a segmented control or a row of view chips inside the page is not allowed.
@@ -287,7 +287,7 @@ The department's primary, white text. The switcher is a small white button (28px
 Rail tinted with the secondary. Item 32px (sub-items 28px, smaller text, indented). Idle: grey text, grey icon, hover fill. Active: white surface with the card shadow, ink text, secondary-coloured icon; only the deepest entry shown is marked, its parent is just medium weight. Counts are muted tabular figures at the right; a red round badge replaces the count when something waits for action. Collapsed: icons only, labels as tooltips.
 
 ### Page header
-Title at page size with an (i) button beside it when there is an explanation; "Updated …" in muted caption under it (red "Out of date" when stale); actions on the right, wrapping under on narrow screens. One primary action at most.
+`PageHeader`: one line. Back link if any, title at block-title size, (i) button when there is an explanation, "Updated …" in muted small text (red "Out of date" when stale), actions on the right, wrapping under on narrow screens. One primary action at most.
 
 ### Info tip
 A 16px (i) button. Opens an anchored popover that scales from its top-left on a spring (no bounce, 0.3s); a plain fade with reduced motion. Holds the explanation, data sources and their times.
@@ -305,8 +305,14 @@ The one table (`components/table/`, served by `/api/tables/<name>`). Server-side
 - Adaptive chrome: a small unfiltered table (10 rows or fewer, page one) hides its search toolbar and pager. Larger tables show search at the top left and "1–10 of 51", rows per page, Previous and Next below.
 - The table fills the width; a filler column takes spare space so set columns keep their widths.
 
-### Stat
-Grey label, the figure in Manrope with tabular figures, optional unit and one-line note. A zero count is muted text, not a link; a non-zero count can link to its list.
+### Number card
+`Stat` inside `Stats` (`components/ui/stat.tsx`). White surface with a hairline, 8px by 10px padding: a 32px soft-tinted icon square, a small grey label, the figure at body size and semibold in tabular figures, an optional unit. The note is behind the card's (i). Tone tints the icon and the figure, never the whole card. A card that filters the table is a button and turns blue while it is the filter; a card can also link to its list. At most 6 to 7 on a page, the others in an accordion.
+
+### Accordion
+`Accordion` (`components/ui/accordion.tsx`). A 36px row with icon, title, a badge for what waits, a one-line hint and a chevron. Closed when the page opens; the form opens in place and the table gives up only that height.
+
+### Badge
+`Badge` (`components/ui/badge.tsx`), the only one. A pill in caption size on a soft tone: critical, warning, good, accent, neutral, and mint, butter, apricot, rose for kinds that are not a status. The same in a table cell and on a page.
 
 ### Empty and error
 Empty is one grey line that says what will fill it. Error is a red note with Try again. One failed section never blanks the page.
@@ -318,7 +324,7 @@ The production card pages print as issued documents and do not use this system i
 
 ### Do:
 - **Do** put every view switch of a page in the sidebar, with its row count.
-- **Do** put explanations behind the (i) icon and setup forms behind the Settings sheet.
+- **Do** put explanations behind the (i) icon, the page's forms in a closed accordion and setup forms behind the Settings sheet.
 - **Do** show one muted "Updated …" line, and say "Out of date" in red words when stale.
 - **Do** build every data table with the shared table; add a missing feature to `components/table/`.
 - **Do** animate with critically damped springs (`bounce: 0`, 0.3–0.4s) from the current position, enter and exit along the same path, and fade only under reduced motion.

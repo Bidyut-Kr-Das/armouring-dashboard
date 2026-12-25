@@ -8,7 +8,8 @@ import { MD_TO_GIVE } from "@/components/flow/words";
 import { Empty } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/field";
 import { buttonClass } from "@/components/ui/button";
-import { Panel, Stat } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { flowAccountability } from "@/lib/flow/data";
 import { int } from "@/lib/format";
 import { requireFlowUser } from "../_auth";
@@ -105,12 +106,12 @@ export default async function FlowAccountabilityPage({ searchParams }: { searchP
           </>
         }
       >
-        <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4">
+        <Stats>
           <Stat label="Open items held" value={int(data.items.length)} />
           <Stat label="Late" value={int(data.items.filter((i) => i.late).length)} tone={data.items.some((i) => i.late) ? "critical" : undefined} />
           <Stat label="No one holds" value={int(data.unheld.length)} tone={data.unheld.length ? "critical" : undefined} />
           <Stat label="Handoffs waiting" value={int(data.handoffs.length)} />
-        </div>
+        </Stats>
 
         {ownersMissing && (
           <p className="flex flex-wrap items-center gap-2 rounded-control bg-warning-bg px-3 py-2 text-label text-warning">

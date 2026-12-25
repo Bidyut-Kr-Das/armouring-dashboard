@@ -1,3 +1,6 @@
+import { Accordion } from "@/components/ui/accordion";
+import { Badge } from "@/components/ui/badge";
+import { Mail, Settings2 } from "lucide-react";
 import { connection } from "next/server";
 import Link from "next/link";
 import { FlowPage, InnerTabs } from "@/components/flow/page";
@@ -47,58 +50,30 @@ export default async function PriceMovePage({ searchParams }: { searchParams: Pr
 
   return (
     <FlowFrame>
-      <FlowPage title={page?.label ?? "Price-move trigger"} subtitle={page?.summary}>
-        {sp.error && <p role="alert" className="rounded-control border border-critical px-3 py-2 text-label text-critical">{sp.error}</p>}
-        {sp.ok && <p role="status" className="rounded-control border border-line px-3 py-2 text-label">{sp.ok}</p>}
-
-        {/* laser page.tsx:56-85 */}
-        <section className="space-y-2 text-body">
-          <p>
-            Aluminium price now: <b>{al == null ? "not available" : `Rs ${n2(al)}/kg (${dmy(alDate)})`}</b>
-            {alError && <span className="text-critical"> ({alError})</span>}. Rules: rise of {pctOf(rules.trigger)}% or more withdraws and re-quotes; fall of {pctOf(rules.trigger)}% or more offers{" "}
+      <FlowPage title={page?.label ?? "Price-move trigger"} subtitle={
+          <>
+            {page?.summary} Rules: rise of {pctOf(rules.trigger)}% or more withdraws and re-quotes; fall of {pctOf(rules.trigger)}% or more offers{" "}
             {pctOf(rules.discountShare)}% of the fall ({pctOf(1 - rules.discountShare)}% kept for negotiation); Firm quotations only, within validity and within {rules.lifeMonths} month(s) of the first
             quotation; a quotation stops once an ERP contract exists against its number. Mails go to the party, account holder{rules.cc ? ` and ${rules.cc}` : ""} in CC.{" "}
-            <b>{rules.autoSend ? "Auto-send is ON: mails go without approval." : "Mails are drafts until an admin approves them."}</b>
-          </p>
-          <p className="text-label text-ink-2">
             Price:{" "}
             <a href={settings.sheetUrl} target="_blank" rel="noreferrer" className="text-primary underline">
               sheet
             </a>
             , tab {settings.tab}, column {settings.column}, newest dated row. Rate change per km = aluminium change (Rs/kg) × BOM aluminium kg/km × (1 + extra consumption + MFG + PROF) × (1 + Intt + Insp + TTR),
             starting from the last offer.
-          </p>
-        </section>
+          </>
+        }>
+        {sp.error && <p role="alert" className="rounded-control border border-critical px-3 py-2 text-label text-critical">{sp.error}</p>}
+        {sp.ok && <p role="status" className="rounded-control border border-line px-3 py-2 text-label">{sp.ok}</p>}
 
-        {admin && (
-          <Panel title="Settings" subtitle="Admin only. Where the aluminium price is read, and the trigger rules.">
-            <div className="space-y-4">
-              <form action={saveSettingsAction} className={row}>
-                <Field label="Price sheet link"><Input name="sheet_url" defaultValue={settings.sheetUrl} required className="sm:w-[420px]" /></Field>
-                <Field label="Tab"><Input name="tab" defaultValue={settings.tab} required /></Field>
-                <Field label="Column"><Input name="column" defaultValue={settings.column} required /></Field>
-                <button type="submit" className={buttonClass()}>Save price sheet</button>
-              </form>
-              <form action={saveRulesAction} className={row}>
-                <Field label="Trigger %"><Input name="trigger" type="number" step="any" min="0" defaultValue={pctOf(rules.trigger)} required className="w-24" /></Field>
-                <Field label="Discount share % of a fall"><Input name="discount_share" type="number" step="any" min="0" max="100" defaultValue={pctOf(rules.discountShare)} required className="w-24" /></Field>
-                <Field label="Life cycle (months)"><Input name="life_months" type="number" step="1" min="1" defaultValue={rules.lifeMonths} required className="w-24" /></Field>
-                <Field label="Always CC"><Input name="cc" defaultValue={rules.cc} placeholder="name@laserpowerinfra.com" className="sm:w-64" /></Field>
-                <Checkbox name="auto_send" defaultChecked={rules.autoSend} label="Auto-send (no approval)" />
-                <button type="submit" className={buttonClass()}>Save rules</button>
-              </form>
-              <form action={saveEnquiryRulesAction} className={row}>
-                <Field label="Validity of a firm quotation (days)"><Input name="validity_days" type="number" step="1" min="1" max="365" defaultValue={enquiry!.validityDays} required className="w-24" /></Field>
-                <Field label="Account holders' mail addresses (NAME = address, one per line)"><textarea name="holders" rows={4} defaultValue={enquiry!.holders} className="w-full rounded-control border border-line bg-transparent p-2 text-label sm:w-[460px]" /></Field>
-                <button type="submit" className={buttonClass()}>Save for the enquiries</button>
-              </form>
-            </div>
-          </Panel>
-        )}
-
+        {/* laser page.tsx:56-85 */}
+        <p className="text-md">
+            Aluminium price now: <b>{al == null ? "not available" : `Rs ${n2(al)}/kg (${dmy(alDate)})`}</b>
+            {alError && <span className="text-critical"> ({alError})</span>}. <b>{rules.autoSend ? "Auto-send is ON: mails go without approval." : "Mails are drafts until an admin approves them."}</b>
+        </p>
         {/* laser page.tsx:87-106 */}
         {drafts.length > 0 && (
-          <Panel title={`Drafts waiting for approval (${drafts.length})`}>
+          <Accordion icon={<Mail className="size-4" aria-hidden />} title="Drafts waiting for approval" badge={<Badge tone="warning">{drafts.length}</Badge>}>
             <div className="space-y-2">
               {drafts.map((d) => (
                 <details key={d.id} className="rounded-panel border border-line-2 p-3 text-label">
@@ -121,18 +96,41 @@ export default async function PriceMovePage({ searchParams }: { searchParams: Pr
                 </details>
               ))}
             </div>
-          </Panel>
+          </Accordion>
+        )}
+
+        {tab === "quotes" && <AddForm today={today} />}
+        {admin && (
+          <Accordion icon={<Settings2 className="size-4" aria-hidden />} title="Settings" hint="Admin only. Where the aluminium price is read, and the trigger rules.">
+            <div className="space-y-4">
+              <form action={saveSettingsAction} className={row}>
+                <Field label="Price sheet link"><Input name="sheet_url" defaultValue={settings.sheetUrl} required className="sm:w-[420px]" /></Field>
+                <Field label="Tab"><Input name="tab" defaultValue={settings.tab} required /></Field>
+                <Field label="Column"><Input name="column" defaultValue={settings.column} required /></Field>
+                <button type="submit" className={buttonClass()}>Save price sheet</button>
+              </form>
+              <form action={saveRulesAction} className={row}>
+                <Field label="Trigger %"><Input name="trigger" type="number" step="any" min="0" defaultValue={pctOf(rules.trigger)} required className="w-24" /></Field>
+                <Field label="Discount share % of a fall"><Input name="discount_share" type="number" step="any" min="0" max="100" defaultValue={pctOf(rules.discountShare)} required className="w-24" /></Field>
+                <Field label="Life cycle (months)"><Input name="life_months" type="number" step="1" min="1" defaultValue={rules.lifeMonths} required className="w-24" /></Field>
+                <Field label="Always CC"><Input name="cc" defaultValue={rules.cc} placeholder="name@laserpowerinfra.com" className="sm:w-64" /></Field>
+                <Checkbox name="auto_send" defaultChecked={rules.autoSend} label="Auto-send (no approval)" />
+                <button type="submit" className={buttonClass()}>Save rules</button>
+              </form>
+              <form action={saveEnquiryRulesAction} className={row}>
+                <Field label="Validity of a firm quotation (days)"><Input name="validity_days" type="number" step="1" min="1" max="365" defaultValue={enquiry!.validityDays} required className="w-24" /></Field>
+                <Field label="Account holders' mail addresses (NAME = address, one per line)"><textarea name="holders" rows={4} defaultValue={enquiry!.holders} className="w-full rounded-control border border-line bg-transparent p-2 text-label sm:w-[460px]" /></Field>
+                <button type="submit" className={buttonClass()}>Save for the enquiries</button>
+              </form>
+            </div>
+          </Accordion>
         )}
 
         {tabs.length > 1 && <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?${picked ? `id=${picked.id}&` : ""}tab=${t.id}`} />}
         {picked && tab !== "quotes" && <Query q={picked} al={al} today={today} rules={rules} table={tab} />}
 
         {tab === "quotes" && (
-          <>
-            <QuotesTable props={table} />
-
-            <AddForm today={today} />
-          </>
+          <QuotesTable props={table} />
         )}
       </FlowPage>
     </FlowFrame>
@@ -183,7 +181,7 @@ function AddForm({ today }: { today: string }) {
   );
   const num = { step: "any", min: "0", required: true };
   return (
-    <Panel title="Add a quotation" subtitle="One line per item. The aluminium kg/km comes from the Circulars price list (as the costing), else from the BOM id; the aluminium price at quoting from the rate sheet for the quotation date. Markups as in the costing sheet (blank = 0).">
+    <Accordion title="Add a quotation" hint="One line per item. The aluminium kg/km comes from the Circulars price list (as the costing), else from the BOM id; the aluminium price at quoting from the rate sheet for the quotation date. Markups as in the costing sheet (blank = 0).">
       <form action={addQuoteAction} className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-end gap-3">
         {f("quotation_no", "ERP quotation no.", "text", { required: true })}
         {f("docket_no", "Docket no.")}
@@ -212,6 +210,6 @@ function AddForm({ today }: { today: string }) {
         {f("account_email", "Account holder email", "email", { required: true })}
         <button type="submit" className={buttonClass("primary")}>Add quotation</button>
       </form>
-    </Panel>
+    </Accordion>
   );
 }

@@ -115,6 +115,7 @@ each app. These rules are binding on the code (server side, not only the UI).
   dashboard font, soft-tint badges, small figures, tab row at the top instead of the bottom nav); markup, structure and
   layout unchanged; no second header under the page title. The page's Pending items, Items and Vendors tabs are
   left out (the app's own screens). `components/khg/apps/capital-goods/style.css` header says what changed.
+  Its badges are the shared `Badge` (`components/ui/badge.tsx`; user, 25-Dec-26).
 - **Light mode only** on every KHG page (the MD finds dark screens hard to read): the first value of each
   `light-dark(...)` pair; no `color-scheme: dark`.
 - Each app's own Google Font with the same weights. Emoji icons, tile and chip colours, left-border accents,
@@ -132,8 +133,8 @@ each app. These rules are binding on the code (server side, not only the UI).
 Per app details:
 - **Capital goods:** RFQ tiles China #c62828, EOT cranes #e37400, Extruder installers #455a64, Geared motor #2f6fd6,
   Spooler #8a3ffc, Caterpillar + Portal #0f9d8a, HV test AC #b71c1c, HV test VLF #880e4f, any new RFQ #5b6b7a.
-  Region badges Bengal #1f8a4c, India (outside Bengal) #2a6fdb, Outside India #8a3ffc, Location unknown #8a8f98.
-  Quote chips: received --ok, awaited #e0a100 (black text), no reply --warn, not quoting --line. Reminder bar
+  Region, contact, status and quote badges: the shared `Badge` on its soft tones (user, 25-Dec-26; the source had solid
+  colours). Reminder bar
   #e8a33d. KPI hot border --acc. Pending cards rotate through the source's PCOL list; closed pending cards grey
   #9e9e9e + grayscale.
 - **Shed drawings (SVG fill / stroke):** Machine #cfe0ff / #2f5bd3; Store / WIP #eceef3 / #4f5872; CCV line

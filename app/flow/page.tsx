@@ -1,3 +1,5 @@
+import { ChevronRight } from "lucide-react";
+import { Stat, Stats } from "@/components/ui/stat";
 import Link from "next/link";
 import { connection } from "next/server";
 import type { FlowHomeData, FlowList, FlowProfitData } from "@/components/flow/data-shapes";
@@ -6,7 +8,7 @@ import { FlowPage, RedCount } from "@/components/flow/page";
 import { syncHeader } from "@/components/flow/sync-strip";
 import { InfoTip } from "@/components/ui/info-tip";
 import { PROFIT_ORDER, PROFIT_TONES } from "@/components/flow/words";
-import { Badge } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
 import { flowHome, flowProfit, flowTenders } from "@/lib/flow/data";
 import type { TenderRow } from "@/lib/flow/types";
 import { int, km } from "@/lib/format";
@@ -45,6 +47,8 @@ export default async function FlowHomePage() {
   const byStatus = PROFIT_ORDER.map((s) => ({ s, rows: profit.rows.filter((r) => r.status === s) }));
   const sync = syncHeader(["erpTenders", "tenderDashboard", "enquiries", "erpQuotations", "erpContracts", "mailTrail"], statuses, { erpContracts: "SFG (live ERP) – contract lines" });
 
+  const enquiriesOut = flowNotConnected("enquiries", statuses);
+
   return (
     <FlowFrame>
       <FlowPage
@@ -56,8 +60,8 @@ export default async function FlowHomePage() {
         {/* MD mail 14-Dec-26, Marketing Developer Guide §9: the Marketing stages are the first block of the business flow. */}
         {marketing && (
           <section aria-label="Marketing, before the enquiry">
-            <Link href="/marketing/tenders" className="flex flex-wrap items-center gap-2 rounded-panel border border-line-2 bg-surface p-4 hover:border-(--brand-blue)">
-              <span className="text-title">Marketing</span>
+            <Link href="/marketing/tenders" className="flex flex-wrap items-center gap-2 rounded-panel border border-line-2 bg-surface px-3 py-2 hover:border-(--brand-blue)">
+              <span className="text-md font-semibold">Marketing</span>
               <span className="text-label text-ink-2">tender to bid, before the enquiry:</span>
               {marketing.length === 0 && <span className="text-label text-ink-2">no tender yet</span>}
               {marketing.map((s) => <Badge key={s.stage} tone="neutral">{s.stage} {int(s.n)}</Badge>)}
@@ -72,16 +76,16 @@ export default async function FlowHomePage() {
               const missing = STAGE_SOURCE[s.stage] ? flowNotConnected(STAGE_SOURCE[s.stage], statuses) : null;
               return (
               <li key={s.stage} className="relative">
-                <Link href={STAGE_PAGE[s.stage] ?? "/flow"} className="flex h-full flex-col gap-2 rounded-panel border border-line-2 bg-surface p-4 hover:border-(--brand-blue)">
+                <Link href={STAGE_PAGE[s.stage] ?? "/flow"} className="flex h-full flex-col gap-1.5 rounded-panel border border-line-2 bg-surface p-3 hover:border-(--brand-blue)">
                   <div className="flex items-center gap-2">
-                    <span className="num inline-flex size-7 items-center justify-center rounded-full bg-(--brand-blue) text-caption font-semibold text-white">{s.stage}</span>
-                    <span className="text-title">{s.label}</span>
+                    <Badge tone="accent">{s.stage}</Badge>
+                    <span className="text-md font-semibold">{s.label}</span>
                   </div>
                   {missing ? (
                     <p className="text-label font-medium text-warning">{missing}</p>
                   ) : (
                   <>
-                  <div className="num text-figure">{int(s.count)}</div>
+                  <div className="num text-title">{int(s.count)}</div>
                   <div className="num flex flex-wrap gap-x-3 text-label text-ink-2">
                     {s.km !== null && <span>{km(s.km, 1)} km</span>}
                     {s.rupees !== null && <span>{rupees(s.rupees)}</span>}
@@ -97,7 +101,7 @@ export default async function FlowHomePage() {
                 </Link>
                 {i < home.stages.length - 1 && (
                   <span aria-hidden className="absolute -right-3 top-1/2 z-10 hidden -translate-y-1/2 text-ink-3 xl:block">
-                    →
+                    <ChevronRight className="size-4" />
                   </span>
                 )}
               </li>
@@ -110,7 +114,7 @@ export default async function FlowHomePage() {
         {/* Goal 1: did the year's business yield enough profit? */}
         <section aria-labelledby="profit-title">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h2 id="profit-title" className="text-title">
+            <h2 id="profit-title" className="text-md font-semibold">
               Profit by order, FY {fy}
             </h2>
             <InfoTip label="Profit by order">Contracts billed in the year. Conversion cost (machine, labour, power) is not connected yet.</InfoTip>
@@ -118,60 +122,23 @@ export default async function FlowHomePage() {
               {profit.threshold === null ? "Threshold not set – MD to give" : profit.thresholdLabel ? `Enough profit = margin at least ${profit.threshold}% · ${profit.thresholdLabel}` : `Enough profit = margin at least ${profit.threshold}%`}
             </span>
           </div>
-          <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {byStatus.map(({ s, rows }) => (
-              <li key={s}>
-                <Link href={`/flow/profit?status=${encodeURIComponent(s)}`} className="flex h-full flex-col gap-1 rounded-control border border-line-2 p-3 hover:bg-ground">
-                  <Badge tone={PROFIT_TONES[s as keyof typeof PROFIT_TONES]}>{s}</Badge>
-                  <span className="num text-figure">{int(rows.length)}</span>
-                  <span className="num text-caption text-ink-2">{rupees(rows.reduce((a, r) => a + r.revenue, 0))} revenue</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <div className="mt-2">
+            <Stats>
+              {byStatus.map(({ s, rows }) => {
+                const tone = PROFIT_TONES[s as keyof typeof PROFIT_TONES];
+                return <Stat key={s} label={s} value={int(rows.length)} unit={`${rupees(rows.reduce((a, r) => a + r.revenue, 0))} revenue`} tone={tone === "critical" || tone === "warning" ? tone : undefined} href={`/flow/profit?status=${encodeURIComponent(s)}`} />;
+              })}
+            </Stats>
+          </div>
         </section>
 
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <Tile href="/flow/tenders" title={`Tenders won / lost, FY ${fy}`}>
-            <span className="num text-figure">
-              {int(won)} / {int(lost)}
-            </span>
-            <span className="text-label text-ink-2">{decided ? `Win rate ${Math.round((won / decided) * 100)}% of decided tenders` : "No results known yet"}</span>
-          </Tile>
-          <Tile href="/flow/response" title="Response time">
-            <span className="num text-figure">{int(home.stages.reduce((a, s) => a + s.late, 0))}</span>
-            <span className="text-label text-ink-2">late across stages 0–3</span>
-            {flowNotConnected("enquiries", statuses) && <span className="text-caption text-warning">Enquiry stage not counted: {flowNotConnected("enquiries", statuses)}</span>}
-          </Tile>
-          <Tile title="Unlinked items">
-            <span className="num text-figure">{int(home.unlinked)}</span>
-            <span className="text-label text-ink-2">{home.unlinked ? "A document is missing the number of the stage before it" : "Every item carries the number before it"}</span>
-          </Tile>
-          <Tile title="Leaks">
-            <span className="num text-figure">{int(home.leaks)}</span>
-            <span className="text-label text-ink-2">{home.leaks ? "Quantities that do not match between two stages" : "Quantities match between stages"}</span>
-            {home.leaks > 0 && <RedCount n={home.leaks} word="leak" />}
-          </Tile>
-        </div>
+        <Stats>
+          <Stat href="/flow/tenders" label={`Tenders won / lost, FY ${fy}`} value={`${int(won)} / ${int(lost)}`} note={decided ? `Win rate ${Math.round((won / decided) * 100)}% of decided tenders` : "No results known yet"} />
+          <Stat href="/flow/response" label="Late across stages 0–3" value={int(home.stages.reduce((a, s) => a + s.late, 0))} unit={enquiriesOut ? "without enquiries" : undefined} note={enquiriesOut ? `Response time. Enquiry stage not counted: ${enquiriesOut}` : "Response time"} />
+          <Stat label="Unlinked items" value={int(home.unlinked)} note={home.unlinked ? "A document is missing the number of the stage before it" : "Every item carries the number before it"} />
+          <Stat label="Leaks" value={int(home.leaks)} tone={home.leaks ? "critical" : undefined} note={home.leaks ? "Quantities that do not match between two stages" : "Quantities match between stages"} />
+        </Stats>
       </FlowPage>
     </FlowFrame>
-  );
-}
-
-/** A figure. With `href` it opens its list; without, the list is a later screen (Leak list: build step 3). */
-function Tile({ href, title, children }: { href?: string; title: string; children: React.ReactNode }) {
-  const inner = (
-    <>
-      <span className="text-label font-semibold">{title}</span>
-      {children}
-    </>
-  );
-  const box = "flex flex-col gap-1 rounded-panel border border-line-2 bg-surface p-4";
-  return href ? (
-    <Link href={href} className={`${box} hover:border-(--brand-blue)`}>
-      {inner}
-    </Link>
-  ) : (
-    <div className={box}>{inner}</div>
   );
 }

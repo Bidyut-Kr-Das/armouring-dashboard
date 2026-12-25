@@ -615,7 +615,7 @@ export function DataTable<Row>({
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(main ?? document.body);
-    if (sheet) for (const c of main?.children ?? []) observer.observe(c); // its body has a fixed size: only its blocks tell of a change
+    for (const c of main?.children ?? []) observer.observe(c); // the body of a side window, and a page once filled, keep their size: only their blocks tell of a change (a form closed above the table)
     window.addEventListener("resize", fit);
     return () => (observer.disconnect(), window.removeEventListener("resize", fit));
   }, []);

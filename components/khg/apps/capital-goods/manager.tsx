@@ -5,6 +5,7 @@
 // automatic vendor search (its prompts stay in the backend: lib/khg/search-plan.ts, app/api/jobs/khg-search),
 // new vendors, a new requirement, the questions answered and every run. Shows the sheet's rows; the MD's buttons write
 // one cell or row each (actions-manager.ts) and send nothing.
+import { Badge } from "@/components/ui/badge";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Globe, ClipboardCopy, Compass, FilePlus2, Hand, MessageSquareReply, UserPlus } from "lucide-react";
@@ -90,9 +91,9 @@ function RunCard({ r }: { r: Run }) {
         <div className="ct">
           {plain(r.step)}
           {by && (
-            <span className="chip" style={{ marginLeft: 8, fontSize: 12 }}>
+            <> <Badge tone="neutral">
               {by}
-            </span>
+            </Badge></>
           )}
         </div>
         {r.checked && <div style={{ fontSize: 13, color: "var(--mute)" }}>{plain(r.checked)}</div>}
@@ -456,9 +457,9 @@ export function Manager({ mgr, newVendorsTable }: { mgr: MgrData; newVendorsTabl
                   <summary>
                     {x.run} · {x.at}
                     {x.trial && (
-                      <span className="chip due" style={{ marginLeft: 8 }}>
+                      <> <Badge tone="critical">
                         TRIAL
-                      </span>
+                      </Badge></>
                     )}
                   </summary>
                   <p className="need">{N.length ? `${N.length} thing${N.length > 1 ? "s" : ""} need${N.length > 1 ? "" : "s"} you – in “Waiting for your Yes”` : "Nothing needs you"}</p>

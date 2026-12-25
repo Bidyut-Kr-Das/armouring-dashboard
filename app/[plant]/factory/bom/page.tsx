@@ -1,7 +1,8 @@
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
 import { InnerTabs } from "@/components/flow/page";
-import { Panel, Stat } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { ServerTable } from "@/components/table/server-table";
 import { loadBomChecks } from "@/lib/factory/bom-data";
 import { dbFor } from "@/lib/db";
@@ -24,12 +25,12 @@ export default async function BomPage({ params, searchParams }: PageProps<"/[pla
   const tab = sp.tab === "changes" ? "changes" : "orders";
   return (
     <FactoryShell plant={plant} page="/bom" title="BOM: MC stage to production" subtitle="The non-chain BOM fixed at MC stage (BOM sheet) against the chain BOM each production order is made with, per unit of the cable.">
-      <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4">
+      <Stats>
         <Stat label="Orders checked" value={int(checks.length)} />
         <Stat label="Different chain BOM" value={int(checks.filter((c) => c.chain === "Different chain BOM").length)} tone="critical" />
         <Stat label="Weight more than MC BOM" value={int(checks.filter((c) => c.changed.some((m) => m.diff > 0)).length)} tone="critical" />
         <Stat label="MC BOM / drum / packing changes logged" value={int(changes.length)} tone={changes.length ? "warning" : undefined} />
-      </div>
+      </Stats>
       <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}${typeof sp.flag === "string" ? `&flag=${encodeURIComponent(sp.flag)}` : ""}`} />
       {tab === "orders" ? (
         <Panel id="orders" title="Production orders" subtitle="Weights in kg per unit of the cable. A material counts as moved when it changes by more than 2 %.">

@@ -27,8 +27,8 @@ export function Panel({
 }) {
   return (
     <section id={id} aria-labelledby={id && `${id}-title`} className={`@container scroll-mt-28 ${className}`}>
-      <header className="mb-3 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1">
-        <h2 id={id && `${id}-title`} className="text-title">
+      <header className="mb-2 flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
+        <h2 id={id && `${id}-title`} className="text-md font-semibold">
           {title}
         </h2>
         {subtitle && <InfoTip label={title}>{subtitle}</InfoTip>}
@@ -53,45 +53,4 @@ export function AsOf({ asOf }: { asOf: AsOfValue }) {
       {dateTime(asOf.at)}
     </span>
   );
-}
-
-/** A labelled figure. `headline` is sized to be read from across the meeting room. */
-export function Stat({
-  label,
-  value,
-  unit,
-  note,
-  tone,
-  size = "figure",
-}: {
-  label: string;
-  value: string;
-  unit?: string;
-  note?: ReactNode;
-  /** idle: a machine with no work has its own colour (md §7.4) */
-  tone?: "critical" | "warning" | "idle";
-  size?: "figure" | "headline";
-}) {
-  return (
-    <div className="min-w-0">
-      <div className="truncate text-xs text-ink-2" title={label}>{label}</div>
-      {/* Number cards stay small (user, 15-Dec-26, hard rule): a title-size figure, never the page-filling display size. */}
-      <div className={`num mt-0.5 ${size === "headline" ? "text-headline" : "text-title"} ${tone === "critical" ? "text-critical" : tone === "warning" ? "text-warning" : tone === "idle" ? "text-secondary" : ""}`}>
-        {value}
-        {unit && <span className="ml-1 text-xs font-medium tracking-normal text-ink-2">{unit}</span>}
-      </div>
-      {note && <div className="mt-0.5 text-xs text-ink-2">{note}</div>}
-    </div>
-  );
-}
-
-const tones = {
-  critical: "bg-critical-bg text-critical",
-  warning: "bg-warning-bg text-warning",
-  good: "bg-good-bg text-good",
-  neutral: "bg-hover text-ink-2",
-} as const;
-
-export function Badge({ tone, children, wrap = false }: { tone: keyof typeof tones; children: ReactNode; wrap?: boolean }) {
-  return <span className={`inline-flex items-center ${wrap ? "" : "whitespace-nowrap "}rounded-control px-1.5 py-0.5 text-caption ${tones[tone]}`}>{children}</span>;
 }

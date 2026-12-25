@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { Badge } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
 import { dbFor } from "@/lib/db";
 import { life } from "@/lib/cached";
 import { ClubRunHeader } from "../_header";
@@ -40,7 +40,7 @@ export default async function ClubRunRulesPage({ params }: { params: Promise<{ p
   return (
     <>
       <ClubRunHeader plant={plant} active="/rules" />
-      <main className="w-full flex-1 px-4 pb-16 pt-6 sm:px-6">
+      <main className="w-full flex-1 px-4 py-3 sm:px-6">
         <div className="space-y-10">
           <div>
             <PageHeader title="Club & Run rules" subtitle={`${rules.length} rules given by the MD. Each says what the rule is and what happens when it is not met.`} />

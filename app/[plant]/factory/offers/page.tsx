@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
-import { Panel, Stat } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { SettingsSheet } from "@/components/ui/sheet";
 import { tableProps } from "@/components/table/server-table";
 import { dbFor } from "@/lib/db";
@@ -94,13 +95,13 @@ export default async function OffersPage({ params, searchParams }: PageProps<"/[
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-5">
+      <Stats>
         <Stat label="Contracts to offer today" value={int(raise.length)} />
         <Stat label="Offer qty" value={km(raise.reduce((a, c) => a + c.offer, 0), 1)} unit="km" />
         <Stat label="Offer value" value={km(raise.reduce((a, c) => a + c.offerValue, 0) / 1e7, 2)} unit="₹ Cr" />
         <Stat label="Held for a better PV date" value={int(held.length)} tone={held.length ? "warning" : undefined} />
         <Stat label={`Under ${limit}, waiting for full qty`} value={int(waiting.length)} tone={waiting.length ? "warning" : undefined} />
-      </div>
+      </Stats>
       <Panel id="list" title={view.label} subtitle={notes[view.key]}>
         <OfferView view={view.key} table={table} canEditLines={!!me?.can("offers")} today={today} />
       </Panel>

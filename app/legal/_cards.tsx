@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, Eye, FileText, FileUp, Plus } from "lucide-react";
-import { ServerDataTable, ToneBadge, type ServerDataTableProps } from "@/components/table/server-data-table";
+import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DateInput, showDay } from "@/components/ui/calendar";
 import { Checkbox, Field, Input, Select } from "@/components/ui/field";
@@ -216,10 +217,10 @@ function CardBody({ card: c, rights, reload, onEdit }: { card: CardView; rights:
     <>
       <div className="space-y-3">
         <div className="flex flex-wrap gap-1.5">
-          <ToneBadge tone="neutral">{c.subject}</ToneBadge>
-          <ToneBadge tone={c.status === "Done" ? "good" : "accent"}>{c.dropped ? "Rejected" : c.status}</ToneBadge>
-          {c.due && <ToneBadge tone={live && c.due < today() ? "critical" : "neutral"}>{live && c.due < today() ? "Overdue, was" : "Deadline"} {showDay(c.due)}</ToneBadge>}
-          {c.needsApproval && <ToneBadge tone="butter">Needs approval</ToneBadge>}
+          <Badge tone="neutral">{c.subject}</Badge>
+          <Badge tone={c.status === "Done" ? "good" : "accent"}>{c.dropped ? "Rejected" : c.status}</Badge>
+          {c.due && <Badge tone={live && c.due < today() ? "critical" : "neutral"}>{live && c.due < today() ? "Overdue, was" : "Deadline"} {showDay(c.due)}</Badge>}
+          {c.needsApproval && <Badge tone="butter">Needs approval</Badge>}
         </div>
         {c.needsApproval && rights.approve && (
           <div className="flex flex-wrap gap-2">

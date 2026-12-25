@@ -1,3 +1,4 @@
+import { Accordion } from "@/components/ui/accordion";
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
 import { Panel } from "@/components/ui/panel";
@@ -21,9 +22,9 @@ export default async function FactoryDrawingsPage({ params }: PageProps<"/[plant
   const counts = await drawingOrderCounts(db, drawings);
   return (
     <FactoryShell plant={plant} page="/drawings" title="Drawings" subtitle="Add a drawing once, by FG item code or cable; it then shows on every matching order. Only the link is kept: the file stays where it is (Drive, SharePoint).">
-      <Panel id="add-drawing" title="Add a drawing">
+      <Accordion id="add-drawing" title="Add a drawing">
         {me && !me.can("drawings") ? <p className="text-label text-ink-2">{NO_RIGHT("drawings")}</p> : <AddDrawing values={values} signedIn={!!me} />}
-      </Panel>
+      </Accordion>
       <Panel id="drawing-list" title="All drawings" aside={<span className="num text-md text-ink-2">{`${drawings.length} drawings · ${drawings.filter((d) => !counts.get(d.id)).length} match no order now`}</span>}>
         <DrawingList table={await tableProps({ name: "factory-drawings", machineCode: plant.toUpperCase() })} me={me ? { email: me.email, admin: me.admin, drawings: me.can("drawings") } : null} />
       </Panel>

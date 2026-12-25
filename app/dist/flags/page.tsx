@@ -5,7 +5,7 @@ import { Panel } from "@/components/ui/panel";
 import { can } from "@/lib/access/roles";
 import type { FlagAct } from "@/lib/dist/rules";
 import { CheckNow, FlagEntry } from "../_forms";
-import { DistFrame, distFresh, DistNotConnected, Gaps, requireDistUser } from "../_shell";
+import { DistFrame, distFresh, DistNotConnected, requireDistUser } from "../_shell";
 
 export const metadata = { title: "Red flags – Distribution projects" };
 export const instant = false;
@@ -35,6 +35,11 @@ export default async function DistFlagsPage({ searchParams }: PageProps<"/dist/f
   const tab = tabs.find((t) => t.id === sp.tab)?.id ?? "mine";
   return (
     <DistFrame
+      gaps={[
+        "Escalation (owner → HOD → director → MD) and its hours are to confirm by the MD: a flag shows its owner and its age, and nothing is sent or escalated yet.",
+        "Flags go to website users. A project with no HOD set (Bill follow-up → Project HOD) has its HOD flags with no owner.",
+        "The owners' morning mail lists bills due, not yet their flags.",
+      ]}
       title="Red flags"
       subtitle="What fails an approved rule (Rules) now: one flag per bill, contractor or project, with its owner and how long it has been open. A flag closes by itself when the thing is put right. All projects are shown; choose filters in the table."
       updated={fresh.updated}
@@ -66,13 +71,6 @@ export default async function DistFlagsPage({ searchParams }: PageProps<"/dist/f
           <ServerTable name="dist-changes" machineCode="DIST" plant="kgp" scopeKey="dist_flag" />
         </Panel>
       )}
-      <Gaps
-        items={[
-          "Escalation (owner → HOD → director → MD) and its hours are to confirm by the MD: a flag shows its owner and its age, and nothing is sent or escalated yet.",
-          "Flags go to website users. A project with no HOD set (Bill follow-up → Project HOD) has its HOD flags with no owner.",
-          "The owners' morning mail lists bills due, not yet their flags.",
-        ]}
-      />
     </DistFrame>
   );
 }

@@ -5,7 +5,8 @@ import { deskLinks } from "@/lib/flow/types";
 import { FlowPage, LinkSwitch } from "@/components/flow/page";
 import { inPeriod, one, periodOf, periodOptions, periodStart, sum } from "@/components/flow/period";
 import { syncHeader } from "@/components/flow/sync-strip";
-import { Panel, Stat } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { flowContracts } from "@/lib/flow/data";
 import { int, km } from "@/lib/format";
 import { rupees } from "@/lib/sales/offer-plan";
@@ -51,12 +52,12 @@ export default async function FlowContractsPage({ searchParams }: { searchParams
           </>
         }
       >
-        <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4">
+        <Stats>
           <Stat label="Contracts" value={int(numbers.size)} note={`${int(lines.length)} lines`} />
           <Stat label="Lines with balance" value={int(open.length)} />
           <Stat label="Balance in km (km lines)" value={km(sum(kmLines.map((c) => c.balance)), 1)} unit="km" />
           <Stat label="Contract value" value={rupees(sum(lines.map((c) => c.value)))} />
-        </div>
+        </Stats>
         <Panel
           id="contracts"
           title="Contract lines"

@@ -9,7 +9,7 @@ import { editClubLot, editClubOrder, runClubNow } from "../actions";
 import { can } from "@/lib/access/roles";
 import { ServerTable } from "@/components/table/server-table";
 import { Panel } from "@/components/ui/panel";
-import { PageHeader } from "@/components/ui/page-header";
+import { pageClass, PageHeader } from "@/components/ui/page-header";
 import type { SideItem } from "@/lib/nav";
 import { plantOf } from "@/lib/plant-request";
 import type { PlantId } from "@/lib/plants";
@@ -44,7 +44,7 @@ export default async function ClubRunLotsPage({ params, searchParams }: { params
     <>
       <ClubRunHeader plant={plant} active="/lots" views={views} />
       {/* Block flow, not grid: a grid item widens to its table, so the table's own sideways scroll never starts. */}
-      <main className="w-full flex-1 space-y-6 px-4 pb-16 pt-6 sm:px-6">
+      <main className={pageClass}>
         <PageHeader
           title="Lots & orders"
           subtitle="Kept in the dashboard. SFG refreshes balances and adds new orders every sync. Run Club & Run lots every order in no lot by the rules and proposes the lots; the MD approves each, and approved lots go to the plan."

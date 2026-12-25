@@ -3,7 +3,8 @@ import type { FlowClocksData } from "@/components/flow/data-shapes";
 import { FlowPage, InnerTabs, LinkSwitch } from "@/components/flow/page";
 import { one } from "@/components/flow/period";
 import { syncHeader } from "@/components/flow/sync-strip";
-import { Panel, Stat } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { flowNotConnected } from "@/lib/not-connected";
 import { RULES_STATUS } from "@/lib/flow/rules";
 import { flowClocks } from "@/lib/flow/data";
@@ -49,17 +50,17 @@ export default async function FlowResponsePage({ searchParams }: { searchParams:
         actions={<FlowViewSwitch />}
       >
 
-        {enquiriesMissing && <p className="text-label font-medium text-warning">Enquiry → quotation clocks need the enquiries: {enquiriesMissing}. The figures below cover the connected stages only.</p>}
-        <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4">
-          <Stat label="Enquiry → quotation, median (this month)" value={fmt(all.median)} unit="days" />
-          <Stat label="Enquiry → quotation, 90% within" value={fmt(all.p90)} unit="days" note={`${int(all.n)} quotations sent this month`} />
+        {enquiriesMissing && <p className="text-label font-medium text-warning">Enquiry to quotation clocks need the enquiries: {enquiriesMissing}. The figures below cover the connected stages only.</p>}
+        <Stats>
+          <Stat label="Enquiry to quotation, median (this month)" value={fmt(all.median)} unit="days" />
+          <Stat label="Enquiry to quotation, 90% within" value={fmt(all.p90)} unit="days" note={`${int(all.n)} quotations sent this month`} />
           <Stat label="Open and late" value={int(openLate.length)} tone={openLate.length ? "critical" : undefined} />
           <Stat label="Open, ball with us" value={int(openWithUs.length)} note="We have to act" />
-        </div>
+        </Stats>
 
         <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => (ball === "all" ? `?tab=${t.id}` : `?ball=${ball}&tab=${t.id}`)} />
         {tab === "by-person" && (
-          <Panel id="by-person" title="Enquiry → quotation by person, this month" subtitle="Slowest first. Median and the time 90% of quotations went out within.">
+          <Panel id="by-person" title="Enquiry to quotation by person, this month" subtitle="Slowest first. Median and the time 90% of quotations went out within.">
             <FlowTable props={people} />
           </Panel>
         )}
@@ -69,7 +70,7 @@ export default async function FlowResponsePage({ searchParams }: { searchParams:
           </Panel>
         )}
         {tab === "steps" && (
-          <Panel id="steps" title="Enquiry → quotation steps" subtitle={`Owner and limit per step; the enquiry → quotation limit is their sum in working days (Mon–Sat, HR holidays stop the timer). ${RULES_STATUS}.`}>
+          <Panel id="steps" title="Enquiry to quotation steps" subtitle={`Owner and limit per step; the enquiry → quotation limit is their sum in working days (Mon–Sat, HR holidays stop the timer). ${RULES_STATUS}.`}>
             <FlowTable props={steps} />
           </Panel>
         )}

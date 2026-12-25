@@ -1,3 +1,4 @@
+import { Accordion } from "@/components/ui/accordion";
 import Link from "next/link";
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
@@ -31,9 +32,9 @@ export default async function SamplesPage({ params, searchParams }: PageProps<"/
         </Link>
       }
     >
-      <Panel id="start" title="Sample a lot">
+      <Accordion id="start" title="Sample a lot">
         {!me ? <p className="text-label text-ink-2">Sign in to sample.</p> : me.can("samples") ? <StartSampling plant={plant} lots={lots} stages={SAMPLE_STAGES.map((s) => ({ key: s.key, label: s.label }))} /> : <p className="text-label text-ink-2">{NO_RIGHT("samples")}</p>}
-      </Panel>
+      </Accordion>
       <Panel id="lots" title="Lots">
         <ServerTable name="factory-samples" machineCode={plant.toUpperCase()} initialFilters={initialFilters} />
       </Panel>
