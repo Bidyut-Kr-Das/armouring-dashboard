@@ -1,10 +1,13 @@
+import { Accordion } from "@/components/ui/accordion";
+import { FileText } from "lucide-react";
 import { connection } from "next/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FlowPage, InnerTabs } from "@/components/flow/page";
 import { buttonClass } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
-import { Badge, Panel } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
 import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
 import { missingDocuments } from "@/lib/marketing/qr";
@@ -178,9 +181,10 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
                 </div>
               )}
               {missing.length > 0 && (
-                <div className="mb-3 rounded-panel border border-line-2 bg-surface p-4">
-                  <p className="text-label font-semibold">Missing documents</p>
-                  <ul className="mt-1 list-disc pl-5 text-label text-ink-2">{missing.map((m) => <li key={m}>{m}</li>)}</ul>
+                <div className="mb-3">
+                  <Accordion icon={<FileText className="size-4" aria-hidden />} title="Missing documents" badge={<Badge tone="warning">{missing.length}</Badge>}>
+                    <ul className="list-disc pl-5 text-label text-ink-2">{missing.map((m) => <li key={m}>{m}</li>)}</ul>
+                  </Accordion>
                 </div>
               )}
             </MarketingTable>
@@ -190,11 +194,15 @@ export default async function TenderPage({ params, searchParams }: { params: Pro
         {tab === "mkt-tender-certs" && (
         <MarketingTable panel={{ table: "mkt-tender-certs", note: "Only a certificate verified with the customer, with verifier and date on record, can be added." }} scopeKey={id}>
           {may && (
-            <form action={attachCertificateAction} className="mb-3 flex flex-wrap items-end gap-3">
+            <div className="mb-3">
+              <Accordion title="Add a certificate to this bid" open={!!sp.error}>
+                <form action={attachCertificateAction} className="flex flex-wrap items-end gap-3">
               {tid}{back}
               <Field label="Certificate serial (Certificates page)"><Input name="serial" required inputMode="numeric" className="w-40" /></Field>
               <button type="submit" className={buttonClass()}>Add to this bid</button>
             </form>
+              </Accordion>
+            </div>
           )}
         </MarketingTable>
         )}

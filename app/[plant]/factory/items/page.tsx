@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { auth } from "@/auth";
 import { FactoryShell } from "@/components/factory/shell";
 import { Empty } from "@/components/ui/feedback";
-import { Stat } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { ServerTable } from "@/components/table/server-table";
 import { dbFor } from "@/lib/db";
 import { dateTime, int } from "@/lib/format";
@@ -42,12 +42,12 @@ export default async function FactoryItemsPage({ params, searchParams }: PagePro
     <FactoryShell plant={plant} page="/items" title="Ordered items" updated={pulledAt ? dateTime(pulledAt) : "–"} subtitle="Each open contract line, from the ERP through SFG; quantities in the item's unit (mostly km). Ready by call? uses the stock on its MCs, then Club & Run's expected FG date. Open one for its whole chain, enquiry to dispatch.">
       {items.length ? (
         <>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4">
+          <Stats>
             <Stat label="Items still to supply" value={int(open.length)} />
             <Stat label="Inspection calls in 14 days" value={int(soon.length)} />
             <Stat label="Late or short for the call" value={int(late.length)} tone={late.length ? "critical" : undefined} />
             <Stat label="PV to check on the contract" value={int(pvCheck.length)} tone={pvCheck.length ? "warning" : undefined} />
-          </div>
+          </Stats>
           <ServerTable name="factory-items" machineCode={plant.toUpperCase()} initialFilters={Object.fromEntries(Object.entries(initialFilters).map(([k, v]) => [k, [v]]))} />
         </>
       ) : (

@@ -1,3 +1,4 @@
+import { Accordion } from "@/components/ui/accordion";
 import { connection } from "next/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -47,10 +48,14 @@ export default async function MarketingListPage({ params, searchParams }: { para
             {tabs.length > 1 && <InnerTabs label="Tables" tabs={tabs} current={panel.table} href={(t) => `?tab=${t.id}`} />}
             <MarketingTable key={panel.table} panel={panel}>
               {panel.table === "mkt-cert-requests" && (
-                <form action={createCertRequestsAction} className="mb-3 flex flex-wrap items-end gap-3">
+                <div className="mb-3">
+                  <Accordion title="Create certificate requests" open={!!sp.error}>
+                    <form action={createCertRequestsAction} className="flex flex-wrap items-end gap-3">
                   <Field label="Customer contains (blank = every customer)"><Input name="party" className="sm:w-72" /></Field>
                   <button type="submit" className={buttonClass()}>Create requests for past supplies without a certificate</button>
                 </form>
+                  </Accordion>
+                </div>
               )}
             </MarketingTable>
           </>

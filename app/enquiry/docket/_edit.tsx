@@ -3,7 +3,7 @@
 // laser-tender components/TenderDetailSheet.tsx:156-276 "Editable Fields" (same autosave: blur / Enter, Escape restores)
 import { useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
 import { Field, Input, Select } from "@/components/ui/field";
 import { EditPencil } from "@/components/table/ui";
 import { editEnquiry, refreshEnquiriesAction, setItemPart } from "./actions";

@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import { Check, KeyRound, Plus, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
@@ -200,10 +201,10 @@ function NewPerson({ onClose }: { onClose: () => void }) {
 function RoleBadge({ role }: { role: string }) {
   const strong = role === "developer" || role === "admin";
   return (
-    <span className={cn("inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-caption whitespace-nowrap", strong ? "bg-accent-soft text-accent-ink" : "bg-ground text-ink-2")}>
+    <Badge tone={strong ? "accent" : "neutral"}>
       {role === "developer" && <ShieldCheck className="size-3.5" aria-hidden />}
       {roleDef(role).label}
-    </span>
+    </Badge>
   );
 }
 
@@ -235,10 +236,10 @@ function PagesCell({ pages, writes, total }: { pages: number; writes: number; to
   if (pages < 0) return <span className="text-ink-2">Every page</span>;
   if (pages === 0)
     return (
-      <span className="inline-flex items-center gap-1 rounded-sm bg-warning-bg px-2 py-0.5 text-caption whitespace-nowrap text-warning">
+      <Badge tone="warning">
         <TriangleAlert className="size-3.5" aria-hidden />
         No pages yet
-      </span>
+      </Badge>
     );
   return (
     <span className="flex items-center justify-end gap-2.5">

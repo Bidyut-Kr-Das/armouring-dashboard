@@ -4,7 +4,9 @@ import { connection } from "next/server";
 import { CuringPanel } from "@/components/factory/curing-panel";
 import { FactoryShell } from "@/components/factory/shell";
 import { curingForOrders } from "@/lib/curing/source";
-import { Badge, Panel, Stat } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { dbFor } from "@/lib/db";
 import { factoryMe } from "@/lib/factory/me";
 import { NO_RIGHT } from "@/lib/factory/rights";
@@ -29,15 +31,15 @@ export default async function StageLotPage({ params }: PageProps<"/[plant]/facto
   const withLimit = checks.map((c) => ({ ...c, note: (c as { note?: string | null }).note ?? null, useLimit: limitOf(c, limits) }));
   return (
     <FactoryShell plant={plant} page="/samples" title={`Lot ${lot.lotNo} · ${stageLabel(lot.stage)}`} back={{ href: `/${plant}/factory/samples`, label: "Cut-section" }}>
-      <p className="-mt-4 text-md text-ink-2">{`${lot.standard}:${lot.edition} · started by ${lot.startedBy}`}</p>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-3 lg:grid-cols-6">
+      <p className="text-md text-ink-2">{`${lot.standard}:${lot.edition} · started by ${lot.startedBy}`}</p>
+      <Stats>
         <Stat label="Status" value={verdict.status} tone={verdict.status === "Rejected" ? "critical" : verdict.status === "Sampling" ? "warning" : undefined} />
         <Stat label="Sampled" value={`${verdict.sampled} of ${lot.sample}`} />
         <Stat label="Defective" value={String(verdict.defective)} tone={verdict.defective ? "critical" : undefined} />
         <Stat label="Allowed" value={String(lot.accept)} />
         <Stat label="Drums in lot (N)" value={String(lot.drums)} />
         <Stat label="Drums to cut" value={lot.picked.join(", ")} />
-      </div>
+      </Stats>
 
       {!mayEnter && <p className="text-label text-ink-2">{NO_RIGHT("samples")}</p>}
 

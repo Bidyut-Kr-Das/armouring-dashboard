@@ -1,3 +1,5 @@
+import { Badge } from "@/components/ui/badge";
+import { Accordion } from "@/components/ui/accordion";
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
 import { Panel } from "@/components/ui/panel";
@@ -38,9 +40,9 @@ export default async function MaterialPage({ params, searchParams }: PageProps<"
       views={views}
       subtitle={`${inhouse ? "Aluminium, XLPE, PVC and drums made in-house." : "Intercompany and bought material."} Take photos of the invoice, challan or slip and the tags; the reader fills the form; you check and save.`}
     >
-      <Panel id="entry" title="New receipt">
+      <Accordion id="entry" title="New receipt" badge={pending.length > 0 ? <Badge tone="warning">{pending.length} waiting</Badge> : undefined}>
         {!me ? <p className="text-label text-ink-2">Sign in to enter material.</p> : me.can("material") ? <ReceiptEntry key={point} plant={plant} point={point} pending={pending} /> : <p className="text-label text-ink-2">{NO_RIGHT("material")}</p>}
-      </Panel>
+      </Accordion>
       <Panel id="receipts" title="Received" subtitle="One row per material line. Open a receipt for its photos, the orders that use each item, and to link a line by hand.">
         <ServerTable name={inhouse ? "factory-material-inhouse" : "factory-material-external"} machineCode={plant.toUpperCase()} initialFilters={initialFilters} />
       </Panel>

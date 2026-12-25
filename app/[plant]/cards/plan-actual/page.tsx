@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { DownloadButton } from "@/components/ui/download";
 import { Input, Select } from "@/components/ui/field";
 import { NotConnected } from "@/components/ui/not-connected";
-import { Badge, Panel } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
 import { PageHeader } from "@/components/ui/page-header";
 import { cardTitle } from "@/lib/cards/data";
 import { accessRow, canEditAccess, isPvaHead, pvaMachinesFor } from "@/lib/cards/parts/access";
@@ -40,7 +41,7 @@ export default async function PlanVsActual({ params, searchParams }: { params: P
       <header className="sticky top-(--bar,0px) z-20 border-b border-line-2 bg-surface print:static">
         <MainNav plant={plant} />
       </header>
-      <main className="w-full flex-1 space-y-6 px-3 pb-16 pt-6 sm:px-6">
+      <main className="w-full flex-1 space-y-3 px-3 py-3 sm:px-6">
         <PageHeader title="Plan vs Actual (PROVISIONAL)" subtitle="Plan from the latest Production Card, actual from the SFG dashboard production entry (never Grid). Give the reason for every line not met." />
         {body}
       </main>

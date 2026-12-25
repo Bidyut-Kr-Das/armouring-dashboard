@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
-import { Badge } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
 import { saveReading, setLotLimit, startSampling, updateCheck } from "./actions";
 
 /** Readings to at most 4 decimals: hides float noise such as 0.7999999999999999. */

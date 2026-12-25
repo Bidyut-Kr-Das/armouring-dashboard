@@ -5,7 +5,8 @@
 import Link from "next/link";
 import { useEffect, useEffectEvent, useState, useTransition } from "react";
 import { Check, FileText, ListChecks, Sparkles, Undo2, X } from "lucide-react";
-import { ServerDataTable, ToneBadge, type ServerDataTableProps } from "@/components/table/server-data-table";
+import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
+import { Badge } from "@/components/ui/badge";
 import { Button as SmallButton } from "@/components/table/ui";
 import type { Row } from "@/lib/tables/shared";
 
@@ -56,7 +57,7 @@ function GtpCell({ r, mayWrite }: { r: Row; mayWrite: boolean }) {
   const ready = status === "Generated" && recordId;
   return (
     <div className={cellBox}>
-      <ToneBadge tone={TONE[status] ?? "neutral"}>{status || "Not made"}</ToneBadge>
+      <Badge tone={TONE[status] ?? "neutral"}>{status || "Not made"}</Badge>
       <span className="flex flex-wrap items-center gap-1">
         {mayWrite && (
           <SmallButton size="sm" disabled={busy || running} aria-busy={busy} icon={<Sparkles className="size-3.5" aria-hidden />} onClick={make}>
@@ -94,7 +95,7 @@ function Decide({ r, record, mayWrite }: { r: Row; record: string; mayWrite: boo
     if (!res?.ok) { setError(j?.error ?? "Not saved. Try again."); return; }
     setDecision(choice === "accept" ? "Accepted" : choice === "reject" ? "Rejected" : "Waiting");
   });
-  if (!mayWrite) return <ToneBadge tone={shown === "Accepted" ? "good" : shown === "Rejected" ? "neutral" : "warning"}>{shown}</ToneBadge>;
+  if (!mayWrite) return <Badge tone={shown === "Accepted" ? "good" : shown === "Rejected" ? "neutral" : "warning"}>{shown}</Badge>;
   return (
     <div className={cellBox}>
       <span className="flex flex-wrap items-center gap-1">
@@ -105,7 +106,7 @@ function Decide({ r, record, mayWrite }: { r: Row; record: string; mayWrite: boo
           </>
         ) : (
           <>
-            <ToneBadge tone={shown === "Accepted" ? "good" : "neutral"}>{shown}</ToneBadge>
+            <Badge tone={shown === "Accepted" ? "good" : "neutral"}>{shown}</Badge>
             <SmallButton size="sm" disabled={busy} icon={<Undo2 className="size-3.5" aria-hidden />} onClick={() => send(null)}>Undo</SmallButton>
           </>
         )}

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { buttonClass } from "@/components/ui/button";
-import { Badge, Panel } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
 import { can, fullAccess } from "@/lib/access/roles";
 import { isPart, PART_LABEL, PARTS, readParts, type Part } from "@/lib/tender/part";
 import { db } from "@/lib/db";

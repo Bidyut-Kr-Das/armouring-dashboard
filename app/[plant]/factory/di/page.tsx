@@ -1,7 +1,8 @@
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
 import { InnerTabs } from "@/components/flow/page";
-import { Panel, Stat } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { ServerTable } from "@/components/table/server-table";
 import { dbFor } from "@/lib/db";
 import { dateTime, int } from "@/lib/format";
@@ -24,12 +25,12 @@ export default async function DiPage({ params, searchParams }: PageProps<"/[plan
   const tab = sp.tab === "requests" || (!sp.tab && initialFilters) ? "requests" : "not-requested";
   return (
     <FactoryShell plant={plant} page="/di" title="Inspection to DI" updated={lastMailAt ? dateTime(lastMailAt) : "–"} subtitle={`DI requests read from the order mailbox (${int(mailsRead)} DI mails; the time above is the newest). A DI needs finance and marketing approval before it is entered.`}>
-      <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4">
+      <Stats>
         <Stat label="Inspected, DI not requested" value={int(notRequested.length)} tone={notRequested.length ? "critical" : undefined} />
         <Stat label="Waiting for both approvals" value={int(waiting.filter((r) => r.status === "Requested").length)} tone={waiting.some((r) => r.status === "Requested") ? "warning" : undefined} />
         <Stat label="Waiting for one approval" value={int(waiting.filter((r) => r.status === "Finance approved" || r.status === "Marketing approved").length)} />
         <Stat label="Approved, DI not entered" value={int(waiting.filter((r) => r.status === "Approved").length)} />
-      </div>
+      </Stats>
       <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => `?tab=${t.id}${typeof sp.status === "string" ? `&status=${encodeURIComponent(sp.status)}` : ""}`} />
       {tab === "not-requested" ? (
         <Panel id="not-requested" title="Inspected, DI not requested" subtitle="Inspections with DI pending in the ERP and no DI mail naming their inspection, offer, MC or contract.">

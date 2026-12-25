@@ -9,10 +9,10 @@ import { Fragment, useEffect, useMemo, useState, type KeyboardEvent, type MouseE
 import type { ClientColumn } from "@/lib/tables/defs";
 import type { TableParams } from "@/lib/tables/params";
 import { clampPage, createLatest, createSync, tableUrl, getJson } from "@/lib/tables/client";
-import { BLANK, FACET_PAGE, isWebLink, PAGE_SIZES, type FacetOption, type Row, type Tone } from "@/lib/tables/shared";
+import { BLANK, FACET_PAGE, isWebLink, PAGE_SIZES, type FacetOption, type Row } from "@/lib/tables/shared";
 import { int, km, shortDay, time } from "@/lib/format";
-import { InfoTip } from "@/components/ui/info-tip";
-import { Stat } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Stat, Stats } from "@/components/ui/stat";
 import { DataTable } from "./data-table";
 import { Button, cn, Dash, EditPencil, FIELD, IconButton, Spinner } from "./ui";
 import type { ColumnFilterType, DataTableColumn, FilterOptions, FilterState } from "./types";
@@ -45,23 +45,6 @@ function optionLabel(c: ClientColumn, value: string) {
   if (c.kind === "bool") return yesNo(c, value === "true");
   if (c.kind === "day") return shortDay(value);
   return value;
-}
-
-const TONES: Record<Tone, string> = {
-  critical: "bg-bad-soft text-bad",
-  warning: "bg-warn-soft text-warn",
-  good: "bg-good-soft text-good",
-  accent: "bg-accent-soft text-accent-ink",
-  neutral: "bg-hover text-ink-2",
-  mint: "bg-mint-surface text-mint-ink",
-  butter: "bg-butter-surface text-butter-ink",
-  apricot: "bg-apricot-surface text-apricot-ink",
-  rose: "bg-rose-surface text-rose-ink",
-};
-
-/** A status word on its tone. Exported for custom cells. */
-export function ToneBadge({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium", TONES[tone])}>{children}</span>;
 }
 
 /** A Drive file's direct download link; any other link downloads as it is. */
@@ -102,12 +85,12 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
   if (column.format === "phone" && typeof value === "string") {
     // With a markKey only that line is tinted, the others follow as alternative numbers (user, 23-Dec-26).
     const marked = column.markKey ? row[column.markKey] : undefined;
-    const badge = (line: string) => cn("rounded-md px-1.5 py-0.5 text-xs", !column.markKey || line === marked ? "bg-accent-soft font-semibold text-accent-ink" : "bg-hover text-ink-2");
+    const tone = (line: string) => (!column.markKey || line === marked ? "accent" : "neutral");
     const lines = value.split("\n");
     const firstOther = column.markKey ? lines.findIndex((l) => l !== marked) : -1;
     const numbers = (s: string) => s.split(/[,;/]+/).map((n) => n.trim()).filter(Boolean);
-    const dial = (n: string, className?: string) => (
-      <a key={n} href={`tel:${n.replace(/[^\d+]/g, "")}`} className={cn("whitespace-nowrap hover:underline", className)}>
+    const dial = (n: string) => (
+      <a href={`tel:${n.replace(/[^\d+]/g, "")}`} className="whitespace-nowrap hover:underline">
         {n}
       </a>
     );
@@ -115,8 +98,8 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
       <span className="inline-flex flex-wrap gap-1">
         {lines.map((line, l) => {
           const at = line.indexOf(":");
-          const entry = at < 0 ? numbers(line).map((n) => dial(n, badge(line))) : (
-            <span className={badge(line)}>
+          const entry = at < 0 ? numbers(line).map((n) => <Badge key={n} tone={tone(line)}>{dial(n)}</Badge>) : (
+            <Badge tone={tone(line)} wrap>
               {line.slice(0, at)}:{" "}
               {numbers(line.slice(at + 1)).map((n, i) => (
                 <Fragment key={n}>
@@ -124,7 +107,7 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
                   {dial(n)}
                 </Fragment>
               ))}
-            </span>
+            </Badge>
           );
           return (
             <Fragment key={line}>
@@ -158,7 +141,7 @@ function LinkedCell({ column, row, plant }: { column: ClientColumn; row: Row; pl
     const url = String(value).trim();
     return <FileLinks view={url} down={driveDownload(url)} label={column.label} />;
   }
-  if (column.tones) return <ToneBadge tone={column.tones[String(value)] ?? "neutral"}>{cell}</ToneBadge>;
+  if (column.tones) return <Badge tone={column.tones[String(value)] ?? "neutral"} wrap>{cell}</Badge>;
   const target = column.hrefKey ? row[column.hrefKey] : value;
   if (column.href && target !== null && target !== undefined && target !== "")
     return (
@@ -549,36 +532,24 @@ export function ServerDataTable({
     <>
       {stats && (
         // The table's own figures over the rows that match (e.g. Sales contract: laser-tender app/sales-contract/page.tsx:366-371).
-        <div className="mb-3 grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2" role="status">
-          {stats.map((s) => {
-            // A figure with a filter is a button (Puja, 15-Dec-26): it filters the table, and the other figures follow (cascade).
-            const f = s.filter;
-            // Beside the button, not in it: a button cannot hold another one.
-            const info = s.info && <span className="absolute right-1 top-1"><InfoTip label={s.label}>{s.info}</InfoTip></span>;
-            if (!f) return (
-              <div key={s.label} className={cn("relative rounded-md border border-line-2 bg-surface px-3 py-2", info && "pr-8")}>
-                <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
-                {info}
-              </div>
-            );
-            const keys = [...new Set(stats.flatMap((x) => (x.filter ? [x.filter.key] : [])))];
-            const on = f.values.length > 0 && (state.filters[f.key] ?? []).join("\u0000") === [...f.values].join("\u0000");
-            const pick = () => setState((st) => {
-              const filters = { ...st.filters };
-              if (!f.values.length || on) for (const k of (f.values.length ? [f.key] : keys)) delete filters[k];
-              else filters[f.key] = [...f.values];
-              return { ...st, page: 1, filters };
-            });
-            return (
-              <div key={s.label} className="relative">
-                <button type="button" onClick={pick} aria-pressed={on}
-                  className={cn("size-full rounded-md border px-3 py-2 text-left hover:bg-hover", info && "pr-8", on ? "border-accent bg-accent-soft" : "border-line-2 bg-surface")}>
-                  <Stat label={s.label} value={s.value.toLocaleString("en-IN")} note={s.note} />
-                </button>
-                {info}
-              </div>
-            );
-          })}
+        <div className="mb-3">
+          <Stats role="status">
+            {stats.map((s) => {
+              // A figure with a filter is a button (Puja, 15-Dec-26): it filters the table, and the other figures follow (cascade).
+              const f = s.filter;
+              const shown = { label: s.label, value: s.value.toLocaleString("en-IN"), note: s.note && s.info ? <>{s.note}. {s.info}</> : (s.info ?? s.note) };
+              if (!f) return <Stat key={s.label} {...shown} />;
+              const keys = [...new Set(stats.flatMap((x) => (x.filter ? [x.filter.key] : [])))];
+              const on = f.values.length > 0 && (state.filters[f.key] ?? []).join("\u0000") === [...f.values].join("\u0000");
+              const pick = () => setState((st) => {
+                const filters = { ...st.filters };
+                if (!f.values.length || on) for (const k of (f.values.length ? [f.key] : keys)) delete filters[k];
+                else filters[f.key] = [...f.values];
+                return { ...st, page: 1, filters };
+              });
+              return <Stat key={s.label} {...shown} on={on} onPick={pick} />;
+            })}
+          </Stats>
         </div>
       )}
       {quick && (

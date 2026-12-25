@@ -1,7 +1,8 @@
 import { connection } from "next/server";
 import { FlowPage } from "@/components/flow/page";
 import { flowThemeStyle } from "@/components/flow/theme";
-import { Badge, Panel } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
 import { db } from "@/lib/db";
 import { readEnquiryDetail, readTenderRow } from "@/lib/tender/enquiry-detail";
 import { EnquiryDetails, formatDate } from "../../docket/_details";

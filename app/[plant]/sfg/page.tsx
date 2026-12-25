@@ -4,7 +4,7 @@ import { ServerTable, tableProps } from "@/components/table/server-table";
 import { MISC_TABLES } from "@/lib/tables/defs-misc";
 import { SourcesTable } from "./_sources-table";
 import { Empty } from "@/components/ui/feedback";
-import { PageHeader } from "@/components/ui/page-header";
+import { pageClass, PageHeader } from "@/components/ui/page-header";
 import { getTableEnv } from "@/lib/dashboard/data";
 import { db } from "@/lib/db";
 import { dateTime, int } from "@/lib/format";
@@ -34,7 +34,7 @@ export default async function SfgPage({ params, searchParams }: PageProps<"/[pla
       <header className="sticky top-(--bar,0px) z-20 border-b border-line-2 bg-surface">
         <MainNav plant={plant} active="/sfg" />
       </header>
-      <main className="w-full flex-1 space-y-6 px-4 pb-16 pt-6 sm:px-6">
+      <main className={pageClass}>
         {!allowed ? (
           <>
             <PageHeader title="SFG tables" />

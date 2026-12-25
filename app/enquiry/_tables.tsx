@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { DownloadButton } from "@/components/ui/download";
 import { Input } from "@/components/ui/field";
 import { SettingsSheet, Sheet } from "@/components/ui/sheet";
-import { ServerDataTable, ToneBadge, type ServerDataTableProps } from "@/components/table/server-data-table";
+import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
+import { Badge } from "@/components/ui/badge";
 import { Button as SmallButton, cn, FIELD } from "@/components/table/ui";
 import { PriceMoveSheet } from "./_price-move";
 import { isWebLink, type Row } from "@/lib/tables/shared";
@@ -280,7 +281,7 @@ function DocketGtp({ r }: { r: Row }) {
   const view = `/api/enquiry/gtp-view?record=${encodeURIComponent(recordId)}`;
   return (
     <div className={cellBox}>
-      <ToneBadge tone={tone}>{word}</ToneBadge>
+      <Badge tone={tone}>{word}</Badge>
       {status && !required && <span className={muted}>GTP not required</span>}
       <span className="flex flex-wrap items-center gap-1">
         <SmallButton size="sm" disabled={busy || running} aria-busy={busy} icon={<Sparkles className="size-3.5" aria-hidden />} onClick={make}>
@@ -319,7 +320,7 @@ function DocketDrawing({ r, kind, label, required }: { r: Row; kind: "CSD" | "DD
   const [tone, word] = (made && DOC_STATUS[made.status]) || (done ? DOC_STATUS.GENERATED : null) || (required ? (["accent", "Required"] as const) : (["neutral", "Not required"] as const));
   return (
     <div className={cellBox}>
-      <ToneBadge tone={tone}>{word}</ToneBadge>
+      <Badge tone={tone}>{word}</Badge>
       <span><SmallButton size="sm" disabled={busy} aria-busy={busy} icon={<Sparkles className="size-3.5" aria-hidden />} onClick={make}>
         {busy ? "Working..." : done ? "Generate again" : "Generate"}<span className="sr-only"> the {label} of {docket}</span>
       </SmallButton></span>
@@ -400,7 +401,7 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
     const href = `/api/enquiry/csd?${src}${format}`;
     return (
       <div className={cellBox}>
-        {!ownId && <ToneBadge tone="accent">Saved from {saved!.docket}</ToneBadge>}
+        {!ownId && <Badge tone="accent">Saved from {saved!.docket}</Badge>}
         <span className="flex flex-wrap items-center gap-1">
           <a href={href} target="_blank" rel="noopener noreferrer" className={smallLink}><Eye className="size-3.5" aria-hidden />Open</a>
           <DownloadButton link className={smallLink} href={`${href}&pdf=1`} name={k === "CSD" ? "CSD.pdf" : "Drum drawing.pdf"}><Download className="size-3.5" aria-hidden />PDF</DownloadButton>
@@ -445,7 +446,7 @@ function DocCell({ d, kind, part }: { d: DocLine | undefined; kind: (typeof DOCS
   const failure = status === "FAILED" ? made?.message ?? (k === "GTP" ? d.gtpNote : null) : null;
   return (
     <div className={cellBox}>
-      <ToneBadge tone={tone}>{word}</ToneBadge>
+      <Badge tone={tone}>{word}</Badge>
       {status && !required && <span className={muted}>{label} not required</span>}
       <span className="flex flex-wrap items-center gap-1">
         <SmallButton size="sm" disabled={busy || running} aria-busy={busy} icon={<Sparkles className="size-3.5" aria-hidden />} onClick={() => make()}>
@@ -553,7 +554,7 @@ function CsdFields({ itemId, busy, onDraw, note, onManaged }: { itemId: string; 
           <div role="status" className="space-y-1 text-sm">
             <p className={mgr.stage === "RELEASED" ? "font-medium text-ink" : "font-medium text-bad"}>{mgr.stage === "RELEASED" ? "Released" : "Sent back to the CSD Executive"}</p>
             <ul className="space-y-0.5">{mgr.checks.map((c) => (
-              <li key={c.id} className="flex gap-2"><ToneBadge tone={c.pass === true ? "good" : c.pass === false ? "critical" : "neutral"}>{c.pass === true ? "Pass" : c.pass === false ? "Fail" : "To check"}</ToneBadge><span className="text-ink-2">{c.check}{c.note ? `: ${c.note}` : ""}</span></li>
+              <li key={c.id} className="flex gap-2"><Badge tone={c.pass === true ? "good" : c.pass === false ? "critical" : "neutral"}>{c.pass === true ? "Pass" : c.pass === false ? "Fail" : "To check"}</Badge><span className="text-ink-2">{c.check}{c.note ? `: ${c.note}` : ""}</span></li>
             ))}</ul>
           </div>
         )}
@@ -766,8 +767,8 @@ const REAL_FILES: Record<string, [string, (id: string) => string]> = {
 };
 const WORD_TONE: Record<string, "good" | "accent"> = { Required: "accent", Generated: "good", Compared: "good", "Both available": "accent", Available: "good" };
 /** The docket row's word for a document: a badge when there is something, quiet text when not. */
-const DocWord = ({ word }: { word: string }) => (WORD_TONE[word] ? <ToneBadge tone={WORD_TONE[word]}>{word}</ToneBadge> : <span className={muted}>{word || "–"}</span>);
-const ItemsWord = ({ n, of, what }: { n: Row[string]; of: Row[string]; what: string }) => <ToneBadge tone="accent">{`${n} of ${of} ${Number(of) === 1 ? "item has" : "items have"} ${what}`}</ToneBadge>;
+const DocWord = ({ word }: { word: string }) => (WORD_TONE[word] ? <Badge tone={WORD_TONE[word]}>{word}</Badge> : <span className={muted}>{word || "–"}</span>);
+const ItemsWord = ({ n, of, what }: { n: Row[string]; of: Row[string]; what: string }) => <Badge tone="accent">{`${n} of ${of} ${Number(of) === 1 ? "item has" : "items have"} ${what}`}</Badge>;
 /** The item's one valid type test (user, 17-Dec-26): CPRI / ERDA first, then the most tests covered. The docket row says how many items have one. */
 function TypeTestCell({ r }: { r: Row }) {
   if (!r.__child) return r.typeTestItems ? <ItemsWord n={r.typeTestItems} of={r.lineCount} what="a valid type test" /> : <DocWord word={str(r.typeTest)} />;
@@ -828,7 +829,7 @@ function AutoCosting({ r, mayCost }: { r: Row; mayCost: boolean }) {
   return (
     <div className={cellBox}>
       {!href && !mayCost && !str(r.notCostedWhy) && <span className={muted}>Not costed</span>}
-      {made && <ToneBadge tone="good">{made.status}</ToneBadge>}
+      {made && <Badge tone="good">{made.status}</Badge>}
       <span className="flex flex-wrap items-center gap-1">
         {mayCost && <SmallButton size="sm" disabled={busy} aria-busy={busy} icon={<Sparkles className="size-3.5" aria-hidden />} onClick={run}>{busy ? "Working..." : href ? "Generate again" : "Generate"}<span className="sr-only"> the costing of {docket}</span></SmallButton>}
         {href && <Open href={href}>Open</Open>}
@@ -850,7 +851,7 @@ function CostingCompare({ r }: { r: Row }) {
   return (
     <div className={cellBox}>
       {auto && real && costing && <CostingCompareSheet docket={docket} {...costing} onCompared={(c) => setMade(key, { id: "", status: c.gap, message: c.summary })} />}
-      {gap ? <ToneBadge tone={GAP_TONE[gap] ?? "neutral"}>{gap}</ToneBadge> : <span className={muted}>{!real ? "No real costing to compare with" : !auto ? "Generate the auto costing to compare" : "Not compared"}</span>}
+      {gap ? <Badge tone={GAP_TONE[gap] ?? "neutral"}>{gap}</Badge> : <span className={muted}>{!real ? "No real costing to compare with" : !auto ? "Generate the auto costing to compare" : "Not compared"}</span>}
       {gap && why && <span className={`${muted} whitespace-pre-line wrap-break-word`}>{why}</span>}
     </div>
   );
@@ -863,7 +864,7 @@ function PriceMoveCell({ r }: { r: Row }) {
   if (!step) return null;
   return (
     <div className={cellBox}>
-      <ToneBadge tone={now ? "good" : /approve$/.test(step) ? "warning" : /sent|again$/.test(step) ? "good" : "neutral"}>{now?.status ?? step}</ToneBadge>
+      <Badge tone={now ? "good" : /approve$/.test(step) ? "warning" : /sent|again$/.test(step) ? "good" : "neutral"}>{now?.status ?? step}</Badge>
       <PriceMoveSheet docket={docket} onChange={(status) => setMade(key, { id: "", status })} />
     </div>
   );
@@ -930,8 +931,8 @@ function PartBadges({ r }: { r: Row }) {
   if (!given.length) return null;
   // never blank (user, 24-Dec-26): a docket with no item lines says so, and lines whose part is not read yet are counted
   const lines = Number(r.lineCount) || 0, left = lines - (Number(r.cableLines) || 0) - (Number(r.conductorLines) || 0);
-  if (!lines) return <span><ToneBadge tone="neutral">No items yet</ToneBadge></span>;
-  const undecided = left > 0 && <ToneBadge tone="warning">{`Not decided ${left}`}</ToneBadge>;
+  if (!lines) return <span><Badge tone="neutral">No items yet</Badge></span>;
+  const undecided = left > 0 && <Badge tone="warning">{`Not decided ${left}`}</Badge>;
   return (
     <span className="flex flex-wrap gap-1">
       {([["C", c, "cable"], ["CO", co, "conductor"]] as const).filter(([, n]) => n > 0).map(([p, n, word]) => (

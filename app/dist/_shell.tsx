@@ -57,10 +57,16 @@ export function DistNotConnected({ tables }: { tables: string[] }) {
 }
 
 /** A Distribution Projects page: the app's top bar and the module's sidebar, then the page. */
-export function DistFrame({ title, subtitle, updated, back, actions, children }: { title: string; subtitle?: ReactNode; updated?: ReactNode; back?: { href: string; label: string }; actions?: ReactNode; children: ReactNode }) {
+export function DistFrame({ title, subtitle, updated, back, actions, gaps, children }: { title: string; /** What the page does not show yet and why: said behind the title's info icon. */ gaps?: string[]; subtitle?: ReactNode; updated?: ReactNode; back?: { href: string; label: string }; actions?: ReactNode; children: ReactNode }) {
   return (
     <FlowFrame>
-      <FlowPage title={title} subtitle={subtitle} updated={updated} back={back} actions={actions}>
+      <FlowPage title={title} subtitle={gaps?.length ? (
+        <>
+          {subtitle}
+          <span className="mt-2 block font-medium text-ink">Not shown yet</span>
+          <ul className="list-disc space-y-1 pl-5">{gaps.map((g) => <li key={g}>{g}</li>)}</ul>
+        </>
+      ) : subtitle} updated={updated} back={back} actions={actions}>
         {children}
       </FlowPage>
     </FlowFrame>
@@ -69,18 +75,3 @@ export function DistFrame({ title, subtitle, updated, back, actions, children }:
 
 /** Rupees for a tile; a total below zero is not shown (DP-E-01). shortcut: the failed check is not logged (the rule says "and log"); log it from the rule check if audit wants the list. */
 export const money = (v: number) => (checkedTotal(v) === null ? DATA_CHECK : rupees(v));
-
-/** What the page does not show yet and why: a table the guide's data model lacks, or a rule that is to confirm. */
-export function Gaps({ items }: { items?: string[] }) {
-  if (!items?.length) return null;
-  return (
-    <section aria-label="Not shown yet" className="rounded-panel border border-dashed border-line-2 bg-surface px-5 py-4">
-      <h2 className="text-title">Not shown yet</h2>
-      <ul className="mt-2 list-disc space-y-1 pl-5 text-label text-ink-2">
-        {items.map((g) => (
-          <li key={g}>{g}</li>
-        ))}
-      </ul>
-    </section>
-  );
-}

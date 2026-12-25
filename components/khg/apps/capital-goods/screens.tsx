@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import { useState, type ReactNode } from "react";
 import { BASE, RFQ, compare, norm, rfqSent, type BaseRow, type Vendor } from "@/lib/khg/apps/capital-goods";
 
@@ -59,7 +60,7 @@ export function Base({ base, vendors }: { base: Record<string, BaseRow[] | null>
                   {x.s.map((r, j) => (
                     <span key={r}>
                       {j > 0 && " "}
-                      <span className="chip offer">RFQ: {r}</span>
+                      <Badge tone="accent">RFQ: {r}</Badge>
                     </span>
                   ))}
                 </span>

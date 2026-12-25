@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -266,10 +267,10 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
         {r.item}
       </p>
       <p className="m">
-        <span className="chip">
+        <Badge tone="neutral" wrap>
           {pt[2]} {pt[1]}
-        </span>{" "}
-        <span className="chip">{subjOf(r)}</span> {r.vendor} · updated {r.upd}
+        </Badge>{" "}
+        <Badge tone="neutral" wrap>{subjOf(r)}</Badge> {r.vendor} · updated {r.upd}
       </p>
       {dropped && (
         <p className="pdef" style={{ margin: "6px 0" }}>
@@ -281,8 +282,10 @@ function Card({ r, vendors }: { r: P; vendors: Vendor[] }) {
         </p>
       )}
       {/needs md input/i.test(r.note) && !dropped && (
-        <p className="chip due" style={{ display: "inline-block", margin: "6px 0" }}>
+        <p style={{ margin: "6px 0" }}>
+          <Badge tone="critical" wrap>
           Needs your input – fill the [MD INPUT] parts with “Give my suggestion”
+        </Badge>
         </p>
       )}
       {isAppr(r) ? (

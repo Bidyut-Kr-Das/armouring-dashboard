@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
-import { Panel, Stat } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { LinkTable } from "@/components/factory/link-table";
 import { tableProps } from "@/components/table/server-table";
 import { dbFor } from "@/lib/db";
@@ -53,26 +54,18 @@ export default async function FactoryHomePage({ params }: PageProps<"/[plant]/fa
 
   return (
     <FactoryShell plant={plant} page="" title="Factory" updated={pulledAt ? dateTime(pulledAt) : "–"} subtitle="Where the orders stand and what needs a hand. Orders and stages come from SFG; each count opens the list behind it.">
-      <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-3">
+      <Stats>
         <Stat label="Orders with work left" value={int(open.length)} />
         <Stat label="km left on them" value={km(open.reduce((a, r) => a + r.kmLeft, 0), 1)} unit="km" />
         <Stat label="Open orders with no drawing" value={int(noDrawing.length)} tone={noDrawing.length ? "warning" : undefined} />
-      </div>
+      </Stats>
 
       <Panel id="by-stage" title="Orders by current stage" subtitle="The first stage with work left. Tap a stage to see its orders.">
-        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <Stats>
           {byStage.map(({ stage, orders: os }) => (
-            <li key={stage}>
-              <Link href={`${orders}?stage=${encodeURIComponent(stage)}`} className="flex h-full items-center justify-between gap-3 rounded-control border border-line-2 px-4 py-3 hover:border-ink-3 hover:bg-ground">
-                <span className="text-label font-medium text-ink">{stage}</span>
-                <span className="num text-right">
-                  <span className="block text-title">{int(os.length)}</span>
-                  <span className="block text-caption text-ink-2">{km(os.reduce((a, r) => a + r.kmLeft, 0), 1)} km left</span>
-                </span>
-              </Link>
-            </li>
+            <Stat key={stage} label={stage} value={int(os.length)} unit={`${km(os.reduce((a, r) => a + r.kmLeft, 0), 1)} km left`} href={`${orders}?stage=${encodeURIComponent(stage)}`} />
           ))}
-        </ul>
+        </Stats>
       </Panel>
 
       {plant === "kgp" && (

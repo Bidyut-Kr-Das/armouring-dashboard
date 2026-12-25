@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { ServerTable } from "@/components/table/server-table";
-import { Stat } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { prisma } from "@/lib/tenderexec/prisma";
 import { getMasterDataCounts } from "@/lib/tenderexec/master-data";
 import type { StageTabs } from "./index";
@@ -29,12 +29,12 @@ async function Overview() {
         One place for every document and figure a tender asks for. Experience is one linked chain: a supply links to its PO, its performance
         certificate and the type test that covered the item.
       </p>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2" role="status">
-        <div className={TILE}><Stat label="Type tests expired" value={n(c?.expired)} tone={c?.expired ? "critical" : undefined} /></div>
-        <div className={TILE}><Stat label="Expiring in 60 days" value={n(c?.expiring)} tone={c?.expiring ? "warning" : undefined} /></div>
-        <div className={TILE}><Stat label="Certificates read" value={n(c?.certificatesRead)} note={c ? `of ${n(c.certificates)}: PO no. and issue date` : undefined} /></div>
-        <div className={TILE}><Stat label="Purchase orders" value={n(c?.purchaseOrders)} note="distinct party ref nos" /></div>
-      </div>
+      <Stats role="status">
+        <Stat label="Type tests expired" value={n(c?.expired)} tone={c?.expired ? "critical" : undefined} />
+        <Stat label="Expiring in 60 days" value={n(c?.expiring)} tone={c?.expiring ? "warning" : undefined} />
+        <Stat label="Certificates read" value={n(c?.certificatesRead)} note={c ? `of ${n(c.certificates)}: PO no. and issue date` : undefined} />
+        <Stat label="Purchase orders" value={n(c?.purchaseOrders)} note="distinct party ref nos" />
+      </Stats>
       <ul className="grid gap-2 sm:grid-cols-2">
         {chain.map((x) => (
           <li key={x.name} className={TILE}>

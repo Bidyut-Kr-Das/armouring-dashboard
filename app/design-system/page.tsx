@@ -1,10 +1,14 @@
+import { pageClass } from "@/components/ui/page-header";
+import { Accordion } from "@/components/ui/accordion";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { auth } from "@/auth";
 import { Button, IconButton } from "@/components/ui/button";
 import { Checkbox, Field, Input, Select } from "@/components/ui/field";
-import { Badge, Panel, Stat } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { Empty, ErrorNote, Skeleton } from "@/components/ui/feedback";
 import { Popover } from "@/components/ui/popover";
 import { Bars, SplitBar } from "@/components/dash/charts";
@@ -61,7 +65,7 @@ export default async function DesignSystemPage() {
   const asOf = { at: new Date("2026-11-18T02:00:00Z"), stale: false, staleHours: 12 };
 
   return (
-    <main className="w-full space-y-6 px-4 py-10 sm:px-6">
+    <main className={pageClass}>
       <div>
         <h1 className="text-page">Design system</h1>
         <p className="mt-1 text-label text-ink-2">Every order, customer and figure on this page is sample data, made up to show the components.</p>
@@ -157,16 +161,27 @@ export default async function DesignSystemPage() {
           <Badge tone="warning">Not approved</Badge>
           <Badge tone="good">In plan</Badge>
           <Badge tone="neutral">Day shift</Badge>
+          <Badge tone="accent">Running</Badge>
+          <Badge tone="mint">Mint</Badge>
+          <Badge tone="butter">Butter</Badge>
+          <Badge tone="apricot">Apricot</Badge>
+          <Badge tone="rose">Rose</Badge>
         </Row>
       </Group>
 
       <Group title="Figures">
-        <div className="grid gap-6 sm:grid-cols-4">
-          <Stat size="headline" label="Cable ready" value="42.6" unit="km" note="4.2 days of work" />
-          <Stat size="headline" label="Work left" value="212" unit="km" note="21 days" tone="warning" />
+        <Stats>
+          <Stat label="Cable ready" value="42.6" unit="km" note="4.2 days of work" />
+          <Stat label="Work left" value="212" unit="km" note="21 days" tone="warning" />
           <Stat label="Bobbins to wind" value="18" note="running and next jobs" />
           <Stat label="Not approved" value="31.4" unit="km" tone="critical" />
-        </div>
+        </Stats>
+      </Group>
+
+      <Group title="Accordion">
+        <Accordion title="Add a quotation" hint="One line per item" badge={<Badge tone="warning">2 waiting</Badge>}>
+          <Field label="Quotation no."><Input /></Field>
+        </Accordion>
       </Group>
 
       <Panel id="ds-panel" title="Panel" subtitle="Title, icon, data-as-of time, then content" asOf={asOf}>

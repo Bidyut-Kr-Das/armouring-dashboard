@@ -29,7 +29,7 @@ export function PageLoading({ title = true, actions = 0, back = false, style, ch
       </header>
       {/* The blocks fade out over the page when its data arrives. */}
       <ViewTransition exit="page" default="none">
-        <main className="w-full flex-1 space-y-6 px-4 py-6 sm:px-6" style={style} aria-busy>
+        <main className="w-full flex-1 space-y-3 px-4 py-3 sm:px-6" style={style} aria-busy>
           {title && <SkHeader actions={actions} back={back} />}
           {children}
           <span className="sr-only" role="status">
@@ -43,17 +43,15 @@ export function PageLoading({ title = true, actions = 0, back = false, style, ch
 
 const bar = "animate-pulse rounded-sm bg-line-2 motion-reduce:animate-none";
 
-/** Page title (and its back link, its action buttons on the right). */
+/** The page header on one line (components/ui/page-header.tsx): back link, title, time, action buttons on the right. */
 export function SkHeader({ actions = 0, back = false }: { actions?: number; back?: boolean }) {
   return (
-    <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-      <div className="min-w-0 flex-1 space-y-2">
-        {back && <div className={`${bar} h-4 w-24`} />}
-        <div className={`${bar} h-7 w-64 max-w-full`} />
-        <div className={`${bar} h-3.5 w-40`} />
-      </div>
+    <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1">
+      {back && <div className={`${bar} h-4 w-24`} />}
+      <div className={`${bar} h-6 w-64 max-w-full`} />
+      <div className={`${bar} h-3.5 w-40`} />
       {actions > 0 && (
-        <div className="flex gap-2">
+        <div className="ml-auto flex gap-2">
           {Array.from({ length: actions }, (_, i) => (
             <div key={i} className={`${bar} h-9 w-24 rounded-control`} />
           ))}
@@ -66,11 +64,11 @@ export function SkHeader({ actions = 0, back = false }: { actions?: number; back
 /** A row of number tiles (KPIs). */
 export function SkTiles({ n = 4 }: { n?: number }) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-2 max-sm:grid-cols-2">
       {Array.from({ length: n }, (_, i) => (
-        <div key={i} className="space-y-2 rounded-panel border border-line bg-surface p-4">
+        <div key={i} className="space-y-1.5 rounded-panel border border-line-2 bg-surface px-2.5 py-2">
           <div className={`${bar} h-3.5 w-24`} />
-          <div className={`${bar} h-7 w-16`} />
+          <div className={`${bar} h-5 w-16`} />
         </div>
       ))}
     </div>

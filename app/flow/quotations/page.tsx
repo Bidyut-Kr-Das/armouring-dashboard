@@ -5,7 +5,8 @@ import { deskLinks } from "@/lib/flow/types";
 import { FlowPage, InnerTabs, LinkSwitch } from "@/components/flow/page";
 import { inPeriod, one, periodOf, periodOptions, periodStart, sum } from "@/components/flow/period";
 import { syncHeader } from "@/components/flow/sync-strip";
-import { Panel, Stat } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { flowQuotations } from "@/lib/flow/data";
 import type { QuotationLine } from "@/lib/flow/types";
 import { int } from "@/lib/format";
@@ -51,12 +52,12 @@ export default async function FlowQuotationsPage({ searchParams }: { searchParam
           </>
         }
       >
-        <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4">
+        <Stats>
           <Stat label="Quotations" value={int(numbers.size)} note={`${int(lines.length)} lines`} />
           <Stat label="Quoted value" value={rupees(sum(lines.map((q) => q.value)))} />
           <Stat label="Became a contract" value={int(toContract.size)} />
           <Stat label="No contract yet" value={int(numbers.size - toContract.size)} />
-        </div>
+        </Stats>
         <InnerTabs label="Tables" tabs={tabs} current={tab} href={(t) => (period === "12m" ? `?tab=${t.id}` : `?period=${period}&tab=${t.id}`)} />
         {tab === "quotations" ? (
           <Panel id="quotations" title="Quotation lines">

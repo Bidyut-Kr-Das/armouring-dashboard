@@ -4,7 +4,7 @@ import { ServerTable } from "@/components/table/server-table";
 import { Panel } from "@/components/ui/panel";
 import { distPage } from "@/lib/dist/pages";
 import type { TableName } from "@/lib/tables/defs";
-import { DistFrame, distFresh, DistNotConnected, Gaps, requireDistUser } from "../_shell";
+import { DistFrame, distFresh, DistNotConnected, requireDistUser } from "../_shell";
 
 export const metadata = { title: "Distribution projects" };
 export const instant = false;
@@ -22,6 +22,7 @@ export default async function DistSlugPage({ params }: { params: Promise<{ slug:
   const fresh = await distFresh([...new Set(page.panels.flatMap((p) => p.sources))]);
   return (
     <DistFrame
+      gaps={page.gaps}
       title={page.label}
       subtitle={
         <>
@@ -35,7 +36,6 @@ export default async function DistSlugPage({ params }: { params: Promise<{ slug:
           {fresh.has(p.sources) ? <ServerTable name={p.table as TableName} machineCode="DIST" plant="kgp" scopeKey={p.key} /> : <DistNotConnected tables={fresh.missing(p.sources)} />}
         </Panel>
       ))}
-      <Gaps items={page.gaps} />
     </DistFrame>
   );
 }

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { auth } from "@/auth";
 import { MainNav } from "@/components/dash/main-nav";
 import { Panel } from "@/components/ui/panel";
-import { PageHeader } from "@/components/ui/page-header";
+import { pageClass, PageHeader } from "@/components/ui/page-header";
 import { ddMonYy } from "@/lib/cards/calendar";
 import { khgHomeOf, mayOpenKhgSection } from "@/lib/khg-unit/access";
 import { KHG_UNIT, type Subject } from "@/lib/khg-unit/data";
@@ -25,7 +25,7 @@ export async function KhgShell({ plant, section, title, children }: { plant: Pla
       <header className="sticky top-(--bar,0px) z-20 border-b border-line-2 bg-surface print:static">
         <MainNav plant={plant} />
       </header>
-      <main className="w-full flex-1 space-y-6 px-4 pb-16 pt-6 sm:px-6">
+      <main className={pageClass}>
         <PageHeader title={`${KHG_UNIT.title} – ${title}`} subtitle={`Kharagpur expansion and capacity enhancement · owner ${KHG_UNIT.owner} · status as of ${ddMonYy(KHG_UNIT.asOf)}`} />
         {!user ? (
           <p className="text-md">

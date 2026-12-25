@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { FlowPage, InnerTabs } from "@/components/flow/page";
 import { ServerTable } from "@/components/table/server-table";
 import { NotConnected } from "@/components/ui/not-connected";
-import { Stat } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { fullAccess } from "@/lib/access/roles";
 import { indiaToday, loadReviewDocuments, loadReviewMails, TRIAGE_SHEET } from "@/lib/emails-review/data";
 import { reviewCounts } from "@/lib/emails-review/rows";
@@ -49,12 +49,12 @@ export default async function EmailsReviewPage({ searchParams }: PageProps<"/ema
     <FlowFrame>
       <FlowPage title="Emails review" subtitle={`Mails logged by the inbox triage, and the documents saved from them. Read live from the sheet "${sheet}". Days open and Due are worked out here from the mail date and the Action Rules tab.`}>
         {counts && (
-          <div className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-panel border border-line-2 bg-surface px-4 py-3 sm:grid-cols-4">
+          <Stats>
             <Stat label="Needs action" value={int(counts.open)} />
             <Stat label="To escalate" value={int(counts.escalate)} />
             <Stat label="Open complaints" value={int(counts.complaints)} />
             <Stat label="Logged today" value={int(counts.today)} />
-          </div>
+          </Stats>
         )}
         <InnerTabs label="Emails review" tabs={TABS} current={at.id} href={(t) => `?tab=${t.id}`} />
         {failed ? (

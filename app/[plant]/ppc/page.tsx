@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { MainNav } from "@/components/dash/main-nav";
-import { PageHeader } from "@/components/ui/page-header";
+import { pageClass, PageHeader } from "@/components/ui/page-header";
 import { dbFor } from "@/lib/db";
 import { PPC_ORDERS, type PpcRow } from "@/lib/cards/load";
 import { plantOf } from "@/lib/plant-request";
@@ -25,7 +25,7 @@ export default async function PpcPage({ params }: { params: Promise<{ plant: str
       <header className="sticky top-(--bar,0px) z-20 border-b border-line-2 bg-surface">
         <MainNav plant={plant} active="/ppc" />
       </header>
-      <main className="w-full flex-1 space-y-6 px-4 pb-16 pt-6 sm:px-6">
+      <main className={pageClass}>
         <PageHeader
           title="Pending production issue (PPC)"
           subtitle={missing ?? `${rows.length} orders still open in SFG but over 99% done: every SFG stage, or FG produced in ERP. They are not planned and not on the summary card.`}

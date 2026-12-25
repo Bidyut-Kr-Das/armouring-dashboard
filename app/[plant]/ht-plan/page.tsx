@@ -2,7 +2,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { plantWithTab } from "@/lib/plant-request";
 import { Shell } from "@/components/dhulagori/shell";
-import { Panel } from "@/components/dhulagori/ui";
+import { Panel } from "@/components/ui/panel";
 import { ServerTable } from "@/components/table/server-table";
 import { Button } from "@/components/ui/button";
 import type { SideItem } from "@/lib/nav";

@@ -1,3 +1,5 @@
+import type { Tone } from "@/lib/tables/shared";
+import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
 import { Info } from "lucide-react";
 import { FlowPage } from "@/components/flow/page";
@@ -33,13 +35,7 @@ function Row({ label, p, href }: { label: string; p: SchedulePeriod; href: strin
 
 type FitRow = { schedule: string; fit: Fit; profitTier: string; loadTier: string | null; loadDays: number | null; openKm: number | null };
 // Tile colour per company interest (Puja, 15-Dec-26): soft tint + border, the word always shown (never colour alone).
-const FIT_STYLE: Record<Fit, string> = {
-  "Best fit": "border-good bg-good-soft text-good",
-  "Good fit": "border-accent bg-accent-soft text-accent-ink",
-  "Low fit": "border-warn bg-warn-soft text-warn",
-  Overbooked: "border-bad bg-bad-soft text-bad",
-  "Capacity not recorded": "border-line bg-sunken text-ink-2",
-};
+const FIT_TONE: Record<Fit, Tone> = { "Best fit": "good", "Good fit": "accent", "Low fit": "warning", Overbooked: "critical", "Capacity not recorded": "neutral" };
 // The whole tile is tinted (Puja, 15-Dec-26: no tile carried a colour), not only its border.
 const FIT_BORDER: Record<Fit, string> = { "Best fit": "border-good bg-good-soft", "Good fit": "border-accent bg-accent-soft", "Low fit": "border-warn bg-warn-soft", Overbooked: "border-bad bg-bad-soft", "Capacity not recorded": "border-line bg-surface" };
 const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -65,7 +61,7 @@ export default async function SchedulesPage({ searchParams }: { searchParams: Pr
           {range && <Link href="/enquiry/schedules" className="h-8 rounded-sm border px-3 leading-8 text-ink-2">Clear</Link>}
           <span className="ml-auto flex flex-wrap items-center gap-1.5 text-xs" title={FIT_NOTE}>
             <span className="text-ink-2">Company interest:</span>
-            {(Object.keys(FIT_STYLE) as Fit[]).map((f) => <span key={f} className={`rounded-full border px-2 py-0.5 ${FIT_STYLE[f]}`}>{f}</span>)}
+            {(Object.keys(FIT_TONE) as Fit[]).map((f) => <Badge key={f} tone={FIT_TONE[f]}>{f}</Badge>)}
             <Info className="size-4 cursor-help text-ink-3" aria-label={FIT_NOTE} />
           </span>
         </form>
@@ -81,9 +77,9 @@ export default async function SchedulesPage({ searchParams }: { searchParams: Pr
                 <span title={ABOUT} aria-label={`What this tile shows: ${ABOUT}`} className="cursor-help text-ink-3"><Info className="size-4" aria-hidden /></span>
               </header>
               <div className="flex flex-wrap gap-1 text-xs" title={FIT_NOTE}>
-                <span className={`rounded-full border px-2 py-0.5 ${FIT_STYLE[fit]}`}>{fit}</span>
-                {f && <span className="rounded-full bg-sunken px-2 py-0.5 text-ink-2">Profit {f.profitTier}</span>}
-                {f?.loadTier && <span className="rounded-full bg-sunken px-2 py-0.5 text-ink-2">Load {f.loadTier}: {f.loadDays} days ({Math.round(f.openKm ?? 0)} km open)</span>}
+                <Badge tone={FIT_TONE[fit]}>{fit}</Badge>
+                {f && <Badge tone="neutral" wrap>Profit {f.profitTier}</Badge>}
+                {f?.loadTier && <Badge tone="neutral" wrap>Load {f.loadTier}: {f.loadDays} days ({Math.round(f.openKm ?? 0)} km open)</Badge>}
               </div>
               <div className="grid grid-cols-[4.5rem_1fr_1fr] gap-2 text-xs text-ink-3"><span /><span>Km</span><span>Value (ex GST)</span></div>
               {(["1 month", "6 months", "1 year"] as const).map((label, k) => (

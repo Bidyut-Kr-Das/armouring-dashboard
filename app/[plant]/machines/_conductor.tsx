@@ -2,7 +2,8 @@
 // every open conductor job. Read from the plant's own tables; Kharagpur conductor rules are not shown or changed here.
 import { dbFor } from "@/lib/db";
 import { conductorRuleVersions, latestConductorRules, loadConductorJobs, routeJobs, CODES } from "@/lib/dhulagori/conductor-rules";
-import { Panel, Badge } from "@/components/dhulagori/ui";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
 import { ServerTable } from "@/components/table/server-table";
 
 /** Poly Park only: the tables give rows to the Dhulagori plant scope alone. */

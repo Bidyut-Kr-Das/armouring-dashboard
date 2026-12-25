@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { FactoryShell } from "@/components/factory/shell";
-import { Badge, Panel } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
+import { Panel } from "@/components/ui/panel";
 import { dbFor } from "@/lib/db";
 import { loadCoil } from "@/lib/factory/entry-data";
 import { factoryMe } from "@/lib/factory/me";
@@ -22,7 +23,7 @@ export default async function CoilPage({ params }: PageProps<"/[plant]/factory/s
   const back = `/${plant}/factory/steel`;
   return (
     <FactoryShell plant={plant} page="/steel" title={`Coil ${c.coilNo}`} back={{ href: back, label: "Steel to bobbin" }}>
-      <p className="-mt-4 text-md text-ink-2">{[c.heatNo && `Heat ${c.heatNo}`, c.itemText, c.weightKg != null && `${c.weightKg} kg`, `saved by ${c.savedBy}`].filter(Boolean).join(" · ")}</p>
+      <p className="text-md text-ink-2">{[c.heatNo && `Heat ${c.heatNo}`, c.itemText, c.weightKg != null && `${c.weightKg} kg`, `saved by ${c.savedBy}`].filter(Boolean).join(" · ")}</p>
       <Panel id="photos" title="Photos" subtitle={me?.admin && c.costUsd ? `Reading cost: $${c.costUsd.toFixed(3)}` : undefined}>
         {c.photos.length ? (
           <div className="flex flex-wrap gap-3">

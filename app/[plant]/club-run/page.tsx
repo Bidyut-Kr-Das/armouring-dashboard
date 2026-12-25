@@ -1,3 +1,5 @@
+import { InnerTabs } from "@/components/flow/page";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Fragment } from "react";
 import { after, connection } from "next/server";
 import { auth } from "@/auth";
@@ -13,9 +15,10 @@ import { storeEtas } from "@/lib/club/load";
 import { ClubRunHeader } from "./_header";
 import { ActionButton, CsvButton, PrintButton } from "./_controls";
 import { moveLot } from "./actions";
-import { Panel, Stat } from "@/components/ui/panel";
+import { Panel } from "@/components/ui/panel";
+import { Stat, Stats } from "@/components/ui/stat";
 import { Empty } from "@/components/ui/feedback";
-import { PageHeader } from "@/components/ui/page-header";
+import { pageClass, PageHeader } from "@/components/ui/page-header";
 import { plantOf } from "@/lib/plant-request";
 import { fullAccess } from "@/lib/access/roles";
 
@@ -35,6 +38,7 @@ const STATE: Record<LotState, { label: string; card: string; dot: string }> = {
 const SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
 const OTHER = "#9a9a9e";
 
+const TABS = [{ id: "plan", label: "Lots and machines" }, { id: "delivery", label: "Delivery plan" }];
 const d = (s: string | null) => (s ? shortDay(s) : "–");
 type Search = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -61,6 +65,8 @@ export default async function ClubRunPlanPage({ params, searchParams }: { params
   const lotF = one(sp.lot);
   const lateOnly = one(sp.late) === "1";
   const start = { ...(party ? { party: [party] } : {}), ...(lotF ? { lot: [lotF] } : {}), ...(lateOnly ? { onTime: [ON_TIME.warn, ON_TIME.late] } : {}) };
+  // A link that names a party, a lot or the late ones means the table.
+  const tab = one(sp.tab) === "delivery" || (!sp.tab && (party || lotF || lateOnly)) ? "delivery" : "plan";
   const lateCount = rows.filter((r) => Number(r.gap ?? 0) > 0).length;
   const cable = rows.filter((r) => r.product === "Cable");
   const cableLeft = cable.reduce((a, r) => a + Number(r.km), 0);
@@ -76,7 +82,7 @@ export default async function ClubRunPlanPage({ params, searchParams }: { params
   return (
     <>
       <ClubRunHeader plant={plant} active="" />
-      <main className="w-full flex-1 space-y-6 px-4 pb-16 pt-6 sm:px-6">
+      <main className={pageClass}>
         <PageHeader
           title="Club & Run plan"
           subtitle={`Which lot runs, which is next, and when each order is ready. Balances from the SFG pull of ${issue?.s8PulledAt ?? "–"}; production cards ${issue?.version ?? "not built yet"}.`}
@@ -90,27 +96,31 @@ export default async function ClubRunPlanPage({ params, searchParams }: { params
         />
 
         {/* 5. Summary tiles */}
-        <section aria-label="Summary" className="grid grid-cols-2 gap-4 rounded-panel border border-line-2 bg-surface p-5 sm:grid-cols-4 lg:grid-cols-7">
+        <Stats aria-label="Summary">
           <Stat label="Running lots" value={String(running.length)} note={running.map((v) => v.lotNo).join(", ") || "None"} />
           <Stat label="Next lot" value={next?.lotNo ?? "–"} note={next?.whatClubbed ? <span className="line-clamp-2" title={next.whatClubbed}>{next.whatClubbed}</span> : undefined} />
           <Stat label="Cable km left" value={cableLeft.toFixed(1)} unit="km" />
           <Stat label="FG ready this week" value={thisWeek.toFixed(1)} unit="km" note={`to ${shortDay(weekEnd)}`} />
-          <Stat label="Late orders" value={String(lateCount)} tone={lateCount ? "critical" : undefined} note={rows.some((r) => r.customerDate) ? undefined : "No customer dates yet"} />
+          <Stat href="?late=1" label="Late orders" value={String(lateCount)} tone={lateCount ? "critical" : undefined} note={rows.some((r) => r.customerDate) ? undefined : "No customer dates yet"} />
           <Stat label="Waiting (feed / drum / RM)" value={String(waiting.length)} tone={waiting.length ? "warning" : undefined} />
           <Stat label="Bottleneck" value={BOTTLENECK} note={`~7 km a day`} />
-        </section>
+        </Stats>
 
+        {/* One table per page: the drawings and the delivery table are tabs (CLAUDE.md). */}
+        <InnerTabs label="Views" tabs={TABS} current={tab} href={(x) => `?tab=${x.id}`} />
+        {tab === "plan" && (
+          <>
         {/* 1. Lot line, in run order */}
         <Panel id="gain" title="Club & Run gain" subtitle={`Machine setups on production cards ${issue?.version ?? ""}: with clubbing, against each order set up on its own (without Club & Run).`}>
           {gain.pct === null ? (
             <Empty>No production cards yet.</Empty>
           ) : (
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <Stats>
               <Stat label="Improvement" value={gain.pct.toFixed(1)} unit="%" note="fewer setups" />
               <Stat label="Setups with Club & Run" value={String(gain.withClub)} />
               <Stat label="Setups without" value={String(gain.without)} note="one per machine, order and job" />
               <Stat label="Setups saved" value={String(gain.saved)} />
-            </div>
+            </Stats>
           )}
         </Panel>
 
@@ -144,12 +154,12 @@ export default async function ClubRunPlanPage({ params, searchParams }: { params
                   <div className="mt-2 flex gap-1 print:hidden">
                     {i > 0 && (
                       <ActionButton variant="quiet" action={moveLot.bind(null, v.lotNo, -1)}>
-                        ← Earlier
+                        <ChevronLeft className="size-4" aria-hidden /> Earlier
                       </ActionButton>
                     )}
                     {i < active.length - 1 && (
                       <ActionButton variant="quiet" action={moveLot.bind(null, v.lotNo, 1)}>
-                        Later →
+                        Later <ChevronRight className="size-4" aria-hidden />
                       </ActionButton>
                     )}
                   </div>
@@ -182,7 +192,10 @@ export default async function ClubRunPlanPage({ params, searchParams }: { params
           {plan.length ? <Gantt plan={plan} today={today} views={views} /> : <Empty>No production cards yet.</Empty>}
         </Panel>
 
-        {/* 4. Expected delivery plan */}
+          </>
+        )}
+        {tab === "delivery" && (
+          // 4. Expected delivery plan
         <Panel
           id="delivery"
           title="Expected delivery plan"
@@ -190,6 +203,7 @@ export default async function ClubRunPlanPage({ params, searchParams }: { params
         >
           <DeliveryTable props={await tableProps({ name: "club-delivery", machineCode: plant.toUpperCase(), initialFilters: start })} isMd={isMd} />
         </Panel>
+        )}
       </main>
     </>
   );
@@ -219,7 +233,7 @@ function StageBar({ v }: { v: LotView }) {
               <div className="num mt-1 text-caption text-ink-2">{s.net > 0 ? `${s.done} / ${s.net} ${s.unit} · ${Math.max(0, Math.round((s.net - s.done) * 100) / 100)} left` : s.unit ? "–" : "after Kharagpur"}</div>
               {(s.start || s.end) && (
                 <div className="num text-caption text-ink-3">
-                  {d(s.start)} → {d(s.end)}
+                  {d(s.start)} to {d(s.end)}
                 </div>
               )}
               {s.active && <div className="text-caption text-good">{s.active}</div>}

@@ -1,4 +1,4 @@
-import { Badge } from "@/components/ui/panel";
+import { Badge } from "@/components/ui/badge";
 import { ServerTable } from "@/components/table/server-table";
 import { hotSetSummary, type CuringRow } from "@/lib/curing/hotset";
 

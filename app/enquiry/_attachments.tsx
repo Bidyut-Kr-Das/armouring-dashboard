@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import { Download, ExternalLink, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn, IconButton } from "@/components/table/ui";
@@ -33,7 +34,7 @@ export function Attachments({ docket, files }: { docket: string; files: Attached
     <>
       <button type="button" aria-haspopup="dialog" aria-label={`${title} (${files.length})`} title={title} onClick={() => setOpen(true)} className="press inline-flex items-center gap-1 rounded-full px-1 py-0.5 text-ink-2 hover:bg-hover">
         <Paperclip className="size-3.5" aria-hidden />
-        <span className="rounded-full bg-accent-soft px-1.5 text-label font-semibold text-accent-ink">{files.length}</span>
+        <Badge tone="accent">{files.length}</Badge>
       </button>
       {open && (
         // The dialog stands inside the row: a click in it must not open the docket.

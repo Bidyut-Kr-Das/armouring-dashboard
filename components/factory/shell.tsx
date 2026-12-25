@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { MainNav } from "@/components/dash/main-nav";
 import { NotConnected } from "@/components/ui/not-connected";
-import { PageHeader } from "@/components/ui/page-header";
+import { pageClass, PageHeader } from "@/components/ui/page-header";
 import { ORDER_CHAIN_PAGES, ORDER_CHAIN_SOURCE, plantNotConnected } from "@/lib/not-connected";
 import type { SideItem } from "@/lib/nav";
 import type { PlantId } from "@/lib/plants";
@@ -32,7 +32,7 @@ export function FactoryShell({ plant, page, title, subtitle, updated, back, acti
       <header className="sticky top-(--bar,0px) z-20 print:hidden">
         <MainNav plant={plant} sideItems={missing ? undefined : views} />
       </header>
-      <main className="w-full flex-1 space-y-6 px-4 py-6 sm:px-6">
+      <main className={pageClass}>
         <PageHeader title={title} subtitle={subtitle} updated={updated} back={back} actions={actions} />
         {missing ? <NotConnected message={missing} /> : children}
       </main>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { isPlant } from "@/lib/plants";
@@ -18,9 +19,9 @@ type Question = { id: string; label: string };
 type Report = { id: number; at: string; kind: string; text: string; status: string; reason: string | null; target: string | null; mergedInto: number | null };
 
 const VIEW = {
-  issued: { label: "Issued card", tone: "bg-primary-tint text-primary" },
-  live: { label: "Current status", tone: "bg-secondary-tint text-secondary" },
-  rule: { label: "Rule list", tone: "bg-ground text-ink-2" },
+  issued: { label: "Issued card", tone: "accent" },
+  live: { label: "Current status", tone: "good" },
+  rule: { label: "Rule list", tone: "neutral" },
 } as const;
 const STATUS: Record<string, string> = { new: "Waiting for the admin", need_detail: "More detail asked", rejected: "Rejected", merged: "Same as another report", approved: "Accepted", in_progress: "In progress", in_test: "In test", released: "Released" };
 const KINDS = [
@@ -523,7 +524,7 @@ function AnswerCard({ result, onSpeak }: { result: Result; onSpeak: () => void }
       {a && (
         <>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className={`rounded-control px-1.5 py-0.5 text-caption whitespace-nowrap ${VIEW[a.view].tone}`}>{VIEW[a.view].label}</span>
+            <Badge tone={VIEW[a.view].tone}>{VIEW[a.view].label}</Badge>
             <span className="num text-caption font-normal text-ink-2">{a.asOf}</span>
           </div>
           <h3 className="mt-1.5 font-semibold">{a.title}</h3>

@@ -1,8 +1,10 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
+import type { Tone } from "@/lib/tables/shared";
 import { createContext, useContext, useState, type CSSProperties, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { CSC, CSN, GMAIL, OFF_TITLE, SITES, ZS, repParts, type CStat, type ItemRow, type Zone } from "@/lib/khg/apps/capital-goods";
+import { CSN, GMAIL, OFF_TITLE, SITES, ZS, repParts, type CStat, type ItemRow, type Zone } from "@/lib/khg/apps/capital-goods";
 import { offTitle, useKhgPerms } from "../perms";
 import { saveSite } from "./actions-vendor";
 
@@ -82,12 +84,13 @@ export function SiteLine({ k }: { k: string }) {
   );
 }
 
-export const RegionBadge = ({ z }: { z: Zone }) => <span className={`rg ${z}`}>{ZS[z]}</span>;
-export const ContactBadge = ({ k }: { k: CStat }) => (
-  <span className="rg" style={{ background: CSC[k] }}>
-    {CSN[k]}
-  </span>
-);
+const ZONE_TONE: Record<Zone, Tone> = { wb: "good", in: "accent", out: "apricot", unk: "neutral" };
+const CONTACT_TONE: Record<CStat, Tone> = { mail: "good", wa: "mint", ph: "warning", no: "neutral" };
+/** The tone of a status class of lib/khg/apps/capital-goods.ts (cls, qst). */
+const STATUS_TONE: Record<string, Tone> = { po: "good", offer: "accent", due: "critical", fail: "critical", qr: "good", qa: "butter", qn: "critical", qx: "neutral" };
+export const RegionBadge = ({ z }: { z: Zone }) => <Badge tone={ZONE_TONE[z]}>{ZS[z]}</Badge>;
+export const ContactBadge = ({ k }: { k: CStat }) => <Badge tone={CONTACT_TONE[k]}>{CSN[k]}</Badge>;
+export const StatusBadge = ({ c, children }: { c: string; children: ReactNode }) => <Badge tone={STATUS_TONE[c] ?? "neutral"} wrap>{children}</Badge>;
 
 /** A representative text with its phone numbers as tel: links; "Contact not found yet" when there is none. */
 export function Rep({ t }: { t: string }) {

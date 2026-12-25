@@ -8,7 +8,7 @@ import { ServerTable, tableProps } from "@/components/table/server-table";
 import { CapacityTable } from "./_capacity-table";
 import { dateTime, shortDay } from "@/lib/format";
 import { Shell } from "@/components/dhulagori/shell";
-import { Panel } from "@/components/dhulagori/ui";
+import { Panel } from "@/components/ui/panel";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import { SettingsSheet } from "@/components/ui/sheet";

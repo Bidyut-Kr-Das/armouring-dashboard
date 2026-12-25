@@ -4,7 +4,7 @@ import { plantWithTab } from "@/lib/plant-request";
 import { DIFF_SHARE } from "@/lib/dhulagori/compare";
 import { shortDay } from "@/lib/format";
 import { Shell } from "@/components/dhulagori/shell";
-import { Panel } from "@/components/dhulagori/ui";
+import { Panel } from "@/components/ui/panel";
 import { ServerTable, tableProps } from "@/components/table/server-table";
 import type { SideItem } from "@/lib/nav";
 import { CheckTable } from "./_check-table";
