@@ -1,3 +1,4 @@
+import { isMd as isTheMd } from "@/lib/khg/md";
 import { connection } from "next/server";
 import { auth } from "@/auth";
 import { dbFor } from "@/lib/db";
@@ -107,7 +108,7 @@ export default async function ClubRunInboxPage({ params, searchParams }: { param
                     <span className="text-caption text-ink-2">{o.cable}</span>
                     <span className="num text-label">{p.km} km</span>
                     {o.addedAt && <Badge tone="critical">New · {dateTime(o.addedAt)}</Badge>}
-                    {isMd && <ReadAloudButton prodOrder={o.prodOrder} />}
+                    {isTheMd(session?.user) && <ReadAloudButton prodOrder={o.prodOrder} />}
                     <span className="ml-auto text-caption text-ink-2">
                       Customer date: {isMd ? <CustomerDate prodOrder={o.prodOrder} value={cust} /> : d(cust)}
                     </span>

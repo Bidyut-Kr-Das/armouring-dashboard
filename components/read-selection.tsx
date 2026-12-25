@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Glyph } from "@/components/dash/glyph";
 import { chunks, speechLang } from "@/lib/read-aloud";
 
-// On every page (root layout): select any text and a "Read aloud" button appears above it. Browser speech: free, no key.
+// On every page with the top bar (components/dash/main-nav.tsx), for the MD only (user, 25-Dec-26): select any text and a "Read aloud" button appears above it. Browser speech: free, no key.
 export function ReadSelection() {
   const [at, setAt] = useState<{ x: number; y: number; below: boolean; text: string } | null>(null);
   const [playing, setPlaying] = useState(false);
