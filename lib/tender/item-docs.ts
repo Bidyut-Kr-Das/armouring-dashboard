@@ -165,13 +165,14 @@ type GtpStarted = { ok: true; note: string; job: AutoJob; documentIds: string[];
 
 /** The GTP of every line of a docket that needs one, in one run (user, 16-Dec-26: Generate on the docket's own row); where none is
  *  marked required, of every line (user, 17-Dec-26). */
-export async function requestDocketGtp(db: Db, user: GtpUser, docket: unknown): Promise<GtpStarted | Fail> {
+export async function requestDocketGtp(db: Db, user: GtpUser, docket: unknown, opts: { allLines?: boolean } = {}): Promise<GtpStarted | Fail> {
   if (!user?.email) return { ok: false, status: 401, error: 'Sign in first' };
   const rows = (await db.query(
     `SELECT i.id::text, i.docket_no, i.propose_erp_item, i.gtp_required AS line_req, e.gtp_requirement AS docket_req, e.master, e.utility, e.party_name
        FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no
       WHERE i.docket_no = $1 AND i.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY i.id`, [String(docket ?? '')])).rows;
-  const required = rows.filter(r => isRequired(r.line_req, r.docket_req)), need = required.length ? required : rows;
+  // allLines: every line whether or not a GTP was asked for (pending-docket job, Puja, 25-Dec-26)
+  const required = rows.filter(r => isRequired(r.line_req, r.docket_req)), need = opts.allLines || !required.length ? rows : required;
   if (!need.length) return { ok: false, status: 409, error: 'This docket has no item lines' };
   const lines = need.map(r => ({ id: String(r.id), code: splitNameCode(String(r.propose_erp_item ?? '')).code })).filter(l => l.code);
   if (!lines.length) return { ok: false, status: 409, error: 'No ERP item proposed on this docket yet: the GTP needs the ERP item' };
@@ -181,13 +182,13 @@ export async function requestDocketGtp(db: Db, user: GtpUser, docket: unknown): 
 
 export type DrawnLine = { itemId: string; status: string; documentId: string; note: string };
 /** The CSD or drum drawing of a docket's lines on one click (user, 17-Dec-26): of the lines that need one, of every line where none is marked. */
-export async function requestDocketDrawings(db: Db, user: GtpUser, docket: unknown, kind: 'CSD' | 'DD'): Promise<{ ok: true; lines: DrawnLine[]; savedIds: string[]; note: string } | Fail> {
+export async function requestDocketDrawings(db: Db, user: GtpUser, docket: unknown, kind: 'CSD' | 'DD', opts: { allLines?: boolean } = {}): Promise<{ ok: true; lines: DrawnLine[]; savedIds: string[]; note: string } | Fail> {
   if (!user?.email) return { ok: false, status: 401, error: 'Sign in first' };
   const c = COLS[kind];
   const rows = (await db.query(
     `SELECT i.id::text, i.${c.line} AS line_req, e.${c.docket} AS docket_req, i.gtp_required AS gtp_line, e.gtp_requirement AS gtp_docket
        FROM enquiry_item i JOIN enquiry e ON e.docket_no = i.docket_no WHERE i.docket_no = $1 AND i.deleted_at IS NULL AND e.deleted_at IS NULL ORDER BY i.id`, [String(docket ?? '')])).rows;
-  const required = rows.filter(r => isRequiredKind(kind, { line: r.line_req, docket: r.docket_req }, { line: r.gtp_line, docket: r.gtp_docket })), need = required.length ? required : rows;
+  const required = rows.filter(r => isRequiredKind(kind, { line: r.line_req, docket: r.docket_req }, { line: r.gtp_line, docket: r.gtp_docket })), need = opts.allLines || !required.length ? rows : required;
   if (!need.length) return { ok: false, status: 409, error: 'This docket has no item lines' };
   const lines: DrawnLine[] = [], savedIds: string[] = [];
   for (const r of need) {
