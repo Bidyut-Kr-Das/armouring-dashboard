@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { db } from "@/lib/db";
 import { pendingDocsBatch } from "@/lib/tender/pending-docs";
 import { prismaDb } from "@/lib/tender/sql";
@@ -24,8 +25,12 @@ export async function GET(req: Request) {
         fetch(`${SITE}/api/jobs/pending-docs/gtp`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${process.env.JOB_SECRET ?? ""}` }, body: JSON.stringify({ docket }) }).catch(() => null),
         new Promise((res) => setTimeout(res, 3_000)),
       ]);
-    // the next batch at once while drawings or costing sheets are left (GTP runs alone keep to the schedule's pace)
-    if (r.ran && (r.left ?? 0) > 0 && ((r.drawn ?? 0) > 0 || (r.sheets ?? 0) > 0)) await chainNext(prismaDb(db), "pending-docs", "/api/jobs/pending-docs");
+    // the next batch while work is left: at once while drawings or costing sheets are made; when only GTPs are left, after 150 s, so
+    // the AI GTP runs start about four every two and a half minutes and not all together
+    if (r.ran && (r.left ?? 0) > 0) {
+      if ((r.drawn ?? 0) > 0 || (r.sheets ?? 0) > 0) await chainNext(prismaDb(db), "pending-docs", "/api/jobs/pending-docs");
+      else if (r.gtpDockets?.length) after(async () => { await new Promise((res) => setTimeout(res, 150_000)); await chainNext(prismaDb(db), "pending-docs", "/api/jobs/pending-docs"); });
+    }
     return Response.json(r);
   } catch (err) {
     console.error("[PendingDocs] job:", err);
