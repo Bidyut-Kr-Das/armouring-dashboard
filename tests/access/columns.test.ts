@@ -1,37 +1,18 @@
-import { PGlite } from "@electric-sql/pglite";
-import { beforeAll, describe, expect, it } from "vitest";
-import { closedApi, closedSets, COLUMN_SETS, hasColumns, kindSet } from "../../lib/access/columns.ts";
+
+import { describe, expect, it } from "vitest";
+import { closedSets, COLUMN_SETS, hasColumns } from "../../lib/access/columns.ts";
 import { ownPages } from "../../lib/access/own-dockets.ts";
 import { firstPage, isPageKey, pageKeyOf, rolePages } from "../../lib/access/pages.ts";
 import { ROLE_KEYS } from "../../lib/access/roles.ts";
-import type { Prisma } from "../../lib/generated/prisma/client.ts";
 import { TABLES, type SqlTableDef } from "../../lib/tables/defs.ts";
 import { FLOW_TABLES } from "../../lib/tables/defs-flow.ts";
-import { columnTable, tableFor } from "../../lib/tables/own.ts";
-import { defaultParams } from "../../lib/tables/params.ts";
-import { fetchRows } from "../../lib/tables/query.ts";
-import { fileClosed } from "../../lib/tender/own.ts";
-import type { Db } from "../../lib/tender/sql.ts";
-import { schemaSql } from "../tender/_schema.ts";
+import { columnTable } from "../../lib/tables/own.ts";
 
 // Column access (user, 18-Dec-26): costing, GTP, CSD and drum drawing columns, each given per person.
 const set = (k: string) => COLUMN_SETS.filter((s) => s.key === k);
 const NONE = { role: "user", pages: { "/enquiry": "write" } }, ALL = { role: "viewer", pages: Object.fromEntries(COLUMN_SETS.map((s) => [s.key, "read"])) }, DEV = { role: "developer", pages: {} };
 const keysOf = (name: keyof typeof TABLES, closed = COLUMN_SETS) => (columnTable(TABLES[name], closed) as SqlTableDef).columns.map((c) => c.key);
 const gone = (name: keyof typeof TABLES, k: string) => TABLES[name].columns.map((c) => c.key).filter((c) => !keysOf(name, set(k)).includes(c)).sort();
-let pg: PGlite, db: Db;
-const env = () => ({ client: { $queryRaw: async (q: Prisma.Sql) => (await pg.query(q.text, q.values)).rows } }) as never;
-
-beforeAll(async () => {
-  pg = new PGlite();
-  await pg.exec(schemaSql());
-  db = { query: (t, p) => pg.query(t, p as unknown[]) } as Db;
-  await pg.query(`INSERT INTO enquiry (docket_no, party_name, enquiry_date) VALUES ('ENQ-1', 'P', '2026-12-01')`);
-  await pg.query(`INSERT INTO "SmartsheetTender" (id, "updatedAt", "docketNumber", "attachmentUrl") VALUES ('ENQ-1', now(), 'ENQ-1', 'https://drive.example/costing')`);
-  await pg.query(`UPDATE "SmartsheetTender" SET "allocatedTo" = 'PRITIKANA', "cvaValue" = '77'`);
-  for (const f of ["Spec.pdf", "Costing_1_P.xlsx", "GTP 33kV.pdf", "CSD 3C.pdf", "Drum drawing.pdf"])
-    await pg.query(`INSERT INTO attachment (docket_no, filename, kind, source, storage_path) VALUES ('ENQ-1', $1, 'x', 'upload', 'a')`, [f]);
-}, 120_000);
 
 describe("column access", () => {
   it("is given like a page, to nobody by a role; the admin and a developer have all", () => {
@@ -75,49 +56,6 @@ describe("column access", () => {
     expect(flow.columns.map((c) => c.key)).not.toContain("attachment");
     expect(FLOW_TABLES["flow-enquiries"].columns.map((c) => c.key)).toContain("attachment");
   });
-
-  it("reads the list and a docket's files without what is closed", async () => {
-    const read = async (name: keyof typeof TABLES, user: unknown) => { const def = tableFor(TABLES[name], user as never)!; return (await fetchRows(def, defaultParams(def, "FLOW", ""), env())) as { rows: Record<string, unknown>[]; total: number }; };
-    const all = (await read("tq-enquiries", ALL)).rows[0];
-    expect(all.attachment).toBe("https://drive.example/costing");
-    for (const f of ["Spec.pdf", "Costing_1_P.xlsx", "GTP 33kV.pdf", "CSD 3C.pdf", "Drum drawing.pdf"]) expect(String(all.attachmentFiles)).toContain(f);
-    const none = (await read("tq-enquiries", NONE)).rows[0];
-    expect(none).not.toHaveProperty("attachment");
-    expect(none).not.toHaveProperty("aiCosting");
-    expect(none).not.toHaveProperty("lineGtp");
-    expect(JSON.parse(String(none.attachmentFiles)).map((f: { name: string }) => f.name)).toEqual(["Spec.pdf"]);
-    const gtpOnly = (await read("tq-enquiries", { role: "user", pages: { "col:gtp": "read" } })).rows[0];
-    expect(gtpOnly).toHaveProperty("lineGtp");
-    expect(JSON.parse(String(gtpOnly.attachmentFiles)).map((f: { name: string }) => f.name).sort()).toEqual(["GTP 33kV.pdf", "Spec.pdf"]);
-    expect((await read("tq-docket-attachments", ALL)).total).toBe(5);
-    expect((await read("tq-docket-attachments", NONE)).total).toBe(1);
-    expect((await read("tq-docket-attachments", DEV)).total).toBe(5);
-    for (const name of ["tq-items", "tq-item-docs"] as const) await read(name, NONE); // the narrowed SQL runs
-    // a person kept to his own dockets: both narrowings, one over the other
-    const OWN = { role: "user", own: "PRITIKANA", pages: ownPages({ "col:gtp": "read", "col:costing": "read" }) };
-    const mine = (await read("tq-enquiries", OWN)).rows[0];
-    expect(mine).toHaveProperty("lineGtp");
-    for (const k of ["lineCsd", "lineDd"]) expect(mine, k).toHaveProperty(k);
-    for (const k of ["aiCosting", "attachment", "cvaValue"]) expect(mine, k).not.toHaveProperty(k);
-    expect(JSON.parse(String(mine.attachmentFiles)).map((f: { name: string }) => f.name).sort()).toEqual(["CSD 3C.pdf", "Drum drawing.pdf", "GTP 33kV.pdf", "Spec.pdf"]);
-    expect((await read("tq-docket-attachments", OWN)).total).toBe(4);
-    expect((await read("tq-enquiries", { ...OWN, own: "TASHMITA" })).total).toBe(0);
-  }, 60_000);
-
-  it("refuses a closed file, a closed API and a closed document kind", async () => {
-    const ids = (await pg.query<{ id: string; filename: string }>(`SELECT id::text, filename FROM attachment`)).rows;
-    for (const f of ids) {
-      expect(await fileClosed(db, NONE, f.id), f.filename).toBe(f.filename !== "Spec.pdf");
-      expect(await fileClosed(db, ALL, f.id)).toBe(false);
-      expect(await fileClosed(db, { role: "user", pages: { "col:csd": "read" } }, f.id), f.filename).toBe(!["Spec.pdf", "CSD 3C.pdf"].includes(f.filename));
-    }
-    expect(closedApi(NONE, "/api/gtp/compare")).toBe(true);
-    expect(closedApi(NONE, "/api/enquiry/csd")).toBe(false); // by the drawing's kind, in the route
-    expect(closedApi(NONE, "/api/enquiry/cost-run")).toBe(true);
-    expect(closedApi(NONE, "/api/enquiry/attachment")).toBe(false); // checked by the file's name
-    expect(closedApi(ALL, "/api/gtp/compare")).toBe(false);
-    expect([kindSet("GTP"), kindSet("CSD"), kindSet("DD"), kindSet("x")]).toEqual(["col:gtp", "col:csd", "col:dd", null]);
-  });
 });
 
 it("a docket's parts are given per person: one, both or neither; the admin and a developer have both; the access screen lists them", async () => {
@@ -133,28 +71,4 @@ it("a docket's parts are given per person: one, both or neither; the admin and a
   expect(isPageKey("part:C") && isPageKey("part:CO")).toBe(true);
   // a person kept to his own dockets keeps the part he was given
   expect(ownPages({ "part:CO": "read" })["part:CO"]).toBe("read");
-});
-
-it("a person given one part only sees only the dockets with lines of that part, and only those lines", async () => {
-  const { mayOpenDocket } = await import("../../lib/tender/own.ts");
-  await pg.query(`INSERT INTO enquiry (docket_no, party_name, enquiry_date) VALUES ('P-CABLE', 'P', '2026-12-02'), ('P-COND', 'P', '2026-12-02'), ('P-BOTH', 'P', '2026-12-02'), ('P-NONE', 'P', '2026-12-02')`);
-  await pg.query(`INSERT INTO enquiry_item (docket_no, party_item_name, part) VALUES ('P-CABLE', 'a', 'C'), ('P-COND', 'b', 'CO'), ('P-BOTH', 'c', 'C'), ('P-BOTH', 'd', 'CO'), ('P-BOTH', 'e', NULL)`);
-  const CO = { role: "user", pages: { "/enquiry": "write", "part:CO": "read" } }, C = { role: "user", pages: { "/enquiry": "write", "part:C": "read" } };
-  const BOTH = { role: "user", pages: { "/enquiry": "write", "part:C": "read", "part:CO": "read" } };
-  const read = async (name: keyof typeof TABLES, user: unknown) => { const def = tableFor(TABLES[name], user as never)!; return ((await fetchRows(def, defaultParams(def, "FLOW", ""), env())) as { rows: Record<string, unknown>[] }).rows; };
-  const dockets = async (user: object) => (await read("tq-enquiries", user)).map((r) => String(r.docketNumber)).filter((d) => d.startsWith("P-")).sort();
-  expect(await dockets(CO)).toEqual(["P-BOTH", "P-COND"]);
-  expect(await dockets(C)).toEqual(["P-BOTH", "P-CABLE"]);
-  for (const u of [BOTH, NONE, DEV]) expect(await dockets(u)).toEqual(["P-BOTH", "P-CABLE", "P-COND", "P-NONE"]);
-  // the row of a docket of both kinds: his part's lines only, and no count of the other part
-  const both = async (user: object) => { const r = (await read("tq-enquiries", user)).find((x) => x.docketNumber === "P-BOTH")!; return [r.itemName, r.linePartyItem, r.lineCount, r.cableLines, r.conductorLines]; };
-  expect(await both(CO)).toEqual(["d", "d", 1, 0, 1]);
-  expect(await both(C)).toEqual(["c", "c", 1, 1, 0]);
-  expect(await both(BOTH)).toEqual(["c; d; e", "c; d; e", 3, 1, 1]);
-  const lines = async (user: object) => (await read("tq-item-compare", user)).map((r) => String(r.partyItemName)).sort();
-  expect(await lines(CO)).toEqual(["b", "d"]);
-  expect(await lines(C)).toEqual(["a", "c"]);
-  expect(await Promise.all(["P-CABLE", "P-COND", "P-BOTH", "P-NONE"].map((d) => mayOpenDocket(db, CO, d)))).toEqual([false, true, true, false]);
-  expect(await Promise.all(["P-CABLE", "P-COND", "P-BOTH", "P-NONE"].map((d) => mayOpenDocket(db, C, d)))).toEqual([true, false, true, false]);
-  expect(await mayOpenDocket(db, NONE, "P-CABLE")).toBe(true);
 });

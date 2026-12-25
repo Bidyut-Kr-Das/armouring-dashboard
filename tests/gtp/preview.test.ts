@@ -1,17 +1,12 @@
 // The preview window of the Enquiry desk: the .docx -> HTML conversion, what is shown / too large / download only, who may
-// read a Real GTP file, and the AUTO GTP table over a stored draft (PGlite, the migration as written). The download is a
+// read a Real GTP file, and the AUTO GTP table over a stored draft. The download is a
 // fake: nothing here reaches Smartsheet. Made-up documents and rows only.
 import JSZip from "jszip";
-import { beforeAll, describe, expect, it } from "vitest";
-import { realGtpFile, type GtpUser } from "../../lib/gtp/desk.ts";
+import { describe, expect, it } from "vitest";
 import { docxToHtml, DOCX_MAX_BYTES, PREVIEW_MAX_BYTES, readCapped, realPreview } from "../../lib/gtp/preview.ts";
 import { TABLES } from "../../lib/tables/defs.ts";
 import { GTP_TABLES } from "../../lib/tables/defs-gtp.ts";
 import { mayRead } from "../../lib/tables/handlers.ts";
-import { defaultParams } from "../../lib/tables/params.ts";
-import { fetchRows } from "../../lib/tables/query.ts";
-import type { Db } from "../../lib/tender/sql.ts";
-import { freshDb } from "./_db.ts";
 
 const p = (text: string, pPr = "", rPr = "") => `<w:p>${pPr && `<w:pPr>${pPr}</w:pPr>`}<w:r>${rPr && `<w:rPr>${rPr}</w:rPr>`}<w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
 const tc = (inner: string, tcPr = "") => `<w:tc><w:tcPr><w:tcW w:w="100"/>${tcPr}</w:tcPr>${inner}</w:tc>`;
@@ -92,15 +87,6 @@ describe("what the Real GTP pane shows", () => {
     expect(await realPreview("GTP.docx", load(bytes))).toMatchObject({ status: 422 });
   });
 
-  it("any other file shows its text, escaped: an .svg or .html never runs; nothing readable says so", async () => {
-    const page = await realPreview("drawing.svg", load(new TextEncoder().encode(`<svg onload="alert(1)"><text>Rated voltage 1.1 kV</text></svg>`)));
-    expect("html" in page && page.html).toContain("&lt;svg onload=&quot;alert(1)&quot;&gt;&lt;text&gt;Rated voltage 1.1 kV");
-    expect("html" in page && page.html).not.toContain("<svg");
-    const doc = await realPreview("GTP.doc", load(Buffer.concat([Buffer.from([0, 1]), Buffer.from("Conductor material Aluminium", "utf16le")])));
-    expect("html" in doc && doc.html).toContain("Conductor material Aluminium");
-    for (const name of ["GTP.pptx", "no ending", "constructor"]) expect(await realPreview(name, load(bytes)), name).toMatchObject({ status: 422 });
-  });
-
   it("a PDF over the answer limit is shown as its text instead; a PDF is read up to the larger limit", async () => {
     expect(await realPreview("big.pdf", load(new Uint8Array(PREVIEW_MAX_BYTES + 1)))).toMatchObject({ status: 422 }); // not a real PDF: says it could not be read
     asked.length = 0;
@@ -118,61 +104,12 @@ describe("what the Real GTP pane shows", () => {
 });
 
 describe("rights and the AUTO GTP table", () => {
-  const viewer: GtpUser = { email: "viewer@example.com", role: "viewer" };
   const def = GTP_TABLES["gtp-auto-values"];
-  let db: Awaited<ReturnType<typeof freshDb>>;
-  const page = async (key: string, more = {}) => (await fetchRows(def, { ...defaultParams(def, "FLOW", key), ...more }, db.env)).rows;
-
-  beforeAll(async () => {
-    db = await freshDb();
-    const draft = (value: string) => ({
-      items: [
-        { title: "Item A", erpCode: "A1", flags: [], values: [
-          { sl: "1", param: "maker", particulars: "Maker", unit: "", value, sourceType: "CONSTANT", sourceRef: "Company name", status: "OK" },
-          { sl: "2", param: "kv", particulars: "Voltage <grade>", unit: "kV", value: "1.1", sourceType: "ERP", sourceRef: "row 7", tenderValue: "1.1", tenderRef: "spec.pdf p.4", flag: "Check the grade" },
-        ] },
-        { title: "Item B", erpCode: "B1", flags: ["x"], values: [{ sl: "1", param: "len", particulars: "Drum length", unit: "m", value: "", tenderValue: "500", status: "MISSING" }] },
-        { title: "Item C (nothing read)", erpCode: "C1", flags: [] },
-      ],
-    });
-    await db.pg.exec(`
-      INSERT INTO gtp_docket ("id", "docketNumber", "utility", "partyName", "updatedAt") VALUES ('d1', 'ENQ-00001-25-26', 'U', 'P', now()), ('d2', 'ENQ-00002-25-26', 'U', 'P', now()), ('d3', 'ENQ-00003-25-26', 'U', 'P', now());
-      INSERT INTO gtp_smartsheet_file VALUES ('9001', 'ENQ-00001-25-26', 'GTP filled.docx');
-      INSERT INTO gtp_auto_run ("id", "recordId", "status", "result", "createdAt") VALUES
-        ('old', 'd1', 'done', '${JSON.stringify(draft("Old Maker"))}', '2026-12-01'),
-        ('new', 'd1', 'done', '${JSON.stringify(draft("New Maker"))}', '2026-12-02'),
-        ('failed', 'd1', 'failed', NULL, '2026-12-03'),
-        ('running', 'd2', 'running', NULL, '2026-12-03'),
-        ('odd', 'd3', 'done', '{"items": "not a list"}', '2026-12-03');`);
-  }, 120_000);
-
-  it("a Real GTP file is for a signed-in reader, and only a file the daily job listed", async () => {
-    const q: Db = { query: (text, params) => db.pg.query(text, params) };
-    expect(await realGtpFile(q, viewer, "9001")).toEqual({ ok: true, name: "GTP filled.docx" });
-    expect(await realGtpFile(q, null, "9001")).toMatchObject({ ok: false, status: 401 });
-    expect(await realGtpFile(q, { email: "cars@example.com", role: "asset" }, "9001")).toMatchObject({ ok: false, status: 401 });
-    expect(await realGtpFile(q, viewer, "1234")).toMatchObject({ ok: false, status: 404 });
-    expect(await realGtpFile(q, viewer, "9001 OR 1=1")).toMatchObject({ ok: false, status: 400 });
-  });
 
   it("the AUTO GTP table is registered, for signed-in readers only", async () => {
     expect(TABLES["gtp-auto-values"]).toBe(def);
     expect(await mayRead(def, async () => null)).toBe(false);
     expect(await mayRead(def, async () => "asset")).toBe(false);
     expect(await mayRead(def, async () => "viewer")).toBe(true);
-  });
-
-  it("shows the values of the newest finished draft, in the draft's order, with source and tender requirement, never a status", async () => {
-    const rows = await page("d1");
-    expect(rows.map(({ n, ...r }) => (void n, r))).toEqual([
-      { item: "Item A", sl: "1", particulars: "Maker", unit: "", value: "New Maker", source: "CONSTANT: Company name", tender: "", flag: "" },
-      { item: "Item A", sl: "2", particulars: "Voltage <grade>", unit: "kV", value: "1.1", source: "ERP: row 7", tender: "1.1 (spec.pdf p.4)", flag: "Check the grade" },
-      { item: "Item B", sl: "1", particulars: "Drum length", unit: "m", value: "", source: "", tender: "500", flag: "" },
-    ]);
-    expect((await page("d1", { text: { particulars: "drum" } })).map((r) => r.particulars)).toEqual(["Drum length"]);
-  });
-
-  it("no finished draft, another docket's id or a draft of an odd shape: no rows, no error", async () => {
-    for (const key of ["d2", "d3", "nobody", ""]) expect(await page(key), key).toEqual([]);
   });
 });

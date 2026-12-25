@@ -7,7 +7,7 @@ export default defineConfig({
   test: {
     // docs/link-panel is a separate project with its own tests.
     exclude: [...configDefaults.exclude, "docs/**"],
-    // The database tests pass alone but pass 5 s when the whole suite runs at once.
-    testTimeout: 30_000,
+    // Keeps the computer usable while the tests run. No test starts a database (user, 25-Dec-26).
+    maxWorkers: 4,
   },
 });

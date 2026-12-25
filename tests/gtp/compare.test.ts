@@ -1,21 +1,13 @@
 // Compare on the Enquiry desk: the Word file -> rows reader, the comparison with a draft, the reasons' wording, and running,
-// storing and reading a comparison (PGlite, the migrations as written). The download is a fake: nothing here reaches
+// storing and reading a comparison. The download is a fake: nothing here reaches
 // Smartsheet. Made-up documents and rows only.
 import fs from "node:fs";
 import JSZip from "jszip";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { BLANK_FORMAT_NOTE, compareGtp, flagWords, labelKey, realGtpRows, sizes, sourceWords, valueKey, type RealRow } from "../../lib/gtp/compare.ts";
-import { COMPARE_MIGRATION, compareInfo, runCompare, type GtpUser } from "../../lib/gtp/desk.ts";
 import { docxBlocks } from "../../lib/gtp/preview.ts";
 import { aiBlocks, looseText } from "../../lib/gtp/read-any.ts";
 import { MANUFACTURER } from "../../lib/gtp/auto/draft.ts";
-import { TABLES } from "../../lib/tables/defs.ts";
-import { GTP_TABLES } from "../../lib/tables/defs-gtp.ts";
-import { mayRead } from "../../lib/tables/handlers.ts";
-import { defaultParams } from "../../lib/tables/params.ts";
-import { fetchFacet, fetchRows } from "../../lib/tables/query.ts";
-import type { Db } from "../../lib/tender/sql.ts";
-import { freshDb } from "./_db.ts";
 
 const p = (text: string, style = "") => `<w:p>${style && `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>`}<w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
 const tc = (text: string, tcPr = "") => `<w:tc><w:tcPr>${tcPr}</w:tcPr>${text ? p(text) : "<w:p/>"}</w:tc>`;
@@ -219,114 +211,6 @@ describe("the reasons' wording", () => {
     expect(flagWords(undefined)).toBe("");
     expect(sourceWords({ sourceType: "NEW_KIND", sourceRef: "x" })).toBe("NEW_KIND (x)");
     expect(sourceWords({})).toBe("");
-  });
-});
-
-describe("running, storing and reading a comparison", () => {
-  const viewer: GtpUser = { email: "viewer@example.com", role: "viewer" };
-  const tech: GtpUser = { email: "tech@example.com", role: "technical" };
-  const def = GTP_TABLES["gtp-compare-rows"];
-  const MIGRATION = fs.readFileSync(new URL(`../../prisma/migrations/${COMPARE_MIGRATION}/migration.sql`, import.meta.url), "utf8");
-  let pg: Awaited<ReturnType<typeof freshDb>>;
-  let db: Db;
-  let file: Uint8Array;
-  const loaded: string[] = [];
-  const noPair = async () => ({}); // the AI row pairing is not called in tests
-  const noSame = async () => []; // nor the AI value check
-  const load = async (id: string) => (loaded.push(id), id === "9009" ? null : id === "9004" ? new Uint8Array([1, 2, 3]) : file);
-  const seed = `
-    INSERT INTO gtp_docket ("id", "docketNumber", "utility", "updatedAt") VALUES ('d1', 'ENQ-00001-25-26', 'U', now()), ('d2', 'ENQ-00002-25-26', 'U', now());
-    INSERT INTO gtp_smartsheet_file VALUES ('9001', 'ENQ-00001-25-26', 'GTP format.docx'), ('9002', 'ENQ-00001-25-26', 'GTP filled.pdf'), ('9003', 'ENQ-00002-25-26', 'GTP other.docx'),
-      ('9004', 'ENQ-00001-25-26', 'GTP broken.DOCX'), ('9009', 'ENQ-00001-25-26', 'GTP huge.docx');
-    INSERT INTO gtp_auto_run ("id", "recordId", "status", "result", "createdAt") VALUES ('run1', 'd1', 'done', '${JSON.stringify({ items: [{ title: "Sample wire type A", values: [{ particulars: "Standard", value: "IS 0000", sourceType: "TENDER", status: "OK" }, { particulars: "Weight", value: "", status: "MISSING", flag: "No matching parameter" }] }] })}', '2026-12-01');`;
-  const page = async (key: string, more = {}) => (await fetchRows(def, { ...defaultParams(def, "FLOW", key), ...more }, pg.env)).rows;
-
-  beforeAll(async () => {
-    file = await docx(TWO_PRODUCTS);
-    pg = await freshDb();
-    db = { query: (text, params) => pg.pg.query(text, params) };
-    await pg.pg.exec(seed + `
-      CREATE TABLE enquiry (docket_no text, smartsheet_docket_no text); CREATE TABLE sheet_snapshot (sheet_key text, data jsonb);
-      INSERT INTO sheet_snapshot VALUES ('PRE_APPROVED_GTP', '{"GTP ATTACHMENT": "https://drive.google.com/open?id=preApprovedFile_00001"}');`);
-  }, 120_000);
-
-  it("until the migration is applied both doors say so, and no file is fetched", async () => {
-    expect(await compareInfo(db, viewer, "d1")).toMatchObject({ ok: false, status: 503, error: expect.stringContaining(COMPARE_MIGRATION) });
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9001" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 503 });
-    expect(loaded).toEqual([]);
-    await pg.pg.exec(MIGRATION); // the migration as written
-  });
-
-  it("running needs the edit.gtp right; reading needs a signed-in user", async () => {
-    expect(await runCompare(db, viewer, { recordId: "d1", fileId: "9001" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 403 });
-    expect(await runCompare(db, null, { recordId: "d1", fileId: "9001" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 401 });
-    expect(await compareInfo(db, null, "d1")).toMatchObject({ ok: false, status: 401 });
-    expect(await compareInfo(db, { email: "cars@example.com", role: "asset" }, "d1")).toMatchObject({ ok: false, status: 401 });
-    expect(await compareInfo(db, viewer, "d1")).toEqual({ ok: true, compare: null });
-    expect(loaded).toEqual([]);
-  });
-
-  it("refuses a file of another docket, a file type it cannot read, a docket without a draft, a file too large and a broken file", async () => {
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9003" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 404 });
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9001 OR 1=1" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 400 });
-    // A PDF (or any file that is not Word or Excel) goes to the AI reader; when it cannot read, the reader's words are shown.
-    const cannot = async () => { throw new Error("No readable text was found in this file."); };
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9002" }, load, cannot, noPair, noSame)).toMatchObject({ ok: false, status: 422, error: "This file could not be read. No readable text was found in this file." });
-    loaded.length = 0;
-    expect(await runCompare(db, tech, { recordId: "d2", fileId: "9003" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 409 });
-    expect(loaded).toEqual([]); // none of these was downloaded
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9009" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 413 });
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9004" }, load, undefined, noPair, noSame)).toMatchObject({ ok: false, status: 422 });
-    expect((await pg.pg.query(`SELECT count(*)::int AS n FROM gtp_compare`)).rows).toEqual([{ n: 0 }]);
-  });
-
-  it("also takes a pre-approved GTP by its exact Drive id, and the parallel docket's Real GTP", async () => {
-    const nameOf = async () => "Approved.docx";
-    const run = (fileId: string) => runCompare(db, tech, { recordId: "d1", fileId }, load, undefined, noPair, noSame, nameOf);
-    expect(await run("preApprovedFile_00001")).toMatchObject({ ok: true, compare: { fileId: "preApprovedFile_00001", fileName: "Approved.docx" } });
-    expect(await run("preApprovedFile_0000")).toMatchObject({ ok: false, status: 404 }); // only a part of the id
-    expect(await run("9003")).toMatchObject({ ok: false, status: 404 });
-    await pg.pg.exec(`INSERT INTO enquiry VALUES ('ENQ-00001-25-26', 'ENQ-00002-25-26')`);
-    expect(await run("9003")).toMatchObject({ ok: true, compare: { fileName: "GTP other.docx" } });
-    await pg.pg.exec(`DELETE FROM enquiry; DELETE FROM gtp_compare`);
-    loaded.length = 0;
-  });
-
-  it("stores the comparison with who ran it, and the shared table reads its rows", async () => {
-    const made = await runCompare(db, tech, { recordId: "d1", fileId: "9001" }, load, undefined, noPair, noSame);
-    expect(made).toMatchObject({ ok: true, compare: { fileId: "9001", fileName: "GTP format.docx", createdBy: "tech@example.com", stale: false } });
-    const info = await compareInfo(db, viewer, "d1");
-    expect(info.ok && info.compare?.summary.counts).toEqual({ Match: 1, Different: 0, "Blank in AUTO": 1, "Blank in Real": 0, "Only in Real": 5, "Only in AUTO": 0 });
-    expect(info.ok && info.compare?.createdAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
-
-    expect(TABLES["gtp-compare-rows"]).toBe(def);
-    for (const [role, may] of [[null, false], ["asset", false], ["viewer", true]] as const) expect(await mayRead(def, async () => role), String(role)).toBe(may);
-    const rows = await page("d1");
-    // Only the mismatches, in the Real GTP's order; the Real value is the offered one, else the required one.
-    expect(rows.map(({ n, ...r }) => (void n, r)).slice(0, 2)).toEqual([
-      { product: "Sample wire type A", particulars: "Maker", unit: "", real: "", auto: "", result: "Only in Real", reason: "This row of the Real GTP is not in the AUTO draft." },
-      { product: "Sample wire type A", particulars: "Weight,", unit: "kg/km", real: "500", auto: "", result: "Blank in AUTO", reason: "Laser has no source for this parameter; a required figure is not copied as the offer." },
-    ]);
-    expect(rows).toHaveLength(6);
-    expect(rows.map((r) => r.n)).toEqual([...rows.map((r) => r.n)].sort((a, b) => Number(a) - Number(b)));
-    expect(def.columns.filter((c) => !c.hidden).map((c) => c.label)).toEqual(["Item", "Particulars", "Unit", "Real GTP value", "AUTO GTP value", "Difference", "Why"]);
-    expect(await page("d1", { filters: { result: ["Match"] } })).toEqual([]);
-    expect((await page("d1", { text: { reason: "not an item" } })).map((r) => r.product)).toEqual(["Sample conductor", "Sample conductor", "Sample conductor", "Sample conductor"]);
-    const facet = await fetchFacet(def, "result", defaultParams(def, "FLOW", "d1"), "", 0, pg.env);
-    expect(facet.options.filter((o) => o.count).map((o) => `${o.value}:${o.count}`).sort()).toEqual(["Blank in AUTO:1", "Only in Real:5"]);
-    const items = await fetchFacet(def, "product", defaultParams(def, "FLOW", "d1"), "", 0, pg.env); // the window's per-item counts
-    expect(items.options.filter((o) => o.count).map((o) => `${o.value}:${o.count}`)).toEqual(["Sample conductor:4", "Sample wire type A:2"]);
-    expect((await page("d1", { filters: { product: ["Sample wire type A"] } })).map((r) => r.particulars)).toEqual(["Maker", "Weight,"]);
-    for (const key of ["d2", "nobody", ""]) expect(await page(key), key).toEqual([]);
-  });
-
-  it("Compare again adds a row and the newest is shown; a newer draft marks the stored comparison as stale", async () => {
-    await pg.pg.exec(`INSERT INTO gtp_auto_run ("id", "recordId", "status", "result", "createdAt") VALUES ('run2', 'd1', 'done', '{"items": []}', '2026-12-02')`);
-    expect(await compareInfo(db, viewer, "d1")).toMatchObject({ ok: true, compare: { stale: true } });
-    await pg.pg.exec(`UPDATE gtp_compare SET "createdAt" = '2026-12-01'`);
-    expect(await runCompare(db, tech, { recordId: "d1", fileId: "9001" }, load, undefined, noPair, noSame)).toMatchObject({ ok: true, compare: { stale: false, summary: { counts: { "Only in Real": 7 } } } });
-    expect((await pg.pg.query(`SELECT "runId" FROM gtp_compare ORDER BY "createdAt"`)).rows).toEqual([{ runId: "run1" }, { runId: "run2" }]);
-    expect((await page("d1")).every((r) => r.result === "Only in Real")).toBe(true);
   });
 });
 

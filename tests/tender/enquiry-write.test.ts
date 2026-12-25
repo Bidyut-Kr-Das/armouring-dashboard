@@ -1,21 +1,8 @@
 ﻿// Ported from laser-tender lib/enquiryWrite.test.ts (lines 1-119) (node:test -> vitest), 12-Dec-26.
-import { test, vi } from 'vitest';
-vi.setConfig({ testTimeout: 30_000 }); // PGlite + the whole laser schema per test is slow under a parallel run
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { PGlite } from '@electric-sql/pglite';
-import { loadColumns, type Db } from '../../lib/tender/sql.ts';
-import { schemaSql } from './_schema.ts';
-import { addItem,createEnquiry, formFields, getForEdit, listItems, picklistOptions, updateEnquiry, updateItem } from '../../lib/tender/enquiry-write.ts';
-
-// One PGlite for the whole file, schema reset per test (see sync/sync.test.ts).
-let pglite: PGlite | undefined;
-async function freshDb() {
-  pglite ??= new PGlite();
-  await pglite.exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;' + schemaSql());
-  return pglite as unknown as Db;
-}
-const ME = 'user@example.com';
-const audits = async (db: Db) => (await db.query('SELECT actor, action, table_name, pk, changes FROM audit_log ORDER BY id')).rows;
+import { loadColumns } from '../../lib/tender/sql.ts';
+import { formFields } from '../../lib/tender/enquiry-write.ts';
 
 test('formFields: no system columns, no docket number, every picklist key has a source', () => {
   for (const kind of ['sales_enquiry', 'item_list'] as const) {
@@ -25,106 +12,4 @@ test('formFields: no system columns, no docket number, every picklist key has a 
   const f = Object.fromEntries(formFields('sales_enquiry').map(x => [x.name, x]));
   assert.deepEqual([f.party_name.picklist, f.enquiry_date.type, f.interest_pct.type, f.forwarded_to_uic.type, f.reference_no.type], ['parties', 'date', 'number', 'checkbox', 'text']);
   assert.equal(f.due_date.group, 'Marketing team');
-});
-
-test('createEnquiry: app docket ENQ-<n>-<fy>-A, dashboard-owned, audit row', async () => {
-  const db = await freshDb();
-  const { docketNo } = await createEnquiry(db, { party_name: 'ACME LTD', enquiry_date: '2026-11-24', interest_pct: '1.5', email_subject: '' }, ME);
-  assert.equal(docketNo, 'ENQ-1-25-26-A');
-  const row = (await db.query('SELECT master, updated_by, created_by, entry_datetime, reference_no, interest_pct, row_version FROM enquiry WHERE docket_no = $1', [docketNo])).rows[0];
-  assert.deepEqual([row.master, row.updated_by, row.created_by, row.reference_no, Number(row.interest_pct), row.row_version], ['dashboard', ME, ME, null, 1.5, 1]);
-  assert.ok(row.entry_datetime);
-  assert.deepEqual(await audits(db), [{ actor: ME, action: 'INSERT', table_name: 'enquiry', pk: 'ENQ-1-25-26-A',
-    changes: { party_name: { old: null, new: 'ACME LTD' }, enquiry_date: { old: null, new: '2026-11-24' }, interest_pct: { old: null, new: 1.5 } } }]);
-  assert.equal((await createEnquiry(db, { party_name: 'B' }, ME)).docketNo, 'ENQ-2-25-26-A');
-  // the series follows the highest ENQ number, Smartsheet's or the app's, and takes the latest docket's year part
-  await db.query(`INSERT INTO enquiry (docket_no, party_name) VALUES ('ENQ-22483-26-27', 'SS')`);
-  assert.equal((await createEnquiry(db, { party_name: 'C' }, ME)).docketNo, 'ENQ-22484-26-27-A');
-  assert.equal((await createEnquiry(db, { party_name: 'D' }, ME)).docketNo, 'ENQ-22485-26-27-A');
-  await assert.rejects(createEnquiry(db, { party_name: ' ' }, ME), /Nothing to save/);
-});
-
-test('updateEnquiry: audit holds only changed columns, row_version bumps, no-op writes nothing', async () => {
-  const db = await freshDb();
-  const { docketNo } = await createEnquiry(db, { party_name: 'ACME LTD', enquiry_date: '2026-11-24', interest_pct: '1.5' }, ME);
-  const r = await updateEnquiry(db, docketNo, { party_name: 'ACME LTD', enquiry_date: '2026-11-24', interest_pct: '1.50', utility: 'WBSEDCL', forwarded_to_uic: true }, 'other@example.com');
-  assert.deepEqual(r.changed, ['utility', 'forwarded_to_uic']);
-  const row = (await getForEdit(db, 'sales_enquiry', docketNo))!;
-  assert.deepEqual([row.row_version, row.utility, row.forwarded_to_uic, row.enquiry_date], ['2', 'WBSEDCL', 'true', '2026-11-24']);
-  const a = await audits(db);
-  assert.equal(a.length, 2);
-  assert.deepEqual(a[1], { actor: 'other@example.com', action: 'UPDATE', table_name: 'enquiry', pk: docketNo,
-    changes: { utility: { old: null, new: 'WBSEDCL' }, forwarded_to_uic: { old: false, new: true } } });
-  const stamp = (await db.query('SELECT updated_by, modified_by FROM enquiry WHERE docket_no = $1', [docketNo])).rows[0];
-  assert.deepEqual([stamp.updated_by, stamp.modified_by], ['other@example.com', 'other@example.com']);
-  assert.deepEqual((await updateEnquiry(db, docketNo, { utility: 'WBSEDCL' }, ME)).changed, []);
-  assert.equal((await getForEdit(db, 'sales_enquiry', docketNo))!.row_version, '2');
-  assert.equal((await audits(db)).length, 2);
-  // clearing a value
-  assert.deepEqual((await updateEnquiry(db, docketNo, { utility: '' }, ME)).changed, ['utility']);
-  assert.equal((await getForEdit(db, 'sales_enquiry', docketNo))!.utility, null);
-});
-
-test('Smartsheet-owned rows are read-only', async () => {
-  const db = await freshDb();
-  await db.query(`INSERT INTO enquiry (docket_no, party_name) VALUES ('ENQ-1-25-26', 'OLD')`);
-  await db.query(`INSERT INTO enquiry_item (docket_no, party_item_name) VALUES ('ENQ-1-25-26', 'CABLE')`);
-  await assert.rejects(updateEnquiry(db, 'ENQ-1-25-26', { party_name: 'NEW' }, ME), /owned by Smartsheet/);
-  await assert.rejects(updateItem(db, 1, { qty: '5' }, ME), /owned by Smartsheet/);
-  await assert.rejects(updateEnquiry(db, 'ENQ-404', { party_name: 'NEW' }, ME), /not found/);
-  assert.equal((await db.query('SELECT party_name FROM enquiry')).rows[0].party_name, 'OLD');
-  assert.equal((await audits(db)).length, 0);
-});
-
-test('only editable columns.json columns can be written; bad values are refused', async () => {
-  const db = await freshDb();
-  const { docketNo } = await createEnquiry(db, { party_name: 'ACME LTD' }, ME);
-  for (const bad of ['master', 'allocated_to', 'docket_no', 'created_by', 'modified_at', 'entry_datetime', 'party_name = party_name, master', '__proto__x']) {
-    await assert.rejects(updateEnquiry(db, docketNo, { [bad]: 'x' }, ME), /cannot be edited/, bad);
-    await assert.rejects(createEnquiry(db, { party_name: 'P', [bad]: 'x' }, ME), /cannot be edited/, bad);
-  }
-  await assert.rejects(addItem(db, docketNo, { party_item_name: 'X', created_at_src: '2026-01-01' }, ME), /cannot be edited/);
-  await assert.rejects(updateEnquiry(db, docketNo, { interest_pct: 'abc' }, ME), /not a valid number/);
-  await assert.rejects(updateEnquiry(db, docketNo, { due_date: '24/11/2026' }, ME), /not a valid date/);
-  await assert.rejects(updateEnquiry(db, docketNo, [] as never, ME), /Invalid form data/);
-  assert.equal((await audits(db)).length, 1);
-  assert.equal((await db.query('SELECT count(*)::int AS n FROM enquiry')).rows[0].n, 1); // rejected creates left nothing behind
-});
-
-test('item lines: dashboard-owned "new" lines, duplicate rule names the existing line', async () => {
-  const db = await freshDb();
-  const { docketNo } = await createEnquiry(db, { party_name: 'ACME LTD' }, ME);
-  const erp = 'AL CONDUCTOR 7/3.15@A123';
-  const { id } = await addItem(db, docketNo, { party_item_name: '3.5C x 300 sqmm  XLPE', propose_erp_item: erp, qty: '65.0', unit: 'KMS', gst_pct: '0.18' }, ME);
-  const row = (await db.query('SELECT docket_no, master, item_list, updated_by, created_by, qty FROM enquiry_item WHERE id = $1', [id])).rows[0];
-  assert.deepEqual([row.docket_no, row.master, row.item_list, row.updated_by, row.created_by, Number(row.qty)], [docketNo, 'dashboard', 'new', ME, ME, 65]);
-  assert.deepEqual((await audits(db))[1].changes.qty, { old: null, new: 65 });
-
-  await assert.rejects(addItem(db, docketNo, { party_item_name: ' 3.5c X 300 SQMM xlpe ', propose_erp_item: erp, qty: '10' }, ME), new RegExp(`Duplicate item line: line #${id} `));
-  const other = await addItem(db, docketNo, { party_item_name: '3.5C x 300 sqmm XLPE' }, ME);   // same name, no ERP item yet: a different line
-  await assert.rejects(updateItem(db, other.id, { propose_erp_item: erp }, ME), new RegExp(`line #${id} `));
-  assert.deepEqual((await updateItem(db, other.id, { qty: '10' }, ME)).changed, ['qty']);
-  assert.deepEqual((await updateItem(db, id, { qty: '75', party_item_name: '3.5C x 300 sqmm  XLPE' }, ME)).changed, ['qty']);
-
-  // a soft-deleted line does not block; another docket does not block; unknown docket is refused
-  await db.query('UPDATE enquiry_item SET deleted_at = now() WHERE id = $1', [id]);
-  await addItem(db, docketNo, { party_item_name: '3.5C x 300 sqmm XLPE', propose_erp_item: erp }, ME);
-  const d2 = await createEnquiry(db, { party_name: 'B' }, ME);
-  await addItem(db, d2.docketNo, { party_item_name: '3.5C x 300 sqmm XLPE', propose_erp_item: erp }, ME);
-  await assert.rejects(addItem(db, 'ENQ-404', { party_item_name: 'X' }, ME), /not found/);
-  assert.deepEqual((await listItems(db, docketNo)).map(i => i.id), [other.id, '3']);
-  assert.equal((await db.query('SELECT count(*)::int AS n FROM v_duplicate_item_candidates')).rows[0].n, 0);
-});
-
-
-test('createEnquiry: account holder from the party master (latest enquiry of the party wins); the contact list is not copied (it is the client contact from the mail)', async () => {
-  const db = await freshDb();
-  await db.query(`INSERT INTO enquiry (docket_no, enquiry_date, party_name, account_holder, acc_holder_contact_list) VALUES
-    ('ENQ-10-25-26', '2026-10-01', 'Beta Infra Pvt. Ltd.', 'OLD HOLDER', 'old list'),
-    ('ENQ-11-25-26', '2026-12-01', 'BETA INFRA PVT LTD', 'PUJA AGARWAL', '98300 00000')`);
-  const { docketNo } = await createEnquiry(db, { party_name: 'beta infra pvt ltd', enquiry_date: '2026-12-15' }, ME);
-  const r = (await db.query(`SELECT account_holder, acc_holder_contact_list FROM enquiry WHERE docket_no = $1`, [docketNo])).rows[0];
-  assert.deepEqual([r.account_holder, r.acc_holder_contact_list], ['PUJA AGARWAL', null]);
-  const none = await createEnquiry(db, { party_name: 'Unknown Party' }, ME);
-  assert.equal((await db.query(`SELECT account_holder FROM enquiry WHERE docket_no = $1`, [none.docketNo])).rows[0].account_holder, null);
 });
