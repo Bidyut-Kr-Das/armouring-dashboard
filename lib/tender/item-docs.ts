@@ -47,7 +47,9 @@ export async function ddPlan(db: Db, line: Line) {
   const std = (await db.query(`SELECT data->>'DRUM CODE' AS drum, data->>'STD LENGTH' AS len FROM sheet_snapshot WHERE sheet_key = 'CIRCULARS' AND tab_name = 'STD DRUM MAP' AND upper(btrim(data->>'ITEM CODE')) = upper($1) LIMIT 1`, [code])).rows[0];
   // length per drum: the line, the item's STD DRUM MAP row, else the spec / GTP drum length (km taken as such when under 10)
   const specLen = Number(String(sv.get('drum_length')?.value ?? '').match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
-  const lengthM = Number(String(line.std_length ?? '').replace(/[^\d.]/g, '')) || Number(String(std?.len ?? '').replace(/[^\d.]/g, '')) || (specLen && specLen < 10 ? specLen * 1000 : specLen) || 0;
+  const lengthM = Number(String(line.std_length ?? '').replace(/[^\d.]/g, '')) || Number(String(std?.len ?? '').replace(/[^\d.]/g, '')) || (specLen && specLen < 10 ? specLen * 1000 : specLen) || 0
+    // the item documents master (no docket, 25-Dec-26): the standard length most used on this item's enquiry lines
+    || (line.docket_no === 'STANDARD' ? Number((await db.query(`SELECT std_length FROM enquiry_item WHERE deleted_at IS NULL AND upper(split_part(propose_erp_item, '@', 2)) = upper($1) AND std_length ~ '^[0-9.]+$' AND std_length::numeric > 0 GROUP BY std_length ORDER BY count(*) DESC LIMIT 1`, [code])).rows[0]?.std_length ?? 0) : 0);
   const fixed = sv.get('drum')?.source.includes('TENDER') ? sv.get('drum')!.value : undefined;
   if (!a.od) return { error: `drum drawing not made: ${strands === null && parseItem(name).type === 'conductor' ? 'conductor stranding not in the spec, the ERP name or the IS 398 table' : `cable OD unknown - ${a.missing.join(', ')}`}` };
   if (!lengthM) return { error: 'drum drawing not made: no length per drum (line standard length or STD DRUM MAP)' };

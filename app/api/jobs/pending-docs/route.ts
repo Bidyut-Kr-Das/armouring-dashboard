@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { pendingDocsBatch } from "@/lib/tender/pending-docs";
 import { prismaDb } from "@/lib/tender/sql";
 import { switchedOff } from "@/lib/connectors";
+import { chainNext } from "@/lib/tender/job-chain";
 
 // GET /api/jobs/pending-docs: one batch of the pending dockets' documents (Puja, 25-Dec-26): CSD, drum drawing and the AI costing sheet
 // of every line, and the AI GTP of a few dockets, each in a call of its own. Called every 10 minutes by .github/workflows/pending-docs.yml.
@@ -20,6 +21,8 @@ export async function GET() {
         fetch(`${SITE}/api/jobs/pending-docs/gtp`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${process.env.JOB_SECRET ?? ""}` }, body: JSON.stringify({ docket }) }).catch(() => null),
         new Promise((res) => setTimeout(res, 3_000)),
       ]);
+    // the next batch at once while drawings or costing sheets are left (GTP runs alone keep to the schedule's pace)
+    if (r.ran && (r.left ?? 0) > 0 && ((r.drawn ?? 0) > 0 || (r.sheets ?? 0) > 0)) await chainNext(prismaDb(db), "pending-docs", "/api/jobs/pending-docs");
     return Response.json(r);
   } catch (err) {
     console.error("[PendingDocs] job:", err);
