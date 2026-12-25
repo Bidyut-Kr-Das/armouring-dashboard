@@ -18,8 +18,9 @@ const JOB = "pending-docs";
 export const AUTO_USER: GtpUser = { email: "auto-documents@laserpowerinfra.com", name: "Automatic (pending dockets)", role: "costing" };
 /** Drawings made before the Laser drawing sheet and the conductor / IS fallbacks (16-Dec-26) are made again. */
 export const DRAWINGS_FROM = "2026-12-17";
-const ORDER = `CASE WHEN e.enquiry_category ILIKE 'laser tender' THEN 1 WHEN e.enquiry_category ILIKE 'purchase' THEN 2 WHEN e.enquiry_category ILIKE 'tender' THEN 3
-  WHEN e.enquiry_category ILIKE 'b%dgetary' THEN 4 ELSE 5 END, e.enquiry_date DESC NULLS LAST, e.docket_no DESC`;
+/** The enquiry type's priority (Laser Tender, Purchase, Tender, Budgetary, others), as in lib/tender/pending.ts. */
+const TYPE_RANK = `CASE WHEN e.enquiry_category ILIKE 'laser tender' THEN 1 WHEN e.enquiry_category ILIKE 'purchase' THEN 2 WHEN e.enquiry_category ILIKE 'tender' THEN 3
+  WHEN e.enquiry_category ILIKE 'b%dgetary' THEN 4 ELSE 5 END`;
 
 export interface DocsResult { ran: boolean; drawn?: number; sheets?: number; gtpDockets?: string[]; failed?: { docket: string; step: string; reason: string }[]; left?: number }
 
@@ -39,7 +40,7 @@ export async function pendingDocsBatch(db: Db, opts: { budgetMs?: number; gtpPer
   // pending dockets with at least one line that has an ERP item, and what each still lacks
   const todo = (await db.query(
     `WITH d AS (
-       SELECT e.docket_no, ${ORDER.replace(/\n/g, " ")} AS ord1,
+       SELECT e.docket_no, ${TYPE_RANK} AS ord1,
               (SELECT count(*) FROM enquiry_item i WHERE i.docket_no = e.docket_no AND i.deleted_at IS NULL) AS lines,
               (SELECT count(DISTINCT x.item_id) FROM item_document x WHERE x.docket_no = e.docket_no AND x.kind = 'CSD' AND x.created_at >= $1::date) AS csd,
               (SELECT count(DISTINCT x.item_id) FROM item_document x WHERE x.docket_no = e.docket_no AND x.kind = 'DD' AND x.created_at >= $1::date) AS dd,

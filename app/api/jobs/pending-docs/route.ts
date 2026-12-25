@@ -29,6 +29,6 @@ export async function GET(req: Request) {
     return Response.json(r);
   } catch (err) {
     console.error("[PendingDocs] job:", err);
-    return Response.json({ ran: false, error: "batch failed" }, { status: 500 });
+    return Response.json({ ran: false, error: `batch failed: ${err instanceof Error ? err.message.slice(0, 200) : "unknown"}` }, { status: 500 });
   }
 }
