@@ -1,5 +1,5 @@
 // Page access (user, 15-Dec-26): who may open which page, and who may change things on it. The grain is the sidebar's
-// level 2: a stage's sub-processes, the right-end tabs and the admin pages. Anything under a page (its sidebar sub-items,
+// level 2: a stage's sub-processes, the Company pages and the admin pages. Anything under a page (its sidebar sub-items,
 // its tab row, a row's own page) goes with that page. Set per user by a developer on /dev/access; a developer has all.
 // Pure: used by proxy.ts, the nav, the table API and tests.
 import { SIDE_TABS, stages } from "../nav.ts";
@@ -26,7 +26,7 @@ const page = (t: { label: string; path: string; abs?: boolean }): AccessPage => 
 /** Every page that can be granted, by section, in the order of the top bar. Kharagpur's stages hold every page. */
 export const ACCESS_SECTIONS: AccessSection[] = [
   ...stages("kgp").map((s) => ({ key: s.key, label: s.label, pages: s.subs.filter((t) => !t.of).map(page) })),
-  { key: "other", label: "Other pages", pages: SIDE_TABS.map(page) },
+  { key: "other", label: "Company", pages: SIDE_TABS.map(page) },
   { key: "admin", label: "Admin", pages: ADMIN },
   // not pages: column sets of the Enquiry desk (lib/access/columns.ts), given here like a page; read and write are the same
   { key: "columns", label: "Enquiry desk columns", pages: COLUMN_SETS.map((s) => ({ key: s.key, label: s.label, abs: true })) },

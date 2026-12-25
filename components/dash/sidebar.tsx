@@ -7,8 +7,8 @@ import {
   BookOpen, CalendarDays, ChevronRight, CircleHelp, CreditCard, Cylinder, Factory, FileSignature, FileText, History, House, Inbox, Layers,
   Mail, MessageSquare, PanelLeftClose, PanelLeftOpen, Timer, Trophy, UserCheck, UserCog, Users, Wrench, type LucideIcon,
 } from "lucide-react";
-import { locate, pathOf, samePageOn, sideActive, sideFor, withExtra, type IconName, type SideExtra, type SideItem } from "@/lib/nav";
-import { PLANTS, type PlantId } from "@/lib/plants";
+import { locate, NAV, pathOf, sideActive, sideFor, withExtra, type IconName, type SideExtra, type SideItem } from "@/lib/nav";
+import type { PlantId } from "@/lib/plants";
 import { cn } from "@/components/table/ui";
 import type { Grants } from "@/lib/access/pages";
 import { mayOpen } from "./may-open";
@@ -59,12 +59,14 @@ function useItems(plant: PlantId, extra: SideExtra, own: SideItem[] | undefined,
 const holds = (on: (i: SideItem) => boolean, i: SideItem): boolean => on(i) || !!i.children?.some((c) => holds(on, c));
 
 /**
- * Level 2 (lib/nav.ts), as the tender executive dashboard's v2 sidebar (components/v2/shell/app-shell.tsx): the stage's
- * sub-processes with their sub-tabs under them; icons, collapsible to an icon rail (Ctrl+B). Anything deeper is a tab row
- * on the page (PageTabs). The page moves right by the sidebar's width (globals.css, body:has(#side-nav)).
+ * The pages under the one shown (lib/nav.ts): a department's pages are in the top bar (stage-tabs.tsx, user 24-Dec-26), so the
+ * sidebar holds the chosen page's own sub-pages or views, and is not drawn when it has none. On a Company or admin page it holds
+ * that page's own pages. Icons, collapsible to an icon rail (Ctrl+B). Anything deeper is a tab row on the page (PageTabs). The
+ * page moves right by the sidebar's width (globals.css, --side-pad).
  */
 export function Sidebar({ plant, query = "", extra = {}, items: own, pages }: { plant: PlantId; query?: string; extra?: SideExtra; items?: SideItem[]; pages?: Grants | null }) {
   const collapsed = useCollapsed();
+  const inStage = !!locate(plant, usePathname()).stage;
   // Ctrl+B / Cmd+B collapses and expands, as in the tender dashboard.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -76,19 +78,19 @@ export function Sidebar({ plant, query = "", extra = {}, items: own, pages }: { 
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
-  const { items, on } = useItems(plant, extra, own, pages);
-  if (!items) return null;
+  const { items: all, on } = useItems(plant, extra, own, pages);
+  const items = inStage ? all?.find((i) => holds(on, i))?.children : all;
+  if (!items?.length) return null;
   const href = linkOf(plant, query);
   return (
     <aside
       id="side-nav"
-      className="fixed bottom-0 left-0 top-[calc(var(--bar,0px)+var(--topbar-h))] z-(--z-rail) flex w-(--sidebar-w) flex-col overflow-hidden border-r bg-rail in-data-[sidebar=collapsed]:w-(--sidebar-rail-w) max-md:w-(--sidebar-rail-w) print:hidden"
+      className="[view-transition-name:side-nav] fixed bottom-0 left-0 top-[calc(var(--bar,0px)+var(--topbar-h))] z-(--z-rail) flex w-(--sidebar-w) flex-col overflow-hidden border-r bg-rail in-data-[sidebar=collapsed]:w-(--sidebar-rail-w) max-md:w-(--sidebar-rail-w) print:hidden"
     >
-      <PlantSwitch plant={plant} />
       <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         <ul className="flex flex-col gap-px">
           {items.map((i) => (
-            <Entry key={i.href ?? i.path} item={i} href={href} on={on} collapsed={collapsed} />
+            <Entry key={i.href ?? i.path} item={i} href={href} on={on} collapsed={collapsed} flat={inStage} />
           ))}
         </ul>
       </nav>
@@ -132,6 +134,7 @@ export function PageTabs({ plant, query = "", extra = {}, items: own, pages }: {
               <Link
                 key={i.href ?? `${i.path}${i.label}`}
                 href={href(i)}
+                transitionTypes={NAV}
                 aria-current={on(i) ? "page" : undefined}
                 className={cn("press ease-move inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2.5 text-md", active ? "bg-accent-soft font-medium text-accent-ink" : "text-ink-2 hover:bg-hover")}
               >
@@ -147,41 +150,19 @@ export function PageTabs({ plant, query = "", extra = {}, items: own, pages }: {
   );
 }
 
-/** Production's plant picker (user, 14-Dec-26: in the sidebar): the same page on the other plant. Collapsed, each plant shows its initial. */
-function PlantSwitch({ plant }: { plant: PlantId }) {
-  const pathname = usePathname();
-  if (locate(plant, pathname).stage?.key !== "production") return null;
-  return (
-    <div role="group" aria-label="Plant" className="flex shrink-0 gap-0.5 border-b p-2 in-data-[sidebar=collapsed]:flex-col max-md:flex-col">
-      {Object.values(PLANTS).map((p) => (
-        <Link
-          key={p.id}
-          href={p.id === plant ? pathname : samePageOn(p.id, plant, pathname)}
-          aria-current={p.id === plant ? "true" : undefined}
-          title={p.name}
-          className={cn("press flex h-7 flex-1 items-center justify-center rounded-lg px-2 text-sm", p.id === plant ? "bg-accent font-semibold text-on-accent" : "text-ink-2 hover:bg-hover")}
-        >
-          <span className="in-data-[sidebar=collapsed]:hidden max-md:hidden">{p.name}</span>
-          <span aria-hidden className="hidden in-data-[sidebar=collapsed]:inline max-md:inline">{p.name[0]}</span>
-        </Link>
-      ))}
-    </div>
-  );
-}
-
-function Entry({ item, href, on, collapsed, depth = 0 }: { item: SideItem; href: (i: SideItem) => string; on: (i: SideItem) => boolean; collapsed: boolean; depth?: number }) {
-  // A sub-tab whose own page is shown (a tab of PageTabs) stays marked.
-  const active = depth > 0 ? holds(on, item) : on(item);
-  const childOn = !active && holds(on, item);
+function Entry({ item, href, on, collapsed, depth = 0, flat }: { item: SideItem; href: (i: SideItem) => string; on: (i: SideItem) => boolean; collapsed: boolean; depth?: number; /** Its own pages are the page's tab row (PageTabs), not listed here. */ flat?: boolean }) {
+  // Sub-tabs show under their entry; one entry is marked, the deepest one shown here.
+  const kids = !flat && depth === 0 && item.children?.length ? item.children : null;
+  const childOn = !!kids?.some((c) => holds(on, c));
+  const active = !childOn && holds(on, item);
   const [open, setOpen] = useState(active || childOn);
   const Icon = item.icon ? ICONS[item.icon] : null;
-  // Sub-tabs show under their sub-process; their own pages are the page's tab row (PageTabs).
-  const kids = depth === 0 && item.children?.length ? item.children : null;
   return (
     <li>
       <div className="flex items-center">
         <Link
           href={href(item)}
+          transitionTypes={NAV}
           aria-current={active ? "page" : undefined}
           title={item.label}
           aria-label={item.badge ? `${item.label}, ${item.badge} waiting` : item.label}
@@ -190,10 +171,10 @@ function Entry({ item, href, on, collapsed, depth = 0 }: { item: SideItem; href:
             depth > 0 && "h-7 text-sm in-data-[sidebar=collapsed]:hidden max-md:hidden",
             depth === 1 && "pl-9",
             depth > 1 && "pl-12",
-            active ? "card bg-surface font-medium text-ink" : "text-ink-2 not-disabled:hover:bg-hover",
+            active ? "card bg-surface font-medium text-ink" : childOn ? "font-medium text-ink hover:bg-hover in-data-[sidebar=collapsed]:bg-surface max-md:bg-surface" : "text-ink-2 hover:bg-hover",
           )}
         >
-          {Icon && <Icon className={cn("size-4 shrink-0", active || childOn ? "text-accent" : "text-ink-3")} aria-hidden />}
+          {Icon && <Icon className={cn("size-4 shrink-0", active || childOn ? "text-secondary" : "text-ink-3")} aria-hidden />}
           <span className="truncate in-data-[sidebar=collapsed]:hidden max-md:hidden">{item.label}</span>
           {item.count !== undefined && !item.badge && <span className="num ml-auto text-sm text-ink-3 in-data-[sidebar=collapsed]:hidden max-md:hidden">{item.count.toLocaleString("en-IN")}</span>}
           {!!item.badge && (

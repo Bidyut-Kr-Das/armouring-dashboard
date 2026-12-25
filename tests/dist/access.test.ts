@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { can, permissionsOf, ROLE_KEYS, rolesWith } from "../../lib/access/roles.ts";
 import { DIST_PAGES, DIST_SIDE } from "../../lib/dist/pages.ts";
-import { locate, sideFor, sideTabOf } from "../../lib/nav.ts";
+import { locate, sideFor } from "../../lib/nav.ts";
 import { DIST_TABLES } from "../../lib/tables/defs-dist.ts";
 
 const u = (role: string) => ({ role });
@@ -34,10 +34,10 @@ describe("distribution pages", () => {
     const placed = new Set(["1", "17", ...DIST_PAGES.flatMap((p) => p.powerBi.match(/\d+/g) ?? [])].map(Number)); // 1 and 17 are also the overview (/dist)
     expect([...placed].sort((a, b) => a - b)).toEqual(Array.from({ length: 18 }, (_, i) => i + 1));
   });
-  it("is its own tab at the right end, with the module's pages as its sidebar", () => {
-    expect(locate("kgp", "/dist/followup").stage).toBeNull();
-    expect(sideTabOf("kgp", "/dist/bill/B-1")?.label).toBe("Distribution projects");
-    expect(sideFor("kgp", "/dist")).toBe(DIST_SIDE);
+  it("is under 10 Sales, with the module's pages under it (user, 24-Dec-26)", () => {
+    expect(locate("kgp", "/dist/followup").stage?.key).toBe("sales");
+    expect(locate("kgp", "/dist/bill/B-1").sub?.label).toBe("Distribution projects");
+    expect(sideFor("kgp", "/dist")?.find((i) => i.path === "/dist")?.children).toBe(DIST_SIDE);
     expect(DIST_SIDE[0]).toMatchObject({ label: "Overview", path: "/dist", exact: true });
   });
 });

@@ -1,6 +1,6 @@
 ---
 name: Armouring Dashboard
-description: Order to dispatch for the armouring plants. A navy stage bar, a sidebar for the pages of a stage, and one shared table.
+description: Order to dispatch for the armouring plants. A top bar in the colours of the department shown with a department switcher and that department's pages, a sidebar for a page's sub-pages, and one shared table.
 colors:
   primary: "#1e3a8a"
   primary-ink: "#172c6b"
@@ -80,8 +80,7 @@ spacing:
   gutter: "24px"
   gutter-phone: "16px"
   stage-row: "48px"
-  sub-row: "40px"
-  topbar: "88px"
+  topbar: "48px"
   sidebar: "232px"
   sidebar-rail: "56px"
   sidebar-item: "32px"
@@ -166,14 +165,14 @@ components:
 
 **Creative North Star: "One Bar, One Rail, One Table"**
 
-The app follows one order from enquiry to dispatch. A navy bar across the top holds the eight stages and, under them, the pages of the chosen stage. A grey rail on the left holds the views of the page you are on. The page itself is a title, one muted "Updated …" line, a few figures and the shared table. Nothing else competes for attention.
+The app follows one order from enquiry to dispatch. A bar across the top holds the department switcher and the pages of the department shown. Each stage is a department and wears its own colours. A rail on the left holds the sub-pages of the chosen page. The page itself is a title, one muted "Updated …" line, a few figures and the shared table. Nothing else competes for attention.
 
 The look is the tender executive dashboard's v3 design system (`app/v3.css`), copied as given and mapped onto this app's own token names in `app/globals.css`. It is light, flat and square: a cool grey ground, white tables with hairlines, near-black ink, and one deep navy for the bar, action and selection. Corners are never rounder than 4px. Motion is Apple-style: critically damped springs that start from where the element is, and a fade when the reader asks for reduced motion.
 
 Decisions the user made, recorded here as fixed (10-Dec-26): v3 design from the tender dashboard; one blue top bar with the stage tabs and their sub-tabs, logo only, no app name; the sidebar holds every third-level choice (views, sections, filters by kind) with icons, labels, counts, sub-items, and can be collapsed; no tabs, segmented controls or nav rows inside a page; explanations behind an (i) icon; setup forms behind one Settings button that opens a sheet; no card inside a card; no maximum page width; every data table is the one shared table.
 
 **Key Characteristics:**
-- Navy stage bar, then a grey sidebar only on pages that have views; the page moves right by the sidebar's width.
+- Top bar in the department's colour, then a sidebar only on pages that have sub-pages or views; the page moves right by the sidebar's width.
 - Page = title with (i), "Updated …", actions at the right, figures, then the table. No boxes around sections.
 - Flat white surfaces with 1px hairlines; one floating shadow for popovers and sheets.
 - Noto Sans for text, Manrope for figures, Geist Mono only for identifiers.
@@ -182,7 +181,15 @@ Decisions the user made, recorded here as fixed (10-Dec-26): v3 design from the 
 
 ## Colors
 
-A cool neutral palette with one working colour (navy), one chart colour (indigo) and three status colours.
+A cool neutral palette, one theme per department (primary, secondary, accent) and three status colours. The navy and indigo below are the values where no department is shown (sign-in, printed cards).
+
+### Department themes (user, 24-Dec-26)
+Each department gives its primary (lightness, chroma, hue) in `app/departments.css`; the same formula makes its secondary and accent. The primaries are soft on the eye (chroma at most 0.145, no dark yellow, no neon) yet clearly apart (about 0.07 or more in OKLab between any two), and carry white text at 4.5 to 1 or better (user, 24-Dec-26: the first set was too alike, the second too loud). Never set a department colour by hand in a component: use the tokens.
+- **Primary** (`accent`, `primary`): the top bar, primary buttons, links, what is selected.
+- **Secondary** (`secondary`, the hue 35° before; blue on Production): the sidebar's tint and marked icon, a chart's second series.
+- **Accent** (`mark`, the opposite hue): only the line under the page shown, in the top bar.
+
+In the order of the work: Marketing rose, Purchase violet, Enquiry blue, Quotation wine, Contract green, MC teal, Production terracotta, Inspection call petrol, Nomination pine, Inspection report orchid, Dispatch instruction sky, Sales navy. Beside the flow: HR plum, Legal walnut, Management midnight, Asset stone, Settings graphite. Company-wide pages belong to no department and are slate.
 
 ### Primary
 - **Plant Navy** (`primary`): the top bar's background, primary buttons, links, the sidebar's active icon, an active filter or sort in a column header, the focus ring, the caret and checkbox tick.
@@ -211,7 +218,7 @@ Status colours. Each has a strong tone for text and marks and a pale background 
 Light is the default; the moon / sun button in the top bar switches, kept per browser (user, 16-Dec-26). `app/dark.css` gives the same token names dark values under `html[data-theme="dark"]`: black page, `#1c1c1e` surfaces, `#2c2c2e` for popovers. Navy splits in two: a light blue for text and lines, a deeper blue (`*-fill`) under white text. The yellow highlighted row becomes coffee (`#402d21`). Production cards, plant drawings, document previews and everything printed stay light.
 
 ### Named Rules
-**The One Navy Rule.** Navy is the only colour that is not status or chart. A page section never gets a colour of its own.
+**The One Theme Rule.** A page shows only its department's three colours and the status colours. A page section never gets a colour of its own. (Replaced the One Navy Rule: user, 24-Dec-26.)
 
 **The Status Has A Word Rule.** Red, amber and green never appear alone: a red time says "Out of date", an amber badge says "Not approved". Every chart colour is named in a legend.
 
@@ -245,12 +252,12 @@ Light is the default; the moon / sun button in the top bar switches, kept per br
 
 The page is full width: no centred maximum-width column anywhere.
 
-- **Top bar** (88px, full width, sticky): row one (48px) is the logo, the eight stage tabs with a sliding white underline, Connectors, then the account. Row two (40px, darker band) is the plant picker on Production and the sub-tabs of the chosen stage. The bar is always drawn, also on a stage with one page.
-- **Sidebar** (232px; 56px rail when collapsed or below 768px): fixed under the top bar, only on pages that have views. Items have an icon, a label, an optional muted count or red badge, and nested sub-items behind a chevron. Ctrl+B or the Collapse button at its foot toggles it; the choice is kept per browser. The page and the bar's left edge slide with it (280ms ease-out; none with reduced motion).
+- **Top bar** (48px; 88px in two rows below 768px; full width, sticky): the logo, the department switcher, the pages of the department shown, the plant picker (Production only), the theme button, then the account. The switcher's panel holds every department and, under a line, the Flow overview. Settings (masters, escalation matrix, connectors, admin pages) is shown to the admin and the developers only (user, 24-Dec-26). A page that belongs to a department is a page of that department, never a tab of its own. Departments are never numbered (user, 24-Dec-26).
+- **Sidebar** (232px; 56px rail when collapsed or below 768px): fixed under the top bar, only on pages that have sub-pages or views. Items have an icon, a label, an optional muted count or red badge, and nested sub-items behind a chevron. Ctrl+B or the Collapse button at its foot toggles it; the choice is kept per browser. The page and the bar's left edge slide with it (280ms ease-out; none with reduced motion).
 - **Page:** 24px gutter (16px on phones). Order: back link if any, page header, figures row, then sections. A section is a title and its content, separated by space, never by a box.
-- **Phones:** the sidebar stays an icon rail so the page keeps its width; the stage row scrolls sideways; tables scroll sideways with the first column pinned.
+- **Phones:** the sidebar stays an icon rail so the page keeps its width; the department's pages are the bar's second row and scroll sideways; tables scroll sideways with the first column pinned.
 
-**The No Third Bar Rule.** Two rows of tabs in the top bar, then the sidebar. A third row of tabs, a segmented control or a row of view chips inside the page is not allowed.
+**The No Third Bar Rule.** One row of pages in the top bar, then the sidebar. A third row of tabs, a segmented control or a row of view chips inside the page is not allowed.
 
 **The No Box In A Box Rule.** A table is never inside a card, and a card is never inside a card. One surface per piece of content.
 
@@ -273,11 +280,11 @@ Square by default. Every radius token is capped at 4px (`app/v3.css` sets sm thr
 
 ## Components
 
-### Stage bar
-Navy, white text. Stages are 70% white, the chosen one full white and semibold with a 2px white underline that slides between stages on a spring (no bounce, 0.4s). Sub-tabs sit in the darker second row; the chosen one has a 15% white fill. The plant picker is a small segmented chip group; the chosen plant is white with navy text.
+### Top bar
+The department's primary, white text. The switcher is a small white button (28px): the department's icon, its name, a chevron. It opens a panel as wide as the screen, with six tiles across (four, three, then two on smaller screens): each has its icon on its own department's primary, its name and its pages in one muted line; the one shown is tinted (user, 24-Dec-26: picked from four designs). The pages stand beside the button, 95% white; the one shown is white with a 3px accent line at its foot. On a page switch the page cross-fades (200ms), the bar recolours in place and the line slides to the new page (view transitions, `app/globals.css`); reduced motion only fades.
 
 ### Sidebar
-Grey rail. Item 32px (sub-items 28px, smaller text, indented). Idle: grey text, grey icon, hover fill. Active: white surface with the card shadow, ink text, navy icon. Counts are muted tabular figures at the right; a red round badge replaces the count when something waits for action. Collapsed: icons only, labels as tooltips.
+Rail tinted with the secondary. Item 32px (sub-items 28px, smaller text, indented). Idle: grey text, grey icon, hover fill. Active: white surface with the card shadow, ink text, secondary-coloured icon; only the deepest entry shown is marked, its parent is just medium weight. Counts are muted tabular figures at the right; a red round badge replaces the count when something waits for action. Collapsed: icons only, labels as tooltips.
 
 ### Page header
 Title at page size with an (i) button beside it when there is an explanation; "Updated …" in muted caption under it (red "Out of date" when stale); actions on the right, wrapping under on narrow screens. One primary action at most.

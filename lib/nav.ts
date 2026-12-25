@@ -1,5 +1,5 @@
-// The app's navigation (user, 11-Dec-26: "business flow is the top navbar, sidebar is the sub process"). Level 1, the blue
-// top bar: the order's 8 stages (the Business Flow). Level 2, the sidebar: the stage's sub-processes, each with its own
+// The app's navigation (user, 11-Dec-26: "business flow is the top navbar, sidebar is the sub process"). Level 1, the
+// top bar: the order's stages (the Business Flow; no numbers, user 24-Dec-26), each a department with its own colours (app/departments.css). Level 2, the sidebar: the stage's sub-processes, each with its own
 // sub-tabs under it. Level 3, a tab row on the page itself (components/dash/sidebar.tsx PageTabs): a sub-tab's own pages.
 // A page is listed once. Paths are under /<plant> unless `abs` (Business Flow and admin pages are company-wide).
 import type { PlantId } from "./plants.ts";
@@ -35,7 +35,8 @@ export type SideItem = {
   children?: SideItem[];
 };
 export type SubTab = { label: string; path: string; icon?: IconName; /** Only this page, not the pages under it. */ exact?: boolean; abs?: boolean; side?: SideItem[]; /** Opened by this page's grant: not a page to grant by itself (lib/access/pages.ts). */ of?: string };
-export type Stage = { key: string; label: string; subs: SubTab[] };
+export type StageKey = "marketing" | "purchase" | "enquiry" | "quotation" | "contract" | "mc" | "production" | "inspection" | "nomination" | "report" | "dispatch" | "sales" | "hr" | "legal" | "management" | "asset" | "settings";
+export type Stage = { key: StageKey; label: string; subs: SubTab[] };
 
 const CARDS_SIDE: SideItem[] = [
   { label: "Production Cards", path: "/cards/folder", icon: "layers" },
@@ -75,32 +76,41 @@ const FLOW_SIDE: SideItem[] = [
   { label: "Response time", path: "/flow/response", icon: "timer", abs: true },
   { label: "Who holds what", path: "/flow/accountability", icon: "user-check", abs: true },
 ];
-/** Admin pages (signed-in admins only, proxy.ts): no stage, just the sidebar. */
-const ADMIN_SIDE: SideItem[] = [
+/** Admin pages (signed-in admins only, proxy.ts), in Settings; Page access is the developers' alone. Each is its own page key. */
+const ADMIN_PAGES: SubTab[] = [
   { label: "Feedback", path: "/admin/feedback", icon: "message", abs: true },
   { label: "Unanswered questions", path: "/admin/assistant", icon: "help", abs: true },
   { label: "Users", path: "/admin/users", icon: "user-cog", abs: true },
   { label: "Usage log", path: "/admin/usage", icon: "history", abs: true },
   { label: "WhatsApp log", path: "/admin/whatsapp", icon: "message", abs: true },
   { label: "Page status", path: "/admin/page-status", icon: "file-text", abs: true },
-];
+  { label: "Page access", path: "/dev/access", icon: "user-check", abs: true },
+].map((t) => ({ ...t, of: t.path }) as SubTab);
+/** The masters by group; the quotation tools among them are daily work, not settings: they stay in Quotation (/masters keeps their access). */
+const MASTERS = tenderSide("masters");
+const QUOTATION_TOOLS = MASTERS.find((g) => g.label === "Quotation tools")!;
 
 const flow = (label: string, path: string): SubTab => ({ label, path, abs: true, icon: "trophy" });
 
 /** The stages for one plant: the same for every plant (user, 12-Dec-26) except Cable mfg unit new, Kharagpur only (user, 14-Dec-26); a plant's extra pages (lib/plants.ts) are hidden, reachable by URL. */
 export const stages = (plant: PlantId): Stage[] => [
   // Before an enquiry: tender to bid (MD mail 14-Dec-26, Marketing module; Developer Guide §2: placed before Enquiry).
-  { key: "marketing", label: "0 Marketing", subs: [{ label: "Marketing desk", path: "/marketing", abs: true, icon: "file-text", side: marketingSide() }, { label: "Tender desk", path: "/tender-desk", abs: true, icon: "inbox", side: tenderDeskSide() }, flow("Tender flow", "/flow/tenders")] },
+  { key: "marketing", label: "Marketing", subs: [{ label: "Marketing desk", path: "/marketing", abs: true, icon: "file-text", side: marketingSide() }, { label: "Tender desk", path: "/tender-desk", abs: true, icon: "inbox", side: tenderDeskSide() }, flow("Tender flow", "/flow/tenders"),
+    // WhatsApp contacts of every party, Laser, GMD and others (user, 16-Dec-26); a tab of its own until 24-Dec-26.
+    { label: "Contacts", path: "/contacts", abs: true, icon: "users" }] },
   // Purchase (user, 16-Dec-26): its own stage before an enquiry. Packing material > Drum (user, 22-Dec-26): the drum
   // material PO lines with GRN pending and their escalation (MD brief, 22-Dec-26).
   // shortcut: one sub-process, so its page key stays /purchase and the grants given on it keep working; give Packing
   // material its own path (with a page_access migration) when a second sub-process comes.
-  { key: "purchase", label: "0 Purchase", subs: [{ label: "Packing material", path: "/purchase", abs: true, icon: "layers", side: DRUM_ORDER_SIDE }] },
-  { key: "enquiry", label: "1 Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, { label: "Standard CSD", path: "/enquiry/standard-csd", abs: true, of: "/enquiry", icon: "layers" }, { label: "Type test reports", path: "/enquiry/type-test-reports", abs: true, of: "/enquiry", icon: "file-text" }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" }] },
-  { key: "quotation", label: "2 Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" }] },
+  { key: "purchase", label: "Purchase", subs: [{ label: "Packing material", path: "/purchase", abs: true, icon: "layers", side: DRUM_ORDER_SIDE }] },
+  { key: "enquiry", label: "Enquiry", subs: [{ label: "Enquiry desk", path: "/enquiry", abs: true, icon: "inbox", side: tenderSide("enquiry") }, { label: "Standard CSD", path: "/enquiry/standard-csd", abs: true, of: "/enquiry", icon: "layers" }, { label: "Type test reports", path: "/enquiry/type-test-reports", abs: true, of: "/enquiry", icon: "file-text" }, flow("Enquiry flow", "/flow/enquiries"), { label: "Order mails", path: "/factory/mails", icon: "mail" },
+    // The mail triage log and the documents saved from mails (Puja, 17-Dec-26): admins and developers only.
+    { label: "Emails review", path: "/emails-review", abs: true, icon: "mail" }] },
+  { key: "quotation", label: "Quotation", subs: [{ label: "Quotation desk", path: "/quotation", abs: true, icon: "file-signature", side: tenderSide("quotation") }, flow("Quotation flow", "/flow/quotations"), { label: "Stage cost", path: "/factory/cost", icon: "trophy" },
+    ...QUOTATION_TOOLS.children!.map((t): SubTab => ({ label: t.label, path: t.path, abs: true, icon: t.icon, of: "/masters" }))] },
   {
     key: "contract",
-    label: "3 Contract",
+    label: "Contract",
     subs: [
       { label: "Contract desk", path: "/contract", abs: true, icon: "file-signature", side: tenderSide("contract") },
       flow("Contract flow", "/flow/contracts"),
@@ -111,7 +121,7 @@ export const stages = (plant: PlantId): Stage[] => [
   },
   {
     key: "mc",
-    label: "4 MC",
+    label: "MC",
     subs: [
       { label: "MC to production order", path: "/factory/mc", icon: "file-text" },
       // Moved from the Contract desk (user, 23-Dec-26); the address and the access stay the Contract desk's. Inspection offers too, under 6.
@@ -121,7 +131,7 @@ export const stages = (plant: PlantId): Stage[] => [
   },
   {
     key: "production",
-    label: "5 Production",
+    label: "Production",
     subs: [
       { label: "Cards", path: "/cards", icon: "card", side: CARDS_SIDE },
       { label: "Club & Run", path: "/club-run", icon: "calendar", side: CLUB_SIDE },
@@ -135,41 +145,40 @@ export const stages = (plant: PlantId): Stage[] => [
     ],
   },
   // After production: inspection call, nomination, inspection report (user, 14-Dec-26).
-  { key: "inspection", label: "6 Inspection call", subs: [{ label: "Offers to raise", path: "/factory/offers", icon: "user-check" }, { label: "Inspection offers", path: "/contract/inspection-offers", abs: true, of: "/contract", icon: "file-text" }] },
-  { key: "nomination", label: "7 Nomination", subs: [{ label: "Cut-section", path: "/factory/samples", icon: "layers" }] },
-  { key: "report", label: "8 Inspection report", subs: [{ label: "Inspection to DI", path: "/factory/di", icon: "file-text" }] },
-  { key: "dispatch", label: "9 Dispatch instruction", subs: [{ label: "Logistics", path: "/logistics", abs: true, icon: "calendar", side: [...tenderSide("logistics"), { label: "Rate chart", path: "/logistics/rate-chart", icon: "file-text", abs: true }] }] }, // Rate chart: the transporter delivery log (user, 16-Dec-26)
-  { key: "sales", label: "10 Sales", subs: [{ label: "Sales desk", path: "/sales", abs: true, icon: "trophy", side: tenderSide("sales") }] }, // Supply history, moved from Masters (user, 23-Dec-26)
+  { key: "inspection", label: "Inspection call", subs: [{ label: "Offers to raise", path: "/factory/offers", icon: "user-check" }, { label: "Inspection offers", path: "/contract/inspection-offers", abs: true, of: "/contract", icon: "file-text" }] },
+  { key: "nomination", label: "Nomination", subs: [{ label: "Cut-section", path: "/factory/samples", icon: "layers" }] },
+  { key: "report", label: "Inspection report", subs: [{ label: "Inspection to DI", path: "/factory/di", icon: "file-text" }] },
+  { key: "dispatch", label: "Dispatch instruction", subs: [{ label: "Logistics", path: "/logistics", abs: true, icon: "calendar", side: [...tenderSide("logistics"), { label: "Rate chart", path: "/logistics/rate-chart", icon: "file-text", abs: true }] }] }, // Rate chart: the transporter delivery log (user, 16-Dec-26)
+  { key: "sales", label: "Sales", subs: [{ label: "Sales desk", path: "/sales", abs: true, icon: "trophy", side: tenderSide("sales") },
+    // EPC projects: the Invoice → Payment follow-up end of the flow (MD mail 14-Dec-26; docs/distribution-projects).
+    { label: "Distribution projects", path: "/dist", abs: true, icon: "layers", side: DIST_SIDE }] }, // Supply history, moved from Masters (user, 23-Dec-26)
+  // Departments beside the order's flow (user, 24-Dec-26; were Company pages). The page keys, so the grants, are unchanged.
+  // HR (user, 21-Dec-26): Laser's candidates and their conversations.
+  { key: "hr", label: "HR", subs: [{ label: "Recruitment", path: "/hr", abs: true, icon: "user-check" }] },
+  // Legal (MD, 21-Dec-26): the cases and their action cards; opened only by people given it by name.
+  { key: "legal", label: "Legal", subs: [{ label: "Legal cases", path: "/legal", abs: true, icon: "book", side: [
+    { label: "Legal desk", path: "/legal/desk-view", icon: "home", abs: true },
+    { label: "Subjects", path: "/legal", icon: "file-text", abs: true, exact: true },
+    { label: "Action cards", path: "/legal/cards", icon: "inbox", abs: true },
+  ] }] },
+  // Management (user, 22-Dec-26): the MD's own pages. Meeting is his Meeting Board (lib/meeting/board.ts); given to no role, opened by his login and, to debug it, the developers (user, 23-Dec-26).
+  { key: "management", label: "Management", subs: [{ label: "Meeting", path: "/management", abs: true, icon: "calendar" }] },
+  { key: "asset", label: "Asset", subs: [{ label: "Car maintenance", path: "/asset", abs: true, icon: "wrench", side: tenderSide("asset") }] },
+  // Settings (user, 24-Dec-26): what every department uses and only the admin and the developers set; shown to them alone (visibleStages).
+  { key: "settings", label: "Settings", subs: [
+    { label: "Masters", path: "/masters", abs: true, icon: "book", side: MASTERS.filter((g) => g !== QUOTATION_TOOLS) },
+    { label: "Escalation matrix", path: "/masters/escalation", abs: true, of: "/masters", icon: "user-check" }, // a root master (user, 23-Dec-26)
+    { label: "Connectors", path: "/connectors", icon: "layers" },
+    ...ADMIN_PAGES,
+  ] },
 ];
 
-/** Pages outside the stages, at the right end of the stage row; their sidebar is their own pages. */
+/** The type every nav link gives its page switch, which makes it fade (app/layout.tsx). */
+export const NAV = ["nav"];
+
+/** Company-wide pages that belong to no department: the Company row of the department panel (user, 24-Dec-26; the others moved into their stage). Their sidebar is their own pages. */
 export const SIDE_TABS: SubTab[] = [
   { label: "Flow overview", path: "/flow", abs: true, side: FLOW_SIDE },
-  // Escalation matrix (user, 23-Dec-26): a root master, changed by the admin and the developers only.
-  { label: "Masters", path: "/masters", abs: true, side: [...tenderSide("masters"), { label: "Escalation matrix", path: "/masters/escalation", icon: "user-check", abs: true }] },
-  { label: "Asset", path: "/asset", abs: true, side: tenderSide("asset") },
-  // EPC projects: the Invoice → Payment follow-up end of the flow (MD mail 14-Dec-26; docs/distribution-projects).
-  { label: "Distribution projects", path: "/dist", abs: true, side: DIST_SIDE },
-  // WhatsApp contacts of every party, Laser, GMD and others (user, 16-Dec-26).
-  { label: "Contacts", path: "/contacts", abs: true },
-  // The mail triage log and the documents saved from mails (Puja, 17-Dec-26): admins and developers only.
-  { label: "Emails review", path: "/emails-review", abs: true },
-  // HR (user, 21-Dec-26): Laser's candidates and their conversations.
-  { label: "HR", path: "/hr", abs: true, side: [{ label: "Recruitment", path: "/hr/recruitment", icon: "user-check", abs: true }] },
-  // Legal (MD, 21-Dec-26): the cases and their action cards; opened only by people given it by name.
-  {
-    label: "Legal",
-    path: "/legal",
-    abs: true,
-    side: [
-      { label: "Legal desk", path: "/legal/desk-view", icon: "home", abs: true },
-      { label: "Subjects", path: "/legal", icon: "file-text", abs: true, exact: true },
-      { label: "Action cards", path: "/legal/cards", icon: "inbox", abs: true },
-    ],
-  },
-  // Management (user, 22-Dec-26): the MD's own pages. Meeting is his Meeting Board (lib/meeting/board.ts); given to no role, opened by his login and, to debug it, the developers (user, 23-Dec-26).
-  { label: "Management", path: "/management", abs: true, side: [{ label: "Meeting", path: "/management/meeting", icon: "calendar", abs: true }] },
-  { label: "Connectors", path: "/connectors" },
 ];
 
 type Place = { path: string; abs?: boolean; exact?: boolean };
@@ -187,16 +196,17 @@ export function locate(plant: PlantId, pathname: string): { stage: Stage | null;
   return best ?? { stage: null, sub: null };
 }
 
-/** The right-end tab a path belongs to, when no stage holds it (/flow/enquiries is stage 1, /flow/profit the overview). */
+/** The Company page a path belongs to, when no stage holds it (/flow/enquiries is stage 1, /flow/profit the overview). */
 export const sideTabOf = (plant: PlantId, pathname: string) => (locate(plant, pathname).stage ? null : SIDE_TABS.find((t) => matches(plant, pathname, t)) ?? null);
 
 /** May the reader open this page (lib/access/pages.ts: a page's key is its path)? The nav shows only those. */
 export type MayOpen = (key: string) => boolean;
 const ALL: MayOpen = () => true;
 
-/** The stages the reader may open: each keeps the pages they may open; a stage with none is left out. */
+/** The stages the reader may open: each keeps the pages they may open; a stage with none is left out. Settings needs the admin's own page (Users) too. */
 export const visibleStages = (plant: PlantId, may: MayOpen = ALL) =>
   stages(plant).flatMap((s) => {
+    if (s.key === "settings" && !may("/admin/users")) return [];
     const subs = s.subs.filter((t) => may(t.of ?? t.path));
     return subs.length ? [{ ...s, subs }] : [];
   });
@@ -204,9 +214,8 @@ export const visibleSideTabs = (may: MayOpen = ALL) => SIDE_TABS.filter((t) => m
 
 /** The sidebar for a path: the stage's sub-processes with their sub-tabs under them, or null (no sidebar drawn). */
 export function sideFor(plant: PlantId, pathname: string, may: MayOpen = ALL): SideItem[] | null {
-  if (pathname.startsWith("/admin")) return ADMIN_SIDE.filter((i) => may(i.path));
   const { stage } = locate(plant, pathname);
-  if (stage) return stage.subs.filter((t) => may(t.of ?? t.path)).map(({ side, ...s }) => ({ ...s, children: side }));
+  if (stage) return visibleStages(plant, may).find((s) => s.key === stage.key)?.subs.map(({ side, ...s }) => ({ ...s, children: side })) ?? null;
   return sideTabOf(plant, pathname)?.side ?? null;
 }
 
