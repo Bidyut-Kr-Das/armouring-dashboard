@@ -37,10 +37,12 @@ export async function pendingDocsBatch(db: Db, opts: { budgetMs?: number; gtpPer
   const t0 = Date.now(), budget = opts.budgetMs ?? 200_000, gtpMax = opts.gtpPerBatch ?? 2;
   const out: Required<Omit<DocsResult, "ran">> = { drawn: 0, sheets: 0, gtpDockets: [], failed: [], left: 0 };
 
-  // pending dockets with at least one line that has an ERP item, and what each still lacks
+  // every docket with at least one line that has an ERP item, and what each still lacks (Puja, 25-Dec-26: "sabke banane hain" -
+  // the GTP, CSD and drum drawing of every docket, quoted and closed ones too): pending dockets first, then the rest; the costing
+  // sheet stays for pending dockets only
   const todo = (await db.query(
     `WITH d AS (
-       SELECT e.docket_no, ${TYPE_RANK} AS ord1,
+       SELECT e.docket_no, CASE WHEN ${PENDING_WHERE} THEN 0 ELSE 1 END AS ord0, ${TYPE_RANK} AS ord1,
               (SELECT count(*) FROM enquiry_item i WHERE i.docket_no = e.docket_no AND i.deleted_at IS NULL) AS lines,
               (SELECT count(DISTINCT x.item_id) FROM item_document x WHERE x.docket_no = e.docket_no AND x.kind = 'CSD' AND x.created_at >= $1::date) AS csd,
               (SELECT count(DISTINCT x.item_id) FROM item_document x WHERE x.docket_no = e.docket_no AND x.kind = 'DD' AND x.created_at >= $1::date) AS dd,
@@ -52,12 +54,12 @@ export async function pendingDocsBatch(db: Db, opts: { budgetMs?: number; gtpPer
               (SELECT c.drive_file_id FROM costing_run c WHERE c.docket_no = e.docket_no ORDER BY c.created_at DESC LIMIT 1) AS drive_id,
               e.enquiry_category, e.enquiry_date
          FROM enquiry e
-        WHERE ${PENDING_WHERE}
+        WHERE e.deleted_at IS NULL
           AND EXISTS (SELECT 1 FROM enquiry_item i WHERE i.docket_no = e.docket_no AND i.deleted_at IS NULL AND nullif(btrim(i.propose_erp_item), '') IS NOT NULL))
-     SELECT docket_no, lines::int, csd::int, dd::int, gtp_ok, run_id, drive_id FROM d
-      WHERE csd < lines OR dd < lines OR NOT gtp_ok OR (run_id IS NOT NULL AND (drive_id IS NULL OR drive_id NOT LIKE '%#v%'))
-      ORDER BY ord1, enquiry_date DESC NULLS LAST, docket_no DESC`, [DRAWINGS_FROM, GTP_RULES])).rows as {
-        docket_no: string; lines: number; csd: number; dd: number; gtp_ok: boolean; run_id: string | null; drive_id: string | null }[];
+     SELECT docket_no, ord0 = 0 AS pending, lines::int, csd::int, dd::int, gtp_ok, run_id, drive_id FROM d
+      WHERE csd < lines OR dd < lines OR NOT gtp_ok OR (ord0 = 0 AND run_id IS NOT NULL AND (drive_id IS NULL OR drive_id NOT LIKE '%#v%'))
+      ORDER BY ord0, ord1, enquiry_date DESC NULLS LAST, docket_no DESC`, [DRAWINGS_FROM, GTP_RULES])).rows as {
+        docket_no: string; pending: boolean; lines: number; csd: number; dd: number; gtp_ok: boolean; run_id: string | null; drive_id: string | null }[];
 
   // costing sheets: a few per batch, and none more once Google says its per-minute quota is used (25-Dec-26)
   let i = 0, gtpWaiting = 0, sheetQuota = false;
@@ -69,7 +71,7 @@ export async function pendingDocsBatch(db: Db, opts: { budgetMs?: number; gtpPer
     };
     if (d.csd < d.lines) await step("CSD", async () => { const r = await requestDocketDrawings(db, AUTO_USER, d.docket_no, "CSD", { allLines: true }); if (!r.ok) throw new Error(r.error); out.drawn++; });
     if (d.dd < d.lines) await step("drum drawing", async () => { const r = await requestDocketDrawings(db, AUTO_USER, d.docket_no, "DD", { allLines: true }); if (!r.ok) throw new Error(r.error); out.drawn++; });
-    if (d.run_id && !String(d.drive_id ?? "").includes("#v") && !sheetQuota && out.sheets < SHEETS_PER_BATCH) await step("costing sheet", async () => {
+    if (d.pending && d.run_id && !String(d.drive_id ?? "").includes("#v") && !sheetQuota && out.sheets < SHEETS_PER_BATCH) await step("costing sheet", async () => {
       const r = await costingDriveSheet(db, d.run_id!);
       if ("error" in r) { if (/quota/i.test(String(r.error))) sheetQuota = true; throw new Error(String(r.error)); }
       out.sheets++;
