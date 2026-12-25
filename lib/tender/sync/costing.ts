@@ -7,10 +7,12 @@
 // contact and Reverse Auction it had just read; here only attachmentUrl is written, so no person-edited field is touched.
 import type { Db } from "../sql.ts";
 import { fetchTab } from "./gsheets.ts";
+import { COST_COPY, fetchCostGrid } from "./cost-copy.ts";
 
 // laser-tender lib/costing.ts:6-10
 export const COSTING_SHEET = { spreadsheetId: "1m1ECaxiGYmQrvSPYOBov5YYFq8G-mVNMdPWvGcSfoHs", tab: "TENDER COSTING ATTACHMENT" };
-export const UPLOAD_SHEET = { spreadsheetId: "1FK1t7FeAjQ3v4saIxJUS-5KbE6YlQv-8WFQCBRuaxDQ", tab: "Cost" };
+// The "Cost" upload form, read from Claude's copy plus the original's newer rows (cost-copy.ts, user 25-Dec-26).
+export const UPLOAD_SHEET = COST_COPY;
 export const COSTING_JOB = "costing:attachments";
 
 /** laser-tender lib/costing.ts:12. "ENQ-12345" -> "12345"; digits alone as they are; else the first 4-6 digit run. */
@@ -67,7 +69,7 @@ export async function runCostingRefresh(db: Db, opts: { dryRun?: boolean; fetch?
   const result: CostingRefreshResult = { success: false, dryRun: dryRun || undefined, total: 0, matched: 0, written: 0, uploadSheet: "ok" };
   try {
     const main = await fetch(COSTING_SHEET.spreadsheetId, COSTING_SHEET.tab);
-    const upload = await fetch(UPLOAD_SHEET.spreadsheetId, UPLOAD_SHEET.tab).catch((e) => {
+    const upload = await fetchCostGrid(fetch).catch((e) => {
       result.uploadSheet = "failed";
       console.warn(`[CostingRefresh] "${UPLOAD_SHEET.tab}" not read: ${e instanceof Error ? e.message : e}`);
       return [] as unknown[][];
