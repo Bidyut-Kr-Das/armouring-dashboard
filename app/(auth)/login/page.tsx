@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
 import { googleEnabled, signIn } from "@/auth";
 import { AuthShell, FormError } from "@/components/auth-shell";
-import { Button } from "@/components/ui/button";
+import { InstallApp } from "@/components/install-app";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { PASSWORD_MIN } from "@/lib/auth/mobile-login";
 import { mobileSignIn, sendMobileCode, setMobilePassword } from "./mobile-actions";
@@ -104,6 +105,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             Create an account
           </Link>
         </p>
+        <InstallApp className={buttonClass("quiet")} />
       </div>
     </AuthShell>
   );

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { auth } from "@/auth";
+import { InstallApp } from "@/components/install-app";
 import { Avatar } from "@/components/ui/avatar";
 import { buttonClass } from "@/components/ui/button";
 import { Popover } from "@/components/ui/popover";
@@ -35,6 +36,7 @@ export async function AccountMenu() {
             {l.label}
           </Link>
         ))}
+        <InstallApp className="flex h-8 w-full items-center rounded-control px-2 text-left text-label hover:bg-ground" />
         <form action="/logout" method="post">
           <button type="submit" className="flex h-8 w-full items-center rounded-control px-2 text-left text-label text-critical hover:bg-ground">
             Sign out
