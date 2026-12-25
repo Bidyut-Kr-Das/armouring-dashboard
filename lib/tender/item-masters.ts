@@ -57,7 +57,7 @@ export async function itemMastersBatch(db: Db, opts: { budgetMs?: number; gtpPer
     `SELECT r.code, r.name,
             EXISTS (SELECT 1 FROM drawing_library l WHERE l.kind = 'CSD' AND l.item_code = upper(r.code)) AS has_csd,
             EXISTS (SELECT 1 FROM drawing_library l WHERE l.kind = 'DD' AND l.item_code = upper(r.code) AND l.first_docket = $1) AS has_dd,
-            EXISTS (SELECT 1 FROM sync_state s WHERE s.job = 'item-masters-dd:' || upper(r.code)) AS dd_tried,
+            EXISTS (SELECT 1 FROM sync_state s WHERE s.job = 'item-masters-dd:' || upper(r.code) AND s.detail->>'v' = '2') AS dd_tried,
             EXISTS (SELECT 1 FROM gtp_docket g JOIN gtp_auto_run x ON x."recordId" = g."id" WHERE g."docketNumber" = 'STD-' || upper(r.code)
                      AND ((x."status" = 'done' AND x."createdAt" >= $2::date) OR (x."status" = 'running' AND x."createdAt" > (now() AT TIME ZONE 'UTC') - interval '30 minutes')
                        OR (x."status" = 'failed' AND x."createdAt" > (now() AT TIME ZONE 'UTC') - interval '7 days'))) AS gtp_ok
@@ -79,12 +79,12 @@ export async function itemMastersBatch(db: Db, opts: { budgetMs?: number; gtpPer
       await saveDrawing(db, { kind: "CSD", code, name: it.name, docket: STANDARD_DOCKET, keys: p.keys, withDims: draw.complete ? draw.svg : null, withoutDims: picture.svg });
       out.csd++;
     });
-    // the drum drawing at the item's standard length; tried once (a missing length or OD is said on the master, not tried every batch)
+    // the drum drawing at the item's standard length; tried once per rule version (v2: lengths from the enquiry history, 25-Dec-26) (a missing length or OD is said on the master, not tried every batch)
     if (!it.has_dd && !it.dd_tried) await step("drum drawing", async () => {
       const p = await ddPlan(db, line);
       if ("error" in p) {
         await db.query(`INSERT INTO sync_state (job, last_success_at, detail) VALUES ($1, now(), $2::jsonb) ON CONFLICT (job) DO UPDATE SET last_success_at = now(), detail = $2::jsonb`,
-          [`item-masters-dd:${code}`, JSON.stringify({ note: p.error })]);
+          [`item-masters-dd:${code}`, JSON.stringify({ note: p.error, v: 2 })]);
         return;
       }
       const tpl = (await db.query(`SELECT content FROM drum_ga_template WHERE drum_key = $1`, [p.key])).rows[0]?.content as string | undefined;
