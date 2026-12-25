@@ -1,8 +1,8 @@
-import { cachedCards5, cachedIssues, cachedSupply } from "@/lib/cached";
-import { attachment, printPdf, zip } from "@/lib/cards/pdf";
+import { cachedCards5, cachedDrums, cachedIssues, cachedSupply } from "@/lib/cached";
+import { attachment, printPages, zip } from "@/lib/cards/pdf";
 import { buildModel } from "@/lib/cards/v5/model";
 import { machineCards, no2File } from "@/lib/cards/v5/no2";
-import { cardsFor, card5File, PART3 } from "@/lib/cards/v5/render";
+import { cardsFor, card5File, PART3, renderCard5 } from "@/lib/cards/v5/render";
 import { rmjList } from "@/lib/cards/v5/supply3";
 import { plantOf } from "@/lib/plant-request";
 
@@ -21,32 +21,34 @@ export async function GET(req: Request, { params }: { params: Promise<{ plant: s
   const data = issue && (await cachedCards5(plant, issue.id));
   if (!data) return new Response("No such card issue", { status: 404 });
   const m = buildModel(data);
-  const rmj = rmjList(m, await cachedSupply(plant, data.issue.id));
-  const page = (q: Record<string, string>) => new URL(`/${plant}/cards/production/v5?${new URLSearchParams({ issue: String(data.issue.id), ...q })}`, req.url).href;
+  const [supply, drums] = await Promise.all([cachedSupply(plant, data.issue.id), cachedDrums(plant, data.issue.id)]);
+  const rmj = rmjList(m, supply);
+  // The same HTML as production/v5 gives, made here: no request to our own site for each card.
+  const page = (no: number, view?: string, machine?: string) => () => renderCard5(data, no, view, machine, { drums, supply });
   const files = cardsFor(plant).filter((c) => (!only || String(c.no) === only) && (c.no < 4 || data.r2.sections.some((x) => x.cardNo === c.no))).flatMap((c) => {
     const s = data.r2.sections.find((x) => x.cardNo === c.no);
     // ASCII hyphen, not Drive's en dash: older Windows unzip garbles non-ASCII folder names.
     const part = `Part ${c.shown ?? c.no} - ${s?.title ?? c.folder ?? c.fileKey}`;
-    const head = { name: `${part}/${s ? "1 For process head/" : ""}${card5File(c.no, data, plant)}.pdf`, url: page({ card: String(c.no) }) };
+    const head = { name: `${part}/${s ? "1 For process head/" : ""}${card5File(c.no, data, plant)}.pdf`, html: page(c.no) };
     // Part 3 as the issued Card No. 3 folder: issue card, drum assembly, supply plan, then the justifications in their own folder.
     if (c.no === 3)
       return [
         head,
-        ...PART3.map((p) => ({ name: `${part}/${p.file(data.issue.cardNo, plant)}.pdf`, url: page({ card: "3", view: p.view }) })),
-        ...rmj.map((x) => ({ name: `${part}/Raw Material Requirement Justification/${x.key}.pdf`, url: page({ card: "3", view: "rmj", machine: x.key }) })),
+        ...PART3.map((p) => ({ name: `${part}/${p.file(data.issue.cardNo, plant)}.pdf`, html: page(3, p.view) })),
+        ...rmj.map((x) => ({ name: `${part}/Raw Material Requirement Justification/${x.key}.pdf`, html: page(3, "rmj", x.key) })),
       ];
     if (!s) return [head];
     return [
       head,
-      ...machineCards(m, c.no).map((mv) => ({ name: `${part}/2 For machine/${no2File(m, c.no, "machine", mv.name)}.pdf`, url: page({ card: String(c.no), view: "machine", machine: mv.name }) })),
-      { name: `${part}/3 For inspection/${no2File(m, c.no, "insp")}.pdf`, url: page({ card: String(c.no), view: "insp" }) },
+      ...machineCards(m, c.no).map((mv) => ({ name: `${part}/2 For machine/${no2File(m, c.no, "machine", mv.name)}.pdf`, html: page(c.no, "machine", mv.name) })),
+      { name: `${part}/3 For inspection/${no2File(m, c.no, "insp")}.pdf`, html: page(c.no, "insp") },
     ];
   });
 
   if (!files.length) return new Response("No such card", { status: 404 });
   try {
-    // All pages at once; printPdf's pool caps how many Chrome prints together.
-    const out = await Promise.all(files.map(async (f) => ({ name: f.name.replace(/[\\:*?"<>|]/g, "_"), data: await printPdf(f.url, req.headers.get("cookie")) })));
+    const pdfs = await printPages(files.map((f) => f.html));
+    const out = files.map((f, i) => ({ name: f.name.replace(/[\\:*?"<>|]/g, "_"), data: pdfs[i] }));
     const all = card5File(0, data, plant).replace(/^0_(\w+?)_Card0_/, "$1_Production_Cards_");
     const name = only ? card5File(Number(only), data, plant) : all;
     return new Response(zip(out), { headers: { "Content-Type": "application/zip", "Content-Disposition": attachment(`${name}.zip`) } });

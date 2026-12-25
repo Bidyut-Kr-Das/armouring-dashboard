@@ -12,7 +12,8 @@ rules of 23-Nov-2026 (they override older notes), reconciled with what the compa
 * the Circulars Google Sheet `1qATwj8rCRpyzpto_-ErKEbjKrEVEfAp0DLGJE7K47Go` (RM rates and PV).
 
 Differences between the instructions and the sheets are listed in §12; open points in §13 ("to confirm with Puja /
-Touhid"). Code: `tools/costing/` (`cost_engine.py`, `pv.py`, `refresh_inputs.ts`; tests in `tools/costing/tests/`).
+Touhid"). The Python engine these rules were first written in was removed on 25-Dec-26; it is in the git history (commit c91a42f,
+`tools/costing/`), and the script names below (`cost_engine.py`, `pv.py`, `refresh_inputs.ts`, `analysis/validate.py`) refer to it.
 
 ---
 
@@ -152,7 +153,7 @@ and `missing` says "MFG % (Touhid)". Seen in the 98 workbooks: MFG 2–40 %, pro
 inspection 0.25–2 % (1 % in 193 rows, 0.5 % in 80), TTR 0 except 2 rows, extra consumption 0 except 6 rows (1 %),
 GST 18 %. Defaults used and noted: extra consumption 0, TTR 0 (no type-test charge stated), profit 0, GST 18 %.
 
-## 9. Price variation (PV) – `tools/costing/pv.py`
+## 9. Price variation (PV)
 
 Mirrors `lib/sales/pv.ts`, `lib/sales/pv-timing.ts` and `lib/sales/pv-sheet.ts`; an importable module so it can move into
 the single app (enquiry → quotation, tenders, GTP, performance certificates, PV).
@@ -190,7 +191,7 @@ the single app (enquiry → quotation, tenders, GTP, performance certificates, P
 * Other sheets referenced by formulas: MASTER BOM ACTUAL (MRP/IS, NON CHAIN BOM by IMPORTRANGE in PV ITEM FACTORS),
   LASER BOM MASTER (BOM MASTER MD SIR), BALCO DECLARED (Circulars, old DAILY RM RATES rows).
 
-## 11. Engine interface (bid-pack service, `tools/server-map/`)
+## 11. Engine interface (removed on 25-Dec-26, kept as a record)
 
 ```python
 import sys; sys.path.insert(0, "tools/costing")

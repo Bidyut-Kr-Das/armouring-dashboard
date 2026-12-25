@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { Stat, Stats } from "@/components/ui/stat";
 import Link from "next/link";
@@ -24,7 +25,8 @@ import { FlowFrame, FlowViewSwitch } from "./_frame";
 export const metadata = { title: "Business Flow" };
 export const instant = false;
 
-const STAGE_PAGE = ["/flow/tenders", "/flow/enquiries", "/flow/quotations", "/flow/contracts"] as const;
+/** null: the Tenders stage has no flow page in the menus, so its card is a plain figure (user, 25-Dec-26). */
+const STAGE_PAGE = [null, "/flow/enquiries", "/flow/quotations", "/flow/contracts"] as const;
 /** The source each stage's count comes from: a stage whose source is not connected says so instead of 0. */
 const STAGE_SOURCE: readonly FlowSource[] = ["erpTenders", "enquiries", "erpQuotations", "erpContracts"];
 
@@ -76,7 +78,7 @@ export default async function FlowHomePage() {
               const missing = STAGE_SOURCE[s.stage] ? flowNotConnected(STAGE_SOURCE[s.stage], statuses) : null;
               return (
               <li key={s.stage} className="relative">
-                <Link href={STAGE_PAGE[s.stage] ?? "/flow"} className="flex h-full flex-col gap-1.5 rounded-panel border border-line-2 bg-surface p-3 hover:border-(--brand-blue)">
+                <Box href={STAGE_PAGE[s.stage]}>
                   <div className="flex items-center gap-2">
                     <Badge tone="accent">{s.stage}</Badge>
                     <span className="text-md font-semibold">{s.label}</span>
@@ -98,7 +100,7 @@ export default async function FlowHomePage() {
                   {s.redWhy && <p className="text-caption text-ink-2">Red: {s.redWhy}</p>}
                   </>
                   )}
-                </Link>
+                </Box>
                 {i < home.stages.length - 1 && (
                   <span aria-hidden className="absolute -right-3 top-1/2 z-10 hidden -translate-y-1/2 text-ink-3 xl:block">
                     <ChevronRight className="size-4" />
@@ -133,7 +135,7 @@ export default async function FlowHomePage() {
         </section>
 
         <Stats>
-          <Stat href="/flow/tenders" label={`Tenders won / lost, FY ${fy}`} value={`${int(won)} / ${int(lost)}`} note={decided ? `Win rate ${Math.round((won / decided) * 100)}% of decided tenders` : "No results known yet"} />
+          <Stat label={`Tenders won / lost, FY ${fy}`} value={`${int(won)} / ${int(lost)}`} note={decided ? `Win rate ${Math.round((won / decided) * 100)}% of decided tenders` : "No results known yet"} />
           <Stat href="/flow/response" label="Late across stages 0–3" value={int(home.stages.reduce((a, s) => a + s.late, 0))} unit={enquiriesOut ? "without enquiries" : undefined} note={enquiriesOut ? `Response time. Enquiry stage not counted: ${enquiriesOut}` : "Response time"} />
           <Stat label="Unlinked items" value={int(home.unlinked)} note={home.unlinked ? "A document is missing the number of the stage before it" : "Every item carries the number before it"} />
           <Stat label="Leaks" value={int(home.leaks)} tone={home.leaks ? "critical" : undefined} note={home.leaks ? "Quantities that do not match between two stages" : "Quantities match between stages"} />
@@ -141,4 +143,10 @@ export default async function FlowHomePage() {
       </FlowPage>
     </FlowFrame>
   );
+}
+
+/** A stage's card: a link when the stage has a page. */
+function Box({ href, children }: { href: string | null; children: ReactNode }) {
+  const look = "flex h-full flex-col gap-1.5 rounded-panel border border-line-2 bg-surface p-3";
+  return href ? <Link href={href} className={`${look} hover:border-(--brand-blue)`}>{children}</Link> : <div className={look}>{children}</div>;
 }

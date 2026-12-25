@@ -14,11 +14,11 @@ import { sendDailyList } from "@/lib/drum-purchase/daily-list";
 export const maxDuration = 120;
 
 export async function GET(req: Request) {
+  if (!jobAuthorized(req)) return unauthorized();
   const off = await switchedOff("escalation-reminder");
   if (off) return off;
   await connection(); // never at build time
   if (new URL(req.url).searchParams.has("preview")) {
-    if (!jobAuthorized(req)) return unauthorized();
     return Response.json({ ok: true, sent: 0, preview: await sendPoReminders({ dryRun: true }), dailyList: await sendDailyList({ dryRun: true }) });
   }
   const hour = new Date(Date.now() + 5.5 * 3_600_000).getUTCHours();

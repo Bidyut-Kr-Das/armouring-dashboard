@@ -1,3 +1,4 @@
+import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { connection } from "next/server";
 import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
@@ -11,7 +12,8 @@ import { switchedOff } from "@/lib/connectors";
 // /api/jobs/auto-cost it takes no input and returns only counts; one run at a time and a daily limit (lib/marketing/supplies.ts).
 export const maxDuration = 300;
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (!jobAuthorized(req)) return unauthorized();
   const off = await switchedOff("maker-supplies");
   if (off) return off;
   await connection(); // never at build time

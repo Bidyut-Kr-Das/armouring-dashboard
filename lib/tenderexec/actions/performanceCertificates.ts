@@ -33,6 +33,7 @@ export const getPerformanceCertificates = withLog(
 );
 
 export const getSupplyPartyNames = withLog(async () => {
+  await requireReaderAction();
   const rows = await prisma.supplyHistory.findMany({
     distinct: ["partyName"],
     select: { partyName: true },
@@ -66,6 +67,7 @@ const EXTRA_UTILITIES = [
 ];
 
 export const getUtilityPartyNames = withLog(async () => {
+  await requireReaderAction();
   const rows = await prisma.tenderMerged.findMany({
     distinct: ["erpPartyName"],
     select: { erpPartyName: true },

@@ -34,7 +34,7 @@ export type SideItem = {
   current?: boolean;
   children?: SideItem[];
 };
-export type SubTab = { label: string; path: string; icon?: IconName; /** Only this page, not the pages under it. */ exact?: boolean; abs?: boolean; side?: SideItem[]; /** Opened by this page's grant: not a page to grant by itself (lib/access/pages.ts). */ of?: string };
+export type SubTab = { label: string; path: string; icon?: IconName; /** Only this page, not the pages under it. */ exact?: boolean; abs?: boolean; /** Not in any menu; its address and its right stay. */ hidden?: boolean; side?: SideItem[]; /** Opened by this page's grant: not a page to grant by itself (lib/access/pages.ts). */ of?: string };
 export type StageKey = "marketing" | "purchase" | "enquiry" | "quotation" | "contract" | "mc" | "production" | "inspection" | "nomination" | "report" | "dispatch" | "sales" | "hr" | "legal" | "management" | "asset" | "settings";
 export type Stage = { key: StageKey; label: string; subs: SubTab[] };
 
@@ -95,7 +95,7 @@ const flow = (label: string, path: string): SubTab => ({ label, path, abs: true,
 /** The stages for one plant: the same for every plant (user, 12-Dec-26) except Cable mfg unit new, Kharagpur only (user, 14-Dec-26); a plant's extra pages (lib/plants.ts) are hidden, reachable by URL. */
 export const stages = (plant: PlantId): Stage[] => [
   // Before an enquiry: tender to bid (MD mail 14-Dec-26, Marketing module; Developer Guide §2: placed before Enquiry).
-  { key: "marketing", label: "Marketing", subs: [{ label: "Marketing desk", path: "/marketing", abs: true, icon: "file-text", side: marketingSide() }, { label: "Tender desk", path: "/tender-desk", abs: true, icon: "inbox", side: tenderDeskSide() }, flow("Tender flow", "/flow/tenders"),
+  { key: "marketing", label: "Marketing", subs: [{ label: "Marketing desk", path: "/marketing", abs: true, icon: "file-text", side: marketingSide() }, { label: "Tender desk", path: "/tender-desk", abs: true, icon: "inbox", side: tenderDeskSide() }, { ...flow("Tender flow", "/flow/tenders"), hidden: true } /* a copy of Tender desk (user, 25-Dec-26) */,
     // WhatsApp contacts of every party, Laser, GMD and others (user, 16-Dec-26); a tab of its own until 24-Dec-26.
     { label: "Contacts", path: "/contacts", abs: true, icon: "users" }] },
   // Purchase (user, 16-Dec-26): its own stage before an enquiry. Packing material > Drum (user, 22-Dec-26): the drum
@@ -207,7 +207,7 @@ const ALL: MayOpen = () => true;
 export const visibleStages = (plant: PlantId, may: MayOpen = ALL) =>
   stages(plant).flatMap((s) => {
     if (s.key === "settings" && !may("/admin/users")) return [];
-    const subs = s.subs.filter((t) => may(t.of ?? t.path));
+    const subs = s.subs.filter((t) => !t.hidden && may(t.of ?? t.path));
     return subs.length ? [{ ...s, subs }] : [];
   });
 export const visibleSideTabs = (may: MayOpen = ALL) => SIDE_TABS.filter((t) => may(t.path));

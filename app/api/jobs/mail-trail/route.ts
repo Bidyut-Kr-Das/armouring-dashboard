@@ -1,3 +1,4 @@
+import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { connection } from "next/server";
 import { changedOutside } from "@/lib/cached";
 import { switchedOff } from "@/lib/connectors";
@@ -15,7 +16,8 @@ export const maxDuration = 300;
 
 const KIND: Record<string, MailKeyType> = { contract: "contract", quotation: "quotation", mc: "mc", offer: "offer", di: "di", productionOrder: "prod_order", docket: "docket", partyOrder: "party_order", party: "party" };
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (!jobAuthorized(req)) return unauthorized();
   const off = await switchedOff("mail-trail");
   if (off) return off;
   await connection(); // never at build time

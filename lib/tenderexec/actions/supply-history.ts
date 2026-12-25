@@ -1,5 +1,6 @@
 "use server";
 
+import { requireReaderAction, requireUserAction } from "@/lib/tenderexec/dal";
 import { Prisma } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/tenderexec/prisma";
 import { withLog } from "@/lib/tenderexec/activity-logger";
@@ -149,6 +150,7 @@ export const fetchSupplyPage = withLog(
     page: number;
     pageSize: number;
   }): Promise<SupplyPageResult> => {
+    await requireReaderAction();
     const pageSize = Math.min(MAX_PAGE_SIZE, Math.max(1, Math.trunc(Number(query.pageSize)) || 50));
     const page = Math.max(1, Math.trunc(Number(query.page)) || 1);
 
@@ -190,13 +192,17 @@ export const fetchSupplyPage = withLog(
 
 /** Every matching row, for exports and the certificate of one party ref. */
 export const fetchSupplyRows = withLog(
-  async (filters: SupplyFilters, sort: SupplySort) => selectRows(filters, sort),
+  async (filters: SupplyFilters, sort: SupplySort) => {
+    await requireReaderAction();
+    return selectRows(filters, sort);
+  },
   () => null,
 );
 
 /** A column's distinct values under every other active filter, like the tenders page. */
 export const fetchSupplyFacet = withLog(
   async (filters: SupplyFilters, column: string) => {
+    await requireReaderAction();
     if (!TEXT_COLUMNS.includes(column)) return { options: [] as string[], overLimit: false };
     const rows = await prisma.$queryRaw<{ value: string }[]>`
       SELECT DISTINCT ${COLUMNS[column].text} AS value
@@ -216,6 +222,7 @@ export const fetchSupplyFacet = withLog(
 /** Pulls the Google Sheet into the database. */
 export const syncSupplySheet = withLog(
   async () => {
+    await requireUserAction();
     const records = await fetchSupplyHistoryFromGoogleSheet();
     await DatabaseSupplyService.upsertSupplyHistory(records);
     return records.length;

@@ -4,6 +4,7 @@
 // (lib/khg/search-plan.ts), each search runs on Claude with web search (lib/khg/ai-search.ts) and its answer is saved as
 // a 'App – Manager Runs' row (run "Website AI search") that the app's Purchase manager shows and the manager merges into
 // the vendor sheet. It writes no vendor tab and sends nothing to anyone. The call list Stop switch stops it.
+import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { connection } from "next/server";
 import { loadCapitalGoods } from "@/components/khg/apps/capital-goods/load";
 import { VENDOR_TABS, col, isStopped } from "@/lib/khg/apps/capital-goods";
@@ -20,7 +21,8 @@ export const maxDuration = 300;
 /** Do not start another search after this long: one search can take up to 3 minutes. */
 const BUDGET_MS = 110_000;
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (!jobAuthorized(req)) return unauthorized();
   const off = await switchedOff("khg-search");
   if (off) return off;
   await connection(); // never at build time

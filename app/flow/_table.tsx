@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
@@ -28,7 +29,7 @@ export function FlowTable({
   chain?: Record<string, string>;
   /** The column whose value opens `${path}?${param}=<value>`. */
   query?: { column: string; path: string; param: string };
-  /** Columns holding an http(s) link, shown as "Open mail ↗". */
+  /** Columns holding an http(s) link, shown as "Open mail". */
   external?: string[];
   lan?: Lan;
 }) {
@@ -61,7 +62,7 @@ export function FlowTable({
       const v = str(r[col]);
       return v ? (
         <a href={v} target="_blank" rel="noopener noreferrer" className={`whitespace-nowrap ${link}`}>
-          Open mail ↗
+          Open mail <ArrowUpRight className="inline size-3.5" aria-hidden />
         </a>
       ) : (
         "–"

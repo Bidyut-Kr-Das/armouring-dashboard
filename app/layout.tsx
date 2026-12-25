@@ -3,7 +3,6 @@ import { Geist_Mono, Manrope, Noto_Sans } from "next/font/google";
 import { ViewTransition } from "react";
 import "./globals.css";
 import { AssistantWidget } from "@/components/assistant/widget";
-import { ReadSelection } from "@/components/read-selection";
 
 // The v3 design system's faces (app/v3.css): Noto Sans for text, Manrope for headings and figures, Geist Mono for identifiers.
 const noto = Noto_Sans({ variable: "--font-noto", subsets: ["latin"] });
@@ -32,7 +31,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           {children}
         </ViewTransition>
         <AssistantWidget />
-        <ReadSelection />
       </body>
     </html>
   );

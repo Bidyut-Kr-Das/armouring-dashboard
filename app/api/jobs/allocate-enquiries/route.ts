@@ -1,3 +1,4 @@
+import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { connection } from "next/server";
 import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
@@ -28,7 +29,8 @@ async function pull() {
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (!jobAuthorized(req)) return unauthorized();
   const off = await switchedOff("allocate-enquiries");
   if (off) return off;
   await connection(); // never at build time

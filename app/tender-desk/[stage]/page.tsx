@@ -6,6 +6,8 @@ import { requireFlowUser } from "../../flow/_auth";
 import { FlowFrame } from "../../flow/_frame";
 import { STAGE_TABS, type Search } from "../_tabs";
 import { AllocatedBadges } from "../_tenders/allocated";
+import { UploadButton } from "../_tenders/upload";
+import { canWrite } from "@/lib/access/pages";
 
 export const metadata = { title: "Tender desk" };
 export const instant = false;
@@ -16,13 +18,13 @@ export default async function TenderDeskStagePage({ params, searchParams }: { pa
   const { stage: slug } = await params;
   const stage = tenderDeskStage(slug);
   if (!stage) notFound();
-  await requireFlowUser(`${TENDER_DESK}/${slug}`);
+  const user = await requireFlowUser(`${TENDER_DESK}/${slug}`);
   const sp = await searchParams;
   const tab = stage.tabs.find((t) => t.id === sp.tab) ?? stage.tabs[0];
   const render = STAGE_TABS[stage.slug]?.[tab.id];
   return (
     <FlowFrame>
-      <FlowPage title={stage.label} subtitle={stage.summary}>
+      <FlowPage title={stage.label} subtitle={stage.summary} actions={slug === "find" && tab.id === "tenders" && canWrite(user, TENDER_DESK) && <UploadButton />}>
         <AllocatedBadges stage={stage.slug} tab={tab.id} who={sp.who} />
         {stage.tabs.length > 1 && <InnerTabs label={stage.label} tabs={stage.tabs} current={tab.id} href={(t) => `?tab=${t.id}${sp.who ? `&who=${encodeURIComponent(sp.who)}` : ""}`} />}
         {render ? await render(sp) : notFound()}

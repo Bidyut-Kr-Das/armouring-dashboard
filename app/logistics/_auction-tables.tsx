@@ -1,5 +1,6 @@
 "use client";
 
+import { ToggleBadge } from "@/components/ui/badge";
 import { Gavel, Mail, MessageCircle, Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
@@ -196,10 +197,9 @@ function WhatsAppForm({ wa }: { wa: WhatsApp }) {
   const edit = (i: number, part: Partial<TestNo>) => setList((x) => x.map((t, j) => (j === i ? { ...t, ...part } : t)));
   return (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); setSaid(""); void run(() => saveWhatsappAction({ mode, list }), () => setSaid("Saved.")); }}>
-      <div role="radiogroup" aria-label="WhatsApp messages" className="flex flex-wrap gap-1.5">
+      <div role="group" aria-label="WhatsApp messages" className="flex flex-wrap gap-1.5">
         {(Object.keys(WA) as WhatsApp["mode"][]).map((m) => (
-          <button key={m} type="button" role="radio" aria-checked={m === mode} onClick={() => setMode(m)}
-            className={`press ease-move inline-flex h-8 items-center rounded-full border px-4 text-label ${m === mode ? "border-accent bg-accent-soft font-semibold text-accent-ink" : "border-line bg-surface text-ink-2 hover:border-accent hover:text-accent-ink"}`}>{WA[m].label}</button>
+          <ToggleBadge key={m} on={m === mode} onClick={() => setMode(m)}>{WA[m].label}</ToggleBadge>
         ))}
       </div>
       <p className="text-md text-ink-2">{WA[mode].hint}</p>

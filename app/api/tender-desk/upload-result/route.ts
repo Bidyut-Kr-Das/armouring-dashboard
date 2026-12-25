@@ -1,3 +1,4 @@
+import { requireWriterApi } from "@/lib/tenderexec/dal";
 import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 import pLimit from "@/lib/tenderexec/p-limit";
@@ -265,6 +266,8 @@ const processResultFileWithLog = withLog(
 export const maxDuration = 300;
 
 export async function POST(request: NextRequest) {
+  const refused = await requireWriterApi();
+  if (refused) return refused;
   try {
     const formData = await request.formData();
     const files = formData.getAll("files") as File[];

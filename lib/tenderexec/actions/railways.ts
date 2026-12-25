@@ -2,9 +2,10 @@
 
 import { prisma } from "@/lib/tenderexec/prisma";
 import { withLog } from "@/lib/tenderexec/activity-logger";
-import { requireUserAction } from "@/lib/tenderexec/dal";
+import { requireReaderAction, requireUserAction } from "@/lib/tenderexec/dal";
 
 export async function getRailways() {
+  await requireReaderAction();
   return prisma.railways.findMany({ orderBy: { dueDate: "desc" } });
 }
 

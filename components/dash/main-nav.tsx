@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { auth } from "@/auth";
+import { ReadSelection } from "@/components/read-selection";
 import { isDeveloper } from "@/lib/access/pages";
+import { isMd } from "@/lib/khg/md";
 import type { SideItem } from "@/lib/nav";
 import type { PlantId } from "@/lib/plants";
 import { AccountMenu } from "./account-menu";
@@ -30,6 +32,7 @@ export async function MainNav({ plant, query = "", side, sideItems }: { plant: P
       <Suspense fallback={null}>
         <PageTabs plant={plant} query={query} extra={side} items={sideItems} pages={pages} />
       </Suspense>
+      {isMd(user) && <ReadSelection />}
     </>
   );
 }

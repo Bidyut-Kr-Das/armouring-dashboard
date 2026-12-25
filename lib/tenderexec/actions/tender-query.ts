@@ -1,5 +1,6 @@
 "use server";
 
+import { requireReaderAction } from "@/lib/tenderexec/dal";
 import { prisma } from "@/lib/tenderexec/prisma";
 import type { FlatRow } from "@/lib/tenderexec/tender-flatten";
 import {
@@ -167,6 +168,7 @@ export async function fetchTendersPage(
   query: TenderQuery,
   includeMeta: boolean,
 ): Promise<TenderPageResult> {
+  await requireReaderAction();
   return loadPage(query, includeMeta);
 }
 
@@ -187,6 +189,7 @@ export async function fetchTenderFacet(
   query: TenderQuery,
   column: string,
 ): Promise<TenderFacetResult> {
+  await requireReaderAction();
     // Columns whose options are hardcoded (Available / Not Available, Yes /
     // No, the association list) never reach the database.
     if (!needsFacetQuery(column, query)) {
@@ -227,6 +230,7 @@ export interface TenderSummary {
  * with what paging through the table would show.
  */
 export async function fetchTenderSummary(query: TenderQuery): Promise<TenderSummary> {
+  await requireReaderAction();
     const where = buildWhereSql(query);
     // Per-person counts ignore the association filter, so selecting one person
     // does not zero out everybody else's number.
@@ -287,6 +291,7 @@ export async function fetchTenderSummary(query: TenderQuery): Promise<TenderSumm
 export async function fetchParticipationCounts(
   query: TenderQuery,
 ): Promise<ParticipationCountsResult> {
+  await requireReaderAction();
     const where = buildWhereSql(query);
     const wherePersons = buildWhereSql(query, { skipAssociationFilter: true });
 
@@ -340,6 +345,7 @@ export async function fetchAllFilteredTenderRows(
   query: TenderQuery,
   columns: string[] | null,
 ): Promise<FlatRow[]> {
+  await requireReaderAction();
     const where = buildWhereSql(query);
     const orderBy = buildOrderBySql(query);
 

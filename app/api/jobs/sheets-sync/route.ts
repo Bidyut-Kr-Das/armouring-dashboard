@@ -1,3 +1,4 @@
+import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { connection } from "next/server";
 import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
@@ -12,7 +13,8 @@ import { prismaDb } from "@/lib/tender/sql";
 // it takes no input and returns only counts. Only this step of the tender daily job: the others allocate, recost or need the office LAN.
 export const maxDuration = 300;
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (!jobAuthorized(req)) return unauthorized();
   const off = await switchedOff("sheets-sync");
   if (off) return off;
   await connection(); // never at build time

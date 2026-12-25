@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge } from "@/components/ui/badge";
+import { Badge, ToggleBadge } from "@/components/ui/badge";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { isPlant } from "@/lib/plants";
@@ -288,9 +288,9 @@ function Widget() {
   const top = menu?.questions.length ? suggestions(menu.questions) : [];
 
   return (
-    <div className="no-print fixed right-4 bottom-4 z-40 flex flex-col items-end gap-3" onKeyDown={(e) => e.key === "Escape" && open && setOpen(false)}>
+    <div className="no-print" onKeyDown={(e) => e.key === "Escape" && open && setOpen(false)}>
       {open && (
-        <section aria-label="Assistant" className="flex h-[min(660px,calc(100dvh-96px))] w-[min(calc(100vw-32px),420px)] flex-col overflow-hidden rounded-panel border border-line bg-surface text-ink shadow-[0_8px_28px_rgb(0_0_0/0.14)]">
+        <section aria-label="Assistant" className="fixed right-8 bottom-4 z-40 flex h-[min(660px,calc(100dvh-96px))] w-[min(calc(100vw-48px),420px)] flex-col overflow-hidden rounded-panel border border-line bg-surface text-ink shadow-[0_8px_28px_rgb(0_0_0/0.14)]">
           <header className="border-b border-line-2 px-4 pt-3">
             <div className="flex items-center gap-3">
               <span className={`grid size-8 place-items-center rounded-control text-white transition-colors ${aiOn ? "bg-secondary" : "bg-primary"}`} aria-hidden>
@@ -429,11 +429,9 @@ function Widget() {
             >
               <fieldset>
                 <legend className="mb-1.5 text-label font-medium text-ink-2">What kind?</legend>
-                <div className="grid grid-cols-3 gap-1 rounded-control bg-ground p-1">
+                <div className="flex flex-wrap gap-1.5">
                   {KINDS.map((k) => (
-                    <button key={k.id} type="button" aria-pressed={fb.kind === k.id} onClick={() => setFb({ ...fb, kind: k.id })} className={`rounded-[4px] px-1 py-1.5 text-caption ${fb.kind === k.id ? "bg-surface font-medium text-primary shadow-[0_1px_2px_rgb(0_0_0/0.12)]" : "text-ink-2 hover:text-ink"}`}>
-                      {k.label}
-                    </button>
+                    <ToggleBadge key={k.id} on={fb.kind === k.id} onClick={() => setFb({ ...fb, kind: k.id })}>{k.label}</ToggleBadge>
                   ))}
                 </div>
               </fieldset>
@@ -506,10 +504,11 @@ function Widget() {
         onClick={toggle}
         aria-expanded={open}
         aria-label={open ? "Close assistant" : "Open assistant"}
-        className="inline-flex h-11 items-center gap-2 rounded-panel bg-primary px-4 text-label font-medium text-white shadow-[0_8px_28px_rgb(0_0_0/0.18)] transition-[background-color,transform] duration-150 ease-out hover:bg-[color-mix(in_srgb,var(--primary-fill),black_12%)] active:scale-[0.97] motion-reduce:transition-none"
+        // In the page's own right margin (24px), so it covers no page number, button or cell (user, 25-Dec-26).
+        className="fixed top-1/2 right-0 z-40 flex w-6 -translate-y-1/2 flex-col items-center gap-1.5 rounded-l-md bg-primary py-3 text-xs font-medium text-white hover:bg-[color-mix(in_srgb,var(--primary-fill),black_12%)] max-sm:w-4"
       >
-        <Glyph name={open ? "close" : "chat"} size={18} />
-        {open ? "Close" : "Ask"}
+        <Glyph name={open ? "close" : "chat"} size={14} />
+        <span className="[writing-mode:vertical-rl]">{open ? "Close" : "Ask"}</span>
       </button>
     </div>
   );
@@ -569,8 +568,9 @@ function AnswerCard({ result, onSpeak }: { result: Result; onSpeak: () => void }
 }
 
 /** The assistant answers from Kharagpur's data only, so it is not offered on another plant's pages. */
+const HIDDEN = true; // the Ask button is hidden for now (user, 25-Dec-26): false shows it again
 export function AssistantWidget() {
   const plant = usePathname().split("/")[1];
-  if (plant === "transporter") return null; // outsiders, not our readers
+  if (HIDDEN || ["transporter", "login", "signup", "set-password"].includes(plant)) return null; // outsiders, and the sign-in pages
   return isPlant(plant) && plant !== "kgp" ? null : <Widget />;
 }

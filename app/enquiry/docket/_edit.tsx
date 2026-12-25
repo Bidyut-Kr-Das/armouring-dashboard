@@ -3,7 +3,7 @@
 // laser-tender components/TenderDetailSheet.tsx:156-276 "Editable Fields" (same autosave: blur / Enter, Escape restores)
 import { useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Badge, ToggleBadge } from "@/components/ui/badge";
 import { Field, Input, Select } from "@/components/ui/field";
 import { EditPencil } from "@/components/table/ui";
 import { editEnquiry, refreshEnquiriesAction, setItemPart } from "./actions";
@@ -27,9 +27,9 @@ function Toggle({ value, options, disabled, onPick }: { value: string | null; op
   return (
     <div className="flex gap-2">
       {options.map((o) => (
-        <Button key={o} variant={value === o ? "primary" : "secondary"} aria-pressed={value === o} disabled={disabled} onClick={() => onPick(value === o ? null : o)}>
+        <ToggleBadge key={o} on={value === o} disabled={disabled} onClick={() => onPick(value === o ? null : o)}>
           {o === "yes" ? "Yes" : o === "no" ? "No" : o}
-        </Button>
+        </ToggleBadge>
       ))}
     </div>
   );

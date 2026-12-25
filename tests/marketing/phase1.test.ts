@@ -75,13 +75,14 @@ describe("lists", () => {
 });
 
 describe("navigation (§2)", async () => {
-  const { locate, sideFor, stages } = await import("../../lib/nav.ts");
+  const { locate, sideFor, stages, visibleStages } = await import("../../lib/nav.ts");
   const { MARKETING_PAGES } = await import("../../lib/marketing/pages.ts");
   const { TABLES } = await import("../../lib/tables/defs.ts");
   it("puts Marketing before Enquiry, each page listed once", () => {
     expect(stages("kgp").map((s) => s.key).filter((k) => k === "marketing" || k === "enquiry")).toEqual(["marketing", "enquiry"]); // 0 Purchase and 0 Logistics came between (user, 16-Dec-26)
     expect(locate("kgp", "/marketing/tenders/12").stage?.key).toBe("marketing");
     expect(locate("kgp", "/flow/tenders").stage?.key).toBe("marketing");
+    expect(visibleStages("kgp").flatMap((s) => s.subs.map((t) => t.path))).not.toContain("/flow/tenders"); // a copy of Tender desk (user, 25-Dec-26)
     const side = sideFor("kgp", "/marketing")!.find((i) => i.label === "Marketing desk")!.children!.map((i) => i.path);
     expect(side).toEqual(["/marketing", ...MARKETING_PAGES.map((p) => `/marketing/${p.slug}`), "/marketing/rules"]);
     expect(new Set(side).size).toBe(side.length);

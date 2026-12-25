@@ -1,5 +1,6 @@
 "use client";
 
+import { ToggleBadge } from "@/components/ui/badge";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileSpreadsheet, FileUp, Upload, X } from "lucide-react";
@@ -27,7 +28,9 @@ async function downloadRejected(rows: Rejected[]) {
   XLSX.writeFile(book, `rejected-tenders-${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
-function UploadSheet({ mode, onClose }: { mode: Mode; onClose: () => void }) {
+function UploadSheet({ onClose }: { onClose: () => void }) {
+  // Nothing is chosen for the reader: the two kinds of file go to different places.
+  const [mode, setMode] = useState<Mode | null>(null);
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -36,7 +39,7 @@ function UploadSheet({ mode, onClose }: { mode: Mode; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
   const subs = TENDER_SUBCATEGORIES[category as TenderCategory] ?? [];
-  const ready = files.length > 0 && (mode === "result" || isValidCategorySelection(category, subCategory));
+  const ready = files.length > 0 && (mode === "result" || (mode === "parse" && isValidCategorySelection(category, subCategory)));
   const add = (list: FileList | null) => list && setFiles((f) => [...f, ...[...list].filter((x) => /\.xlsx?$/i.test(x.name))]);
 
   const submit = async () => {
@@ -76,8 +79,13 @@ function UploadSheet({ mode, onClose }: { mode: Mode; onClose: () => void }) {
   };
 
   return (
-    <Sheet open onClose={onClose} title={mode === "parse" ? "Upload tenders" : "Upload result"} width="36rem">
+    <Sheet open onClose={onClose} title="Upload" width="36rem">
       <div className="space-y-3">
+        <div role="group" aria-label="What the files hold" className="flex flex-wrap items-center gap-1.5">
+          <ToggleBadge on={mode === "parse"} onClick={() => !busy && setMode("parse")}>Tenders</ToggleBadge>
+          <ToggleBadge on={mode === "result"} onClick={() => !busy && setMode("result")}>Results</ToggleBadge>
+          <span className="text-xs text-ink-2">{mode === "parse" ? "Adds new tenders to the list" : mode === "result" ? "Updates the result of tenders already in the list" : "Choose what the files hold"}</span>
+        </div>
         <p className="text-label text-ink-2">Excel files, .xlsx or .xls</p>
         <input ref={input} type="file" multiple accept=".xlsx,.xls" className="sr-only" tabIndex={-1} onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
         <button
@@ -133,7 +141,7 @@ function UploadSheet({ mode, onClose }: { mode: Mode; onClose: () => void }) {
         <div className="flex justify-end gap-2 pt-1">
           <Button variant="quiet" onClick={onClose}>Close</Button>
           <Button variant="primary" disabled={!ready} loading={busy} onClick={() => void submit()}>
-            {busy ? "Reading..." : mode === "parse" ? `Parse ${files.length} file${files.length === 1 ? "" : "s"}` : `Upload result for ${files.length} file${files.length === 1 ? "" : "s"}`}
+            {busy ? "Reading..." : mode === "result" ? `Upload result for ${files.length} file${files.length === 1 ? "" : "s"}` : `Parse ${files.length} file${files.length === 1 ? "" : "s"}`}
           </Button>
         </div>
       </div>
@@ -141,16 +149,13 @@ function UploadSheet({ mode, onClose }: { mode: Mode; onClose: () => void }) {
   );
 }
 
-/** "Upload" with its two choices, as on the source's tenders page. Shown to whoever may change the tender desk. */
-export function UploadMenu() {
-  const [mode, setMode] = useState<Mode | null>(null);
+/** The one Upload button (user, 25-Dec-26); its window asks which kind of file it is. Shown to whoever may change the tender desk. */
+export function UploadButton() {
+  const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Upload className="size-4 text-ink-3" aria-hidden />
-      <span className="text-label font-medium text-ink-2">Upload</span>
-      <Button onClick={() => setMode("parse")}>Tender files</Button>
-      <Button onClick={() => setMode("result")}>Result files</Button>
-      {mode && <UploadSheet mode={mode} onClose={() => setMode(null)} />}
-    </div>
+    <>
+      <Button onClick={() => setOpen(true)}><Upload className="size-4" aria-hidden />Upload</Button>
+      {open && <UploadSheet onClose={() => setOpen(false)} />}
+    </>
   );
 }

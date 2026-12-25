@@ -1,3 +1,4 @@
+import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { db } from "@/lib/db";
 import { autoCostBatch } from "@/lib/tender/auto-cost";
 import { todayIst } from "@/lib/tender/logistics-data";
@@ -11,7 +12,8 @@ import { switchedOff } from "@/lib/connectors";
 // Vercel Cron. It takes no input and returns only counts; at most one batch runs per 10 minutes, so an extra call does nothing.
 export const maxDuration = 300;
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (!jobAuthorized(req)) return unauthorized();
   const off = await switchedOff("auto-cost");
   if (off) return off;
   const t0 = Date.now();
