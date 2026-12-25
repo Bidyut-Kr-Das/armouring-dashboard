@@ -1,5 +1,7 @@
 // AI costing vs the costing team's sheet, per docket (Puja, 15-Dec-26): the AI sheet = the latest costing_run, the team's = the
-// newest "Upload Costing Sheet" link of the "Cost" form (sheet_snapshot COST_UPLOAD). The jobs take the last month; a click on one
+// newest "Upload Costing Sheet" link of the "Cost" form (sheet_snapshot COST_UPLOAD). Every docket with both costings is compared
+// (Puja, 25-Dec-26: "har ek ke against", in the Compare costing column), never-compared ones first; the last month's are compared
+// again every 30 minutes, older ones when either costing changes (a failed try again after a day). A click on one
 // docket (app/api/enquiry/costing-compare) takes that docket, of any age (user, 16-Dec-26). Result in costing_compare.
 import { google } from "googleapis";
 import type { Db } from "./sql.ts";
@@ -66,7 +68,7 @@ export async function costingCompareInfo(db: Db, docket: string): Promise<Costin
 }
 
 /** `docket`: only this one, whatever its age and even when compared already. */
-export async function compareCostings(db: Db, opts: { today: string; docket?: string; days?: number; limit?: number; download?: Download; force?: boolean }): Promise<CompareRun> {
+export async function compareCostings(db: Db, opts: { today: string; docket?: string; days?: number; limit?: number; download?: Download; force?: boolean; untilMs?: number }): Promise<CompareRun> {
   const download = opts.download ?? driveDownload;
   const todo = (await db.query(
     `WITH team AS (
@@ -78,11 +80,14 @@ export async function compareCostings(db: Db, opts: { today: string; docket?: st
      SELECT e.docket_no, ai.id::text AS run_id, team.link
        FROM enquiry e JOIN ai ON ai.docket_no = e.docket_no JOIN team ON team.docket = upper(btrim(e.docket_no))
        LEFT JOIN costing_compare cc ON cc.docket_no = e.docket_no
-      WHERE e.deleted_at IS NULL AND ($5::text IS NULL OR btrim(e.docket_no) = $5) AND ($5::text IS NOT NULL OR e.enquiry_date >= $1::date - $2::int)
-        AND ($3 OR cc.docket_no IS NULL OR cc.status = 'error' OR cc.compared_at < now() - interval '30 minutes' OR cc.ai_run_id IS DISTINCT FROM ai.id OR cc.team_link IS DISTINCT FROM team.link)
-      ORDER BY e.enquiry_date DESC LIMIT $4`, [opts.today, opts.days ?? 30, !!opts.force || !!opts.docket, opts.limit ?? 200, opts.docket ?? null])).rows;
+      WHERE e.deleted_at IS NULL AND ($5::text IS NULL OR btrim(e.docket_no) = $5)
+        AND ($3 OR cc.docket_no IS NULL OR cc.ai_run_id IS DISTINCT FROM ai.id OR cc.team_link IS DISTINCT FROM team.link
+             OR (e.enquiry_date >= $1::date - $2::int AND (cc.status = 'error' OR cc.compared_at < now() - interval '30 minutes'))
+             OR (cc.status = 'error' AND cc.compared_at < now() - interval '1 day'))
+      ORDER BY (cc.docket_no IS NULL) DESC, e.enquiry_date DESC LIMIT $4`, [opts.today, opts.days ?? 30, !!opts.force || !!opts.docket, opts.limit ?? 200, opts.docket ?? null])).rows;
   const out: CompareRun = { compared: 0, errors: [], skipped: 0 };
   for (const t of todo) {
+    if (opts.untilMs && Date.now() > opts.untilMs) { out.skipped += 1; continue; }
     const save = (status: "ok" | "error", summary: string, maxDiff: number | null, detail: object) => db.query(
       `INSERT INTO costing_compare (docket_no, ai_run_id, team_link, status, summary, max_diff_pct, detail, compared_at) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb, now())
        ON CONFLICT (docket_no) DO UPDATE SET ai_run_id = EXCLUDED.ai_run_id, team_link = EXCLUDED.team_link, status = EXCLUDED.status, summary = EXCLUDED.summary,
