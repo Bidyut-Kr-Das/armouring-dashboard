@@ -32,6 +32,7 @@
     "gtp:copy": "node scripts/gtp-copy.ts",
     "costing:copy": "node scripts/costing-copy.ts",
     "sync:tender": "node scripts/tender-sync.ts",
+    "env:sort": "node scripts/sort-env.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {
