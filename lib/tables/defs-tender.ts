@@ -517,6 +517,61 @@ export const TENDER_TABLES = {
     defaultSort: null,
     tiebreak: Prisma.sql`"id" DESC`,
   }),
+  // Item documents master (Puja, 25-Dec-26: "every item's GTP to all possible standards, its CSD and drum drawing, attached in a master,
+  // so reference is easy"): every active ERP cable / conductor with its standard documents, made by the item-masters job.
+  "tq-item-documents": def({
+    name: "tq-item-documents",
+    title: "Item documents master",
+    source: () => Prisma.sql`(
+      SELECT r.code, r.name,
+             CASE WHEN upper(r.code) = ANY(${Prisma.raw(codeList(standardCsdCodes()))}) THEN 'Laser standard (uploaded)' WHEN c.id IS NOT NULL THEN 'Drawn by the app' ELSE 'To be drawn' END AS "csdStatus",
+             CASE WHEN upper(r.code) = ANY(${Prisma.raw(codeList(standardCsdCodes()))}) THEN '/api/enquiry/standard-csd?code=' || upper(r.code)
+                  WHEN c.with_dimensions IS NOT NULL THEN '/api/enquiry/csd?saved=' || c.id END AS "csdWith",
+             CASE WHEN c.without_dimensions IS NOT NULL THEN '/api/enquiry/csd?saved=' || c.id || '&format=pictorial' END AS "csdWithout",
+             CASE WHEN d.id IS NOT NULL THEN 'Made' WHEN dn.detail->>'note' IS NOT NULL THEN 'Not made' ELSE 'To be made' END AS "ddStatus",
+             CASE WHEN d.id IS NOT NULL THEN '/api/enquiry/csd?saved=' || d.id END AS "ddLink",
+             coalesce(substring(d.dims_key FROM '^([^|]*)'), dn.detail->>'note') AS "ddNote",
+             CASE WHEN g.done THEN 'Made' WHEN g.status = 'running' THEN 'Being made' WHEN g.status = 'failed' THEN 'Failed' ELSE 'To be made' END AS "gtpStatus",
+             CASE WHEN g.done THEN '/api/enquiry/gtp-view?record=' || g.record END AS "gtpLink",
+             CASE WHEN g.status = 'failed' THEN g.message END AS "gtpNote"
+        FROM ref_erp_item r
+        LEFT JOIN LATERAL (SELECT l.id::text AS id, l.with_dimensions, l.without_dimensions FROM drawing_library l WHERE l.kind = 'CSD' AND l.item_code = upper(r.code)
+                            ORDER BY (l.with_dimensions IS NOT NULL) DESC, l.id DESC LIMIT 1) c ON true
+        LEFT JOIN LATERAL (SELECT l.id::text AS id, l.dims_key FROM drawing_library l WHERE l.kind = 'DD' AND l.item_code = upper(r.code) ORDER BY (l.first_docket = 'STANDARD') DESC, l.id DESC LIMIT 1) d ON true
+        LEFT JOIN sync_state dn ON dn.job = 'item-masters-dd:' || upper(r.code)
+        LEFT JOIN LATERAL (SELECT gd."id" AS record, x."status", x."message", EXISTS (SELECT 1 FROM gtp_auto_run y WHERE y."recordId" = gd."id" AND y."status" = 'done') AS done
+                             FROM gtp_docket gd LEFT JOIN LATERAL (SELECT * FROM gtp_auto_run z WHERE z."recordId" = gd."id" ORDER BY z."createdAt" DESC LIMIT 1) x ON true
+                            WHERE gd."docketNumber" = 'STD-' || upper(r.code) LIMIT 1) g ON true
+       WHERE r.active AND (r.name ~* '(\\mCORE\\M|CONDUCTOR|CABLE)')) t`,
+    columns: [
+      text("code", "Item code", { copy: true, width: 130 }), text("name", "Item name", { wrap: true, width: 300 }),
+      text("csdStatus", "CSD", { tones: { "Laser standard (uploaded)": "good", "Drawn by the app": "accent", "To be drawn": "warning" } }),
+      text("csdWith", "CSD with dimensions", { link: true }), text("csdWithout", "CSD materials only", { link: true }),
+      text("ddStatus", "Drum drawing", { tones: { Made: "good", "Not made": "critical", "To be made": "warning" }, note: "ddNote" }), text("ddNote", "Drum drawing: note", { hidden: true }),
+      text("ddLink", "Open drum drawing", { link: true }),
+      text("gtpStatus", "Standard GTP", { tones: { Made: "good", "Being made": "accent", Failed: "critical", "To be made": "warning" }, note: "gtpNote" }), text("gtpNote", "GTP: note", { hidden: true }),
+      text("gtpLink", "Open GTP", { link: true }),
+    ],
+    defaultOrder: Prisma.sql`"code"`,
+    defaultSort: null,
+    tiebreak: Prisma.sql`"code"`,
+  }),
+  // Drum drawing master (Puja, 25-Dec-26): the GA drawing of every drum size, made once and used by every docket's drum drawing.
+  "tq-drum-ga": def({
+    name: "tq-drum-ga",
+    title: "Drum drawing master",
+    source: () => Prisma.sql`(
+      SELECT t.drum_key AS "key", t.drum_code AS "code", CASE WHEN t.drum_key LIKE 'STEEL %' THEN 'Steel' ELSE 'Wooden' END AS "type",
+             '/api/enquiry/drum-ga?key=' || replace(t.drum_key, ' ', '%20') AS "link", t.first_docket AS "firstDocket", t.created_at AS "made"
+        FROM drum_ga_template t) t`,
+    columns: [
+      text("code", "Drum code", { copy: true }), text("key", "Size (flange x barrel x traverse x flange thk, inch)"), text("type", "Type", { tones: { Steel: "accent", Wooden: "neutral" } }),
+      text("link", "GA drawing", { link: true }), text("firstDocket", "First made for"), { key: "made", label: "Made", kind: "day" },
+    ],
+    defaultOrder: Prisma.sql`"code"`,
+    defaultSort: null,
+    tiebreak: Prisma.sql`"key"`,
+  }),
   // Parallel run (Puja, 15-Dec-26): each item line with the item Smartsheet proposed for the same line of the paired Smartsheet
   // docket (matched on the party item text), and whether the two agree. Also the item lines shown under a docket in the Enquiries list.
   "tq-item-compare": def({

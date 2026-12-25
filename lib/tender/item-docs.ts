@@ -22,10 +22,10 @@ export { DOC_KINDS, isRequired, isRequiredKind, requiredSql, type DocKind } from
 export type Fail = { ok: false; status: number; error: string };
 export type ItemDocResult = { ok: true; kind: DocKind; status: 'GENERATING' | 'GENERATED' | 'NOT BUILT' | 'FAILED'; note: string; job: AutoJob | null; documentId: string; /** the drawing's copy in the library, to be put in Drive */ savedId?: string };
 
-type Line = { id: string; docket_no: string; propose_erp_item?: string | null; party_item_name?: string | null; std_length?: string | null };
+export type Line = { id: string; docket_no: string; propose_erp_item?: string | null; party_item_name?: string | null; std_length?: string | null };
 
 /** A line's CSD before it is drawn: its fields, its stranding when it is a bare conductor, and its library keys. */
-async function csdPlan(db: Db, line: Line, typed: CsdInputs, drawOpts: CsdDrawOptions = {}) {
+export async function csdPlan(db: Db, line: Line, typed: CsdInputs, drawOpts: CsdDrawOptions = {}) {
   const { name, code } = splitNameCode(String(line.propose_erp_item ?? line.party_item_name ?? ''));
   // a bare conductor (ACSR / AAAC / AAC) is drawn wire by wire: stranding from the spec / GTP, the ERP name or IS 398 (16-Dec-26)
   const strands = conductorStrands(name, (await specValues(db, line.docket_no, code, line.id)).get('stranding')?.value);
@@ -38,7 +38,7 @@ async function csdPlan(db: Db, line: Line, typed: CsdInputs, drawOpts: CsdDrawOp
 }
 
 /** A line's drum drawing before it is drawn: the cable's OD, the length per drum, the drum; or why it cannot be made. */
-async function ddPlan(db: Db, line: Line) {
+export async function ddPlan(db: Db, line: Line) {
   const { name, code } = splitNameCode(String(line.propose_erp_item ?? line.party_item_name ?? ''));
   const sv = await specValues(db, line.docket_no, code, line.id);
   // a bare conductor's OD from its stranding (IS 398 where the name has none); a cable's from its layers (16-Dec-26)

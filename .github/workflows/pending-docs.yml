@@ -1,5 +1,5 @@
 # Pending dockets' documents (Puja, 25-Dec-26): every 10 minutes, offset from auto-cost, one batch makes the CSD, drum drawing and
-# AI costing sheet of every pending line and starts the AI GTP of a few dockets on the live site.
+# AI costing sheet of every pending line and starts the AI GTP of a few dockets; then the item documents master and drum GA master.
 name: pending-docs
 on:
   schedule:
@@ -8,6 +8,7 @@ on:
 jobs:
   batch:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 11
     steps:
       - run: curl -fsS --max-time 310 https://armouring-dashboard-v1.vercel.app/api/jobs/pending-docs || true
+      - run: curl -fsS --max-time 310 https://armouring-dashboard-v1.vercel.app/api/jobs/item-masters || true

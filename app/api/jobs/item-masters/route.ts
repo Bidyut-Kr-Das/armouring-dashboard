@@ -1,0 +1,30 @@
+import { after } from "next/server";
+import { db } from "@/lib/db";
+import { runAuto } from "@/lib/gtp/desk";
+import { itemMastersBatch } from "@/lib/tender/item-masters";
+import { prismaDb } from "@/lib/tender/sql";
+import { switchedOff } from "@/lib/connectors";
+
+// GET /api/jobs/item-masters: one batch of the item documents master and the drum drawing master (Puja, 25-Dec-26): every active ERP
+// cable / conductor gets its standard CSD, drum drawing and GTP (no tender: IS, Laser practice, ERP; no AI is paid for). Called by
+// .github/workflows/pending-docs.yml after the pending dockets' batch. Takes no input, returns only counts.
+export const maxDuration = 300;
+
+export async function GET() {
+  const off = await switchedOff("item-masters");
+  if (off) return off;
+  try {
+    const r = await itemMastersBatch(prismaDb(db, 290_000), { budgetMs: 150_000, gtpPerBatch: 6 });
+    const jobs = r.gtpJobs ?? [];
+    // the standard GTPs read no tender file, so they are quick: run after the answer, one after another
+    if (jobs.length)
+      after(async () => {
+        const { buildDraft } = await import("@/lib/gtp/auto/run");
+        for (const job of jobs) await runAuto(prismaDb(db, 120_000), job, buildDraft as never);
+      });
+    return Response.json({ ...r, gtpJobs: jobs.length });
+  } catch (err) {
+    console.error("[ItemMasters] job:", err);
+    return Response.json({ ran: false, error: "batch failed" }, { status: 500 });
+  }
+}

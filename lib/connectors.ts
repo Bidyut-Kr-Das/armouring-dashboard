@@ -21,6 +21,7 @@ export const CONNECTORS = [
   { key: "pending-dockets", label: "Pending dockets", path: "/api/jobs/pending-dockets", what: "Items proposed and draft costing made for unquoted dockets" },
   { key: "auto-cost", label: "Automatic AI costing", path: "/api/jobs/auto-cost", what: "AI costing batches of pending, then quoted dockets" },
   { key: "pending-docs", label: "Pending dockets documents", path: "/api/jobs/pending-docs", what: "GTP, CSD, drum drawing and AI costing sheet of every pending docket line" },
+  { key: "item-masters", label: "Item documents master", path: "/api/jobs/item-masters", what: "Standard GTP, CSD and drum drawing of every ERP item; GA of every drum size" },
   { key: "costing-compare", label: "Costing compare", path: "/api/jobs/costing-compare", what: "AI costing against the costing team's sheet" },
   { key: "costing-files", label: "Costing files", path: "/api/jobs/costing-files", what: "Costing files on the office share" },
   { key: "marketing-tenders", label: "Marketing tenders", path: "/api/marketing/tenders/sync", what: "New and changed tenders pushed from the office" },
