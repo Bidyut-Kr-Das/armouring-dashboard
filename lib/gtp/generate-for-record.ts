@@ -2,6 +2,7 @@
 // Changed: our database client and model names (gtp_docket, gtp_auto_run); uploaded files come from private Vercel Blob
 // (lib/gtp/files.ts), files copied from the old app still from their Google Drive link.
 import { db as prisma } from "../db.ts";
+import { ensureManagerSchema } from "./manager-schema.ts";
 import { parseWorkbooksToGTPTables } from "./excel-to-gtp.ts";
 import { splitGtpTablesBySize } from "./split-gtp-tables.ts";
 import { generateGTPDocx } from "./generate-gtp-docx.ts";
@@ -31,6 +32,7 @@ export type GtpSource = "excel" | "auto" | "auto-draft";
 /** Builds the GTP document of a docket and takes the next version number. */
 /** Why the party's copy may not be made yet, or null when the GTP Manager released the docket's latest draft. */
 export async function managerBlock(recordId: string, runId: string): Promise<string | null> {
+  await ensureManagerSchema((q) => prisma.$executeRawUnsafe(q));
   const rows = await prisma.$queryRaw<{ status: string; run_id: string | null }[]>`
     SELECT status, run_id FROM gtp_token WHERE record_id = ${recordId} ORDER BY id DESC LIMIT 1`;
   const t = rows[0];

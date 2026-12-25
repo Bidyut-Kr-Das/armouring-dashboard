@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Guardrail (Deepak, 23-Dec-26): the party's copy of an AUTO GTP only after the GTP Manager released that very draft.
 let rows: { status: string; run_id: string | null }[] = [];
-vi.mock("../../lib/db.ts", () => ({ db: { $queryRaw: async () => rows } }));
+vi.mock("../../lib/db.ts", () => ({ db: { $queryRaw: async () => rows, $executeRawUnsafe: async () => 0 } }));
 const { managerBlock } = await import("../../lib/gtp/generate-for-record.ts");
 
 describe("GTP Manager guardrail on the party's copy", () => {

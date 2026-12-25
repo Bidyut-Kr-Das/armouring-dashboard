@@ -11,6 +11,7 @@ import type { Db } from "../tender/sql.ts";
 import type { GtpItem, GtpValue, SourceType } from "./auto/draft.ts";
 import { startAutoRun, writeBlock, type AutoJob, type GtpUser } from "./desk.ts";
 import { researchPrompt } from "../research/manager.ts";
+import { ensureManagerSchema } from "./manager-schema.ts";
 
 export const GTP_TYPES = ["Tender / Quotation", "Approval", "Production floor", "Indicative"] as const;
 export type GtpType = (typeof GTP_TYPES)[number];
@@ -123,6 +124,7 @@ const clean = (a: unknown): GtpAnswers => {
 
 /** The GTP Manager on one GTP docket record: asks (token), instructs the Executive, or checks the draft. */
 export async function gtpManager(db: Db, user: GtpUser, recordId: unknown, answersIn: unknown): Promise<GtpManagerResult> {
+  await ensureManagerSchema((q) => db.query(q));
   const no = writeBlock(user);
   if (no) return no;
   if (!recordId || typeof recordId !== "string") return { ok: false, status: 400, error: "Missing recordId" };
@@ -159,6 +161,7 @@ export async function gtpManager(db: Db, user: GtpUser, recordId: unknown, answe
 
 /** A mistake found on a GTP becomes a point of the Manager's checklist (Deepak, 22-Dec-26). */
 export async function addGtpCheckItem(db: Db, user: GtpUser, text: unknown, tokenId?: unknown) {
+  await ensureManagerSchema((q) => db.query(q));
   const no = writeBlock(user);
   if (no) return no;
   const t = typeof text === "string" ? text.trim().slice(0, 300) : "";
@@ -170,6 +173,7 @@ export async function addGtpCheckItem(db: Db, user: GtpUser, text: unknown, toke
 
 /** The record's latest token and the Manager's learned checklist points. */
 export async function gtpManagerState(db: Db, recordId: string) {
+  await ensureManagerSchema((q) => db.query(q));
   const token = (await db.query(`SELECT id::text, record_id, docket_no, gtp_type, status, questions, answers, checks, run_id, note, raised_at FROM gtp_token WHERE record_id = $1 ORDER BY id DESC LIMIT 1`, [recordId])).rows[0] ?? null;
   const learned = (await db.query(`SELECT id::text, text, added_by, added_at FROM gtp_check_item WHERE active ORDER BY id`)).rows;
   return { token, learned };

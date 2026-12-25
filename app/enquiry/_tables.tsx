@@ -365,7 +365,7 @@ function GtpManagerBox({ recordId }: { recordId: string }) {
           <ul role="status" className="space-y-0.5">
             <li className={reply.stage === "RELEASED" ? "font-medium text-ink" : "font-medium text-bad"}>{reply.stage === "RELEASED" ? "Released" : "Sent back to the GTP Executive"}</li>
             {reply.checks.map((c) => (
-              <li key={c.id} className="flex gap-1"><ToneBadge tone={c.pass === true ? "good" : c.pass === false ? "critical" : "neutral"}>{c.pass === true ? "Pass" : c.pass === false ? "Fail" : "To check"}</ToneBadge>
+              <li key={c.id} className="flex gap-1"><Badge tone={c.pass === true ? "good" : c.pass === false ? "critical" : "neutral"}>{c.pass === true ? "Pass" : c.pass === false ? "Fail" : "To check"}</Badge>
                 <span className="text-ink-2">{c.check}{c.note ? `: ${c.note}` : ""}</span></li>
             ))}
           </ul>

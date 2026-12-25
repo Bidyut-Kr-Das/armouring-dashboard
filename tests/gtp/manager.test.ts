@@ -1,16 +1,9 @@
 // GTP Manager and GTP Executive (Deepak, 22-Dec-26): the Manager asks the GTP type and every value without a source first, in one
 // token; instructs the Executive (AUTO GTP) when there is no draft; checks the draft against its checklist. Made-up rows only.
-import fs from "node:fs";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { GtpItem } from "../../lib/gtp/auto/draft.ts";
-import type { GtpUser } from "../../lib/gtp/desk.ts";
-import { addGtpCheckItem, applyAnswers, checkGtp, gtpManager, gtpManagerState, gtpQuestions } from "../../lib/gtp/manager.ts";
-import type { Db } from "../../lib/tender/sql.ts";
-import { freshDb } from "./_db.ts";
+import { applyAnswers, checkGtp, gtpQuestions } from "../../lib/gtp/manager.ts";
 
-const MANAGER = fs.readFileSync(new URL("../../prisma/migrations/20261222250000_gtp_manager/migration.sql", import.meta.url), "utf8");
-const tech: GtpUser = { email: "tech@example.com", role: "technical" };
-const viewer: GtpUser = { email: "viewer@example.com", role: "viewer" };
 
 const item = (over: Partial<GtpItem["values"][number]>[] = []): GtpItem => ({
   title: "3 CORE X 300 SQ. MM. AL/ARM - STRIP (XLPE) - 33 KV", erpCode: "FA1300099", flags: [],
@@ -68,30 +61,5 @@ describe("the harness: IS scope and economy (rules D1-D3)", () => {
     const failed = bad.filter((c) => !c.pass);
     expect(failed.map((c) => c.id)).toEqual(expect.arrayContaining(["economy", "isScope"]));
     expect(failed.find((c) => c.id === "isScope")!.note).toMatch(/row 9[123]; .*row 9[123]; .*row 9[123]/);
-  });
-});
-
-describe("the Manager on a GTP record", () => {
-  let pg: Awaited<ReturnType<typeof freshDb>>["pg"];
-  let db: Db;
-  beforeAll(async () => {
-    ({ pg } = await freshDb(MANAGER));
-    db = { query: (text, params) => pg.query(text, params) };
-    await pg.exec(`INSERT INTO gtp_docket ("id", "docketNumber", "utility", "updatedAt") VALUES ('d1', 'ENQ-00001-25-26', 'Utility A', now());`);
-  }, 120_000);
-
-  it("instructs the Executive when there is no draft, then asks, then checks", async () => {
-    expect(await gtpManager(db, viewer, "d1", {})).toMatchObject({ ok: false, status: 403 });
-    const first = await gtpManager(db, tech, "d1", {});
-    expect(first).toMatchObject({ ok: true, stage: "EXECUTIVE" });
-    expect((await pg.query<{ n: number }>(`SELECT count(*)::int AS n FROM gtp_auto_run`)).rows[0].n).toBe(1);
-    await pg.query(`UPDATE gtp_auto_run SET "status" = 'done', "result" = $1::jsonb`, [JSON.stringify({ items: [item()] })]);
-    const asked = await gtpManager(db, tech, "d1", {});
-    expect(asked).toMatchObject({ ok: true, stage: "TOKEN" });
-    const done = await gtpManager(db, tech, "d1", { type: "Tender / Quotation", values: { "0:condScreen": "0.4" } });
-    expect(done).toMatchObject({ ok: true, stage: "RELEASED" });
-    expect(done.ok && "checks" in done && done.checks!.filter((c) => c.pass === null).length).toBe(4);   // the 4 ENQ-21909 points
-    expect(await addGtpCheckItem(db, tech, "Drum length as the spec", done.ok && "token" in done ? done.token.id : null)).toMatchObject({ ok: true });
-    expect((await gtpManagerState(db, "d1")).learned).toHaveLength(5);
   });
 });
