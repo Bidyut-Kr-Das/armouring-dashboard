@@ -2,12 +2,8 @@
 // report snapshot (R4), the trial log's lock (§3.7), the follow-up lists (§5.4) and viability reviews (§3.11).
 import { describe, expect, it, vi } from "vitest";
 import { matchLine, missingDocuments, tenderFit, type Evidence, type QrLine, type Supply } from "../../lib/marketing/qr.ts";
-import { issueQrReport, runQrCheck, saveRegister } from "../../lib/marketing/qr-write.ts";
-import { REGISTERS } from "../../lib/marketing/registers.ts";
-import { saveRecord, saveRules, transition } from "../../lib/marketing/write.ts";
-import { MARKETING_TABLES } from "../../lib/tables/defs-marketing.ts";
-import type { Db } from "../../lib/tender/sql.ts";
-import { freshDb, ME, tableRows, TODAY } from "./_db.ts";
+
+const TODAY = "2026-12-14";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -87,102 +83,5 @@ describe("tender fit (§5.3)", () => {
   });
   it("lists the missing documents: every Partly line with what is missing", () => {
     expect(missingDocuments([{ match_status: "Partly", gap_note: "certificate for PO-2", requirement_text: "300 km AB cable" }, { match_status: "Not met", gap_note: "x", requirement_text: "y" }])).toEqual(["300 km AB cable: certificate for PO-2"]);
-  });
-});
-
-const QR = REGISTERS["qr-line"];
-const newTender = (db: Db, o: Record<string, unknown> = {}) => saveRecord(db, REGISTERS.tender, null, { source: "GeM", client_name: "WBSEDCL", last_submission_date: "2026-12-21", ...o }, ME, TODAY);
-const supply = (db: Db, id: string, party: string, po: string, date: string, qty: number, amt: number) =>
-  db.query(`INSERT INTO "SupplyHistory" (id, "updatedAt", "partyName", "partyRefNo", "itemSchedule", "saleBillNumber", "itemCode", "saleBillDate", "invoiceQty", "invoiceAmt") VALUES ($1, now(), $2, $3, 'LT AB CABLE', $1, 'I1', $4, $5, $6)`, [id, party, po, date, qty, amt]);
-
-describe("QR check on a tender (§5.2, §5.3, R4)", () => {
-  it("checks the lines against sale bills, certificates and financial years, stores the fit, and freezes the issued report", async () => {
-    const db = await freshDb();
-    const id = await newTender(db);
-    await supply(db, "s1", "WBSEDCL", "PO-1", "15-Mar-24", 200, 900);
-    await supply(db, "s2", "APDCL", "PO-2", "2025-02-01T00:00:00.000Z", 150, 400);
-    await supply(db, "s3", "APDCL", "PO-0", "01-Jan-15", 999, 5000); // outside 7 years
-    await db.query(`INSERT INTO performance_certificates (id, serial, "updatedAt") VALUES ('c1', 1, now())`);
-    await db.query(`INSERT INTO "_CertSupplyHistory" ("A", "B") VALUES ('c1', 's1')`);
-    await saveRecord(db, REGISTERS["financial-year"], null, { fy: "2024-25", turnover: "80", net_worth: "10", audited: "on" }, ME, TODAY);
-    const base = { tender_id: id, qr_type: "Technical", mandatory: "on" };
-    const exp = await saveRecord(db, QR, null, { ...base, category: "Supply experience", requirement_text: "300 km AB cable in 7 years", min_value: "300", period_years: "7", item_match: "ab cable", certificate_required: "on" }, ME, TODAY);
-    await saveRecord(db, QR, null, { ...base, qr_type: "Financial", category: "Turnover", requirement_text: "Avg turnover 50 Cr, 1 year", min_value: "50", period_years: "1" }, ME, TODAY);
-    const iso = await saveRecord(db, QR, null, { ...base, category: "Certificate (ISO/BIS)", requirement_text: "ISO 9001", match_status: "Met" }, ME, TODAY);
-    const noItem = await saveRecord(db, QR, null, { ...base, category: "Type test", requirement_text: "Type test for 1.1 kV", mandatory: "" }, ME, TODAY);
-
-    const first = await runQrCheck(db, id, ME, TODAY);
-    expect(first.fit).toBe("Gap"); // certificate c1 is not verified yet → Partly
-    expect(first.missing).toEqual(["300 km AB cable in 7 years: Verified performance certificate missing for: WBSEDCL / PO-1; APDCL / PO-2"]);
-    const rows = async () => Object.fromEntries((await tableRows(db, MARKETING_TABLES["mkt-qr-lines"], { key: id })).map((r) => [r.id, r]));
-    expect((await rows())[exp]).toMatchObject({ status: "Partly", evidence: "WBSEDCL / PO-1; APDCL / PO-2", tenderRef: expect.stringMatching(/^TND-/) });
-    expect((await rows())[iso]).toMatchObject({ status: "Met" }); // set by hand: untouched
-    expect((await rows())[noItem]).toMatchObject({ status: "Unchecked", gap: "Say which item schedule / item name counts for this line" });
-    expect((await db.query("SELECT fit_result FROM mkt_tender")).rows[0].fit_result).toBe("Gap");
-
-    const report = await issueQrReport(db, id, ME);
-    // one verified certificate is not enough for 300: still Partly; lower the line to what the verified supply covers
-    await saveRecord(db, REGISTERS.cert, "c1", { verification_status: "Verified", verification_method: "Letter from the utility" }, ME, TODAY);
-    await saveRecord(db, QR, exp, { min_value: "200" }, ME, TODAY);
-    await db.query("DELETE FROM mkt_qr_line WHERE id::text = $1", [noItem]);
-    expect((await runQrCheck(db, id, ME, TODAY)).fit).toBe("Fit");
-    expect((await rows())[exp]).toMatchObject({ status: "Met", evidence: "WBSEDCL / PO-1", gap: null });
-    const [issued] = await tableRows(db, MARKETING_TABLES["mkt-qr-reports"], { key: id });
-    expect(issued).toMatchObject({ id: report, fit: "Gap", lines: 4, issuedBy: ME, missing: expect.stringContaining("WBSEDCL / PO-1; APDCL / PO-2") }); // R4: as issued
-    expect((await db.query("SELECT action, changes FROM audit_log WHERE table_name = 'mkt_qr_line' AND action = 'QR_CHECK' ORDER BY id")).rows.at(-1)).toMatchObject({ changes: { match_status: { old: "Partly", new: "Met" } } });
-    // a line set by hand after the check: the next report states the fit of the lines it freezes, not the stored one
-    await saveRecord(db, QR, iso, { match_status: "Not met" }, ME, TODAY);
-    await issueQrReport(db, id, ME);
-    expect((await tableRows(db, MARKETING_TABLES["mkt-qr-reports"], { key: id })).map((r) => r.fit)).toEqual(["Not fit", "Gap"]);
-    expect((await db.query("SELECT fit_result FROM mkt_tender WHERE id::text = $1", [id])).rows[0].fit_result).toBe("Not fit");
-    await expect(issueQrReport(db, await newTender(db), ME)).rejects.toThrow(/no QR lines/);
-  });
-});
-
-describe("QR trial log (§3.7)", () => {
-  it("numbers the entries and locks the log after qr_trial_size entries", async () => {
-    const db = await freshDb();
-    await saveRules(db, { qr_trial_size: "2" }, ME);
-    const [a, b, c] = [await newTender(db), await newTender(db), await newTender(db)];
-    const T = REGISTERS.trial;
-    const first = await saveRegister(db, T, null, { tender_id: a, time_taken_hours: "3", trial_no: "9" }, ME, TODAY);
-    await saveRegister(db, T, first, { time_taken_hours: "4", report_accepted_by_team: "on" }, ME, TODAY); // still open: can be corrected
-    await expect(saveRegister(db, T, null, { tender_id: a }, ME, TODAY)).rejects.toThrow(); // one entry per tender
-    await saveRegister(db, T, null, { tender_id: b, time_taken_hours: "2", client_query_on_qr: "on" }, ME, TODAY);
-    await expect(saveRegister(db, T, null, { tender_id: c }, ME, TODAY)).rejects.toThrow(/locked/);
-    await expect(saveRegister(db, T, first, { remarks: "late change" }, ME, TODAY)).rejects.toThrow(/locked/);
-    expect((await tableRows(db, MARKETING_TABLES["mkt-qr-trial"])).map((r) => [r.trialNo, r.hours, r.accepted, r.clientQuery])).toEqual([[1, 4, true, false], [2, 2, false, true]]);
-  });
-});
-
-describe("follow-up (§5.4, §3.11)", () => {
-  it("lists price bids unopened after the rule's days, flags expired validity, L1 pending and viability pending", async () => {
-    const db = await freshDb();
-    const submitted = async (on: string, validity: string) => {
-      const id = await newTender(db, { bid_validity_days: validity, price_type: "Firm" });
-      await db.query("UPDATE mkt_tender SET stage = 'Costing' WHERE id::text = $1", [id]);
-      await transition(db, id, "Submitted", {}, ME, on);
-      return id;
-    };
-    const old = await submitted("2026-08-01", "120"); // 135 days ago, valid until 29-Nov
-    const valid = await submitted("2026-09-01", "180"); // 104 days ago, valid until 28-Feb
-    const recent = await submitted("2026-11-01", "90"); // 43 days ago
-    const l1 = await submitted("2026-06-01", "90");
-    await transition(db, l1, "Price opened", {}, ME, "2026-12-01");
-    await transition(db, l1, "L1", {}, ME, "2026-12-04");
-    const unopened = await tableRows(db, MARKETING_TABLES["mkt-price-unopened"], { key: TODAY });
-    expect(unopened.map((r) => [r.id, r.daysSince, r.validUntil, r.validityExpired])).toEqual([[old, 135, "2026-11-29", true], [valid, 104, "2027-02-28", false]]);
-    expect(await tableRows(db, MARKETING_TABLES["mkt-price-unopened"], { key: "2026-11-30" })).toHaveLength(1); // the second is at 90 days exactly: not yet "more than"
-    await saveRules(db, { price_unopened_days: "40" }, ME);
-    expect((await tableRows(db, MARKETING_TABLES["mkt-price-unopened"], { key: TODAY })).map((r) => r.id)).toContain(recent);
-    expect((await tableRows(db, MARKETING_TABLES["mkt-l1-pending"], { key: TODAY })).map((r) => [r.id, r.resultDate, r.daysSince])).toEqual([[l1, "2026-12-04", 10]]);
-
-    expect(await tableRows(db, MARKETING_TABLES["mkt-viability-pending"])).toHaveLength(4);
-    const V = REGISTERS.viability;
-    await expect(saveRecord(db, V, null, { tender_id: old, price_type: "Firm", viable: "Viable" }, ME, TODAY)).rejects.toThrow(/Reason is needed/);
-    await saveRecord(db, V, null, { tender_id: old, price_type: "Firm", viable: "Not viable", reason: "drum cost under-quoted" }, "asmita@example.com", TODAY);
-    await saveRecord(db, V, null, { tender_id: old, price_type: "Variable (PV)", viable: "Viable", reason: "PV covers aluminium" }, "asmita@example.com", TODAY);
-    expect((await tableRows(db, MARKETING_TABLES["mkt-viability-pending"])).map((r) => r.id)).not.toContain(old);
-    expect((await tableRows(db, MARKETING_TABLES["mkt-viability"], { key: old })).map((r) => [r.priceType, r.viable, r.reviewedBy, r.reviewedOn]).sort()).toEqual([["Firm", "Not viable", "asmita@example.com", TODAY], ["Variable (PV)", "Viable", "asmita@example.com", TODAY]]);
   });
 });

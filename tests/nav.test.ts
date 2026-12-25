@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { pageKeyOf } from "../lib/access/pages";
-import { locate, pathOf, sideActive, sideFor, sideTabOf, stages } from "../lib/nav";
+import { pageKeyOf, rolePages } from "../lib/access/pages";
+import { ROLE_KEYS } from "../lib/access/roles";
+import { locate, pathOf, SIDE_TABS, sideActive, sideFor, sideTabOf, stages, visibleStages } from "../lib/nav";
 
 describe("navigation", () => {
   it("finds stage and sub-tab for plant pages and company-wide (/flow) pages", () => {
@@ -14,7 +16,6 @@ describe("navigation", () => {
     expect(sideTabOf("kgp", "/flow/profit")?.label).toBe("Flow overview");
     expect(sideTabOf("kgp", "/flow/enquiries")).toBeNull();
     expect(locate("dhulagori", "/dhulagori/capacity").stage).toBeNull(); // extra pages hidden from nav (user, 12-Dec-26)
-    expect(locate("kgp", "/kgp/connectors").stage).toBeNull();
   });
 
   it("sidebar: the stage's sub-processes, their sub-tabs under them", () => {
@@ -31,8 +32,8 @@ describe("navigation", () => {
     expect(sideFor("kgp", "/purchase/packing-material/drum")?.map((i) => [i.label, i.children?.map((c) => c.label)])).toEqual([["Packing material", ["Drum orders to place", "Drum order tracker", "Drum receipts"]]]);
     for (const p of ["/purchase/packing-material/drum/to-order", "/purchase/packing-material/drum/receipts"]) expect(locate("kgp", p).stage?.key).toBe("purchase");
     // 10 Sales > Supply history, after 9 and no longer on Masters (user, 23-Dec-26).
-    expect(stages("kgp").at(-1)?.label).toBe("10 Sales");
-    expect(sideFor("kgp", "/sales/supply-history")?.map((i) => [i.label, i.children?.map((c) => c.label)])).toEqual([["Sales desk", ["Supply history"]]]);
+    expect(stages("kgp").slice(-7).map((s) => s.label)).toEqual(["Dispatch instruction", "Sales", "HR", "Legal", "Management", "Asset", "Settings"]);
+    expect(sideFor("kgp", "/sales/supply-history")?.map((i) => [i.label, i.children?.map((c) => c.label)])).toContainEqual(["Sales desk", ["Supply history"]]);
     expect(JSON.stringify(sideFor("kgp", "/masters/rates"))).not.toContain("supply-history");
     // Manufacturing clearance is under 4 MC and Inspection offers under 6 Inspection call, not under 3 Contract; the Contract desk's access opens them (user, 23-Dec-26).
     expect(sideFor("kgp", "/contract/mc")?.map((i) => i.label)).toEqual(["MC to production order", "Manufacturing clearance", "BOM checks"]);
@@ -40,6 +41,38 @@ describe("navigation", () => {
     expect(JSON.stringify(sideFor("kgp", "/contract/sales-contract"))).not.toMatch(/contract\/(mc|inspection-offers)/);
     expect(sideFor("kgp", "/contract/mc", (k) => k === "/contract")?.map((i) => i.label)).toEqual(["Manufacturing clearance"]);
     expect(pageKeyOf("/contract/mc")).toBe("/contract");
+  });
+
+  it("each unnumbered tab is in its department, or is a Company page (user, 24-Dec-26)", () => {
+    const at = (p: string) => locate("kgp", p).stage?.key ?? sideTabOf("kgp", p)?.label;
+    expect(["/contacts", "/emails-review", "/masters/rates", "/dist/followup"].map(at)).toEqual(["marketing", "enquiry", "settings", "sales"]);
+    expect(SIDE_TABS.map((t) => t.label)).toEqual(["Flow overview"]);
+    expect(["/hr/recruitment", "/legal/cards", "/management/meeting", "/asset"].map(at)).toEqual(["hr", "legal", "management", "asset"]);
+    // The page keys, so the grants given on them, are unchanged.
+    for (const p of ["/contacts", "/emails-review", "/masters", "/dist", "/hr", "/legal", "/management", "/asset"]) expect(pageKeyOf(p)).toBe(p);
+  });
+
+  it("every stage has a plain name, no number, and a colour far from every other (app/departments.css; user, 24-Dec-26)", () => {
+    const css = readFileSync(new URL("../app/departments.css", import.meta.url), "utf8");
+    const colours = [...stages("kgp").map((s) => s.key), "company"].map((key) => {
+      const [l, c, h] = css.match(new RegExp(`data-dept="${key}"\\] \\{ --l: ([\\d.]+); --c: ([\\d.]+); --h: (\\d+);`))!.slice(1).map(Number);
+      return { key, lab: [l, c * Math.cos((h * Math.PI) / 180), c * Math.sin((h * Math.PI) / 180)] };
+    });
+    for (const [i, a] of colours.entries())
+      for (const b of colours.slice(i + 1)) expect(Math.hypot(...a.lab.map((v, k) => v - b.lab[k])), `${a.key} and ${b.key}`).toBeGreaterThan(0.069);
+    for (const s of stages("kgp")) expect(s.label).not.toMatch(/\d/);
+  });
+
+  it("Settings holds the masters, connectors and admin pages, and only the admin and the developers see it (user, 24-Dec-26)", () => {
+    const at = (p: string) => locate("kgp", p).stage?.key;
+    for (const p of ["/masters/rates", "/masters/escalation", "/kgp/connectors", "/admin/users", "/admin/feedback", "/dev/access"]) expect(at(p), p).toBe("settings");
+    for (const p of ["/masters/auto-quotation", "/masters/cost-sheet", "/masters/review"]) expect(at(p), p).toBe("quotation"); // daily work
+    const seen = (role: string) => visibleStages("kgp", (k) => !!rolePages(role)[k]).find((s) => s.key === "settings")?.subs.map((t) => t.label);
+    expect(seen("admin")).toEqual(["Masters", "Escalation matrix", "Connectors", "Feedback", "Unanswered questions", "Users", "Usage log", "WhatsApp log", "Page status"]);
+    for (const r of ROLE_KEYS) if (r !== "admin" && r !== "developer") expect(seen(r), r).toBeUndefined();
+    expect(visibleStages("kgp").at(-1)?.subs.at(-1)?.label).toBe("Page access"); // a developer has every page
+    expect(sideFor("kgp", "/masters/rates", (k) => !!rolePages("quotation")[k])).toBeNull();
+    expect(visibleStages("kgp", (k) => !!rolePages("quotation")[k]).find((s) => s.key === "quotation")?.subs.map((t) => t.label)).toContain("Auto quotation");
   });
 
   it("lists a page once: no sub-process repeats a label within its stage", () => {

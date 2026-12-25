@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Manrope, Noto_Sans } from "next/font/google";
+import { ViewTransition } from "react";
 import "./globals.css";
 import { AssistantWidget } from "@/components/assistant/widget";
 import { ReadSelection } from "@/components/read-selection";
@@ -26,7 +27,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("sidebar")==="collapsed")document.documentElement.dataset.sidebar="collapsed";if(localStorage.getItem("theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}` }} />
       </head>
       <body className="flex min-h-full flex-col">
-        {children}
+        {/* Only a switch made from the nav fades (globals.css); a filter, a refresh or a poll changes the page at once. */}
+        <ViewTransition default="none" update={{ nav: "page", default: "none" }}>
+          {children}
+        </ViewTransition>
         <AssistantWidget />
         <ReadSelection />
       </body>

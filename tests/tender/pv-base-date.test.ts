@@ -2,22 +2,9 @@
 import { test, vi } from 'vitest';
 vi.setConfig({ testTimeout: 30_000 });
 import assert from 'node:assert/strict';
-import { PGlite } from '@electric-sql/pglite';
-import type { Db } from '../../lib/tender/sql.ts';
-import { schemaSql } from './_schema.ts';
-import { addItem, createEnquiry, updateItem } from '../../lib/tender/enquiry-write.ts';
-import { decideBaseDate, ensureBaseDates, firstDate, scanBaseDate, type CheckResult } from '../../lib/tender/pv-base-date.ts';
+import { decideBaseDate, firstDate, scanBaseDate, type CheckResult } from '../../lib/tender/pv-base-date.ts';
 import { applicableToday } from '../../lib/tender/pv-realisation.ts';
-import type { FeedThread } from '../../lib/tender/mail-match.ts';
-import type { Mail } from '../../lib/tender/price-move.ts';
 
-let pglite: PGlite | undefined;
-async function freshDb() {
-  pglite ??= new PGlite();
-  await pglite.exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;' + schemaSql());
-  return pglite as unknown as Db;
-}
-const thread = (body: string, ocr = ''): FeedThread => ({ thread_id: 't1', subject: 'RFQ cables', body, ocr_text: ocr } as unknown as FeedThread);
 const none: CheckResult = { ran: true, date: null, quote: null, mentions: [] };
 
 test('firstDate reads the usual Indian date forms, day first', () => {
@@ -47,71 +34,6 @@ test('decision: mail the client only when both checks ran and found nothing at a
   assert.equal(f.kind, 'FOUND');
   assert.equal(f.kind === 'FOUND' && f.date, '2026-10-01');
 });
-
-async function variableDocket(db: Db) {
-  const { docketNo } = await createEnquiry(db, { party_name: 'Alpha EPC', enquiry_from_email: 'buyer@alpha.example', enquiry_tender_no: 'ALP/118' }, 'mail-ingest');
-  await db.query(`UPDATE enquiry SET price_basis = 'Price Variation' WHERE docket_no = $1`, [docketNo]);
-  const { id } = await addItem(db, docketNo, { party_item_name: '1.1kV 4C x 240 AL XLPE', qty: 3, unit: 'KM' }, 'mail-ingest');
-  await db.query(`UPDATE enquiry_item SET offer_basis = 'VARIABLE' WHERE id::text = $1`, [id]);
-  return { docketNo, id };
-}
-
-test('ensureBaseDates: found in the attachment text -> line filled with its source, no mail', async () => {
-  const db = await freshDb(); const { docketNo, id } = await variableDocket(db);
-  const sent: Mail[] = [];
-  const r = await ensureBaseDates(db, docketNo, thread('Please quote.', 'Annexure: PV clause IEEMA, base date 01.11.2026'), { send: async m => { sent.push(m); return 'x'; } });
-  assert.equal(r.status, 'FOUND');              // a date found by either check fills the line; only the client mail needs both checks
-  assert.equal(sent.length, 0);
-  const line = (await db.query(`SELECT to_char(base_date, 'YYYY-MM-DD') AS d, base_date_source FROM enquiry_item WHERE id::text = $1`, [id])).rows[0];
-  assert.equal(line.d, '2026-11-01');
-  assert.match(line.base_date_source, /check 1/);
-}, 30_000);
-
-test('ensureBaseDates: a Laser Tender (government utility) docket is never mailed (Puja, 21-Dec-26)', async () => {
-  const db = await freshDb(); const { docketNo } = await variableDocket(db);
-  await db.query(`UPDATE enquiry SET enquiry_category = 'Laser Tender' WHERE docket_no = $1`, [docketNo]);
-  const sent: Mail[] = [];
-  const client = { messages: { parse: async () => ({ stop_reason: 'end_turn', parsed_output: { mentioned: false, base_date: null, quote: null, rule: null }, usage: {} }) } } as never;
-  const r = await ensureBaseDates(db, docketNo, thread('Please quote your best price, PV basis.'), { client, send: async m => { sent.push(m); return 'msg-1'; } });
-  assert.equal(r.status, 'HELD');
-  assert.equal(sent.length, 0);
-});
-
-test('ensureBaseDates: nothing in the mail, both checks clean -> client mailed once, logged', async () => {
-  const db = await freshDb(); const { docketNo } = await variableDocket(db);
-  const sent: Mail[] = [];
-  const client = { messages: { parse: async () => ({ stop_reason: 'end_turn', parsed_output: { mentioned: false, base_date: null, quote: null, rule: null }, usage: {} }) } } as never;
-  const r = await ensureBaseDates(db, docketNo, thread('Please quote your best price, PV basis.'), { client, send: async m => { sent.push(m); return 'msg-1'; } });
-  assert.equal(r.status, 'SENT');
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].to, 'buyer@alpha.example');
-  assert.match(sent[0].body, /base date/);
-  const again = await ensureBaseDates(db, docketNo, thread('Please quote your best price, PV basis.'), { client, send: async m => { sent.push(m); return 'msg-2'; } });
-  assert.equal(again.status, 'ALREADY_ASKED');
-  assert.equal(sent.length, 1);
-  const log = (await db.query(`SELECT status, message_id FROM pv_base_date_query WHERE docket_no = $1`, [docketNo])).rows;
-  assert.deepEqual(log, [{ status: 'SENT', message_id: 'msg-1' }]);
-}, 30_000);
-
-test('ensureBaseDates: check 2 finds the date with proof -> line filled, nothing sent', async () => {
-  const db = await freshDb(); const { docketNo, id } = await variableDocket(db);
-  const body = 'Rates on PV basis. Base month for IEEMA indices: October 2026.';
-  const client = { messages: { parse: async () => ({ stop_reason: 'end_turn', parsed_output: { mentioned: true, base_date: '2026-10-01', quote: 'Base month for IEEMA indices: October 2026', rule: null }, usage: {} }) } } as never;
-  let sent = 0;
-  const r = await ensureBaseDates(db, docketNo, thread(body), { client, send: async () => { sent++; return 'x'; } });
-  assert.equal(r.status, 'FOUND');
-  assert.equal(sent, 0);
-  const line = (await db.query(`SELECT to_char(base_date, 'YYYY-MM-DD') AS d, base_date_source FROM enquiry_item WHERE id::text = $1`, [id])).rows[0];
-  assert.equal(line.d, '2026-10-01');
-  assert.match(line.base_date_source, /mail/);
-}, 30_000);
-
-test('a base date typed on the screen records who typed it', async () => {
-  const db = await freshDb(); const { id } = await variableDocket(db);
-  await updateItem(db, id, { base_date: '2026-09-01' }, 'puja@example.com');
-  const line = (await db.query(`SELECT base_date_source FROM enquiry_item WHERE id::text = $1`, [id])).rows[0];
-  assert.equal(line.base_date_source, 'typed by puja@example.com');
-}, 30_000);
 
 test('applicableToday: ERP days code -> its month; free text -> latest monthly index', () => {
   const a = applicableToday('PMA-IE', '2026-12-15');

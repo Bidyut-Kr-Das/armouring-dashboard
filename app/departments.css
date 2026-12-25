@@ -1,0 +1,74 @@
+/*
+ * Department themes (user, 24-Dec-26): each department of the top bar has its own colours. A department gives its primary as
+ * lightness, chroma and hue; the same formula makes the rest, so every theme is built alike:
+ *   primary    --accent (this app's old name for it): the top bar, main buttons, links, what is selected
+ *   secondary  --secondary, a neighbouring hue: the sidebar, a chart's second series
+ *   accent     --mark, the opposite hue: only the line under the page shown, in the top bar
+ * They are soft on the eye (chroma at most 0.145, no dark yellow) but apart (no two closer than 0.07 in OKLab) and to carry white text (at least 4.5 to 1): check
+ * both when changing one. Company-wide pages belong to no department: slate. Status colours never change with the department.
+ * components/dash/stage-tabs.tsx sets <html data-dept>, and gives each tile of the department panel its own.
+ * A new stage needs a line here (tests/nav.test.ts).
+ */
+@theme inline {
+  --color-mark: var(--mark);
+  --color-mark-ink: var(--mark-ink);
+}
+
+[data-dept="company"] { --l: 0.46; --c: 0.03; --h: 262; } /* slate */
+[data-dept="marketing"] { --l: 0.54; --c: 0.14; --h: 8; } /* rose */
+[data-dept="purchase"] { --l: 0.51; --c: 0.14; --h: 294; } /* violet */
+[data-dept="enquiry"] { --l: 0.52; --c: 0.145; --h: 262; } /* blue */
+[data-dept="quotation"] { --l: 0.39; --c: 0.1; --h: 12; } /* wine */
+[data-dept="contract"] { --l: 0.52; --c: 0.12; --h: 146; } /* green */
+[data-dept="mc"] { --l: 0.52; --c: 0.085; --h: 190; } /* teal */
+[data-dept="production"] { --l: 0.55; --c: 0.12; --h: 42; --shift: 200; } /* terracotta; blue beside it, where the secondary marks a machine with no work */
+[data-dept="inspection"] { --l: 0.38; --c: 0.068; --h: 232; } /* petrol */
+[data-dept="nomination"] { --l: 0.4; --c: 0.068; --h: 162; } /* pine */
+[data-dept="report"] { --l: 0.53; --c: 0.14; --h: 328; } /* orchid */
+[data-dept="dispatch"] { --l: 0.54; --c: 0.092; --h: 237; } /* sky */
+[data-dept="sales"] { --l: 0.38; --c: 0.12; --h: 270; } /* navy */
+[data-dept="hr"] { --l: 0.4; --c: 0.11; --h: 325; } /* plum */
+[data-dept="legal"] { --l: 0.4; --c: 0.055; --h: 55; } /* walnut */
+[data-dept="management"] { --l: 0.3; --c: 0.075; --h: 265; } /* midnight */
+[data-dept="asset"] { --l: 0.53; --c: 0.02; --h: 60; } /* stone */
+[data-dept="settings"] { --l: 0.26; --c: 0.005; --h: 262; } /* graphite */
+
+/* html[...] too: it must win over :root in globals.css. */
+html[data-dept],
+[data-dept] {
+  --h2: calc(var(--h) + var(--shift, -35));
+  --k: min(var(--c), 0.1);
+  --accent: oklch(var(--l) var(--c) var(--h));
+  --accent-ink: oklch(calc(var(--l) - 0.08) calc(var(--c) * 0.85) var(--h));
+  --accent-soft: oklch(0.95 calc(var(--k) * 0.35) var(--h));
+  --accent-fill: var(--accent);
+  --secondary: oklch(0.5 var(--k) var(--h2));
+  --secondary-fill: var(--secondary);
+  --secondary-tint: oklch(0.95 calc(var(--k) * 0.25) var(--h2));
+  --secondary-soft: oklch(0.7 calc(var(--k) * 0.8) var(--h2));
+  --rail: oklch(0.965 calc(var(--k) * 0.14) var(--h));
+  --mark: oklch(0.89 0.08 calc(var(--h) + 180));
+  --mark-ink: oklch(0.32 calc(var(--k) * 0.8) var(--h));
+
+  /* The Business Flow pages (components/flow/theme.ts) take the department's colours too. */
+  --flow-primary: var(--accent);
+  --flow-primary-fill: var(--accent-fill);
+  --flow-primary-tint: var(--accent-soft);
+  --flow-brand: var(--accent-fill);
+}
+
+/* Dark: the same hues; text and lines lighter, fills a little deeper under white text (as app/dark.css). */
+@media screen {
+  html[data-theme="dark"][data-dept],
+  html[data-theme="dark"] [data-dept] {
+    --accent: oklch(0.8 calc(var(--k) * 1.1) var(--h));
+    --accent-ink: oklch(0.87 calc(var(--k) * 0.7) var(--h));
+    --accent-soft: oklch(0.31 calc(var(--k) * 0.6) var(--h));
+    --accent-fill: oklch(max(var(--l) - 0.05, 0.36) calc(var(--c) * 0.85) var(--h));
+    --secondary: oklch(0.78 calc(var(--k) * 0.9) var(--h2));
+    --secondary-fill: oklch(0.5 var(--k) var(--h2));
+    --secondary-tint: oklch(0.3 calc(var(--k) * 0.4) var(--h2));
+    --secondary-soft: oklch(0.6 calc(var(--k) * 0.8) var(--h2));
+    --rail: oklch(0.185 calc(var(--k) * 0.14) var(--h));
+  }
+}

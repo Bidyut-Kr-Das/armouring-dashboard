@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./v3.css";
 @import "./dark.css";
+@import "./departments.css";
 
 /* This app's token names, given the v3 design system's values (app/v3.css; dark: app/dark.css). */
 :root,
@@ -110,16 +111,20 @@ html {
 }
 
 /* The sidebar (components/dash/sidebar.tsx) is drawn only on pages that have one; the page moves right by its width
-   and the top bar stretches back over it, so the bar stays full width. */
-body:has(#side-nav) {
+   and the top bar stretches back over it, so the bar stays full width. Next keeps the last pages in the document, hidden:
+   their sidebar does not count. */
+body:has(header:not([style*="display: none"]) #side-nav) {
   --side-pad: var(--sidebar-w);
 }
-html[data-sidebar="collapsed"] body:has(#side-nav) {
+html[data-sidebar="collapsed"] body:has(header:not([style*="display: none"]) #side-nav) {
   --side-pad: var(--sidebar-rail-w);
 }
-/* Phones keep the icon rail only, so the page keeps its width. */
+/* Phones keep the icon rail only, so the page keeps its width; the department's pages are the bar's second row. */
 @media (max-width: 767px) {
-  body:has(#side-nav) {
+  html {
+    --topbar-h: 5.5rem;
+  }
+  body:has(header:not([style*="display: none"]) #side-nav) {
     --side-pad: var(--sidebar-rail-w);
   }
 }
@@ -152,6 +157,30 @@ body,
   .topbar {
     margin-left: 0;
     width: 100%;
+  }
+}
+
+/*
+ * Switching pages from the nav (its links carry the "nav" type, app/layout.tsx): the page cross-fades, the bar and the sidebar
+ * stay where they are while their colours change, and the accent line slides to the new page's tab (components/dash/stage-tabs.tsx).
+ */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(*) {
+  animation-duration: 260ms;
+  animation-timing-function: var(--ease-out);
+}
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: 200ms;
+}
+::view-transition-group(.page) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*) {
+    animation: none;
   }
 }
 

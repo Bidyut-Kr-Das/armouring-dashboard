@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { Suspense, type CSSProperties, type ReactNode } from "react";
+import { Suspense, ViewTransition, type CSSProperties, type ReactNode } from "react";
 import { PLANTS, type PlantId } from "@/lib/plants";
 import { PageTabs, Sidebar } from "./sidebar";
 import { StageTabs } from "./stage-tabs";
@@ -17,7 +17,7 @@ export function PageLoading({ title = true, actions = 0, back = false, style, ch
   return (
     <>
       <header className="sticky top-(--bar,0px) z-20 print:hidden">
-        <div className="topbar">
+        <div className="topbar [view-transition-name:topbar]">
           <StageTabs plant={plant} account={<span className="size-9 animate-pulse rounded-control bg-white/20 motion-reduce:animate-none" />} />
           <Suspense fallback={null}>
             <Sidebar plant={plant} />
@@ -27,13 +27,16 @@ export function PageLoading({ title = true, actions = 0, back = false, style, ch
           <PageTabs plant={plant} />
         </Suspense>
       </header>
-      <main className="w-full flex-1 space-y-6 px-4 py-6 sm:px-6" style={style} aria-busy>
-        {title && <SkHeader actions={actions} back={back} />}
-        {children}
-        <span className="sr-only" role="status">
-          Loading
-        </span>
-      </main>
+      {/* The blocks fade out over the page when its data arrives. */}
+      <ViewTransition exit="page" default="none">
+        <main className="w-full flex-1 space-y-6 px-4 py-6 sm:px-6" style={style} aria-busy>
+          {title && <SkHeader actions={actions} back={back} />}
+          {children}
+          <span className="sr-only" role="status">
+            Loading
+          </span>
+        </main>
+      </ViewTransition>
     </>
   );
 }

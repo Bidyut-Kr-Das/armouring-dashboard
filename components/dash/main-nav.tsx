@@ -11,7 +11,7 @@ import { StageTabs } from "./stage-tabs";
 export type MainPath = string;
 
 /**
- * Top of every page: the blue bar with the logo and the 8 stages (stage-tabs.tsx), the sidebar with the stage's
+ * Top of every page: the bar with the logo, the department switcher and the department's pages (stage-tabs.tsx), in the department's colours (app/departments.css), the sidebar with the stage's
  * sub-processes and their sub-tabs, and a tab row for a sub-tab's own pages (sidebar.tsx). `query` is carried on the Cards links, so a chosen
  * card version stays chosen; `side` adds counts or sub-items to sidebar entries; `sideItems` gives a page without configured entries its own (its views). `active` is ignored.
  */
@@ -21,7 +21,7 @@ export async function MainNav({ plant, query = "", side, sideItems }: { plant: P
   const pages = isDeveloper(user) ? null : (user?.pages ?? {});
   return (
     <>
-      <div className="topbar">
+      <div className="topbar [view-transition-name:topbar]">
         <StageTabs plant={plant} query={query} account={<AccountMenu />} pages={pages} />
         <Suspense fallback={null}>
           <Sidebar plant={plant} query={query} extra={side} items={sideItems} pages={pages} />

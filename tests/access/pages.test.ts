@@ -5,7 +5,7 @@ describe("page access", () => {
   it("lists each page once, under its section", () => {
     const keys = ACCESS_PAGES.map((p) => p.key);
     expect(new Set(keys).size).toBe(keys.length);
-    expect(ACCESS_SECTIONS[0].label).toBe("0 Marketing");
+    expect(ACCESS_SECTIONS[0].label).toBe("Marketing");
   });
   it("maps a URL to its page", () => {
     expect(pageKeyOf("/marketing/tenders/12")).toBe("/marketing");

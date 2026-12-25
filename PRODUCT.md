@@ -47,7 +47,7 @@ A reader should be able to stop at any point and still have the most important f
 
 Decided by the user on 2026-11-19; these replace the "colourful screen, a different colour for each block" line in rules doc §7.4:
 
-- One primary colour and one secondary colour. Blocks are told apart by title, icon and position, not by colour. Red, amber and green remain for status only.
+- Each department (picked in the top bar's switcher) has its own theme of one primary, one secondary and one accent colour (user, 24-Dec-26; was one primary and one secondary for the whole app). Within a page, blocks are told apart by title, icon and position, not by colour. Red, amber and green remain for status only.
 - Apple-like user experience: simple, restrained.
 - Light mode by default; a button in the top bar switches to dark mode, kept per browser (user, 16-Dec-26). Cards, drawings and printing stay light.
 - One professional typeface; no decorative or mixed fonts.
