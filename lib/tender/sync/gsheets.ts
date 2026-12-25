@@ -5,9 +5,11 @@ import { google, type sheets_v4 } from "googleapis";
 import { inTransaction, type Db } from "../sql.ts";
 import { loadCars, loadTypedTables, type SnapRow } from "./typed-tables.ts";
 import config from "./sheets.config.json" with { type: "json" };
+import { withNewRows } from "./cost-copy.ts";
 
 export type SheetTab = { name: string; headerRow?: number; exactNumbers?: boolean; allColumns?: boolean };
-export type GoogleSheet = { key: string; spreadsheetId: string; tabs: SheetTab[]; oneTime?: boolean };
+/** appendFrom: a sheet whose rows past this sheet's last row are added (the Cost copy and its original, cost-copy.ts). */
+export type GoogleSheet = { key: string; spreadsheetId: string; tabs: SheetTab[]; oneTime?: boolean; appendFrom?: string };
 export const GOOGLE_SHEETS = config.googleSheets as GoogleSheet[];
 export const gsheetsJob = (key: string, tab: string) => `gsheets:${key}:${tab}`;
 
@@ -86,7 +88,15 @@ export async function runGsheetsSync(db: Db, want = "all", dryRun = false): Prom
       const started = new Date();
       const job = gsheetsJob(s.key, tab.name);
       try {
-        const rows = rowsToSnapshot(await fetchTab(s.spreadsheetId, tab.name, tab.exactNumbers === true), tab.headerRow ?? 1, tab.allColumns === true);
+        let grid = await fetchTab(s.spreadsheetId, tab.name, tab.exactNumbers === true);
+        if (s.appendFrom) {
+          const from = await fetchTab(s.appendFrom, tab.name, tab.exactNumbers === true).catch((e) => {
+            console.warn(`[${s.key}/${tab.name}] appendFrom not read: ${e instanceof Error ? e.message : e}`);
+            return [] as unknown[][];
+          });
+          grid = withNewRows(grid, from);
+        }
+        const rows = rowsToSnapshot(grid, tab.headerRow ?? 1, tab.allColumns === true);
         if (dryRun) {
           fetched.set(`${s.key}\u0000${tab.name}`, rows);
           const cur = (await db.query("SELECT count(*)::int AS n FROM sheet_snapshot WHERE sheet_key=$1 AND tab_name=$2", [s.key, tab.name])).rows[0].n;

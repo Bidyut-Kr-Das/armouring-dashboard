@@ -21,8 +21,15 @@ const num = (v: unknown): number | null => {
 
 export function parseTeamSheet(bytes: Buffer | ArrayBuffer): TeamSheet {
   const wb = XLSX.read(bytes, { type: "buffer", cellDates: true });
-  // the template tab ("AUTO CALCULATION SHEET", sometimes "(2)"); else the first tab with the template's headers
-  const names = [...wb.SheetNames.filter((n) => /AUTO CALCULATION/i.test(n)), ...wb.SheetNames.filter((n) => !/AUTO CALCULATION/i.test(n))];
+  // A merged costing of Claude's Cost copy (lib/tender/sync/cost-copy.ts) holds every revision as "Sheet N – R<k> COSTING": the
+  // highest revision is the costing that counts. Else the template tab ("AUTO CALCULATION SHEET", sometimes "(2)"); else the first
+  // tab with the template's headers.
+  const rev = (n: string) => Number(n.match(/\bR(\d+) COSTING\b/i)?.[1] ?? -1);
+  const names = [
+    ...wb.SheetNames.filter((n) => rev(n) >= 0).sort((a, b) => rev(b) - rev(a)),
+    ...wb.SheetNames.filter((n) => rev(n) < 0 && /AUTO CALCULATION/i.test(n)),
+    ...wb.SheetNames.filter((n) => rev(n) < 0 && !/AUTO CALCULATION/i.test(n)),
+  ];
   for (const tab of names) {
     const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[tab], { header: 1, raw: true, defval: null });
     const h = rows.findIndex((r) => r.some((v) => key(v) === "PROPOSE ERP ITEM NAME") && r.some((v) => key(v).startsWith("EX-WORKS")));

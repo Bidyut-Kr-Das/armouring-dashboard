@@ -197,7 +197,9 @@
     },
     {
       "key": "COST_UPLOAD",
-      "spreadsheetId": "1FK1t7FeAjQ3v4saIxJUS-5KbE6YlQv-8WFQCBRuaxDQ",
+      "spreadsheetId": "110aEgjp8WiaWPKmW8nsg9SHxHV3CgrcM42bqoOLqc_Q",
+      "appendFrom": "1FK1t7FeAjQ3v4saIxJUS-5KbE6YlQv-8WFQCBRuaxDQ",
+      "_source": "user 25-Dec-26: real costing from Claude's copy 'Cost – COPY (with LME FORMAT)' (revisions merged per docket, LME FORMAT on recent conductor dockets); rows the copy lacks come from the original form sheet (appendFrom).",
       "tabs": [
         {
           "name": "Cost",

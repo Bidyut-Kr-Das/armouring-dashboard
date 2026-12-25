@@ -6,9 +6,10 @@ import { fetchSmartsheetTenders } from "@/lib/tenderexec/services/tender.service
 import { getAccessToken, getCleanCredentials, getGoogleDriveFileId, getGoogleDriveDownloadUrl } from "@/lib/tenderexec/googleDrive";
 import { findCostingSheet } from "@/lib/tenderexec/services/costingSheetAnalyzer";
 import type { SmartsheetTender } from "@/lib/tenderexec/types/smartsheetTender";
+import { fetchCostGrid } from "@/lib/tender/sync/cost-copy";
 
 const CACHE_DIR = path.resolve(process.cwd(), "cache");
-const COSTING_SPREADSHEET_ID = "1FK1t7FeAjQ3v4saIxJUS-5KbE6YlQv-8WFQCBRuaxDQ";
+// The "Cost" upload form from Claude's copy, plus the original's newer rows (lib/tender/sync/cost-copy.ts, user 25-Dec-26).
 const COSTING_WORKSHEET_NAME = "Cost";
 
 function extractNumericDocket(docketStr: string | null): string | null {
@@ -47,20 +48,15 @@ interface CostingDetails {
 async function buildCostingMap(accessToken: string): Promise<Map<string, CostingEntry>> {
   const costingMap = new Map<string, CostingEntry>();
   const costingRange = `${COSTING_WORKSHEET_NAME}!A1:ZZ`;
-  const costingUrl = `https://sheets.googleapis.com/v4/spreadsheets/${COSTING_SPREADSHEET_ID}/values/${encodeURIComponent(costingRange)}`;
-
-  const costingResponse = await fetch(costingUrl, {
-    method: "GET",
-    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-  });
-
-  if (!costingResponse.ok) {
-    // console.warn(`[SmartsheetEnrichment] Failed to fetch costing sheet: ${costingResponse.statusText}`);
-    return costingMap;
-  }
-
-  const costingData = (await costingResponse.json()) as { values?: string[][] };
-  const costingRows = costingData.values || [];
+  const read = async (spreadsheetId: string): Promise<string[][]> => {
+    const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(costingRange)}`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    });
+    if (!res.ok) throw new Error(res.statusText);
+    return ((await res.json()) as { values?: string[][] }).values || [];
+  };
+  const costingRows = await fetchCostGrid(read).catch(() => [] as string[][]);
   if (costingRows.length < 2) return costingMap;
 
   const cHeaders = costingRows[0].map((h) => h.trim());
