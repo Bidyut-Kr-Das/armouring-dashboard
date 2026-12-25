@@ -2,6 +2,7 @@ import { Circle, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Tone } from "@/lib/tables/shared";
+import { LinkPending } from "./link-pending";
 
 const TONES: Record<Tone, string> = {
   critical: "bg-bad-soft text-bad",
@@ -25,7 +26,7 @@ export function Badge({ tone, children, wrap = false, title }: { tone: Tone; chi
  * place of the empty circle, a ring and bold text. `href`: the choice is a page address; `onClick`: it is kept on the page.
  */
 export function ToggleBadge({ on, href, onClick, count, disabled, children }: { on: boolean; href?: string; onClick?: () => void; count?: number; disabled?: boolean; children: ReactNode }) {
-  const look = `press inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full pr-2.5 pl-1.5 text-xs disabled:opacity-50 ${on ? `font-semibold ring-2 ring-accent ring-inset ${TONES.accent}` : `font-medium hover:text-ink ${TONES.neutral}`}`;
+  const look = `press ease-move relative inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full pr-2.5 pl-1.5 text-xs disabled:opacity-50 ${on ? `font-semibold ring-2 ring-accent ring-inset ${TONES.accent}` : `font-medium hover:text-ink ${TONES.neutral}`}`;
   const inner = (
     <>
       {on ? <CircleCheck className="size-4 fill-accent text-on-accent" aria-hidden /> : <Circle className="size-3.5 text-ink-3" aria-hidden />}
@@ -33,5 +34,5 @@ export function ToggleBadge({ on, href, onClick, count, disabled, children }: { 
       {count !== undefined && <span className="num font-semibold">{count.toLocaleString("en-IN")}</span>}
     </>
   );
-  return href !== undefined ? <Link href={href} aria-current={on ? "true" : undefined} className={look}>{inner}</Link> : <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick} className={look}>{inner}</button>;
+  return href !== undefined ? <Link href={href} aria-current={on ? "true" : undefined} className={look}>{inner}<LinkPending /></Link> : <button type="button" aria-pressed={on} disabled={disabled} onClick={onClick} className={look}>{inner}</button>;
 }

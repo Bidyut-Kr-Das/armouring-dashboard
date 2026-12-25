@@ -6,5 +6,5 @@ const SITE = (process.env.FREIGHT_APP_URL || "https://armouring-dashboard-v1.ver
 
 export async function chainNext(db: Db, job: string, path: string): Promise<void> {
   await db.query(`UPDATE sync_state SET last_success_at = now() - interval '1 hour' WHERE job = $1`, [job]);
-  await Promise.race([fetch(`${SITE}${path}`, { cache: "no-store" }).catch(() => null), new Promise((res) => setTimeout(res, 3_000))]);
+  await Promise.race([fetch(`${SITE}${path}`, { cache: "no-store", headers: { authorization: `Bearer ${process.env.JOB_SECRET ?? ""}` } }).catch(() => null), new Promise((res) => setTimeout(res, 3_000))]);
 }

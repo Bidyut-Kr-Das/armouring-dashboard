@@ -46,7 +46,7 @@ export function Attachments({ docket, files }: { docket: string; files: Attached
             e.stopPropagation();
             if (e.target === e.currentTarget) ref.current?.close();
           }}
-          className="m-auto h-[min(46rem,90dvh)] w-[min(60rem,94vw)] cursor-default whitespace-normal rounded-xl bg-surface p-0 text-md text-ink backdrop:bg-black/50"
+          className="pop-in m-auto h-[min(46rem,90dvh)] w-[min(60rem,94vw)] cursor-default whitespace-normal rounded-xl bg-surface p-0 text-md text-ink backdrop:bg-black/50"
         >
           <div className="flex h-full flex-col">
             <header className="flex shrink-0 items-start gap-2 border-b px-4 py-3">

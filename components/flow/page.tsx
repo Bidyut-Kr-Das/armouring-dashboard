@@ -1,8 +1,8 @@
 import { AlertTriangle } from "lucide-react";
 import { Badge, ToggleBadge } from "@/components/ui/badge";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { pageClass, PageHeader } from "@/components/ui/page-header";
+import { TabRow } from "@/components/ui/tab-row";
 
 /** A Business Flow page: the page header, then its blocks. */
 export function FlowPage({ title, subtitle, updated, back, actions, children }: { title: string; subtitle?: ReactNode; updated?: ReactNode; back?: { href: string; label: string }; actions?: ReactNode; children: ReactNode }) {
@@ -40,20 +40,7 @@ export function RedCount({ n, word = "red" }: { n: number; word?: string }) {
   );
 }
 
-/** The page's inner tab row: one table per tab (CLAUDE.md, one table per page). Plain links, so it works without JavaScript. */
+/** The page's inner tab row: one table per tab (CLAUDE.md, one table per page). */
 export function InnerTabs<T extends { id: string; label: string }>({ label, tabs, current, href }: { label: string; tabs: T[]; current: string; href: (t: T) => string }) {
-  return (
-    <nav aria-label={label} className="flex flex-wrap items-center gap-1 border-b border-line-2 pb-1.5">
-      {tabs.map((t) => (
-        <Link
-          key={t.id}
-          href={href(t)}
-          aria-current={t.id === current ? "page" : undefined}
-          className={`press ease-move inline-flex h-7 shrink-0 items-center rounded-sm px-2.5 text-md ${t.id === current ? "bg-accent-soft font-medium text-accent-ink" : "text-ink-2 hover:bg-hover"}`}
-        >
-          {t.label}
-        </Link>
-      ))}
-    </nav>
-  );
+  return <TabRow label={label} current={current} tabs={tabs.map((t) => ({ id: t.id, label: t.label, href: href(t) }))} />;
 }

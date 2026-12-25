@@ -1,16 +1,18 @@
 import { db } from "@/lib/db";
 import { pendingDocsBatch } from "@/lib/tender/pending-docs";
 import { prismaDb } from "@/lib/tender/sql";
+import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { switchedOff } from "@/lib/connectors";
 import { chainNext } from "@/lib/tender/job-chain";
 
 // GET /api/jobs/pending-docs: one batch of the pending dockets' documents (Puja, 25-Dec-26): CSD, drum drawing and the AI costing sheet
 // of every line, and the AI GTP of a few dockets, each in a call of its own. Called by Vercel Cron (vercel.json) every 5 minutes; a batch that leaves work starts the next one itself.
-// It takes no input and returns only counts; at most one batch runs per 4.5 minutes, so an extra call does nothing.
+// Needs JOB_SECRET or CRON_SECRET: it starts paid AI runs. It returns only counts; at most one batch runs per 4.5 minutes, so an extra call does nothing.
 export const maxDuration = 300;
 const SITE = (process.env.FREIGHT_APP_URL || "https://armouring-dashboard-v1.vercel.app").replace(/\/$/, "");
 
 export async function GET(req: Request) {
+  if (!jobAuthorized(req)) return unauthorized();
   // ?status: the last batch of both document jobs (counts only), to see their progress without running one
   if (new URL(req.url).searchParams.has("status"))
     return Response.json((await prismaDb(db).query(`SELECT job, last_success_at, detail FROM sync_state WHERE job IN ('pending-docs', 'item-masters')`)).rows);

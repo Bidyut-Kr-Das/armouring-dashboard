@@ -24,7 +24,7 @@ import { NewEnquiryForm } from "./_form";
 import { mayWriteEnquiry } from "./_access";
 import { QuickSelects, type QuickGroup } from "./_quick-selects";
 import type { TableName } from "@/lib/tables/defs";
-import { TENDER_PAGES, tenderPage, type TenderStage } from "@/lib/tender/pages";
+import { tenderPage, type TenderStage } from "@/lib/tender/pages";
 import { requireFlowUser } from "../flow/_auth";
 import { FlowFrame } from "../flow/_frame";
 import { can } from "@/lib/access/roles";
@@ -237,4 +237,3 @@ function NewEnquiry() {
 
 
 /** A desk's own address (/enquiry, /contract, …) opens its first page. */
-export const firstPage = (stage: TenderStage) => `/${stage}/${TENDER_PAGES.find((p) => p.stage === stage)!.slug}`;

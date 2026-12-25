@@ -11,6 +11,7 @@ export const maxDuration = 300;
 // Vercel Cron (vercel.json, every 10 minutes) calls GET: it runs one batch of 60, never-compared dockets first, so batch after
 // batch walks every docket with both costings (25-Dec-26). Any other GET is the scheduler's credential probe.
 export async function GET(req: Request) {
+  if (!jobAuthorized(req)) return unauthorized(); // first: anyone can write "vercel-cron" as the user agent
   if (!(req.headers.get("user-agent") ?? "").includes("vercel-cron")) return probe(req);
   const off = await switchedOff("costing-compare");
   if (off) return off;

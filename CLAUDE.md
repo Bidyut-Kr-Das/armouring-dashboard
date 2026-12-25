@@ -57,6 +57,13 @@
   a chat bubble, a chip or select that must not overflow (`max-w-full`, truncation), the one centred card of a page that is
   only that card (sign-in, no access, "no cards yet"), and printed documents (production cards, CSD, mail templates).
 
+# No Postgres inside Node, and no open job route (hard rules, user 25-Dec-26)
+
+- The whole rules are in `AGENTS.md` and hold for every team. Never PGlite or any other Postgres inside Node, in a test, a script or
+  the app: SQL is tested on `TEST_DATABASE_URL`, or not at all.
+- Every handler under `app/api/jobs/` and `app/api/sync/`, GET included, starts with `if (!jobAuthorized(req)) return unauthorized();`.
+  The user agent proves nothing.
+
 # Mail goes through n8n (hard rule, user 23-Dec-26)
 
 - Every mail the app sends goes through `sendMail` (`lib/tender/price-move.ts`) to the ONE n8n workflow

@@ -56,7 +56,8 @@
   --text-3xs: 0.625rem;
   --text-md: 0.8125rem;
 
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Critically damped spring, no overshoot: what the whole app moves on (user, 25-Dec-26). Give it 250 to 400 ms. */
+  --ease-out: linear(0, 0.075, 0.228, 0.391, 0.537, 0.657, 0.751, 0.822, 0.874, 0.912, 0.939, 0.958, 0.971, 0.98, 0.987, 0.991, 0.994, 0.996, 0.997, 0.998, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
@@ -126,8 +127,8 @@
   --sidebar-rail-w: 3.5rem;
 
   --dur-press: 120ms;
-  --dur-pop: 150ms;
-  --dur-dialog: 220ms;
+  --dur-pop: 280ms;
+  --dur-dialog: 360ms;
 
   /* Stacking order, lowest first. Use as z-(--z-popup). */
   --z-pinned: 10;
@@ -446,7 +447,7 @@
 
   --dur-press: 90ms;
   --dur-spring: 600ms;
-  --dur-move: 240ms;
+  --dur-move: 320ms;
 }
 
 /* Arbitrary radii written into v2 components (badges, bubbles) obey the cap too. */
@@ -489,10 +490,43 @@
  * it can sit beside `press` without dropping the press spring.
  */
 .ease-move {
-  transition-property: color, background-color, box-shadow, scale;
-  transition-duration: var(--dur-move), var(--dur-move), var(--dur-move), var(--dur-spring);
-  transition-timing-function:
-    var(--ease-in-out), var(--ease-in-out), var(--ease-in-out), var(--ease-spring);
+  transition-property: color, background-color, border-color, box-shadow, scale;
+  transition-duration: var(--dur-move), var(--dur-move), var(--dur-move), var(--dur-move), var(--dur-spring);
+  transition-timing-function: var(--ease-out), var(--ease-out), var(--ease-out), var(--ease-out), var(--ease-spring);
+}
+
+/* Every menu, popup and picker (native popover), and a dialog that asks for it, grows out of its trigger. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+    translate: 0 -0.25rem;
+  }
+}
+[popover] {
+  transform-origin: top left;
+}
+[popover]:popover-open,
+.pop-in[open] {
+  animation: pop-in var(--dur-pop) var(--ease-out);
+}
+
+/* The Accordion opens and closes on the spring; where the browser cannot (Firefox, Safari), it snaps as before. */
+.fold {
+  interpolate-size: allow-keywords;
+}
+.fold::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: clip;
+  transition:
+    block-size var(--dur-move) var(--ease-out),
+    opacity var(--dur-move) var(--ease-out),
+    content-visibility var(--dur-move) allow-discrete;
+}
+.fold[open]::details-content {
+  block-size: auto;
+  opacity: 1;
 }
 
 /* A page arriving after a stage change. Opacity only under reduced motion. */
@@ -510,5 +544,13 @@
     from {
       opacity: 0;
     }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .fold::details-content {
+    transition: none;
   }
 }

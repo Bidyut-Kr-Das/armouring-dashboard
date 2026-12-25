@@ -24,6 +24,7 @@ export function Popover({ id, children, className = "" }: { id: string; children
       // Under the trigger; above it only when the menu does not fit below and there is more room above.
       el.style.maxHeight = "none";
       const up = el.scrollHeight > below && above > below;
+      el.style.transformOrigin = up ? "bottom left" : "";
       // Never taller than the room it has: a long list scrolls inside the menu instead of leaving the screen.
       el.style.maxHeight = `${Math.max(120, up ? above : below)}px`;
       // Placed on the page, not on the screen: when the reader scrolls, the menu stays with its table.

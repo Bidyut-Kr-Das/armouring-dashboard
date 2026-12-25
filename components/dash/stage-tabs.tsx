@@ -8,9 +8,11 @@ import {
   Scale, Settings, ShoppingCart, Truck, UserCheck, Users, type LucideIcon,
 } from "lucide-react";
 import { pageKeyOf, type Grants } from "@/lib/access/pages";
-import { mayOpen } from "./may-open";
+import { lastAccount, mayOpen } from "./may-open";
 import { ThemeToggle } from "./theme-toggle";
 import { BRAND } from "@/components/flow/theme";
+import { InstallApp } from "@/components/install-app";
+import { LinkPending } from "@/components/ui/link-pending";
 import { Popover } from "@/components/ui/popover";
 import { locate, NAV, pathOf, samePageOn, sideTabOf, stageHref, subHref, visibleSideTabs, visibleStages, type StageKey } from "@/lib/nav";
 import { PLANTS, type PlantId } from "@/lib/plants";
@@ -28,7 +30,7 @@ const closeMenu = (e: MouseEvent<HTMLElement>) => e.currentTarget.closest<HTMLEl
  * bar wears the shown department's colours (app/departments.css). A page's own sub-pages are the sidebar, deeper ones the
  * page's tab row (sidebar.tsx).
  */
-export function StageTabs({ plant, query = "", account, pages: given }: { plant: PlantId; query?: string; account: ReactNode; /** The reader's pages; null = all (developer). */ pages?: Grants | null }) {
+export function StageTabs({ plant, query = "", account, pages: given }: { plant: PlantId; query?: string; account?: ReactNode; /** The reader's pages; null = all (developer). */ pages?: Grants | null }) {
   const pathname = usePathname();
   const { may, pages } = mayOpen(given);
   const viewOnly = pages?.[pageKeyOf(pathname) ?? ""] === "read";
@@ -81,7 +83,7 @@ export function StageTabs({ plant, query = "", account, pages: given }: { plant:
           {shown?.label ?? side?.label ?? "Departments"}
           <ChevronDown className="size-3.5 opacity-60" aria-hidden />
         </button>
-        <Popover id={menu} className="w-[calc(100vw-1rem)]! p-2! transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none starting:-translate-y-2 starting:opacity-0">
+        <Popover id={menu} className="w-[calc(100vw-1rem)]! p-2!">
           <nav aria-label="Departments" className="grid grid-cols-2 gap-1 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
             {departments.map((s) => {
               const Tile = ICONS[s.key];
@@ -137,6 +139,7 @@ export function StageTabs({ plant, query = "", account, pages: given }: { plant:
               >
                 {t.label}
                 {on && <span aria-hidden className="absolute inset-x-2.5 bottom-0 h-0.75 rounded-t-sm bg-mark [view-transition-name:page-marker]" />}
+                <LinkPending />
               </Link>
             );
           })}
@@ -166,9 +169,10 @@ export function StageTabs({ plant, query = "", account, pages: given }: { plant:
               <span className="max-md:hidden">View only</span>
             </span>
           )}
+          <InstallApp short className="press ease-move inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm bg-mark px-2.5 text-md font-semibold text-mark-ink hover:bg-white focus-visible:outline-white" />
           <ThemeToggle />
           {/* A light-surface button: it needs ink, not the bar's white. */}
-          <span className="flex shrink-0 text-ink">{account}</span>
+          <span className="flex shrink-0 text-ink">{lastAccount(account) ?? <span className="size-9 animate-pulse rounded-full bg-white/20 motion-reduce:animate-none" />}</span>
         </div>
       </div>
     </div>

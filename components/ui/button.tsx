@@ -3,8 +3,7 @@ import type { ButtonHTMLAttributes } from "react";
 // Feedback lives on the press (pointer-down), not on release.
 const base =
   "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-control text-label font-medium " +
-  "transition-[background-color,border-color,transform,opacity] duration-150 ease-out active:scale-[0.97] " +
-  "motion-reduce:transition-none motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50";
+  "press ease-move disabled:pointer-events-none disabled:opacity-50";
 
 const variants = {
   primary: "bg-primary text-white hover:bg-[color-mix(in_srgb,var(--primary-fill)_88%,black)]",

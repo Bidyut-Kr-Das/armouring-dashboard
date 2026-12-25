@@ -3,7 +3,7 @@
  * lightness, chroma and hue; the same formula makes the rest, so every theme is built alike:
  *   primary    --accent (this app's old name for it): the top bar, main buttons, links, what is selected
  *   secondary  --secondary, a neighbouring hue: the sidebar, a chart's second series
- *   accent     --mark, the opposite hue: only the line under the page shown, in the top bar
+ *   accent     --mark, the opposite hue: only in the top bar: the line under the page shown, and Install app
  * They are soft on the eye (chroma at most 0.145, no dark yellow) but apart (no two closer than 0.07 in OKLab) and to carry white text (at least 4.5 to 1): check
  * both when changing one. Company-wide pages belong to no department: slate. Status colours never change with the department.
  * components/dash/stage-tabs.tsx sets <html data-dept>, and gives each tile of the department panel its own.

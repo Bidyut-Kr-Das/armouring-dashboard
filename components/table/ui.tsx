@@ -168,6 +168,7 @@ export function Popover({
       const above = t.top - 6 - edge;
       el.style.maxHeight = "none";
       const up = el.scrollHeight > below && above > below;
+      el.style.transformOrigin = `${up ? "bottom" : "top"} ${align === "end" ? "right" : "left"}`;
       el.style.maxHeight = `${Math.max(120, up ? above : below)}px`;
       const x = align === "end" ? t.right - el.offsetWidth : t.left;
       el.style.left = `${Math.max(edge, Math.min(x, window.innerWidth - el.offsetWidth - edge))}px`;

@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { auth } from "@/auth";
-import { InstallApp } from "@/components/install-app";
 import { Avatar } from "@/components/ui/avatar";
 import { buttonClass } from "@/components/ui/button";
 import { Popover } from "@/components/ui/popover";
-import { ACCESS_SECTIONS, canRead, isDeveloper } from "@/lib/access/pages";
+import { ACCESS_SECTIONS, canRead } from "@/lib/access/pages";
 import { roleLabel } from "@/lib/access/roles";
 
 /** Right end of every top bar: "Sign in", or the signed-in account with its role and Sign out. */
@@ -28,15 +27,12 @@ export async function AccountMenu() {
           <div className="truncate text-caption font-normal text-ink-2">{session.user?.email}</div>
           <div className="mt-1 text-caption font-normal text-ink-2">{roleLabel(session.user?.role)}</div>
         </div>
-        {[
-          ...(isDeveloper(session.user) ? [{ key: "/dev/access", label: "Page access" }] : []),
-          ...ACCESS_SECTIONS.find((x) => x.key === "admin")!.pages.filter((p) => canRead(session.user, p.key)),
-        ].map((l) => (
+        {/* The admin pages are in Settings (user, 25-Dec-26). Here only for a reader given one without having Settings (lib/nav.ts visibleStages). */}
+        {!canRead(session.user, "/admin/users") && ACCESS_SECTIONS.find((x) => x.key === "admin")!.pages.filter((p) => canRead(session.user, p.key)).map((l) => (
           <Link key={l.key} href={l.key} className="flex h-8 w-full items-center rounded-control px-2 text-label hover:bg-ground">
             {l.label}
           </Link>
         ))}
-        <InstallApp className="flex h-8 w-full items-center rounded-control px-2 text-left text-label hover:bg-ground" />
         <form action="/logout" method="post">
           <button type="submit" className="flex h-8 w-full items-center rounded-control px-2 text-left text-label text-critical hover:bg-ground">
             Sign out
