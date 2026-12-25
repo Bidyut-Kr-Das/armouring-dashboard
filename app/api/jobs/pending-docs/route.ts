@@ -10,7 +10,10 @@ import { chainNext } from "@/lib/tender/job-chain";
 export const maxDuration = 300;
 const SITE = (process.env.FREIGHT_APP_URL || "https://armouring-dashboard-v1.vercel.app").replace(/\/$/, "");
 
-export async function GET() {
+export async function GET(req: Request) {
+  // ?status: the last batch of both document jobs (counts only), to see their progress without running one
+  if (new URL(req.url).searchParams.has("status"))
+    return Response.json((await prismaDb(db).query(`SELECT job, last_success_at, detail FROM sync_state WHERE job IN ('pending-docs', 'item-masters')`)).rows);
   const off = await switchedOff("pending-docs");
   if (off) return off;
   try {
