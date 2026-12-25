@@ -40,3 +40,18 @@ cases: a second badge, card or accordion component, a badge `<span>`, a hand-mad
 see everything, so the rule holds where the test is silent too. Do not weaken it, ask the user instead. Left out: printed documents (production cards, CSD, mail
 templates), charts, and the ported KHG apps that keep their own look (`docs/khg-apps-rules.md` section 7; Capital goods does use
 `Badge`).
+
+# No Postgres inside Node (hard rule for every team, user 25-Dec-26)
+
+- Never start a Postgres inside Node: no PGlite (`@electric-sql/pglite`), no `embedded-postgres`, no `pg-mem`, nothing like them, in a
+  test, a script or the app. They loaded the whole computer.
+- A test of SQL uses a real Postgres named in `TEST_DATABASE_URL` and is skipped when that is not set. Otherwise test the logic without
+  a database. At most 4 test workers (`vitest.config.ts`).
+
+# Every job route asks for the secret (hard rule for every team, user 25-Dec-26)
+
+- The first line of every handler under `app/api/jobs/` and `app/api/sync/`, GET included, is
+  `if (!jobAuthorized(req)) return unauthorized();` (`lib/tender/sync/job-auth.ts`: `JOB_SECRET`, or `CRON_SECRET` from Vercel Cron).
+  "It takes no input" or "it only returns counts" is no reason to leave it open: a job costs money and changes data.
+- Never trust the user agent (`vercel-cron`): anyone can write it. A job that calls another job sends `Authorization: Bearer JOB_SECRET`.
+- Guards: `tests/access/api-guard.test.ts`, `tests/access/cron-secret.test.ts`. Do not weaken them.

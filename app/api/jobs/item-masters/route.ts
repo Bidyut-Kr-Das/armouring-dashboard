@@ -2,15 +2,18 @@ import { db } from "@/lib/db";
 import { runAuto } from "@/lib/gtp/desk";
 import { itemMastersBatch } from "@/lib/tender/item-masters";
 import { prismaDb } from "@/lib/tender/sql";
+import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 import { switchedOff } from "@/lib/connectors";
 import { chainNext } from "@/lib/tender/job-chain";
 
 // GET /api/jobs/item-masters: one batch of the item documents master and the drum drawing master (Puja, 25-Dec-26): every active ERP
 // cable / conductor gets its standard CSD, drum drawing and GTP (no tender: IS, Laser practice, ERP; no AI is paid for). Called by
-// Vercel Cron (vercel.json) every 5 minutes; a batch that makes something starts the next one itself. Takes no input, returns only counts.
+// Vercel Cron (vercel.json) every 5 minutes; a batch that makes something starts the next one itself. Needs JOB_SECRET or
+// CRON_SECRET; returns only counts.
 export const maxDuration = 300;
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (!jobAuthorized(req)) return unauthorized();
   const off = await switchedOff("item-masters");
   if (off) return off;
   try {
