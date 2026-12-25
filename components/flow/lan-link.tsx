@@ -1,3 +1,4 @@
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { LAN_LINKS, LAN_TOOLTIP } from "@/lib/flow/types";
 
@@ -34,7 +35,7 @@ export function LanLink({ app, number }: { app: ListApp; number?: string | null 
         className="font-medium text-primary hover:underline"
       >
         {LABEL[app]}
-        <span aria-hidden> ↗</span>
+        <ArrowUpRight className="inline size-3.5" aria-hidden />
         <span className="sr-only"> (new tab, office network only)</span>
       </a>
       {number && <span className="num text-caption text-ink-2">{number}</span>}
@@ -56,7 +57,7 @@ export function OfficeLink({ path, label }: { path: string; label: string }) {
       className="inline-flex items-center whitespace-nowrap font-medium text-primary hover:underline"
     >
       {label}
-      <span aria-hidden> ↗</span>
+      <ArrowUpRight className="inline size-3.5" aria-hidden />
       <span className="sr-only"> (new tab, office network only)</span>
     </a>
   );

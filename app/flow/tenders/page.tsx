@@ -3,8 +3,7 @@ import type { FlowList } from "@/components/flow/data-shapes";
 import { LanLink, OfficeLink } from "@/components/flow/lan-link";
 import { FlowPage, LinkSwitch } from "@/components/flow/page";
 import { one, periodOf, periodOptions, periodStart } from "@/components/flow/period";
-import { SyncStrip } from "@/components/flow/sync-strip";
-import { Panel } from "@/components/ui/panel";
+import { syncHeader } from "@/components/flow/sync-strip";
 import { Stat, Stats } from "@/components/ui/stat";
 import { flowEnquiries, flowTenders } from "@/lib/flow/data";
 import type { EnquiryRow, TenderRow } from "@/lib/flow/types";
@@ -32,7 +31,7 @@ export default async function FlowTendersPage({ searchParams }: { searchParams: 
   const initialFilters = result && (RESULTS as readonly string[]).includes(result) ? { result } : undefined;
 
   const [data, enq]: [FlowList<TenderRow>, FlowList<EnquiryRow>] = await Promise.all([flowTenders(), flowEnquiries()]);
-  const { quotationPending, inTab } = tenderTabs(enq.rows);
+  const { inTab } = tenderTabs(enq.rows);
 
   const tenders = data.rows.filter((t) => tenderInPeriod(t, start));
   const shown = tenders.filter(inTab[tab]);
@@ -51,49 +50,51 @@ export default async function FlowTendersPage({ searchParams }: { searchParams: 
     return q.size ? `/flow/tenders?${q}` : "/flow/tenders";
   };
 
+  const sync = syncHeader(["erpTenders", "tenderDashboard", "enquiries"], [...data.lastSynced, ...enq.lastSynced]);
+  // What asks for work; a figure that is 0 has nothing to say here (user, 25-Dec-26). Quotation pending is a badge below.
+  const figures: { label: string; n: number; tone?: "warning" }[] = [
+    { label: "AI relevance yes, unallocated", n: ai.filter((t) => !t.assignedTo).length, tone: "warning" },
+    { label: "APM yes, unallocated", n: apm.filter((t) => !t.assignedTo).length, tone: "warning" },
+    { label: "APM yes, allocated", n: apm.filter((t) => t.assignedTo).length },
+    { label: "Not connected to tender dashboard", n: notConnected, tone: "warning" },
+  ];
+
   return (
     <FlowFrame>
       <FlowPage
-        title="Stage 0 · Tenders"
-        subtitle="ERP tenders with the Tender Executive Dashboard's fields: AI relevance, approvals, participation and result. Lost tenders stay here for the win/loss review."
-        actions={<FlowViewSwitch />}
-      >
-        <SyncStrip sources={["erpTenders", "tenderDashboard", "enquiries"]} statuses={[...data.lastSynced, ...enq.lastSynced]} />
-        <div className="flex flex-wrap items-center gap-4">
-          <LinkSwitch label="Period" options={periodOptions("/flow/tenders", sp)} current={period} />
-          <span className="ml-auto flex flex-wrap gap-x-4 gap-y-1">
+        title="Tender flow"
+        subtitle={
+          <>
+            Every ERP tender of the period: who holds it, whether we take part, and its result. Lost tenders stay for the win/loss review. &quot;{NC}&quot;: the Tender Executive Dashboard has no data for that tender
+            yet. Quotation pending: APM yes, taking part, and no quotation no. on its enquiry yet. A docket or contract no. opens its chain.{sync.sources}
+          </>
+        }
+        updated={sync.updated}
+        actions={
+          <>
             <OfficeLink path="kit" label="Tender kit library" />
             <LanLink app="tenders" />
-          </span>
-        </div>
+            <FlowViewSwitch />
+          </>
+        }
+      >
         <Stats>
-          <Stat label="AI relevance yes" value={int(ai.length)} />
-          <Stat label="AI relevance yes, unallocated" value={int(ai.filter((t) => !t.assignedTo).length)} tone={ai.some((t) => !t.assignedTo) ? "warning" : undefined} />
-          <Stat label="APM yes, allocated" value={int(apm.filter((t) => t.assignedTo).length)} />
-          <Stat label="APM yes, unallocated" value={int(apm.filter((t) => !t.assignedTo).length)} tone={apm.some((t) => !t.assignedTo) ? "warning" : undefined} />
-          <Stat label="Quotation pending" value={int(tenders.filter(quotationPending).length)} />
-          <Stat label="Not connected to tender dashboard" value={int(notConnected)} tone={notConnected ? "warning" : undefined} />
+          {figures.filter((x) => x.n).map((x) => <Stat key={x.label} label={x.label} value={int(x.n)} tone={x.tone} />)}
         </Stats>
-        <div className="flex flex-wrap items-center gap-4">
-          <LinkSwitch label="Show" current={tab} options={TABS.map((t) => ({ value: t.value, label: `${t.label} (${int(tenders.filter(inTab[t.value]).length)})`, href: link({ tab: t.value }) }))} />
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+          <LinkSwitch label="Period" options={periodOptions("/flow/tenders", sp)} current={period} />
+          <LinkSwitch label="Show" current={tab} options={TABS.map((t) => ({ value: t.value, label: t.label, count: tenders.filter(inTab[t.value]).length, href: link({ tab: t.value }) }))} />
           <LinkSwitch
             label="Result"
             current={initialFilters?.result ?? "all"}
-            options={[{ value: "all", label: "All", href: link({}) }, ...RESULTS.map((r) => ({ value: r, label: `${r} (${int(count(r))})`, href: link({ result: r }) }))]}
+            options={[{ value: "all", label: "All", href: link({}) }, ...RESULTS.map((r) => ({ value: r, label: r, count: count(r), href: link({ result: r }) }))]}
           />
         </div>
-        <Panel
-          id="tenders"
-          title={TABS.find((t) => t.value === tab)!.label === "All" ? "Tenders" : `Tenders: ${TABS.find((t) => t.value === tab)!.label}`}
-          subtitle={`"${NC}": the Tender Executive Dashboard has no data for that tender yet. Docket no. and contract no. open the chain (enquiry, quotation, contract). Quotation pending: APM yes, taking part, and no quotation no. on its enquiry yet.`}
-
-        >
           <FlowTable
             props={table}
             chain={{ tenderVrno: "tenderVrno", docketNo: "docketNo", contractNo: "contractNo" }}
             lan={{ app: "tenders", numberKey: "tenderRefNo", docsKey: "tenderVrno", kitKey: "kitKey" }}
           />
-        </Panel>
       </FlowPage>
     </FlowFrame>
   );

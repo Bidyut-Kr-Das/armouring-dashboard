@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge } from "@/components/ui/badge";
+import { Badge, ToggleBadge } from "@/components/ui/badge";
 import { Download, ExternalLink, Paperclip, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cn, IconButton } from "@/components/table/ui";
@@ -60,11 +60,9 @@ export function Attachments({ docket, files }: { docket: string; files: Attached
               </IconButton>
             </header>
             {files.length > 1 && (
-              <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b px-4 py-2">
+              <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b px-4 py-2 *:shrink-0">
                 {files.map((f, i) => (
-                  <button key={i} type="button" aria-pressed={f === file} onClick={() => setAt(i)} className={cn("press h-7 shrink-0 rounded-sm border px-2.5 text-xs font-medium", f === file ? "border-accent bg-accent-soft text-accent-ink" : "text-ink-2 hover:bg-hover")}>
-                    {f.name}
-                  </button>
+                  <ToggleBadge key={i} on={f === file} onClick={() => setAt(i)}>{f.name}</ToggleBadge>
                 ))}
               </div>
             )}

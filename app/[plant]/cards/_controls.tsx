@@ -1,5 +1,6 @@
 "use client";
 
+import { ToggleBadge } from "@/components/ui/badge";
 import { startTransition, useActionState, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { confirmIssue, regenerateCards } from "./actions";
@@ -98,16 +99,8 @@ export function RegenerateButton({ nextNo, snapshots, days }: { nextNo: number; 
             {/* Each stored pull is one click away; the clock picks any moment in between. */}
             <div className="flex flex-wrap gap-1" aria-label="Stored SFG data">
               {snapshots.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  // The last moment this data was in force: always inside the window.
-                  onClick={() => setAt(local(new Date(s.lastSeenAt)))}
-                  aria-pressed={used?.id === s.id}
-                  className={`press num h-7 rounded-sm border px-2 text-sm ${used?.id === s.id ? "border-accent bg-accent-soft font-medium text-accent-ink" : "border-line-2 text-ink-2 hover:bg-hover"}`}
-                >
-                  SFG {pulled(s)}
-                </button>
+                // The last moment this data was in force: always inside the window.
+                <ToggleBadge key={s.id} on={used?.id === s.id} onClick={() => setAt(local(new Date(s.lastSeenAt)))}>SFG {pulled(s)}</ToggleBadge>
               ))}
             </div>
             <p role="status" className={`text-caption ${used ? "text-ink-2" : "text-critical"}`}>

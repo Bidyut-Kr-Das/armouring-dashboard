@@ -1,3 +1,4 @@
+import { ToggleBadge } from "@/components/ui/badge";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
@@ -29,14 +30,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <AuthShell title="Sign in" subtitle="Businessflow Dashboard">
       <div className="flex flex-col gap-4">
-        <nav aria-label="Sign in with" className="flex gap-1.5">
+        <nav aria-label="Sign in with" className="flex flex-wrap gap-1.5">
           {[{ v: "", label: "Email" }, { v: "mobile", label: "Mobile number" }].map((o) => {
             const on = (by ?? "") === o.v || (o.v === "mobile" && mobile);
             return (
-              <Link key={o.label} href={loginHref(callbackUrl, o.v ? { by: o.v } : {})} aria-current={on ? "true" : undefined}
-                className={`inline-flex h-8 flex-1 items-center justify-center rounded-full border text-label ${on ? "border-accent bg-accent-soft font-semibold text-accent-ink" : "border-line bg-surface text-ink-2 hover:border-accent hover:text-accent-ink"}`}>
-                {o.label}
-              </Link>
+              <ToggleBadge key={o.label} on={on} href={loginHref(callbackUrl, o.v ? { by: o.v } : {})}>{o.label}</ToggleBadge>
             );
           })}
         </nav>

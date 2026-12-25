@@ -1,5 +1,5 @@
 import { AlertTriangle } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Badge, ToggleBadge } from "@/components/ui/badge";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { pageClass, PageHeader } from "@/components/ui/page-header";
@@ -15,27 +15,16 @@ export function FlowPage({ title, subtitle, updated, back, actions, children }: 
 }
 
 /**
- * A row of filter badges (period, grouping, person): plain links, so it works without JavaScript. The chosen one is
- * tinted blue with a blue border, never a solid fill (user, 15-Dec-26: badges, not tabs). `count` shows as its own chip.
+ * A row of filter badges (period, grouping, person): plain links, so it works without JavaScript. A choice that counts 0 is left
+ * out unless it is the chosen one, and a row with nothing left to choose is not drawn (user, 25-Dec-26).
  */
 export function LinkSwitch({ label, options, current }: { label: string; options: { value: string; label: string; href: string; count?: number }[]; current: string }) {
+  const shown = options.filter((o) => o.count !== 0 || o.value === current);
+  if (shown.length < 2) return null;
   return (
     <nav aria-label={label} className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-label font-medium text-ink-2">{label}</span>
-      {options.map((o) => {
-        const on = o.value === current;
-        return (
-          <Link
-            key={o.value}
-            href={o.href}
-            aria-current={on ? "true" : undefined}
-            className={`press ease-move inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-label ${on ? "border-accent bg-accent-soft font-semibold text-accent-ink" : "border-line bg-surface text-ink-2 hover:border-accent hover:text-accent-ink"}`}
-          >
-            {o.label}
-            {o.count !== undefined && <span className={`num rounded-full px-1.5 text-xs font-semibold ${on ? "bg-surface text-accent-ink" : "bg-hover text-ink"}`}>{o.count.toLocaleString("en-IN")}</span>}
-          </Link>
-        );
-      })}
+      <span className="mr-1 text-xs font-medium text-ink-2">{label}</span>
+      {shown.map((o) => <ToggleBadge key={o.value} on={o.value === current} href={o.href} count={o.count}>{o.label}</ToggleBadge>)}
     </nav>
   );
 }

@@ -13,6 +13,7 @@ describe("page layout rule", () => {
   it("reads the pages", () => expect(files.length).toBeGreaterThan(100));
   it("has one Badge, StatCard and Accordion component", () => expect(using(/(?:function|const) (?:Badge|ToneBadge|Pill|Stat|Stats|StatCard|Accordion)\b.*/g)).toEqual([]));
   it("has no hand-made badge", () => expect(using(/<span[^>]*className="(?=[^"]*\brounded)(?=[^"]*\bpx-)(?=[^"]*\bbg-(?:\w+-(?:soft|tint|bg|surface)|hover|ground|sunken)\b)(?=[^"]*\btext-(?:xs|caption|label)\b)[^"]*"/g)).toEqual([]));
+  it("has no hand-made toggle badge", () => expect(using(/aria-(?:pressed|current|checked)=[^<]{0,400}?\brounded-full\b|\brounded-full\b[^"`]*"?[^"`]*\bborder-accent bg-accent-soft\b|\brounded-full\b[^`<]*"border-accent bg-accent-soft\b/g)).toEqual([]));
   it("has no hand-made grid of number cards", () => expect(using(/<(?:div|section)[^>]*className="[^"]*\bgrid\b[^"]*"[^>]*>\s*<Stat\b/g)).toEqual([]));
   it("has no page with the old wide frame", () => expect(using(/<main[^>]*\bspace-y-[5-9]\b[^>]*>/g)).toEqual([]));
 });

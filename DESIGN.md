@@ -312,7 +312,7 @@ The one table (`components/table/`, served by `/api/tables/<name>`). Server-side
 `Accordion` (`components/ui/accordion.tsx`). A 36px row with icon, title, a badge for what waits, a one-line hint and a chevron. Closed when the page opens; the form opens in place and the table gives up only that height.
 
 ### Badge
-`Badge` (`components/ui/badge.tsx`), the only one. A pill in caption size on a soft tone: critical, warning, good, accent, neutral, and mint, butter, apricot, rose for kinds that are not a status. The same in a table cell and on a page.
+`Badge` (`components/ui/badge.tsx`), the only one. A pill in caption size on a soft tone: critical, warning, good, accent, neutral, and mint, butter, apricot, rose for kinds that are not a status. The same in a table cell and on a page. `ToggleBadge` is the badge that is switched on and off: an empty circle on grey when off; a filled tick, a 2px ring and semibold text on the accent tint when on.
 
 ### Empty and error
 Empty is one grey line that says what will fill it. Error is a red note with Try again. One failed section never blanks the page.

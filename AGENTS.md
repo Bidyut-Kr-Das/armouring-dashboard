@@ -28,7 +28,12 @@ Each layout can be seen, on made-up data, at `/design-system/layouts`: copy the 
 
 **Badges**: a status, count or tag is always `Badge` (`components/ui/badge.tsx`), in a table cell and on a page alike, with one of
 its tones: `critical`, `warning`, `good`, `accent`, `neutral`, `mint`, `butter`, `apricot`, `rose`. Never a `<span>` with its own
-colours, never a second badge component.
+colours, never a second badge component. A badge that is switched on and off (a filter choice) is `ToggleBadge` from the same file,
+in a row through `LinkSwitch`: on is a filled tick, a ring and bold text, never a colour alone. A choice that counts 0 is not shown.
+
+**Actions**: one button per job, in the header's actions. Two buttons that do the same kind of thing are one button whose window asks
+which (example: `UploadButton`, `app/tender-desk/_tenders/upload.tsx`). A source out of date is the header's red badge, never a banner.
+Nothing floats over a page: the assistant opens from the slim tab in the right margin.
 
 Something missing in a shared part is added to that part, so every page gets it. `tests/ui/page-layout.test.ts` fails on the plain
 cases: a second badge, card or accordion component, a badge `<span>`, a hand-made grid of cards, the old wide page frame. It does not

@@ -11,7 +11,7 @@ import { DownloadButton } from "@/components/ui/download";
 import { Input } from "@/components/ui/field";
 import { SettingsSheet, Sheet } from "@/components/ui/sheet";
 import { ServerDataTable, type ServerDataTableProps } from "@/components/table/server-data-table";
-import { Badge } from "@/components/ui/badge";
+import { Badge, ToggleBadge } from "@/components/ui/badge";
 import { Button as SmallButton, cn, FIELD } from "@/components/table/ui";
 import { PriceMoveSheet } from "./_price-move";
 import { isWebLink, type Row } from "@/lib/tables/shared";
@@ -884,7 +884,6 @@ function attachedFiles(r: Row): AttachedFile[] {
 
 /** Docket number and its attachments, with its parallel docket under it, in one column (Puja, 15-Dec-26). */
 const OpenDocketContext = createContext<(docket: string, part?: string) => void>(() => {});
-const partChip = (on: boolean) => cn("press inline-flex h-6 items-center gap-1 rounded-full border px-2 text-label", on ? "border-accent bg-accent-soft font-semibold text-accent-ink" : "border-line bg-surface text-ink-2 hover:border-accent hover:text-accent-ink");
 
 /** A docket's details in a window that slides in from the side; only the docket number opens it, not the row (user, 16-Dec-26). */
 function DocketWindow({ children }: { children: ReactNode }) {
@@ -912,7 +911,7 @@ function DocketWindow({ children }: { children: ReactNode }) {
           {parts && (
             <div role="group" aria-label="Part" className="flex flex-wrap items-center gap-1.5">
               {([["", "Whole docket", null], ["C", `${docket}C Cable`, parts.C], ["CO", `${docket}CO Conductor`, parts.CO]] as const).filter(([p]) => (p ? parts[p] !== null : parts.whole)).map(([p, label, n]) => (
-                <button key={p} type="button" aria-pressed={part === p} onClick={() => show(docket, p)} className={partChip(part === p)}>{label}{n !== null && <span className="num font-semibold">{n}</span>}</button>
+                <ToggleBadge key={p} on={part === p} onClick={() => show(docket, p)} count={n ?? undefined}>{label}</ToggleBadge>
               ))}
             </div>
           )}</div>}>
@@ -936,7 +935,7 @@ function PartBadges({ r }: { r: Row }) {
   return (
     <span className="flex flex-wrap gap-1">
       {([["C", c, "cable"], ["CO", co, "conductor"]] as const).filter(([, n]) => n > 0).map(([p, n, word]) => (
-        <button key={p} type="button" aria-haspopup="dialog" aria-label={`${docket}${p}: ${n} ${word} ${n === 1 ? "line" : "lines"}`} onClick={() => open(docket, p)} className={partChip(false)}>{p}<span className="num font-semibold">{n}</span></button>
+        <button key={p} type="button" aria-haspopup="dialog" aria-label={`${docket}${p}: ${n} ${word} ${n === 1 ? "line" : "lines"}`} onClick={() => open(docket, p)} className="press rounded-full hover:underline"><Badge tone="accent">{p}<span className="num font-semibold">{n}</span></Badge></button>
       ))}
       {undecided}
     </span>

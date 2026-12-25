@@ -5,7 +5,6 @@ import { db } from "@/lib/db";
 import { TENDER_DESK } from "@/lib/tender-desk/pages";
 import type { TableName } from "@/lib/tables/defs";
 import { TendersTable, type TenderMode } from "./table";
-import { UploadMenu } from "./upload";
 
 /** Today in India, YYYY-MM-DD. */
 const todayIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
@@ -31,14 +30,5 @@ export async function tendersTab(name: TableName, mode: TenderMode, who?: string
   // A person's badge (./allocated.tsx) opens the table on their tenders; on Find, the open ones the badge counts.
   const range = mode === "find" && who ? { ge: todayIst() } : START[mode]();
   const props = await tableProps({ name, machineCode: "FLOW", ...(range && { initialRange: { deadline: range } }), ...(who && { initialText: { assignedTo: who } }) });
-  const table = <TendersTable props={props} mode={mode} mayWrite={mayWrite} developer={isDeveloper(user)} people={people} />;
-  // Find is the source's tenders page: its Upload (tender files, result files) sits over the table, for whoever may change the desk.
-  return mode === "find" && mayWrite ? (
-    <div className="flex flex-1 flex-col gap-3">
-      <UploadMenu />
-      {table}
-    </div>
-  ) : (
-    table
-  );
+  return <TendersTable props={props} mode={mode} mayWrite={mayWrite} developer={isDeveloper(user)} people={people} />;
 }

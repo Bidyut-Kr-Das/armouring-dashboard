@@ -28,8 +28,9 @@
 
 - Number cards at the top of a page are small: `Stat` in `Stats` (components/ui/stat.tsx), the table's own figures (`stats`)
   included. Never page-filling display figures.
-- A row of filter choices (person, period, grouping) is badges, not tabs: `LinkSwitch` (components/flow/page.tsx); the
-  chosen one is tinted blue with a blue border and blue text, a count is its own chip.
+- A row of filter choices (person, period, grouping) is badges, not tabs: `LinkSwitch` (components/flow/page.tsx), made of
+  `ToggleBadge` (components/ui/badge.tsx). The chosen one has a filled tick, a ring and bold text, so on and off are clear
+  without the colour; a choice that counts 0 is not shown (user, 25-Dec-26).
 - Badges are the one `Badge` (components/ui/badge.tsx): `rounded-full`, a soft tint (`bg-*-soft` + matching text), never a
   solid colour background.
 
@@ -51,8 +52,7 @@
 
 - A page's content fills the page's width. Never cap a page, a form, a grid, a section, a text block or a message with
   `max-w-*` / `max-width`: no `mx-auto max-w-…` column, no `ch` measure on page text.
-- The same for the ported apps: `components/khg/apps/*/style.css`, and the Legal desk copy (`scripts/legal-desk-html.py`
-  takes the caps out of the MD's page each time it is made).
+- The same for the ported apps: `components/khg/apps/*/style.css`, and the Legal desk copy (`lib/legal/desk-html.ts`).
 - Not a page's width, so they may keep one: what floats over the page (dialog, sheet and what is inside it, popover, tooltip),
   a chat bubble, a chip or select that must not overflow (`max-w-full`, truncation), the one centred card of a page that is
   only that card (sign-in, no access, "no cards yet"), and printed documents (production cards, CSD, mail templates).

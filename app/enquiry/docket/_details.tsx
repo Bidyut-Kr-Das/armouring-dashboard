@@ -1,3 +1,4 @@
+import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Panel } from "@/components/ui/panel";
 import { isCostingField } from "@/lib/access/own-dockets";
@@ -81,7 +82,7 @@ export function EnquiryDetails({ t, detail, actions, costing = true, costingFile
               // laser-tender app/api/costing/download/route.ts:32: a plain link opens; an office-server file is only named (lib/tender/attachment.ts)
               isWebLink(attachment) ? (
                 <a href={attachment.trim()} target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink hover:underline">
-                  Open<span aria-hidden> ↗</span>
+                  Open<ArrowUpRight className="inline size-3.5" aria-hidden />
                   <span className="sr-only"> attachment (new tab)</span>
                 </a>
               ) : (
