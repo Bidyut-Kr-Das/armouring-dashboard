@@ -59,7 +59,7 @@ export async function pendingDocsBatch(db: Db, opts: { budgetMs?: number; gtpPer
       ORDER BY ord1, enquiry_date DESC NULLS LAST, docket_no DESC`, [DRAWINGS_FROM, GTP_RULES])).rows as {
         docket_no: string; lines: number; csd: number; dd: number; gtp_ok: boolean; run_id: string | null; drive_id: string | null }[];
 
-  let i = 0;
+  let i = 0, gtpWaiting = 0;
   for (; i < todo.length && Date.now() - t0 < budget; i++) {
     const d = todo[i];
     const step = async (name: string, fn: () => Promise<unknown>) => {
@@ -68,9 +68,10 @@ export async function pendingDocsBatch(db: Db, opts: { budgetMs?: number; gtpPer
     if (d.csd < d.lines) await step("CSD", async () => { const r = await requestDocketDrawings(db, AUTO_USER, d.docket_no, "CSD", { allLines: true }); if (!r.ok) throw new Error(r.error); out.drawn++; });
     if (d.dd < d.lines) await step("drum drawing", async () => { const r = await requestDocketDrawings(db, AUTO_USER, d.docket_no, "DD", { allLines: true }); if (!r.ok) throw new Error(r.error); out.drawn++; });
     if (d.run_id && !String(d.drive_id ?? "").includes("#v")) await step("costing sheet", async () => { const r = await costingDriveSheet(db, d.run_id!); if ("error" in r) throw new Error(String(r.error)); out.sheets++; });
-    if (!d.gtp_ok && out.gtpDockets.length < gtpMax) out.gtpDockets.push(d.docket_no);
+    if (!d.gtp_ok) { if (out.gtpDockets.length < gtpMax) out.gtpDockets.push(d.docket_no); else gtpWaiting++; }
   }
-  out.left = todo.length - i;
+  // left: dockets not reached, and dockets reached whose GTP waits for a later batch
+  out.left = todo.length - i + gtpWaiting;
   await db.query(`UPDATE sync_state SET detail = $2::jsonb WHERE job = $1`, [JOB, JSON.stringify({ ...out, failed: out.failed.slice(0, 20), at: new Date().toISOString() })]);
   return { ran: true, ...out, failed: out.failed.slice(0, 30) };
 }

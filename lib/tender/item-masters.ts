@@ -64,7 +64,7 @@ export async function itemMastersBatch(db: Db, opts: { budgetMs?: number; gtpPer
        FROM ref_erp_item r WHERE r.active ORDER BY r.code`, [STANDARD_DOCKET, GTP_RULES])).rows as { code: string; name: string; has_csd: boolean; has_dd: boolean; dd_tried: boolean; gtp_ok: boolean }[];
   const todo = items.filter((r) => isCableOrConductor(r.name) && (!r.has_csd || (!r.has_dd && !r.dd_tried) || !r.gtp_ok));
 
-  let i = 0;
+  let i = 0, gtpWaiting = 0;
   for (; i < todo.length && Date.now() - t0 < budget; i++) {
     const it = todo[i], code = it.code.trim().toUpperCase();
     const line = { id: "", docket_no: STANDARD_DOCKET, propose_erp_item: `${it.name}@${code}` };
@@ -93,6 +93,7 @@ export async function itemMastersBatch(db: Db, opts: { budgetMs?: number; gtpPer
       out.dd++;
     });
     // the standard GTP: no tender, so IS / Laser practice / ERP only
+    if (!it.gtp_ok && out.gtpJobs.length >= gtpMax) gtpWaiting++;
     if (!it.gtp_ok && out.gtpJobs.length < gtpMax) await step("GTP", async () => {
       const no = stdRecord(code);
       let recordId: string | undefined = (await db.query(`SELECT "id" FROM gtp_docket WHERE "docketNumber" = $1 LIMIT 1`, [no])).rows[0]?.id;
@@ -107,7 +108,8 @@ export async function itemMastersBatch(db: Db, opts: { budgetMs?: number; gtpPer
       if (started.job) out.gtpJobs.push(started.job);
     });
   }
-  out.left = todo.length - i;
+  // left: items not reached, and items reached whose GTP waits for a later batch
+  out.left = todo.length - i + gtpWaiting;
   await db.query(`UPDATE sync_state SET detail = $2::jsonb WHERE job = $1`, [JOB, JSON.stringify({ drumGa: out.drumGa, csd: out.csd, dd: out.dd, gtp: out.gtpJobs.length, left: out.left, failed: out.failed.slice(0, 20), at: new Date().toISOString() })]);
   return { ran: true, ...out, failed: out.failed.slice(0, 30) };
 }
