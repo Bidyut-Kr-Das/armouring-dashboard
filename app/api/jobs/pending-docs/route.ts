@@ -1,4 +1,3 @@
-import { after } from "next/server";
 import { db } from "@/lib/db";
 import { pendingDocsBatch } from "@/lib/tender/pending-docs";
 import { prismaDb } from "@/lib/tender/sql";
@@ -17,6 +16,7 @@ export async function GET(req: Request) {
     return Response.json((await prismaDb(db).query(`SELECT job, last_success_at, detail FROM sync_state WHERE job IN ('pending-docs', 'item-masters')`)).rows);
   const off = await switchedOff("pending-docs");
   if (off) return off;
+  const t0 = Date.now();
   try {
     const r = await pendingDocsBatch(prismaDb(db, 290_000), { budgetMs: 220_000, gtpPerBatch: 4 });
     // each GTP in its own function call (its own 300 s); the call only has to reach the server, its answer is not awaited
@@ -29,7 +29,11 @@ export async function GET(req: Request) {
     // the AI GTP runs start about four every two and a half minutes and not all together
     if (r.ran && (r.left ?? 0) > 0) {
       if ((r.drawn ?? 0) > 0 || (r.sheets ?? 0) > 0) await chainNext(prismaDb(db), "pending-docs", "/api/jobs/pending-docs");
-      else if (r.gtpDockets?.length) after(async () => { await new Promise((res) => setTimeout(res, 150_000)); await chainNext(prismaDb(db), "pending-docs", "/api/jobs/pending-docs"); });
+      else if (r.gtpDockets?.length) {
+        // waited here, not after the answer: a call started after the answer did not reach the server
+        await new Promise((res) => setTimeout(res, Math.max(0, Math.min(150_000, 280_000 - (Date.now() - t0)))));
+        await chainNext(prismaDb(db), "pending-docs", "/api/jobs/pending-docs");
+      }
     }
     return Response.json(r);
   } catch (err) {

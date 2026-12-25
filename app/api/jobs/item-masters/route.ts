@@ -1,4 +1,3 @@
-import { after } from "next/server";
 import { db } from "@/lib/db";
 import { runAuto } from "@/lib/gtp/desk";
 import { itemMastersBatch } from "@/lib/tender/item-masters";
@@ -15,22 +14,17 @@ export async function GET() {
   const off = await switchedOff("item-masters");
   if (off) return off;
   try {
-    const r = await itemMastersBatch(prismaDb(db, 290_000), { budgetMs: 150_000, gtpPerBatch: 8 });
+    const t0 = Date.now();
+    const r = await itemMastersBatch(prismaDb(db, 290_000), { budgetMs: 120_000, gtpPerBatch: 8 });
     const jobs = r.gtpJobs ?? [];
-    // the standard GTPs read no tender file, so they are quick: run after the answer, one after another; then the next batch while
-    // items are left (it does not wait for the schedule)
-    // carry on only while a batch makes something, so items that cannot be made do not keep it going
-    const more = r.ran && (r.left ?? 0) > 0 && (r.csd ?? 0) + (r.dd ?? 0) + jobs.length > 0;
-    if (jobs.length || more)
-      after(async () => {
-        const { buildDraft } = await import("@/lib/gtp/auto/run");
-        // drawings still to make: the next batch first, so a long GTP run here cannot stop the chain; only GTPs left: this batch's
-        // GTPs first, then the next batch, so GTP runs do not pile up
-        if (more && (r.csd ?? 0) + (r.dd ?? 0) > 0) await chainNext(prismaDb(db), "item-masters", "/api/jobs/item-masters");
-        for (const job of jobs) await runAuto(prismaDb(db, 120_000), job, buildDraft as never);
-        if (more && (r.csd ?? 0) + (r.dd ?? 0) === 0) await chainNext(prismaDb(db), "item-masters", "/api/jobs/item-masters");
-      });
-    return Response.json({ ...r, gtpJobs: jobs.length });
+    // the standard GTPs read no tender file, so they are quick: run here, one after another, while time is left (a run not reached is
+    // picked up again after 30 minutes); then the next batch while this one made something. All before the answer: a call started
+    // after the answer did not reach the server.
+    const { buildDraft } = await import("@/lib/gtp/auto/run");
+    let ran = 0;
+    for (const job of jobs) { if (Date.now() - t0 > 230_000) break; await runAuto(prismaDb(db, 60_000), job, buildDraft as never); ran++; }
+    if (r.ran && (r.left ?? 0) > 0 && (r.csd ?? 0) + (r.dd ?? 0) + ran > 0) await chainNext(prismaDb(db), "item-masters", "/api/jobs/item-masters");
+    return Response.json({ ...r, gtpJobs: jobs.length, gtpRun: ran });
   } catch (err) {
     console.error("[ItemMasters] job:", err);
     return Response.json({ ran: false, error: `batch failed: ${err instanceof Error ? err.message.slice(0, 200) : "unknown"}` }, { status: 500 });
