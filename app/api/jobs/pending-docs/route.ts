@@ -6,7 +6,7 @@ import { switchedOff } from "@/lib/connectors";
 import { chainNext } from "@/lib/tender/job-chain";
 
 // GET /api/jobs/pending-docs: one batch of the pending dockets' documents (Puja, 25-Dec-26): CSD, drum drawing and the AI costing sheet
-// of every line, and the AI GTP of a few dockets, each in a call of its own. Called every 10 minutes by .github/workflows/pending-docs.yml.
+// of every line, and the AI GTP of a few dockets, each in a call of its own. Called by Vercel Cron (vercel.json) three times an hour; a batch that leaves work starts the next one itself.
 // It takes no input and returns only counts; at most one batch runs per 8 minutes, so an extra call does nothing.
 export const maxDuration = 300;
 const SITE = (process.env.FREIGHT_APP_URL || "https://armouring-dashboard-v1.vercel.app").replace(/\/$/, "");

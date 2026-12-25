@@ -43,6 +43,14 @@
     {
       "path": "/api/jobs/mail-trail",
       "schedule": "27 * * * *"
+    },
+    {
+      "path": "/api/jobs/pending-docs",
+      "schedule": "3,23,43 * * * *"
+    },
+    {
+      "path": "/api/jobs/item-masters",
+      "schedule": "17,47 * * * *"
     }
   ]
 }

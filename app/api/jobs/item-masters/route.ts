@@ -8,7 +8,7 @@ import { chainNext } from "@/lib/tender/job-chain";
 
 // GET /api/jobs/item-masters: one batch of the item documents master and the drum drawing master (Puja, 25-Dec-26): every active ERP
 // cable / conductor gets its standard CSD, drum drawing and GTP (no tender: IS, Laser practice, ERP; no AI is paid for). Called by
-// .github/workflows/pending-docs.yml after the pending dockets' batch. Takes no input, returns only counts.
+// Vercel Cron (vercel.json) twice an hour; a batch that makes something starts the next one itself. Takes no input, returns only counts.
 export const maxDuration = 300;
 
 export async function GET() {
