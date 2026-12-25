@@ -69,6 +69,21 @@
 - `lib/mail/smtp.ts` and the old quotation webhook (`N8N_QUOTE_MAIL_URL`) are used only while `N8N_MAIL_URL` is not set.
 - WhatsApp has its one route too: `withNotifier` (`lib/tender/notify.ts`) to the RabbitMQ queue `notifications`.
 
+# GTP and CSD: Manager checks, Executive makes (hard rule, MD 22/23-Dec-26)
+
+- The rules live in `docs/gtp/` (README lists them): GTP value-source rules A, B and D1-D4, the GTP Manager's
+  14-point checklist and decided values, the training log, the CSD drawing standard, the AI Research Manager.
+  A rule change goes into `docs/gtp/` in the same pull request as the code.
+- A GTP or CSD is never released by the one who made it. The Executive (AUTO GTP, CSD drawing) makes the draft; the
+  Manager (`lib/gtp/manager.ts`, `lib/tender/csd-manager.ts`) asks its questions in one token, checks and releases.
+- Guardrail on the Manager: the party's GTP copy and the GTP mail go out only after the Manager released that very
+  draft (`managerBlock`, `lib/gtp/generate-for-record.ts`). No override; do not weaken it or its test.
+- Harness on the Executive (`lib/gtp/harness.ts`): tender GTP values only from the party's documents and the
+  standards they refer to (IS, IEC, ASTM...), never masters or habit; armour at 85% minimum coverage; copper tape
+  overlap 10% minimum; never under the spec / IS nominal; every calculated value with its working.
+- Optimisation is compulsory where the customer fixes no value (D3); nothing outside the referred standards (D2).
+- An outside AI's answer is never a value: `lib/research/manager.ts` only writes prompts for a person to run.
+
 # Card priorities come only from Club & Run (hard rule, MD 22-Dec-26)
 
 - The Kharagpur production card plans lots ONLY in Club & Run order: lot run order, then the order inside the lot.
