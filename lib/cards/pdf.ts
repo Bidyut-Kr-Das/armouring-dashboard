@@ -51,6 +51,27 @@ export const printPdf = (url: string, cookie: string | null) =>
     }
   });
 
+/**
+ * The self-contained HTML pages of one ZIP as PDFs, one after the other in one tab. Untagged (user, 25-Dec-26): a label for
+ * screen readers on every table cell made the PDFs of Card No. 27 five times as large (card 4: 18.6 MB against 3.5 MB).
+ * A page is a function, so its HTML is made only when its turn comes.
+ */
+export const printPages = (pages: (() => string)[]) =>
+  slot(async () => {
+    const page = await (await browser()).newPage();
+    try {
+      const out: Uint8Array[] = [];
+      for (const html of pages) {
+        await page.setContent(html(), { waitUntil: "load" });
+        await page.evaluate(() => document.fonts.ready);
+        out.push(await page.pdf({ preferCSSPageSize: true, printBackground: true, tagged: false }));
+      }
+      return out;
+    } finally {
+      await page.close();
+    }
+  });
+
 /** A self-contained HTML page (no scripts, no files of its own) as an A4 PDF; its own @page size (landscape) wins. */
 export const htmlPdf = (html: string) =>
   slot(async () => {
