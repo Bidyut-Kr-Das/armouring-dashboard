@@ -9,6 +9,7 @@ import { updateRailwaysErpCode } from "@/lib/tenderexec/actions/railways";
 import { updateStatusAndAction, updateTenderMergedStringField } from "@/lib/tenderexec/actions/tender";
 import { confirmTenderDelete, rejectTenderDelete } from "@/lib/tenderexec/actions/tender-delete";
 import { CURRENT_STATUS_OPTIONS, NEXT_ACTIONS, SOP_SOURCES } from "@/lib/tables/defs-tx-misc";
+import { APS_LIST_SETTING } from "@/lib/tender-desk/aps-list";
 
 // The tender desk's edits for Find > AI analysis / Railways, Results and Settings (lib/tables/defs-tx-misc.ts). Each one is
 // guarded here as in the Tender Executive Dashboard: tender rows, railways and the daily SOP tick by whoever may change the
@@ -351,5 +352,19 @@ export async function rejectDeleteAction(f: FormData) {
     if (!id) throw new Error("Unknown tender.");
     await rejectTenderDelete(id);
     return "Request dropped; the tender shows in the tables again";
+  });
+}
+
+// ------------------------------------------------------------------ Settings > APS list
+/** Who gets the list of tenders waiting for APS on WhatsApp (lib/tender-desk/aps-list.ts): app users with a mobile number. */
+export async function saveApsListAction(f: FormData) {
+  await form("/tender-desk/settings?tab=aps-list", async () => {
+    const me = await requireAdminAction();
+    const ids = [...new Set(f.getAll("to").map(String))];
+    const users = ids.length ? await db.user.findMany({ where: { id: { in: ids }, mobile: { not: null } }, select: { id: true, name: true, email: true }, orderBy: { email: "asc" } }) : [];
+    const value = users.map((u) => u.id);
+    await db.setting.upsert({ where: { key: APS_LIST_SETTING }, create: { key: APS_LIST_SETTING, value, description: "Tender desk: users who get the list of tenders waiting for APS on WhatsApp (Settings > APS list)", updatedBy: me.email }, update: { value, updatedBy: me.email } });
+    await logActivity({ action: "UPDATE", tableName: "Setting", recordId: APS_LIST_SETTING, details: `APS list on WhatsApp goes to: ${users.map((u) => u.name || u.email).join(", ") || "nobody"}` });
+    return users.length ? `Saved. The APS list goes to ${users.length} ${users.length === 1 ? "person" : "people"}.` : "Saved. The APS list goes to nobody.";
   });
 }

@@ -5,10 +5,10 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
 import { mobilePasswordLogin, setPasswordWithCode } from "@/lib/auth/mobile-login";
-import { apiPageOf, canRead, canWrite, firstPage, isOpenPath, pageKeyOf, type Grants } from "@/lib/access/pages";
+import { apiPageOf, canRead, canWrite, firstPage, grantsOf, isOpenPath, pageKeyOf } from "@/lib/access/pages";
 import { logUsage } from "@/lib/access/usage-log";
 
-import { ownMayCall, ownMayOpen, ownNameOf, ownPages } from "@/lib/access/own-dockets";
+import { ownMayCall, ownMayOpen, ownNameOf } from "@/lib/access/own-dockets";
 import { closedApi } from "@/lib/access/columns";
 
 const credentialsSchema = z.object({
@@ -99,10 +99,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.mustSetPassword = !!token.byPassword && u.mustSetPassword;
         token.factoryRights = u?.factoryCustom ? u.factoryRights : null;
         // Page grants (lib/access/pages.ts) ride on the token, read fresh like the role: a change on /dev/access applies at once.
-        token.pages = Object.fromEntries((u?.pages ?? []).map((p) => [p.page, p.write ? "write" : "read"])) as Grants;
+        token.pages = grantsOf(u?.email, u?.pages ?? []);
         // Kept to the dockets allocated to him (user, 17-Dec-26; lib/access/own-dockets.ts): the Enquiry desk is his only page, whatever is granted; of the column sets, those given to him but costing.
         token.own = ownNameOf(u?.email);
-        if (token.own) token.pages = ownPages(token.pages);
         token.picture = u?.image ?? token.picture;
       }
       return token;

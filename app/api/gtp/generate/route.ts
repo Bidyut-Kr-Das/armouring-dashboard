@@ -1,4 +1,7 @@
 import { auth } from "@/auth";
+import { db } from "@/lib/db";
+import { ownRefusal } from "@/lib/tender/own";
+import { prismaDb } from "@/lib/tender/sql";
 import { generateDoc } from "@/lib/gtp/desk";
 import { generateGtpForRecord } from "@/lib/gtp/generate-for-record";
 
@@ -11,7 +14,10 @@ const CONTENT_TYPES = { pdf: "application/pdf", docx: "application/vnd.openxmlfo
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
-  const result = await generateDoc((await auth())?.user, body && typeof body === "object" ? body : {}, generateGtpForRecord);
+  const user = (await auth())?.user;
+  const refused = await ownRefusal(prismaDb(db), user, { record: body?.recordId ?? "" });
+  if (refused) return refused;
+  const result = await generateDoc(user, body && typeof body === "object" ? body : {}, generateGtpForRecord);
   if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
   // Headers are Latin-1 only; docket numbers can carry en dashes etc.
   const asciiName = result.filename.replace(/[^\x20-\x7E]|["\\]/g, "_");

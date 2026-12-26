@@ -33,6 +33,7 @@ model User {
   mustSetPassword Boolean @default(false) @map("must_set_password") // a developer reset the password: after a password sign-in they set their own first
   loginCodes   UserLoginCode[]
   pages        PageAccess[]
+  formulas     TableFormula[]
   deliveryChanges DeliveryChange[]
 
   @@map("users")
@@ -92,6 +93,19 @@ model PageAccess {
 
   @@id([userId, page])
   @@map("page_access")
+}
+
+/// The rows of one table (lib/tables/defs.ts name) a person may see, as a filter formula (lib/tables/limit.ts). No row = every row.
+model TableFormula {
+  userId    String   @map("user_id")
+  table     String   @map("table_name")
+  formula   String
+  updatedBy String   @default("") @map("updated_by")
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, table])
+  @@map("table_formula")
 }
 
 // Production Cards folder access (MD 12-Dec-26): the parts (lib/cards/parts/defaults.ts PART keys, "*" = all) each
@@ -5415,4 +5429,19 @@ model MeetingDoc {
 
   @@id([collection, docId])
   @@map("meeting_doc")
+}
+/// Automatic APP on the tender desk (user, 24-Dec-26; lib/tender-desk/auto-app.ts): what Claude read in one tender and
+/// what the rule made of it. One row per tender examined. `seen` is a hash of what was read: a tender is asked again
+/// only when its text changes.
+model TenderAutoApp {
+  tenderId Int      @id @map("tender_id") // tender_merged.id; no FK: the ported tender tables stay as they are
+  verdict  String // CHECK: YES | NO | LEAVE
+  note     String
+  facts    Json
+  seen     String
+  model    String
+  applied  Boolean  @default(false) // the verdict was written to APP: it was still not decided then
+  at       DateTime @default(now()) @db.Timestamptz
+
+  @@map("tender_auto_app")
 }

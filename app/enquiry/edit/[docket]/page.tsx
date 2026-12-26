@@ -6,6 +6,7 @@ import { Panel } from "@/components/ui/panel";
 import { buttonClass } from "@/components/ui/button";
 import { tableProps } from "@/components/table/server-table";
 import { db } from "@/lib/db";
+import { mayOpenDocket, NOT_YOURS } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 import { formFields, getForEdit, picklistOptions } from "@/lib/tender/enquiry-write";
 import { requireFlowUser } from "../../../flow/_auth";
@@ -51,6 +52,7 @@ export default async function EditEnquiryPage({ params, searchParams }: { params
     </FlowFrame>
   );
 
+  if (!(await mayOpenDocket(sql, user, docket))) return shell(<Notice>{NOT_YOURS}</Notice>);
   const enquiry = await getForEdit(sql, "sales_enquiry", docket);
   if (!enquiry) return shell(<Notice>Enquiry {docket} was not found.</Notice>);
   const itemRow: Row | null = item && item !== "new" ? await getForEdit(sql, "item_list", item) : null;

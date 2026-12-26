@@ -13,6 +13,7 @@ import { int, km, shortDay, time } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Stat, Stats } from "@/components/ui/stat";
 import { DataTable } from "./data-table";
+import { FormulaButton } from "./formula";
 import { Button, cn, Dash, EditPencil, FIELD, IconButton, Spinner } from "./ui";
 import type { ColumnFilterType, DataTableColumn, FilterOptions, FilterState } from "./types";
 
@@ -588,9 +589,12 @@ export function ServerDataTable({
         onRetry={() => setRetries((n) => n + 1)}
         actions={
           // Every row under this search, filters and sort, not just this page (laser-tender components/FilterTable.tsx:90).
-          <Button size="sm" icon={<Download className="size-3.5" aria-hidden />} disabled={!total} onClick={() => window.location.assign(tableUrl(table, params).replace("?", "/export?"))}>
-            Export to Excel
-          </Button>
+          <>
+            <FormulaButton columns={columns} view={state} onApply={change} />
+            <Button size="sm" icon={<Download className="size-3.5" aria-hidden />} disabled={!total} onClick={() => window.location.assign(tableUrl(table, params).replace("?", "/export?"))}>
+              Export to Excel
+            </Button>
+          </>
         }
       />
     </>

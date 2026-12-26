@@ -21,7 +21,7 @@ const Body = z.object({
 
 export async function POST(req: Request) {
   const user = await asker();
-  if (!user) return Response.json({ reply: "Sign in to use the assistant." }, { status: 401 });
+  if (!user) return Response.json({ reply: "The assistant is not open to you: sign in, or ask a developer if you are signed in." }, { status: 401 });
   if (viewOnly(user)) return Response.json({ reply: VIEW_ONLY }, { status: 403 }); // view-only logins ("cards", "capgoods"): their one desk only (Puja 14-Dec-26)
   const body = Body.safeParse(await req.json().catch(() => null));
   if (!body.success || (!body.data.text?.trim() && !body.data.id)) return Response.json({ reply: "Ask a question." }, { status: 400 });

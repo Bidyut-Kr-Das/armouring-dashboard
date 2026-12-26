@@ -219,7 +219,8 @@ export function verifyFollowup(token: string, secret: string | undefined, now = 
 }
 
 /** Envelope of the notification-service (laser-tender lib/tenderQueue.ts:43); extra fields are rejected there. */
-export type WhatsAppNotification = { id: string; version: 1; notification_platform: "whatsapp"; type: "whatsapp_text"; sender: "reminder_engine"; recipient: { to: string }; text: string };
+/** One message for the notification service: a text, or a document it fetches from `file_url` and sends as `file_name`, with `text` beside it. */
+export type WhatsAppNotification = { id: string; version: 1; notification_platform: "whatsapp"; sender: "reminder_engine"; recipient: { to: string }; text: string } & ({ type: "whatsapp_text" } | { type: "whatsapp_document"; file_url: string; file_name: string });
 export interface FollowupMessage extends Followup { to: string | null; text: string }
 
 /** The messages due now; `to` is null when the person has no usable phone in tender_assignee. `keep`, `skip`, `hold` and `first` as in readFollowups. */

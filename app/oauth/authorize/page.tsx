@@ -2,8 +2,8 @@ import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { AuthShell, FormError } from "@/components/auth-shell";
 import { Button } from "@/components/ui/button";
-import { redirectAllowed, sign } from "@/lib/mcp/oauth";
-import { fullAccess } from "@/lib/access/roles";
+import { appOf, redirectAllowed, sign } from "@/lib/mcp/oauth";
+import { toolsFor } from "@/lib/mcp/server";
 
 // Reads searchParams and the session at request time; render on the server instead of prerendering a shell.
 export const instant = false;
@@ -19,7 +19,7 @@ async function allow(ask: Ask) {
   "use server";
   // Checked again here: a server action can be called without the page.
   const session = await auth();
-  if (!session || !fullAccess(session.user.role) || !valid(ask)) redirect("/login");
+  if (!session || session.user.mustSetPassword || !toolsFor(session.user).length || !valid(ask)) redirect("/login");
   const back = new URL(ask.redirect_uri);
   back.searchParams.set("code", sign("code", session.user.id, { cc: ask.code_challenge, ru: ask.redirect_uri, cid: ask.client_id }));
   if (ask.state) back.searchParams.set("state", ask.state);
@@ -40,30 +40,38 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
 
   if (!valid(ask)) {
     return (
-      <AuthShell title="Cannot connect" subtitle="MD rules for Claude">
-        <FormError>This connection request is not valid. Remove the connector in Claude and add it again.</FormError>
+      <AuthShell title="Cannot connect" subtitle="Dashboard tools for Claude and ChatGPT">
+        <FormError>This connection request is not valid. Remove the connector in Claude or ChatGPT and add it again.</FormError>
       </AuthShell>
     );
   }
+  const app = appOf(ask.redirect_uri);
+  const subtitle = `Dashboard tools for ${app}`;
 
   const session = await auth();
   if (!session?.user) {
     const here = "/oauth/authorize?" + new URLSearchParams(ask as Record<string, string>).toString();
     redirect("/login?callbackUrl=" + encodeURIComponent(here));
   }
-  if (!fullAccess(session.user.role)) {
+  // A temporary password opens nothing until the person sets their own (auth.ts): no connection either.
+  if (session.user.mustSetPassword) redirect("/set-password");
+  // The tools follow the person's role and pages (lib/mcp/server.ts ACCESS); with none of them there is nothing to connect.
+  const tools = toolsFor(session.user);
+  if (!tools.length) {
     return (
-      <AuthShell title="Cannot connect" subtitle="MD rules for Claude">
-        <FormError>Only an admin can connect Claude to the MD rules. You are signed in as {session.user.email}.</FormError>
+      <AuthShell title="Cannot connect" subtitle={subtitle}>
+        <FormError>
+          Your login has no page that {app} can work with (Club &amp; Run, Cards). Ask a developer to give you the page. You are signed in as {session.user.email}.
+        </FormError>
       </AuthShell>
     );
   }
 
   return (
-    <AuthShell title="Connect Claude" subtitle="MD rules for Claude">
+    <AuthShell title={`Connect ${app}`} subtitle={subtitle}>
       <form action={allow.bind(null, ask)} className="flex flex-col gap-4">
         <p className="text-body text-ink">
-          Claude will be able to read the MD rules, add and replace rules, and save rule summaries, as {session.user.email}.
+          {app} will work as {session.user.email}, with the {tools.length} dashboard tools your role and pages allow. A change of your role or pages changes them at once.
         </p>
         <p className="text-label text-ink-2">After you allow, you go back to {new URL(ask.redirect_uri).host}.</p>
         <Button type="submit" variant="primary" className="h-10 w-full">

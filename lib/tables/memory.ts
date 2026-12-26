@@ -17,7 +17,7 @@ function column(def: RowsTableDef, key: string) {
   return c;
 }
 
-function matcher(def: RowsTableDef, p: TableParams, exceptColumn?: string): (row: Row) => boolean {
+export function matcher(def: RowsTableDef, p: TableParams, exceptColumn?: string): (row: Row) => boolean {
   const tests: ((row: Row) => boolean)[] = [];
   for (const [key, values] of Object.entries(p.filters)) {
     if (!FILTER_KINDS.includes(column(def, key).kind)) throw new Error(`Not a filter column for ${def.name}`);

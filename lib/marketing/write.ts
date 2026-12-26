@@ -200,24 +200,48 @@ export async function attachCertificate(db: Db, tenderId: string, serial: string
   });
 }
 
+const PO = (sql: string) => `lower(regexp_replace(${sql}, '[^a-zA-Z0-9]', '', 'g'))`;
 /**
- * §10 "Create requests": a "To request" line for every past supply (customer + PO + item schedule of "SupplyHistory")
- * that has no performance certificate and no request yet; `party` narrows it to customers containing that text.
- * Nothing is sent to anyone: the request mail is written by a person and its Gmail id noted on the line.
+ * Every past supply (customer + PO + item schedule of "SupplyHistory") and whether we hold its certificate: one linked to it, or a
+ * usable one (not a duplicate, not marked Not Use) that names its PO number. Few certificates are linked, so the number counts too.
+ * shortcut: PO numbers under 8 letters and digits ("103/20-21") are not matched, two customers can share one; link those by hand.
+ */
+const SUPPLIES = `WITH po AS MATERIALIZED (
+    SELECT DISTINCT ${PO("x.ref")} AS ref FROM performance_certificates p, regexp_split_to_table(p."partyReferenceNo", ';') AS x(ref)
+    WHERE p."duplicateOfId" IS NULL AND p."useNotUse" IS DISTINCT FROM 'NOT_USE' AND length(${PO("x.ref")}) >= 8),
+  supply AS (
+    SELECT btrim(s."partyName") AS party, coalesce(btrim(s."partyRefNo"), '') AS ref, coalesce(btrim(s."itemSchedule"), '') AS item,
+           (max(s."certificateSentDate") AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date AS sent,
+           bool_or(l."B" IS NOT NULL OR po.ref IS NOT NULL) AS held
+    FROM "SupplyHistory" s LEFT JOIN "_CertSupplyHistory" l ON l."B" = s.id LEFT JOIN po ON po.ref = ${PO(`s."partyRefNo"`)}
+    WHERE btrim(coalesce(s."partyName", '')) <> '' AND ($2 = '' OR s."partyName" ILIKE '%' || $2 || '%')
+    GROUP BY 1, 2, 3)`;
+
+/**
+ * §10 "Create requests", also run daily (/api/jobs/cert-requests; user, 26-Dec-26): a line for every past supply without a
+ * certificate and without a line yet, "Requested" when our draft was already mailed to the customer. A line still "To request"
+ * whose certificate has come in becomes "Received"; a line a person has worked on is left alone. `party` narrows it to
+ * customers containing that text. Nothing is sent to anyone: the request mail is written by a person, its Gmail id noted on the line.
  */
 export async function createCertRequests(db: Db, actor: string, party = ""): Promise<number> {
   return inTransaction(db, async () => {
-    const made = (
+    const params = [actor, party.trim()];
+    const received = (
       await db.query(
-        `INSERT INTO mkt_cert_request (party_name, party_ref_no, item_schedule, created_by, updated_by)
-         SELECT DISTINCT btrim(s."partyName"), coalesce(btrim(s."partyRefNo"), ''), coalesce(btrim(s."itemSchedule"), ''), $1, $1
-         FROM "SupplyHistory" s
-         WHERE btrim(coalesce(s."partyName", '')) <> '' AND ($2 = '' OR s."partyName" ILIKE '%' || $2 || '%')
-           AND NOT EXISTS (SELECT 1 FROM "_CertSupplyHistory" l WHERE l."B" = s.id)
-         ON CONFLICT DO NOTHING RETURNING id`,
-        [actor, party.trim()],
+        `${SUPPLIES} UPDATE mkt_cert_request r SET status = 'Received', updated_by = $1, updated_at = now()
+         FROM supply s WHERE s.held AND r.status = 'To request' AND r.party_name = s.party AND r.party_ref_no = s.ref AND r.item_schedule = s.item RETURNING r.id`,
+        params,
       )
     ).rows.length;
+    const made = (
+      await db.query(
+        `${SUPPLIES} INSERT INTO mkt_cert_request (party_name, party_ref_no, item_schedule, status, requested_on, created_by, updated_by)
+         SELECT party, ref, item, CASE WHEN sent IS NULL THEN 'To request' ELSE 'Requested' END, sent, $1, $1 FROM supply WHERE NOT held
+         ON CONFLICT DO NOTHING RETURNING id`,
+        params,
+      )
+    ).rows.length;
+    if (received) await audit(db, actor, "UPDATE", "mkt_cert_request", "*", { received, party: party.trim() || null });
     if (made) await audit(db, actor, "INSERT", "mkt_cert_request", "*", { created: made, party: party.trim() || null });
     return made;
   });

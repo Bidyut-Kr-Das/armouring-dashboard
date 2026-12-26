@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { canRead, canWrite, type Grants } from "../access/pages.ts";
+import { fullAccess, viewOnly } from "../access/roles.ts";
 import { approveLot, changeClub, ORDER_STAGES, renameLot } from "../club/club.ts";
 import { buildCards } from "../cards/load.ts";
 import { changeValue, editRules, latestRules, RulesError, setMachineOrders, setOrderDecision, setRunOrder } from "../cards/rules.ts";
@@ -10,6 +12,7 @@ import { MEETING_COLLECTIONS, meetingDocs } from "../meeting/docs.ts";
 import { SECTION_TOOLS } from "./sections.ts";
 
 // The MCP server: MD sir's rules (read and write) and the synced data (read only). JSON-RPC over one POST, no session, no streaming.
+// Each tool is open to the callers ACCESS (below the tools) names: the same role and pages the app's own screens ask.
 // shortcut: hand-written tools; move to @modelcontextprotocol/sdk when resources, prompts or streaming are needed.
 
 /** Read-only data: MCP name -> Prisma model, what it holds, its columns. Users, settings and secrets are never listed. */
@@ -51,7 +54,8 @@ const INSTRUCTIONS =
   "Club & Run is kept in the dashboard (no sheet): syncs only refresh SFG balances and add new orders. " +
   "Card 1 (machine production card) rules are read with list_card_rules and changed only on the MD's word with change_card_rule, " +
   "set_machine_run_order, set_order_decision and set_machine_orders; each change is a new version with the reason, old values kept. " +
-  "Production cards are never made automatically: generate_cards makes a new version from the data at that moment, earlier versions kept.";
+  "Production cards are never made automatically: generate_cards makes a new version from the data at that moment, earlier versions kept. " +
+  "The tools listed are the ones this person's role and pages in the dashboard allow; a tool named here but not listed is not theirs to use.";
 
 class ToolError extends Error {}
 
@@ -192,7 +196,7 @@ export const TOOLS = {
       return db.kgpLot.findUnique({ where: { lotNo: lot_no } });
     },
   ),
-  // Approved by MD has its own tools, so approving is one clear step. Only admin accounts reach any tool (route.ts).
+  // Approved by MD has its own tools, so approving is one clear step. Only the MD's rights reach them (ACCESS).
   approve_lot: tool(
     "Approve one Club & Run lot (Approved by MD = yes, status Draft -> Approved). The MD's decision (CR-C-13): only on his word. Logged with the admin's email.",
     z.strictObject({ lot_no: z.string().trim().min(1).max(40).describe("The lot to approve, e.g. PL-001") }),
@@ -351,6 +355,72 @@ export const TOOLS = {
   ),
 };
 
+/** Who is calling: the role and page grants the app's own checks read (auth.ts), looked up on every call (app/api/mcp/route.ts). */
+export type Caller = { role?: string | null; pages?: Grants | null } | null | undefined;
+
+// Who may use each tool (user, 26-Dec-26): what the app's own screen asks for the same thing, so access is kept in one place,
+// the roles and pages on /dev/access. A tool added above without a line here does not compile.
+// "md": the MD's rights (admin, developer), as the app's own actions ask (app/[plant]/club-run/actions.ts, cards/rules/actions.ts),
+//   and every tool that no screen has: writing the rules, the raw tables (every column, also those no page shows), the syncs.
+// read / write: a reader / an editor of that page, as auth.ts `authorized` asks of the page itself.
+// A full-access role has every tool, as before.
+type Access = "md" | { read: string } | { write: string };
+const CLUB: Access = { read: "/club-run" };
+const CARDS: Access = { read: "/cards" };
+export const ACCESS: Record<keyof typeof TOOLS, Access> = {
+  list_rules: CLUB, // Club & Run > Rules shows them
+  create_rule: "md",
+  update_rule: "md",
+  delete_rule: "md",
+  save_summary: "md",
+  update_club_lot: "md",
+  approve_lot: "md",
+  unapprove_lot: "md",
+  update_club_order: "md",
+  list_card_rules: CARDS, // Cards > Rules shows them
+  change_card_rule: "md",
+  set_machine_run_order: "md",
+  set_order_decision: "md",
+  set_machine_orders: "md",
+  list_data: "md",
+  read_data: "md",
+  club_overview: CLUB,
+  club_lot: CLUB,
+  club_orders: CLUB,
+  club_delivery_plan: CLUB,
+  club_timeline: CLUB,
+  club_new_orders: CLUB,
+  list_card_versions: CARDS,
+  production_card: CARDS,
+  labour_card: CARDS,
+  drum_requirement_card: CARDS,
+  drum_assembly_card: CARDS,
+  legal_mirror: "md",
+  legal_sync: "md",
+  meeting_sync: "md",
+  generate_cards: { write: "/cards" }, // the cards page's Regenerate button (app/[plant]/cards/actions.ts)
+};
+
+/** May this caller use the tool? No caller, or a name that is not a tool: no. */
+export function mayUse(user: Caller, tool: string): boolean {
+  const a = Object.hasOwn(ACCESS, tool) ? ACCESS[tool as keyof typeof ACCESS] : null;
+  if (!user || !a) return false;
+  if (fullAccess(user.role)) return true;
+  if (a === "md") return false;
+  return "read" in a ? canRead(user, a.read) : canWrite(user, a.write) && !viewOnly(user);
+}
+/** The tools this caller may use, in the order they are listed. */
+export const toolsFor = (user: Caller) => Object.keys(TOOLS).filter((t) => mayUse(user, t));
+
+/** A page reader's tool returns what the page shows: the rules in force. Their history (replaced, deleted, past versions with who and why) stays with the MD's rights. */
+export const READER_ARGS: Partial<Record<keyof typeof TOOLS, object>> = {
+  list_rules: { include_replaced: false, include_deleted: false },
+  list_card_rules: { history: 0 },
+};
+
+export const NOT_YOURS = (tool: string) =>
+  `Your login may not use ${tool}. The tools follow your role and pages in the dashboard: ask a developer to give you the page (/dev/access).`;
+
 async function cardEdit(db: Db, edit: Parameters<typeof editRules>[1], by: string, why: string) {
   try {
     const v = await editRules(db, edit, by, why);
@@ -369,11 +439,14 @@ async function setApproval(db: Db, by: string, lotNo: string, approve: boolean) 
 
 const text = (s: string, isError = false) => ({ content: [{ type: "text", text: s }], ...(isError ? { isError } : {}) });
 
-async function callTool(params: { name?: string; arguments?: unknown }, db: Db, by: string) {
-  const t = TOOLS[params.name as keyof typeof TOOLS];
+async function callTool(params: { name?: string; arguments?: unknown }, db: Db, user: Caller, by: string) {
+  const t = Object.hasOwn(TOOLS, String(params.name)) ? TOOLS[params.name as keyof typeof TOOLS] : null;
   if (!t) return null;
+  if (!mayUse(user, String(params.name))) return text(NOT_YOURS(String(params.name)), true);
+  const fixed = fullAccess(user?.role) ? undefined : READER_ARGS[params.name as keyof typeof TOOLS];
+  const given = params.arguments ?? {};
   try {
-    return text(JSON.stringify(await t.run(params.arguments ?? {}, db, by)));
+    return text(JSON.stringify(await t.run(fixed ? { ...(typeof given === "object" ? given : {}), ...fixed } : given, db, by)));
   } catch (e) {
     if (e instanceof z.ZodError) return text(z.prettifyError(e), true);
     if (e instanceof ToolError) return text(e.message, true);
@@ -382,8 +455,8 @@ async function callTool(params: { name?: string; arguments?: unknown }, db: Db, 
   }
 }
 
-/** One JSON-RPC message in, its reply out. null when the message needs no reply (a notification). */
-export async function handleRpc(msg: unknown, db: Db, by = "MCP") {
+/** One JSON-RPC message in, its reply out. null when the message needs no reply (a notification). `user` decides the tools listed and run. */
+export async function handleRpc(msg: unknown, db: Db, user: Caller, by = "MCP") {
   const m = (msg ?? {}) as { id?: string | number; method?: unknown; params?: Record<string, unknown> };
   const reply = (body: object): Record<string, unknown> => ({ jsonrpc: "2.0", id: m.id ?? null, ...body });
   const fail = (code: number, message: string) => reply({ error: { code, message } });
@@ -408,11 +481,11 @@ export async function handleRpc(msg: unknown, db: Db, by = "MCP") {
     case "tools/list":
       return reply({
         result: {
-          tools: Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.description, inputSchema: z.toJSONSchema(t.input) })),
+          tools: Object.entries(TOOLS).filter(([name]) => mayUse(user, name)).map(([name, t]) => ({ name, description: t.description, inputSchema: z.toJSONSchema(t.input) })),
         },
       });
     case "tools/call": {
-      const result = await callTool(m.params ?? {}, db, by);
+      const result = await callTool(m.params ?? {}, db, user, by);
       return result ? reply({ result }) : fail(-32602, `Unknown tool: ${String(m.params?.name)}`);
     }
     default:

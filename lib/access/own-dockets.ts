@@ -33,7 +33,7 @@ export const OWN_TABLES: Readonly<Record<string, string | null>> = {
   "gtp-compare-rows": BY_RECORD, "gtp-auto-values": BY_RECORD, "standard-csd": null, "type-test-reports": null,
 };
 /** Costing on the tables they do read: our cost, rates, drafted prices, the costing comparison, and "attachment" (the stored costing sheet, lib/tender/attachment.ts). */
-export const COSTING_COLUMNS: ReadonlySet<string> = new Set(["priceMove", "priceMoveNote", "priceMoveStep", "aluminiumRate", "copperRate", "rawMaterials", "cvaValue", "linePrice", "aiCosting", "aiCostingNote", "teamCosting", "teamCostingNote",
+export const COSTING_COLUMNS: ReadonlySet<string> = new Set(["priceMove", "priceMoveNote", "priceMoveStep", "aluminiumRate", "copperRate", "rawMaterials", "cvaValue", "linePrice", "linePriceList", "aiCosting", "aiCostingNote", "teamCosting", "teamCostingNote",
   "costingGap", "costingDiff", "notCostedWhy", "priceExGst", "vaPct",
   "attachment"]);
 /** A costing sheet among a docket's files, by its name. */

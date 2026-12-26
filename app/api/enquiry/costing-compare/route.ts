@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { tableRefusal } from "@/lib/tables/reader";
 import { compareCostings, costingCompareInfo } from "@/lib/tender/costing-compare";
 import { todayIst } from "@/lib/tender/logistics-data";
+import { ownRefusal } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 
 // Compare on a docket's costing (app/enquiry/_costing-compare.tsx; user, 16-Dec-26): the newest AI costing against the costing team's newest sheet.
@@ -24,6 +25,8 @@ export async function GET(request: Request) {
   if (no) return no;
   const docket = new URL(request.url).searchParams.get("docket")?.trim();
   if (!docket) return json({ error: "Missing docket" }, 400);
+  const refused = await ownRefusal(prismaDb(db), (await auth())?.user, { docket });
+  if (refused) return refused;
   try {
     return json({ compare: await costingCompareInfo(prismaDb(db), docket) });
   } catch (error) {
@@ -39,6 +42,8 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const docket = typeof body?.docket === "string" ? body.docket.trim() : "";
   if (!docket) return json({ error: "Missing docket" }, 400);
+  const refused = await ownRefusal(prismaDb(db), (await auth())?.user, { docket });
+  if (refused) return refused;
   try {
     const sql = prismaDb(db, 100_000);
     const r = await compareCostings(sql, { today: todayIst(), docket });

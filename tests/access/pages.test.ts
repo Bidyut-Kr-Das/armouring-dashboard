@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { ACCESS_PAGES, ACCESS_SECTIONS, apiPageOf, canRead, canWrite, firstPage, isOpenPath, pageKeyOf } from "../../lib/access/pages.ts";
+import { ACCESS_PAGES, ACCESS_SECTIONS, apiPageOf, canRead, canWrite, firstPage, grantsOf, isOpenPath, pageKeyOf } from "../../lib/access/pages.ts";
 
 describe("page access", () => {
   it("lists each page once, under its section", () => {
     const keys = ACCESS_PAGES.map((p) => p.key);
     expect(new Set(keys).size).toBe(keys.length);
     expect(ACCESS_SECTIONS[0].label).toBe("Marketing");
+  });
+  it("turns the saved rows into grants; a person kept to his own dockets keeps only the Enquiry desk", () => {
+    const rows = [{ page: "/club-run", write: false }, { page: "/cards", write: true }, { page: "col:costing", write: false }];
+    expect(grantsOf("someone@example.com", rows)).toEqual({ "/club-run": "read", "/cards": "write", "col:costing": "read" });
+    expect(grantsOf(null, [])).toEqual({});
+    const own = grantsOf(" LaserEntry.Two@gmail.com ", rows);
+    expect(own["/enquiry"]).toBe("write");
+    expect(own["/club-run"]).toBeUndefined();
+    expect(own["/cards"]).toBeUndefined();
+    expect(own["col:costing"]).toBeUndefined();
   });
   it("maps a URL to its page", () => {
     expect(pageKeyOf("/marketing/tenders/12")).toBe("/marketing");

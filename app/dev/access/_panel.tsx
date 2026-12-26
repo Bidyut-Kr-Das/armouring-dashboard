@@ -14,6 +14,7 @@ import { rolePages, type AccessSection, type Grants, type Level } from "@/lib/ac
 import { ROLE_DEFS, roleDef } from "@/lib/access/roles";
 import { dateTime } from "@/lib/format";
 import type { Row } from "@/lib/tables/shared";
+import { RowFormulas } from "./_formulas";
 import { createUser, resetPassword, saveAccess, saveMobile, sendMobileInvite, signOutEverywhere } from "./actions";
 
 const OPEN_EVENT = "dev-access:open";
@@ -409,6 +410,8 @@ function PersonEditor({ row, sections, total, guardRef }: { row: Row; sections: 
             </div>
           )}
         </section>
+
+        {!dev && <RowFormulas id={String(row.id)} pages={saved.pages} sections={sections} />}
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-line bg-surface px-5 py-3">

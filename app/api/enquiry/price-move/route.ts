@@ -3,6 +3,8 @@ import { auth } from "@/auth";
 import { fullAccess } from "@/lib/access/roles";
 import { changedOutside } from "@/lib/cached";
 import { db } from "@/lib/db";
+import { ownRefusal } from "@/lib/tender/own";
+import { prismaDb } from "@/lib/tender/sql";
 import { approveDraft, rejectDraft } from "@/lib/tender/price-move";
 import { docketMove, lastStep, priceMoveStep, setValidity } from "@/lib/tender/price-move-enquiries";
 import { istDate } from "@/lib/tender/sync/daily";
@@ -18,6 +20,8 @@ export async function GET(request: Request) {
   const user = (await auth())?.user;
   if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
   const docket = new URL(request.url).searchParams.get("docket") ?? "";
+  const refused = await ownRefusal(prismaDb(db), user, { docket });
+  if (refused) return refused;
   try {
     return Response.json({ ...(await docketMove(db, docket, istDate())), mayDecide: fullAccess(user.role), last: fullAccess(user.role) ? await lastStep(db) : null });
   } catch (e) {
@@ -33,6 +37,8 @@ export async function POST(request: Request) {
   if (!fullAccess(user.role)) return Response.json({ error: "Only an admin can approve, reject or change the validity" }, { status: 403 });
   const b = await request.json().catch(() => ({}));
   const docket = String(b?.docket ?? ""), today = istDate();
+  const refused = await ownRefusal(prismaDb(db), user, { docket });
+  if (refused) return refused;
   let note = "", error: string | null = null;
   try {
     if (b?.run === true) {

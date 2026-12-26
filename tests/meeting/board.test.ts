@@ -44,7 +44,7 @@ describe("who opens the Meeting Board", () => {
     expect(mayOpenBoard(null)).toBe(false);
   });
   it("lets only the MD's own Claude connection sync the records", async () => {
-    const call = (by: string) => handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "meeting_sync", arguments: { collections: send([]) } } }, fakeDb().db, by) as Promise<{ result: { isError?: boolean } }>;
+    const call = (by: string) => handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "meeting_sync", arguments: { collections: send([]) } } }, fakeDb().db, { role: "admin" }, by) as Promise<{ result: { isError?: boolean } }>;
     expect((await call("MCP admin@example.com")).result.isError).toBe(true);
     expect((await call(CLAUDE)).result.isError).toBeUndefined();
   });

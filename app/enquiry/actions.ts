@@ -7,6 +7,7 @@ import { changed } from "@/lib/cached";
 import { allocateTenders } from "@/lib/tender/allocation";
 import { db } from "@/lib/db";
 import { mayWriteEnquiry, NO_ENQUIRY_WRITE } from "./_access";
+import { mayOpenDocket, mayOpenItem, NOT_YOURS } from "@/lib/tender/own";
 import { prismaDb, type Db } from "@/lib/tender/sql";
 import { addItem, createEnquiry, formFields, picklistOptions, updateEnquiry, updateItem, type Values } from "@/lib/tender/enquiry-write";
 import { annexMailFiles } from "@/lib/tender/mail-feed";
@@ -23,6 +24,12 @@ async function writer(): Promise<string> {
   if (!user?.email) throw new Error("Sign in required");
   if (!mayWriteEnquiry(user)) throw new Error(NO_ENQUIRY_WRITE);
   return user.email;
+}
+
+/** Stops a write to a docket, or an item line, this person may not open (lib/tender/own.ts). */
+async function mine(d: Db, what: { docket: string } | { item: string }) {
+  const user = (await auth())?.user;
+  if (!("docket" in what ? await mayOpenDocket(d, user, what.docket) : await mayOpenItem(d, user, what.item))) throw new Error(NOT_YOURS);
 }
 
 // laser-tender actions/enquiryWrite.ts:14
@@ -65,13 +72,13 @@ export async function createEnquiryAction(values: Values) {
   });
 }
 export async function updateEnquiryAction(docketNo: string, values: Values) {
-  return write((d, actor) => updateEnquiry(d, String(docketNo), values, actor));
+  return write(async (d, actor) => { await mine(d, { docket: String(docketNo) }); return updateEnquiry(d, String(docketNo), values, actor); });
 }
 export async function addItemAction(docketNo: string, values: Values) {
-  return write((d, actor) => addItem(d, String(docketNo), values, actor));
+  return write(async (d, actor) => { await mine(d, { docket: String(docketNo) }); return addItem(d, String(docketNo), values, actor); });
 }
 export async function updateItemAction(id: string, values: Values) {
-  return write((d, actor) => updateItem(d, String(id), values, actor));
+  return write(async (d, actor) => { await mine(d, { item: String(id) }); return updateItem(d, String(id), values, actor); });
 }
 
 // ---------------------------------------------------------------- enquiry mails (laser-tender actions/enquiryMail.ts)
@@ -117,6 +124,7 @@ export async function linkMailAction(threadId: string, docketNo: string) {
   return act(async (actor) => {
     const docket = String(docketNo ?? "").trim();
     if (!docket) throw new Error("Enter the docket number to link to");
+    await mine(prismaDb(db), { docket });
     const [found] = await db.$queryRawUnsafe<{ docket_no: string }[]>("SELECT docket_no FROM enquiry WHERE btrim(docket_no) = $1 AND deleted_at IS NULL", docket);
     if (!found) throw new Error(`Enquiry ${docket} was not found`);
     const r = await db.$queryRawUnsafe<unknown[]>(

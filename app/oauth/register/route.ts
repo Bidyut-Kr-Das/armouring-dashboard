@@ -6,7 +6,7 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => null)) as { redirect_uris?: unknown; client_name?: unknown } | null;
   const uris = body?.redirect_uris;
   if (!Array.isArray(uris) || !uris.length || !uris.every((u) => typeof u === "string" && redirectAllowed(u))) {
-    return Response.json({ error: "invalid_redirect_uri", error_description: "Only Claude and localhost callbacks are allowed." }, { status: 400 });
+    return Response.json({ error: "invalid_redirect_uri", error_description: "Only Claude, ChatGPT and localhost callbacks are allowed." }, { status: 400 });
   }
   return Response.json(
     {

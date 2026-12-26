@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { mayWriteGtp } from "@/lib/gtp/desk";
 import { ownNameOf } from "@/lib/access/own-dockets";
 import { contractGtp, isContractRecord } from "@/lib/tender/contract-gtp";
+import { formulaOpens } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 import { requireFlowUser } from "../../flow/_auth";
 import { FlowFrame } from "../../flow/_frame";
@@ -21,7 +22,7 @@ export default async function ContractGtpChanges({ searchParams }: { searchParam
   const sp = await searchParams;
   const record = typeof sp.record === "string" ? sp.record : "";
   const user = await requireFlowUser(`/contract/gtp-changes?record=${encodeURIComponent(record)}`);
-  if (ownNameOf(user.email) || !record || !(await isContractRecord(prismaDb(db), record))) notFound();
+  if (ownNameOf(user.email) || !record || !(await isContractRecord(prismaDb(db), record)) || !(await formulaOpens(prismaDb(db), user, "tq-contract-gtp", "gtpRecord", record))) notFound();
   const g = await contractGtp(prismaDb(db), record, "proposed");
   const n = g ? g.items.length : 0;
   const notes = (g?.notes ?? []).filter((x) => x.startsWith("Benefit points"));
