@@ -5,10 +5,16 @@
 import { SIDE_TABS, stages } from "../nav.ts";
 import { isPlant, type PlantId } from "../plants.ts";
 import { COLUMN_SETS, PART_GRANTS } from "./columns.ts";
+import { ownNameOf, ownPages } from "./own-dockets.ts";
 
 export type Level = "read" | "write";
 /** One user's pages: page key -> level. A page not listed is closed. */
 export type Grants = Record<string, Level>;
+/** One person's grants as every check reads them: the saved page_access rows, kept to their own dockets for the people of lib/access/own-dockets.ts. */
+export function grantsOf(email: string | null | undefined, rows: readonly { page: string; write: boolean }[]): Grants {
+  const saved = Object.fromEntries(rows.map((p) => [p.page, p.write ? "write" : "read"])) as Grants;
+  return ownNameOf(email) ? ownPages(saved) : saved;
+}
 export type AccessPage = { key: string; label: string; abs: boolean };
 export type AccessSection = { key: string; label: string; pages: AccessPage[] };
 

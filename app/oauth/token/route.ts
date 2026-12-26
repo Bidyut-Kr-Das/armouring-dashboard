@@ -1,4 +1,4 @@
-import { pkceOk, tokenResponse, verify } from "@/lib/mcp/oauth";
+import { appOf, pkceOk, tokenResponse, verify } from "@/lib/mcp/oauth";
 
 const noStore = { "Cache-Control": "no-store" };
 const refuse = (error: string) => Response.json({ error }, { status: 400, headers: noStore });
@@ -15,12 +15,12 @@ export async function POST(req: Request) {
     const code = verify(get("code"), "code");
     const sameClient = code?.cid === get("client_id") && code.ru === get("redirect_uri");
     if (!code || !sameClient || !code.cc || !pkceOk(get("code_verifier"), code.cc)) return refuse("invalid_grant");
-    return Response.json(tokenResponse(code.sub), { headers: noStore });
+    return Response.json(tokenResponse(code.sub, appOf(code.ru!)), { headers: noStore });
   }
   if (get("grant_type") === "refresh_token") {
     const refresh = verify(get("refresh_token"), "refresh");
     if (!refresh) return refuse("invalid_grant");
-    return Response.json(tokenResponse(refresh.sub), { headers: noStore });
+    return Response.json(tokenResponse(refresh.sub, refresh.app, refresh.at), { headers: noStore });
   }
   return refuse("unsupported_grant_type");
 }
