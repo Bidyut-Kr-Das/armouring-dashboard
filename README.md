@@ -2,7 +2,7 @@
 
 Morning-meeting dashboard for Armouring No-5 (Kharagpur). The full spec is in [documentation.md](documentation.md).
 
-## Setup
+## Setup 
 
 ```bash
 npm install
