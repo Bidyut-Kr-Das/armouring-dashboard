@@ -31,6 +31,17 @@ const DOCKET = "enquiry/docket";
 
 export const CLEAR_EDIT = "Clear";
 const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...o });
+// Price list price of an enquiry line (Puja, 26-Dec-26): the Circulars "price list" row of its proposed ERP item; "PRICE LIST FOR TODAY",
+// or "PRICE LIST FOR TODAY- BELOW MOQ" when the line's quantity (in km; metres converted) is under the item's "MOQ (KM)". Shown only on
+// outside tender enquiries (type "Tender", not Laser Tender, Purchase or Budgetary). `i` = the enquiry_item alias.
+const plNum = (x: string) => `NULLIF(regexp_replace(coalesce(${x}, ''), '[^0-9.]', '', 'g'), '')::numeric`;
+export const priceListLineSql = (i: string) => `(SELECT trim(to_char(CASE WHEN ${plNum("s.data->>'MOQ (KM)'")} IS NOT NULL AND ${plNum("s.data->>'PRICE LIST FOR TODAY- BELOW MOQ'")} IS NOT NULL
+      AND (CASE WHEN ${i}.unit ~* '^\\s*(m|mtr|mtrs|meter|meters|metre|metres)\\.?\\s*$' THEN ${i}.qty / 1000 ELSE ${i}.qty END) < ${plNum("s.data->>'MOQ (KM)'")}
+      THEN ${plNum("s.data->>'PRICE LIST FOR TODAY- BELOW MOQ'")} ELSE ${plNum("s.data->>'PRICE LIST FOR TODAY'")} END, 'FM99999999990.00'))
+    FROM sheet_snapshot s WHERE s.sheet_key = 'CIRCULARS' AND s.tab_name = 'price list' AND upper(btrim(s.data->>'Item Code')) = upper(btrim(${i}.propose_erp_item))
+    ORDER BY s.row_no LIMIT 1)`;
+export const OUTSIDE_TENDER = (e: string) => `btrim(coalesce(${e}.enquiry_category, '')) ILIKE 'tender'`;
+
 const num = (key: string, label: string): ColumnDef => ({ key, label, kind: "number", format: "plain" });
 const dayCol = (key: string, label: string): ColumnDef => ({ key, label, kind: "day" });
 const hidden = (key: string): ColumnDef => ({ key, label: key, kind: "number", hidden: true });
@@ -329,6 +340,7 @@ export const TENDER_TABLES = {
                WHERE a.table_name = 'SmartsheetTender' AND a.pk = e.docket_no AND a.changes ? 'status' ORDER BY a.at DESC, a.id DESC LIMIT 1) AS "statusUpdated",
              (SELECT g.suggestion FROM status_suggestion g WHERE g.docket_no = e.docket_no ORDER BY g.id DESC LIMIT 1) AS "nextStep",
              il."qtys" AS "lineQty", il.std_lengths AS "lineStdLength", lp.prices AS "linePrice",
+             CASE WHEN ${Prisma.raw(OUTSIDE_TENDER("e"))} THEN il.pl_prices END AS "linePriceList",
              array_to_string(coalesce(il.party_items, ARRAY[]::text[]), '; ') AS "linePartyItem", coalesce(il.party_items, ARRAY[]::text[]) AS "linePartyItemArr",
              array_to_string(coalesce(il.erp_items, ARRAY[]::text[]), '; ') AS "lineErpItem", coalesce(il.erp_items, ARRAY[]::text[]) AS "lineErpItemArr",
              array_to_string(coalesce(il.offer_bases, ARRAY[]::text[]), '; ') AS "lineOfferBasis", coalesce(il.offer_bases, ARRAY[]::text[]) AS "lineOfferBasisArr",
@@ -381,6 +393,7 @@ export const TENDER_TABLES = {
                string_agg(coalesce(trim(to_char(i.qty, 'FM999999990.###')) || coalesce(' ' || nullif(btrim(i.unit), ''), ''), '-'), '; ' ORDER BY i.id) AS "qtys",
                -- the nested lines' fields, one array per field, so the list filters dockets by any of their lines (Puja, 15-Dec-26)
                string_agg(coalesce(nullif(btrim(i.std_length::text), ''), '-'), '; ' ORDER BY i.id) AS std_lengths,
+               string_agg(coalesce(${Prisma.raw(priceListLineSql("i"))}, '-'), '; ' ORDER BY i.id) AS pl_prices,
                string_agg(coalesce(trim(to_char(i.pv_ceiling_pct * 100, 'FM9990.##')), '-'), '; ' ORDER BY i.id) FILTER (WHERE i.pv_ceiling_pct IS NOT NULL) AS ceilings,
                array_remove(array_agg(DISTINCT nullif(btrim(i.party_item_name), '')), NULL) AS party_items,
                array_remove(array_agg(DISTINCT nullif(btrim(i.propose_erp_item), '')), NULL) AS erp_items,
@@ -431,6 +444,7 @@ export const TENDER_TABLES = {
       text("lineStdLength", "Std length (m)"),
       text("lineOfferBasis", "Offer basis", { array: true, tones: { FIRM: "neutral", VARIABLE: "accent" } }),
       text("linePrice", "Draft price ex GST"),
+      text("linePriceList", "Price list (outside tender, Rs/km)"),
       // Each document is one column; its header's dropdown opens Auto, Real and Compare (user, 16-Dec-26).
       { key: "realGtpFiles", label: "Real GTP files", kind: "text", hidden: true }, { key: "realCsdFiles", label: "Real CSD files", kind: "text", hidden: true }, { key: "realDdFiles", label: "Real drum drawing files", kind: "text", hidden: true }, { key: "attachmentFiles", label: "Attached files", kind: "text", hidden: true },
       { key: "gtpItems", label: "Items of the docket", kind: "number", hidden: true }, { key: "preGtpFiles", label: "Pre-approved GTP files", kind: "text", hidden: true }, { key: "gtpItemsPre", label: "Items with a pre-approved GTP", kind: "number", hidden: true }, { key: "gtpItemsReady", label: "Items ready to compare", kind: "number", hidden: true },

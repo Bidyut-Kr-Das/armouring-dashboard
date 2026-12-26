@@ -4,6 +4,7 @@ import { Prisma } from "../generated/prisma/client.ts";
 import { closedFiles, closedSets, COLUMN_TABLES, onlyPart, type ColumnSet } from "../access/columns.ts";
 import { BY_RECORD, COSTING_COLUMNS, COSTING_FILE, OWN_TABLES } from "../access/own-dockets.ts";
 import { isRowsDef, type SqlTableDef, type TableDef } from "./defs.ts";
+import { priceListLineSql } from "./defs-tender.ts";
 
 /** The dockets allocated to this person ("Allocated To" may hold several names), as SQL; `name` = the place of the bound name. */
 export const ownDocketsText = (name: string) =>
@@ -72,12 +73,13 @@ export function partTable(def: TableDef, part: "C" | "CO" | null): TableDef {
              string_agg(coalesce(trim(to_char(i.qty, 'FM999999990.###')) || coalesce(' ' || nullif(btrim(i.unit), ''), ''), '-'), '; ' ORDER BY i.id) AS qtys,
              string_agg(coalesce(nullif(btrim(i.std_length::text), ''), '-'), '; ' ORDER BY i.id) AS std_lengths,
              string_agg(coalesce(trim(to_char(p.price_ex_gst, 'FM99999999990.00')), '-'), '; ' ORDER BY i.id) AS prices,
+             string_agg(coalesce(${priceListLineSql("i")}, '-'), '; ' ORDER BY i.id) AS pl_prices,
              coalesce(array_remove(array_agg(DISTINCT nullif(btrim(i.party_item_name), '')), NULL), ARRAY[]::text[]) AS party_items,
              coalesce(array_remove(array_agg(DISTINCT nullif(btrim(i.propose_erp_item), '')), NULL), ARRAY[]::text[]) AS erp_items, count(*)::int AS lines
         FROM enquiry_item i LEFT JOIN LATERAL (SELECT c.price_ex_gst FROM item_costing c JOIN costing_run r ON r.id = c.run_id WHERE c.item_id = i.id ORDER BY r.revision DESC, c.id DESC LIMIT 1) p ON true
        WHERE ${mixed} AND i.docket_no = own."docketNumber" AND i.deleted_at IS NULL AND i.part = '${part === "C" ? "C" : "CO"}') pl ON true`;
     const pick = (k: string, expr: string) => [k, `CASE WHEN ${mixed} THEN ${expr} ELSE own."${k}" END`];
-    const over = Object.fromEntries([pick("itemName", "pl.items"), pick("tenderQty", "pl.qtys"), pick("lineQty", "pl.qtys"), pick("lineStdLength", "pl.std_lengths"), pick("linePrice", "pl.prices"),
+    const over = Object.fromEntries([pick("itemName", "pl.items"), pick("tenderQty", "pl.qtys"), pick("lineQty", "pl.qtys"), pick("lineStdLength", "pl.std_lengths"), pick("linePrice", "pl.prices"), pick("linePriceList", `CASE WHEN own."tenderPurchase" ILIKE 'tender' THEN pl.pl_prices END`),
       pick("linePartyItem", "array_to_string(pl.party_items, '; ')"), pick("linePartyItemArr", "pl.party_items"), pick("lineErpItem", "array_to_string(pl.erp_items, '; ')"), pick("lineErpItemArr", "pl.erp_items"),
       pick("lineCount", "pl.lines"), [other.slice(1, -1), "0"]]);
     return strip(def, () => false, "", Prisma.sql`own.${Prisma.raw(mine)} > 0`, over, join);
