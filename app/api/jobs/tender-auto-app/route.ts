@@ -16,9 +16,9 @@ import { jobAuthorized, unauthorized } from "@/lib/tender/sync/job-auth";
 export const maxDuration = 300;
 
 export async function GET(req: Request) {
+  if (!jobAuthorized(req)) return unauthorized();
   await connection(); // never at build time
   const preview = new URL(req.url).searchParams.has("preview");
-  if (preview && !jobAuthorized(req)) return unauthorized();
   // The preview writes nothing, so it also answers while the job is switched off: that is how it is looked at before it is switched on.
   const off = preview ? null : await switchedOff("tender-auto-app");
   if (off) return off;
