@@ -10,7 +10,7 @@ import { isFilterActive, type DataTableColumn, type DataTableProps } from "./typ
 // Tender's v2 data table (components/v2/data-table/data-table.tsx), ported. Presentational: the page (or
 // ServerDataTable) owns paging, sort and filters. Kept: sort, per-column filter panels, chips + reset, column
 // picker, resizing, pinned columns, virtualised rows, pagination, loading/error/empty. No top search box (user, 15-Dec-26: it costs ~10× a column filter); search is in each column's filter.
-// Dropped: filter formula, saved filters, the assistant hook, stacked columns and row groups.
+// The filter formula is ./formula.tsx. Dropped: saved filters, the assistant hook, stacked columns and row groups.
 
 const DEFAULT_WIDTH = 180;
 const MIN_WIDTH = 50;

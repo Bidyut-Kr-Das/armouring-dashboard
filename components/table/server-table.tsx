@@ -2,6 +2,7 @@ import { getTableEnv } from "@/lib/dashboard/data";
 import { clientColumns, TABLES, withColumns, type TableDef, type TableName } from "@/lib/tables/defs";
 import { defaultParams, parseTableParams, type TableParams } from "@/lib/tables/params";
 import { fetchRows } from "@/lib/tables/query";
+import { readerRows } from "@/lib/tables/reader";
 import { life } from "@/lib/cached";
 import { ServerDataTable, type EditSpec, type ServerDataTableProps, type StartView } from "./server-data-table";
 
@@ -63,9 +64,10 @@ function startQuery(def: TableDef, o: TableOptions): { query: string; params: Ta
 
 /** The serialisable props of a ServerDataTable, page 1 included: for a page's own "use client" wrapper with custom cells. */
 export async function tableProps(o: TableOptions): Promise<ServerDataTableProps> {
-  const def: TableDef = await withColumns("def" in o ? o.def : TABLES[o.name]);
+  const full: TableDef = await withColumns("def" in o ? o.def : TABLES[o.name]);
+  const def = await readerRows(full); // a reader with a formula gets his own page 1, never the cached one everyone shares
   const { query, params } = startQuery(def, o);
-  const initial = "def" in o ? await fetchRows(def, params, await getTableEnv(params.machine)) : await firstPage(o.name, query);
+  const initial = "def" in o || def !== full ? await fetchRows(def, params, await getTableEnv(params.machine)) : await firstPage(o.name, query);
   const start: StartView = { sort: params.sort, dir: params.dir, filters: params.filters, text: params.text, range: params.range };
   return {
     table: def.name,

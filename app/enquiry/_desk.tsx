@@ -11,6 +11,7 @@ import { CLEAR_EDIT, DOC_STATES, TENDER_TABLES } from "@/lib/tables/defs-tender"
 import { requiredSql } from "@/lib/tender/item-docs-rules";
 import { allocatedToOptions } from "@/lib/tender/enquiry-detail";
 import { readAssignedCounts } from "@/lib/tender/enquiry-edit";
+import { formulaFor } from "@/lib/tables/limit";
 import { prismaDb } from "@/lib/tender/sql";
 import { mayWriteGtp } from "@/lib/gtp/desk";
 import { clientColumns, TABLES } from "@/lib/tables/defs";
@@ -92,7 +93,8 @@ export async function DeskPage({ stage, params, searchParams }: { stage: TenderS
   // Those who may edit edit in the rows, as in laser-tender's list; everyone else reads the same table.
   // "Generate" in the Auto costing column needs the right the costing actions ask for (app/quotation/costing/[docket]/actions.ts): the admin, who may also edit.
   const mayWrite = enquiries && mayWriteEnquiry(user);
-  const below = enquiries ? <QuickFilters path={`/${stage}/${slug}`} sp={sp} picks={quick} own={user.own} open={open} /> : null;
+  // these badges count every live docket, so a person whose formula limits the list does not get them
+  const below = enquiries && (await formulaFor(prismaDb(db), user, page.table)) === null ? <QuickFilters path={`/${stage}/${slug}`} sp={sp} picks={quick} own={user.own} open={open} /> : null;
   // The Compare window of a line's GTP cell (./_gtp-compare.tsx)
   const diff = GTP_TABLES["gtp-compare-rows"];
   const draft = GTP_TABLES["gtp-auto-values"];

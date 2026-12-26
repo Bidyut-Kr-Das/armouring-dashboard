@@ -7,6 +7,7 @@ import { getTableEnv } from "@/lib/dashboard/data";
 import { TABLES, type TableDef } from "@/lib/tables/defs";
 import { mayRead } from "@/lib/tables/handlers";
 import { tableFor } from "@/lib/tables/own";
+import { readerTable } from "@/lib/tables/reader";
 import { parseTableParams } from "@/lib/tables/params";
 import { fetchRows } from "@/lib/tables/query";
 
@@ -31,7 +32,7 @@ export async function listAppTables(role: () => Promise<string | null>, find?: s
 /** Rows of one table: exact-value filters (f), "contains" text (t), date / number ranges (ge / le), sort, at most 50 rows. */
 export async function readAppTable(role: () => Promise<string | null>, a: { name: string; filters?: Record<string, string[]>; contains?: Record<string, string>; from?: Record<string, string>; to?: Record<string, string>; sort?: string; dir?: "asc" | "desc"; limit?: number }) {
   const full = all().find((d) => d.name === a.name);
-  const def = full && tableFor(full, (await auth())?.user);
+  const def = full && (await readerTable(full));
   if (!def) return { error: `No table ${a.name}: call list_app_tables first` };
   if (!canReadTable((await auth())?.user, def.name) || !(await mayRead(def, role))) return { error: "Not allowed to read this table" };
   const sp = new URLSearchParams({ page: "1", size: String(Math.min(Math.max(a.limit ?? 20, 1), 50)), machine: "FLOW" });
