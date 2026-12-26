@@ -1,6 +1,7 @@
 import { auth } from "@/auth";
 import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
+import { ownRefusal } from "@/lib/tender/own";
 import { costingDriveSheet } from "@/lib/tender/costing/drive-sheet";
 import { prismaDb } from "@/lib/tender/costing/prisma-db";
 
@@ -13,6 +14,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ run
   if (!can(user, "view.costing")) return Response.json({ error: "Not allowed" }, { status: 403 });
   const { runId } = await params;
   if (!/^\d+$/.test(runId)) return Response.json({ error: "Invalid run id" }, { status: 400 });
+  const refused = await ownRefusal(prismaDb(db), user, { run: runId });
+  if (refused) return refused;
   const r = await costingDriveSheet(prismaDb(db), runId);
   if ("url" in r) return Response.redirect(r.url, 302);
   // never a download (Puja, 16-Dec-26): when the Google Sheet cannot be written, the reason is shown

@@ -4,6 +4,7 @@ import * as XLSX from "xlsx";
 import { auth } from "@/auth";
 import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
+import { ownRefusal } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/costing/prisma-db";
 import { readCostingRuns, DRAFT_BANNER } from "@/lib/tender/costing/run";
 import { costingSheet } from "@/lib/tender/costing/sheet";
@@ -17,6 +18,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ run
   if (!can(user, "view.costing")) return Response.json({ error: "Not allowed" }, { status: 403 });
   const { runId } = await params;
   if (!/^\d+$/.test(runId)) return Response.json({ error: "Invalid run id" }, { status: 400 });
+  const refused = await ownRefusal(prismaDb(db), user, { run: runId });
+  if (refused) return refused;
 
   let run;
   try {

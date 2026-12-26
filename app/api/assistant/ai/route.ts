@@ -19,7 +19,7 @@ const Body = z.object({
 
 export async function POST(req: Request) {
   const user = await asker();
-  if (!user) return Response.json({ reply: "Sign in to use the assistant." }, { status: 401 });
+  if (!user) return Response.json({ reply: "The assistant is not open to you: sign in, or ask a developer if you are signed in." }, { status: 401 });
   const body = Body.safeParse(await req.json().catch(() => null));
   if (!body.success) return Response.json({ reply: "Ask a question." }, { status: 400 });
   const { text, path, search, source, open } = body.data;

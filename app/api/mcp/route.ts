@@ -1,5 +1,7 @@
 import { after } from "next/server";
 import { db } from "@/lib/db";
+import { hasFormula } from "@/lib/tables/limit";
+import { prismaDb } from "@/lib/tender/sql";
 import { changedOutside } from "@/lib/cached";
 import { grantsOf } from "@/lib/access/pages";
 import { CLAUDE_WHO, isMcpWrite } from "@/lib/access/usage";
@@ -32,7 +34,9 @@ export async function POST(req: Request) {
   } catch {
     return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, { status: 400 });
   }
-  const reply = await handleRpc(msg, db, { role: user.role, pages: grantsOf(user.email, user.pages) }, `MCP ${user.email}`);
+  // A person whose rows are limited by a formula gets no tool: they read the data past the tables (lib/tables/limit.ts).
+  const caller = (await hasFormula(prismaDb(db), user)) ? null : { role: user.role, pages: grantsOf(user.email, user.pages) };
+  const reply = await handleRpc(msg, db, caller, `MCP ${user.email}`);
   // Tools can change lots, orders and rules; calls are few, so any call clears the pages' cached reads.
   changedOutside();
   // meeting_sync carries the MD's meeting records: the log (open to admins and directors) gets the call, not what it carried.

@@ -8,6 +8,7 @@ import { CostingInputsForm, ProfitLimitsForm, RunDraftButton, type CostingInputI
 import { RevisedOffer } from "@/components/tender/revised-offer";
 import { can } from "@/lib/access/roles";
 import { db } from "@/lib/db";
+import { mayOpenDocket } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/costing/prisma-db";
 import { DESIGN_RATE_TAB, DRAFT_BANNER, priceListLayers, readTypedInputs, type Db } from "@/lib/tender/costing/run";
 import { readBands } from "@/lib/tender/costing/profit-band";
@@ -44,6 +45,7 @@ export default async function CostingPage({ params }: { params: Promise<{ docket
   if (!can(user, "view.costing")) notFound();
   const isAdmin = can(user, "edit.settings");
   const d = prismaDb(db);
+  if (!(await mayOpenDocket(d, user, docket))) notFound();
   const [runs, bands, inputs, offer] = await Promise.all([
     d.query("SELECT id::text, revision FROM costing_run WHERE docket_no = $1 ORDER BY revision DESC", [docket]).then((r) => r.rows as { id: string; revision: number }[]),
     readBands(d),

@@ -33,6 +33,7 @@ model User {
   mustSetPassword Boolean @default(false) @map("must_set_password") // a developer reset the password: after a password sign-in they set their own first
   loginCodes   UserLoginCode[]
   pages        PageAccess[]
+  formulas     TableFormula[]
   deliveryChanges DeliveryChange[]
 
   @@map("users")
@@ -92,6 +93,19 @@ model PageAccess {
 
   @@id([userId, page])
   @@map("page_access")
+}
+
+/// The rows of one table (lib/tables/defs.ts name) a person may see, as a filter formula (lib/tables/limit.ts). No row = every row.
+model TableFormula {
+  userId    String   @map("user_id")
+  table     String   @map("table_name")
+  formula   String
+  updatedBy String   @default("") @map("updated_by")
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, table])
+  @@map("table_formula")
 }
 
 // Production Cards folder access (MD 12-Dec-26): the parts (lib/cards/parts/defaults.ts PART keys, "*" = all) each

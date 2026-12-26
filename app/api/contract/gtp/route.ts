@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { runAuto } from "@/lib/gtp/desk";
 import { ownNameOf } from "@/lib/access/own-dockets";
 import { decide, requestContractGtp } from "@/lib/tender/contract-gtp";
+import { formulaOpens, NOT_YOURS } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 
 // POST /api/contract/gtp { contract }: Generate on a Contract GTP row (Puja, 18-Dec-26; lib/tender/contract-gtp.ts). The run goes on after
@@ -18,6 +19,8 @@ export async function POST(request: Request) {
   if (!user) return Response.json({ error: "Sign in first" }, { status: 401 });
   if (ownNameOf(user.email)) return Response.json({ error: "The contract desk is not open to your login." }, { status: 403 });
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+  const [column, value] = body.proposal != null ? ["gtpRecord", body.record] : ["contractNo", body.contract];
+  if (!(await formulaOpens(prismaDb(db), user, "tq-contract-gtp", String(column), value))) return Response.json({ error: NOT_YOURS }, { status: 403 });
   try {
     if (body.proposal != null) {
       const choice = body.choice === "accept" || body.choice === "reject" ? body.choice : null;

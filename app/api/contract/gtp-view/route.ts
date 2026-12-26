@@ -4,6 +4,7 @@ import { attachment, htmlPdf } from "@/lib/cards/pdf";
 import { db } from "@/lib/db";
 import { ownNameOf } from "@/lib/access/own-dockets";
 import { contractGtp, isContractRecord } from "@/lib/tender/contract-gtp";
+import { formulaOpens, NOT_YOURS } from "@/lib/tender/own";
 import { prismaDb } from "@/lib/tender/sql";
 
 // GET /api/contract/gtp-view?record=<contract GTP record>: Link 1 of a contract's GTP (Puja, 18-Dec-26). The GTP with the benefit changes in:
@@ -19,6 +20,7 @@ export async function GET(request: Request) {
   if (ownNameOf(user.email)) return Response.json({ error: "The contract desk is not open to your login." }, { status: 403 });
   const sp = new URL(request.url).searchParams, record = sp.get("record") ?? "", pdf = sp.get("format") === "pdf";
   if (!(await isContractRecord(prismaDb(db), record))) return Response.json({ error: "Not a contract GTP" }, { status: 404 });
+  if (!(await formulaOpens(prismaDb(db), user, "tq-contract-gtp", "gtpRecord", record))) return Response.json({ error: NOT_YOURS }, { status: 403 });
   const g = await contractGtp(prismaDb(db), record, pdf ? "original" : "proposed");
   if (!g) return Response.json({ error: "No finished GTP for this contract yet" }, { status: 404 });
   const body = g.items.map((it) => `
