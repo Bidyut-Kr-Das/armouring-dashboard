@@ -14,10 +14,11 @@ export const GOOGLE_SHEETS = config.googleSheets as GoogleSheet[];
 export const gsheetsJob = (key: string, tab: string) => `gsheets:${key}:${tab}`;
 
 /** laser-tender sync/gsheets_sync.ts:14. Pure: 2-D grid -> snapshot rows; headerRow is 1-based; blank rows skipped; repeated headers get _2, _3. */
-export function rowsToSnapshot(grid: unknown[][], headerRow = 1, allColumns = false): SnapRow[] {
+export function rowsToSnapshot(grid: unknown[][], headerRow = 1, allColumns = false, columnNames: Record<string, string> = {}): SnapRow[] {
   const head = grid[headerRow - 1] ?? [];
   const width = allColumns ? Math.max(head.length, ...grid.slice(headerRow).map((r) => r?.length ?? 0)) : head.length;
-  const header = Array.from({ length: width }, (_, i) => String(head[i] ?? "").trim() || `col_${i + 1}`);
+  // columnNames: a fixed name for a column (1-based number), where the sheet's own header cell is wrong or overwritten
+  const header = Array.from({ length: width }, (_, i) => columnNames[String(i + 1)] ?? (String(head[i] ?? "").trim() || `col_${i + 1}`));
   const seen = new Map<string, number>();
   const keys = header.map((h) => {
     const n = (seen.get(h) ?? 0) + 1;
@@ -96,7 +97,7 @@ export async function runGsheetsSync(db: Db, want = "all", dryRun = false, onlyT
           });
           grid = withNewRows(grid, from);
         }
-        const rows = rowsToSnapshot(grid, tab.headerRow ?? 1, tab.allColumns === true);
+        const rows = rowsToSnapshot(grid, tab.headerRow ?? 1, tab.allColumns === true, (tab as { columnNames?: Record<string, string> }).columnNames ?? {});
         if (dryRun) {
           fetched.set(`${s.key}\u0000${tab.name}`, rows);
           const cur = (await db.query("SELECT count(*)::int AS n FROM sheet_snapshot WHERE sheet_key=$1 AND tab_name=$2", [s.key, tab.name])).rows[0].n;

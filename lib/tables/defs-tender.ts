@@ -38,7 +38,7 @@ const plNum = (x: string) => `NULLIF(regexp_replace(coalesce(${x}, ''), '[^0-9.]
 export const priceListLineSql = (i: string) => `(SELECT trim(to_char(CASE WHEN ${plNum("s.data->>'MOQ (KM)'")} IS NOT NULL AND ${plNum("s.data->>'PRICE LIST FOR TODAY- BELOW MOQ'")} IS NOT NULL
       AND (CASE WHEN ${i}.unit ~* '^\\s*(m|mtr|mtrs|meter|meters|metre|metres)\\.?\\s*$' THEN ${i}.qty / 1000 ELSE ${i}.qty END) < ${plNum("s.data->>'MOQ (KM)'")}
       THEN ${plNum("s.data->>'PRICE LIST FOR TODAY- BELOW MOQ'")} ELSE ${plNum("s.data->>'PRICE LIST FOR TODAY'")} END, 'FM99999999990.00'))
-    FROM sheet_snapshot s WHERE s.sheet_key = 'CIRCULARS' AND s.tab_name = 'price list' AND upper(btrim(s.data->>'Item Code')) = upper(btrim(regexp_replace(${i}.propose_erp_item, '^.*@', '')))
+    FROM sheet_snapshot s WHERE s.sheet_key = 'CIRCULARS' AND s.tab_name = 'price list' AND upper(btrim(coalesce(s.data->>'Item Code', s.data->>'FA0200004'))) = upper(btrim(regexp_replace(${i}.propose_erp_item, '^.*@', '')))
     ORDER BY s.row_no LIMIT 1)`;
 export const OUTSIDE_TENDER = (e: string) => `btrim(coalesce(${e}.enquiry_category, '')) ILIKE 'tender'`;
 

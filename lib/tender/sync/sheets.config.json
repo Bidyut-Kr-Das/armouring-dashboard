@@ -133,7 +133,9 @@
         },
         {
           "name": "price list",
-          "headerRow": 2
+          "headerRow": 2,
+          "columnNames": { "2": "Item Code" },
+          "_columnNames": "checked live 26 Dec 2026: the header cell B2 holds an item code (FA0200004), not \"Item Code\"; column B is the ERP item code of each row"
         },
         {
           "name": "STD DRUM COST",

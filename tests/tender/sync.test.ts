@@ -55,6 +55,7 @@ describe("Refresh data (enquiry list)", () => {
 
 describe("Google Sheets snapshot", () => {
   it("uses the header row, skips blank rows, de-duplicates headers", () => {
+    expect(rowsToSnapshot([["x"], ["Name", "FA0200004"], ["A", "FA1"]], 2, false, { "2": "Item Code" })).toEqual([{ row_no: 3, data: { Name: "A", "Item Code": "FA1" } }]);
     expect(rowsToSnapshot([["x"], ["Rate", "Rate", ""], ["1", "", "9"], ["", ""], ["2", "3"]], 2)).toEqual([
       { row_no: 3, data: { Rate: "1", col_3: "9" } },
       { row_no: 5, data: { Rate: "2", Rate_2: "3" } },
