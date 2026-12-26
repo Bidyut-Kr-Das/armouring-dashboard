@@ -33,6 +33,10 @@
       "schedule": "40 * * * *"
     },
     {
+      "path": "/api/jobs/tender-auto-app",
+      "schedule": "12,42 * * * *"
+    },
+    {
       "path": "/api/jobs/khg-replay",
       "schedule": "5,20,35,50 * * * *"
     },

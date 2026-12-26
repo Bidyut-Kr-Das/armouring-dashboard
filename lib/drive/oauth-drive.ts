@@ -31,6 +31,17 @@ export async function putInFolder(folderId: string, name: string, bytes: Buffer,
   return `https://drive.google.com/open?id=${res.data.id}`;
 }
 
+/**
+ * Lets whoever holds the file's link read it, and returns the address its bytes download from: for a service outside the
+ * app that fetches the file itself (the WhatsApp service, a document message). `link` is what putInFolder returned.
+ */
+export async function downloadLinkForAnyone(link: string): Promise<string> {
+  const id = new URL(link).searchParams.get("id");
+  if (!id) throw new Error("Not a Drive file link");
+  await client().permissions.create({ fileId: id, supportsAllDrives: true, requestBody: { role: "reader", type: "anyone" } });
+  return `https://drive.google.com/uc?export=download&id=${id}`;
+}
+
 const FOLDER = "application/vnd.google-apps.folder";
 
 /**

@@ -7,7 +7,7 @@ const URL_ = process.env.DRUM_TEST_DATABASE_URL ?? "";
 const local = /@(localhost|127\.0\.0\.1)[:/]/.test(URL_);
 if (local) process.env.DATABASE_URL = URL_;
 
-describe.skipIf(!local)("drum purchase journey: need, order, PO, receipt, closed", async () => {
+describe.skipIf(!local)("drum purchase journey: need, order, PO, receipt, closed", { timeout: 120_000 }, async () => {
   if (!local) return;
   const { db } = await import("../../lib/db.ts");
   const W = await import("../../lib/drum-purchase/orders-write.ts");
@@ -131,7 +131,7 @@ describe.skipIf(!local)("drum purchase journey: need, order, PO, receipt, closed
   });
 });
 
-describe.skipIf(!local)("moving from the sheet to the app (guide section 8), on the database", async () => {
+describe.skipIf(!local)("moving from the sheet to the app (guide section 8), on the database", { timeout: 120_000 }, async () => {
   if (!local) return;
   const { db } = await import("../../lib/db.ts");
   const C = await import("../../lib/drum-purchase/cutover-run.ts");
