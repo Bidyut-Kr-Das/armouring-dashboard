@@ -118,8 +118,11 @@ export async function refreshEnquiriesAction(): Promise<{ success: boolean; text
   if (!(await editor())) return { success: false, text: DENIED.error! };
   try {
     const r = refreshSummary(await syncSmartsheet(prismaDb(db, 300_000))); // a whole sheet is one transaction (daily.ts TX_MS), capped by maxDuration
+    // the Circulars price list too, for the list's "Price list" column (Puja, 26-Dec-26); a failed read keeps the last copy
+    const { syncPriceList } = await import("@/lib/tender/sync/gsheets");
+    const pl = await syncPriceList(prismaDb(db, 120_000)).catch(() => ({ failed: ["price list"] }));
     if (r.success) changed();
-    return r;
+    return { ...r, text: `${r.text} ${pl.failed.length ? "Price list not read (last copy kept)." : "Price list updated."}` };
   } catch (err) {
     console.error("[SmartsheetRefresh] Error:", err);
     return { success: false, text: err instanceof Error ? err.message : "Failed to refresh from Smartsheet." };

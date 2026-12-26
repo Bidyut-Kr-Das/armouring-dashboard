@@ -31,14 +31,14 @@ const DOCKET = "enquiry/docket";
 
 export const CLEAR_EDIT = "Clear";
 const text = (key: string, label: string, o: Partial<ColumnDef> = {}): ColumnDef => ({ key, label, kind: "text", ...o });
-// Price list price of an enquiry line (Puja, 26-Dec-26): the Circulars "price list" row of its proposed ERP item; "PRICE LIST FOR TODAY",
+// Price list price of an enquiry line (Puja, 26-Dec-26): the Circulars "price list" row of its proposed ERP item's code (the part after "@" in "NAME@CODE"); "PRICE LIST FOR TODAY",
 // or "PRICE LIST FOR TODAY- BELOW MOQ" when the line's quantity (in km; metres converted) is under the item's "MOQ (KM)". Shown only on
 // outside tender enquiries (type "Tender", not Laser Tender, Purchase or Budgetary). `i` = the enquiry_item alias.
 const plNum = (x: string) => `NULLIF(regexp_replace(coalesce(${x}, ''), '[^0-9.]', '', 'g'), '')::numeric`;
 export const priceListLineSql = (i: string) => `(SELECT trim(to_char(CASE WHEN ${plNum("s.data->>'MOQ (KM)'")} IS NOT NULL AND ${plNum("s.data->>'PRICE LIST FOR TODAY- BELOW MOQ'")} IS NOT NULL
       AND (CASE WHEN ${i}.unit ~* '^\\s*(m|mtr|mtrs|meter|meters|metre|metres)\\.?\\s*$' THEN ${i}.qty / 1000 ELSE ${i}.qty END) < ${plNum("s.data->>'MOQ (KM)'")}
       THEN ${plNum("s.data->>'PRICE LIST FOR TODAY- BELOW MOQ'")} ELSE ${plNum("s.data->>'PRICE LIST FOR TODAY'")} END, 'FM99999999990.00'))
-    FROM sheet_snapshot s WHERE s.sheet_key = 'CIRCULARS' AND s.tab_name = 'price list' AND upper(btrim(s.data->>'Item Code')) = upper(btrim(${i}.propose_erp_item))
+    FROM sheet_snapshot s WHERE s.sheet_key = 'CIRCULARS' AND s.tab_name = 'price list' AND upper(btrim(s.data->>'Item Code')) = upper(btrim(regexp_replace(${i}.propose_erp_item, '^.*@', '')))
     ORDER BY s.row_no LIMIT 1)`;
 export const OUTSIDE_TENDER = (e: string) => `btrim(coalesce(${e}.enquiry_category, '')) ILIKE 'tender'`;
 

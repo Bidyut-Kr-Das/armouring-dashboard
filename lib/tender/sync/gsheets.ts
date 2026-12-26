@@ -77,14 +77,14 @@ export interface GsheetsResult { tabs: number; failed: string[]; counts?: Record
  * laser-tender sync/gsheets_sync.ts:61 runGsheetsSync. Every configured tab (oneTime sheets only when named), then the typed
  * tables and car. `dryRun`: reads every tab and returns current vs new row counts per tab and the typed-table counts, writes nothing.
  */
-export async function runGsheetsSync(db: Db, want = "all", dryRun = false): Promise<GsheetsResult> {
+export async function runGsheetsSync(db: Db, want = "all", dryRun = false, onlyTab?: string): Promise<GsheetsResult> {
   client();
   let tabs = 0;
   const failed: string[] = [];
   const fetched = new Map<string, SnapRow[]>();
   const counts: Record<string, { current: number; next: number }> = {};
   for (const s of GOOGLE_SHEETS.filter((x) => (want === "all" ? !x.oneTime : x.key === want))) {
-    for (const tab of s.tabs) {
+    for (const tab of s.tabs.filter((t) => !onlyTab || t.name === onlyTab)) {
       const started = new Date();
       const job = gsheetsJob(s.key, tab.name);
       try {
@@ -122,6 +122,7 @@ export async function runGsheetsSync(db: Db, want = "all", dryRun = false): Prom
         fetched.get(`${k}\u0000${t}`) ?? (await db.query("SELECT row_no, data FROM sheet_snapshot WHERE sheet_key=$1 AND tab_name=$2 ORDER BY row_no", [k, t])).rows
     : undefined;
   const out: GsheetsResult = { tabs, failed, ...(dryRun ? { counts } : {}) };
+  if (onlyTab) return out; // one tab (e.g. the price list): the typed tables and cars come from other tabs
   try {
     out.typed = await loadTypedTables(db, snap, dryRun);
     console.log("[typed tables]", out.typed);
@@ -138,3 +139,6 @@ export async function runGsheetsSync(db: Db, want = "all", dryRun = false): Prom
   }
   return out;
 }
+
+/** The Circulars "price list" tab alone (Puja, 26-Dec-26): the Enquiries page's "Refresh data", the seed script and the daily sync keep it fresh. */
+export const syncPriceList = (db: Db) => runGsheetsSync(db, "CIRCULARS", false, "price list");
