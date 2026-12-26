@@ -17,6 +17,10 @@
       "schedule": "0 2 * * *"
     },
     {
+      "path": "/api/jobs/cert-requests",
+      "schedule": "15 2 * * *"
+    },
+    {
       "path": "/api/jobs/khg-search",
       "schedule": "15 4-12 * * *"
     },

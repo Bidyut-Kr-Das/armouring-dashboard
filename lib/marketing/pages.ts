@@ -38,7 +38,7 @@ export const MARKETING_PAGES: MarketingPage[] = [
     panels: [
       { table: "mkt-certificates", edit: "cert", links: ["mail"], note: "A row opens its source and verification. The certificates themselves come from the tender executive database." },
       { table: "mkt-cert-requests", edit: "cert-request", links: ["mail"], add: { register: "cert-request", label: "Add request" },
-        note: "One line per past supply (customer, PO, product) without a certificate. Nothing is sent from here: write the mail yourself and note its Gmail id on the line." },
+        note: "One line per past supply (customer, PO, product) without a certificate, added by itself every morning. Nothing is sent from here: write the mail yourself and note its Gmail id on the line." },
     ] },
   { slug: "export", label: "Export", icon: "layers", needs: "mkt_tender", migration: M1,
     summary: "Live overseas tenders with days left and fit, and the repeat buyers to watch and register with.",
